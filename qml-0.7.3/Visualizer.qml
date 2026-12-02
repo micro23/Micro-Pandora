@@ -16,6 +16,7 @@ Item {
   property int barCount: 56
   property real centerHeight: height
   property real protectedWidth: 0
+  property real protectedCenterX: width / 2
   property int modeIndex: 0
   readonly property var linearTones: bandTones(false)
   readonly property var modeNames: ["Spectrum", "Mirror", "Orbit", "Off"]
@@ -171,11 +172,15 @@ Item {
   }
 
   function heightLimit(barCenter, barWidth) {
-    var sideWidth = (width - protectedWidth) / 2
+    var center = protectedCenterX
+    var sideWidth = barCenter < center
+      ? center - protectedWidth / 2
+      : width - (center + protectedWidth / 2)
     if (sideWidth <= 0) return centerHeight
 
-    var gap = Math.abs(barCenter - width / 2) - (protectedWidth + barWidth) / 2
+    var gap = Math.abs(barCenter - center) - (protectedWidth + barWidth) / 2
     var shoulder = Math.min(Commons.Style.space(96), sideWidth * 0.6)
+    if (shoulder <= 0) return centerHeight
     var progress = Math.max(0, Math.min(1, gap / shoulder))
     var eased = progress * progress * (3 - 2 * progress)
     return centerHeight + (height - centerHeight) * eased
@@ -284,7 +289,8 @@ Item {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      height: renderLayer.centerHeight * 1.74
+      height: Math.max(renderLayer.centerHeight * 1.74,
+        renderLayer.height * (root.lyricsBelow ? 0.36 : 0.42))
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []

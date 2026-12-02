@@ -1,12 +1,14 @@
 import QtQuick
+import QtQuick.Effects
 import qs.Commons as Commons
 
-// lrclib times whole lines. Estimate word timing by syllable count.
+// lrclib times whole lines (and occasional <mm:ss.xx> word tags).
+// Estimate word timing by syllable count when explicit word tags are absent.
 Item {
   id: stage
 
-  property var timedLines: []              // [{ time, text }] from the service
-  property real position: 0           // play position the service reports, seconds
+  property var timedLines: []              // [{ time, text, wordTimes? }] from the service
+  property real position: 0                // play position the service reports, seconds
   property bool playing: false
   property bool active: visible
   property color foreground: "white"
@@ -15,39 +17,69 @@ Item {
   property string fontFamily: ""
   property real targetCenterX: width / 2
 
-  implicitHeight: Math.max(Commons.Style.space(34), row.implicitHeight + Commons.Style.space(8))
+  implicitHeight: Math.max(Commons.Style.space(44), row.implicitHeight + Commons.Style.space(12))
   height: implicitHeight
   clip: true
 
-  // ── Words with estimated times ────────────────
-  // Rough syllable count: groups of vowels (a trailing silent e doesn't count).
+  // ── Words with estimated or inline times ────────────────
+  // Rough syllable count: vowel groups for Latin words, length fallback for
+  // numbers and non-Latin scripts so every token gets proportional time.
   function syllables(word) {
-    var w = String(word).toLowerCase().replace(/[^a-z]/g, "")
-    if (!w) return 1
-    var n = (w.replace(/e$/, "").match(/[aeiouy]+/g) || []).length
-    return Math.max(1, n)
+    var raw = String(word || "").trim()
+    var latin = raw.toLowerCase().replace(/[^a-z]/g, "")
+    if (latin) {
+      var n = (latin.replace(/e$/, "").match(/[aeiouy]+/g) || []).length
+      return Math.max(1, n)
+    }
+    var stripped = raw.replace(/[\s.,!?;:'"()\[\]{}-]/g, "")
+    return Math.max(1, Math.min(5, Math.ceil(stripped.length / 2)))
   }
+
   property var words: []
-  onTimedLinesChanged: rebuildWords()
+  onTimedLinesChanged: {
+    rebuildWords()
+    syncClock()
+  }
+  onActiveChanged: if (active) syncClock()
+
+  function syncClock() {
+    base = position
+    stamp = Date.now()
+    smooth = position
+  }
 
   function rebuildWords() {
     var entries = timedLines || []
     var out = []
     for (var i = 0; i < entries.length; i++) {
-      var t = entries[i].time
-      var end = i + 1 < entries.length ? entries[i + 1].time : t + 4
-      var parts = String(entries[i].text || "").split(/\s+/).filter(function(w) { return w !== "" })
-      if (!parts.length) { out.push({ text: "♪", time: t, line: i }); continue }
-      // Spread the words over the whole line, by syllables (singers hold long
-      // words longer). A line followed by a long instrumental gap stops after
-      // a sensible singing time instead of stretching into the gap.
+      var entry = entries[i]
+      var t = Number(entry.time) || 0
+      var nextT = i + 1 < entries.length ? Number(entries[i + 1].time) : t + 4
+      if (Array.isArray(entry.wordTimes) && entry.wordTimes.length > 0) {
+        for (var w = 0; w < entry.wordTimes.length; w++) {
+          out.push({
+            text: entry.wordTimes[w].text,
+            time: entry.wordTimes[w].time,
+            line: i,
+            lineStart: w === 0
+          })
+        }
+        continue
+      }
+      var parts = String(entry.text || "").split(/\s+/).filter(function(w) { return w !== "" })
+      if (!parts.length) {
+        out.push({ text: "♪", time: t, line: i, lineStart: true })
+        continue
+      }
+      // Spread the words over the whole line by syllables (singers hold long
+      // words longer). Clamp gap so duplicate timestamps never invert timing.
       var syl = parts.map(stage.syllables)
       var total = syl.reduce(function(n, v) { return n + v }, 0)
-      var gap = end - t
-      var span = Math.min(gap * 0.92, Math.max(1.0, total * 0.42 + 0.8))
+      var gap = Math.max(0.25, nextT - t)
+      var span = Math.min(gap * 0.92, Math.max(0.8, total * 0.42 + 0.7))
       var at = t
       for (var k = 0; k < parts.length; k++) {
-        out.push({ text: parts[k], time: at, line: i })
+        out.push({ text: parts[k], time: at, line: i, lineStart: k === 0 })
         at += span * syl[k] / total
       }
     }
@@ -76,55 +108,155 @@ Item {
   }
 
   readonly property int current: {
-    var i = -1
-    for (var k = 0; k < words.length; k++) {
-      if (words[k].time <= smooth + 0.35) i = k
-      else break
+    var list = words
+    var count = list.length
+    if (!count) return -1
+    var target = smooth + 0.12
+    if (list[0].time > target) return -1
+    var lo = 0
+    var hi = count - 1
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1
+      if (list[mid].time <= target) lo = mid
+      else hi = mid - 1
     }
-    return i
+    return lo
   }
+
+  readonly property var activeItem: current >= 0 ? strip.itemAt(current) : null
+  readonly property real activeLeftInset: activeItem ? activeItem.leftPadding : 0
+  readonly property real activeWordWidth: activeItem ? Math.max(0, activeItem.width - activeLeftInset) : 0
 
   function slotCenter(i) {
     var item = strip.itemAt(i)
-    return item ? item.x + item.width / 2 : 0
+    if (!item) return 0
+    var inset = item.leftPadding || 0
+    return item.x + inset + (item.width - inset) / 2
   }
 
-  Row {
-    id: row
-    spacing: Commons.Style.space(14)
-    height: parent.height
-    readonly property real activeOffset: {
-      var _w = childrenRect.width
-      return stage.slotCenter(Math.max(0, stage.current))
+  readonly property bool useShaderMask: GraphicsInfo.api !== GraphicsInfo.Software
+    && GraphicsInfo.api !== GraphicsInfo.Null
+
+  Rectangle {
+    id: edgeFadeMask
+    anchors.fill: parent
+    visible: false
+    layer.enabled: stage.useShaderMask && width > 0 && height > 0
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0.0; color: "transparent" }
+      GradientStop { position: 0.08; color: "white" }
+      GradientStop { position: 0.92; color: "white" }
+      GradientStop { position: 1.0; color: "transparent" }
     }
-    x: stage.targetCenterX - activeOffset
+  }
 
-    Behavior on x {
-      NumberAnimation { duration: Commons.Style.duration(180); easing.type: Easing.OutCubic }
+  Item {
+    id: stripViewport
+    anchors.fill: parent
+    layer.enabled: stage.useShaderMask && width > 0 && height > 0
+    layer.effect: MultiEffect {
+      maskEnabled: true
+      maskSource: edgeFadeMask
+      maskThresholdMin: 0.0
+      maskSpreadAtMin: 1.0
     }
 
-    Repeater {
-      id: strip
-      model: stage.words
+    Rectangle {
+      id: activePill
+      visible: stage.current >= 0 && stage.activeItem !== null && stage.activeWordWidth > 0
+      readonly property real padX: Commons.Style.space(10)
+      readonly property real pillHeight: Math.min(stage.height - Commons.Style.space(4),
+        (stage.activeItem ? stage.activeItem.height : Commons.Style.space(28)) + Commons.Style.space(8))
+      x: stage.activeItem ? row.x + stage.activeItem.x + stage.activeLeftInset - padX : 0
+      y: Math.round((stage.height - pillHeight) / 2)
+      width: stage.activeWordWidth + padX * 2
+      height: pillHeight
+      radius: Commons.Style.space(9)
+      color: Qt.tint(Commons.Util.alpha("#05070a", 0.44), Commons.Util.alpha(stage.accent, 0.24))
+      border.width: 1
+      border.color: Commons.Util.alpha(stage.accent, 0.56)
 
-      Text {
-        objectName: "lyricWord"
-        required property var modelData
-        required property int index
-        readonly property bool singing: index === stage.current
-        readonly property int distance: Math.abs(index - stage.current)
+      Behavior on x {
+        NumberAnimation { duration: Commons.Style.duration(180); easing.type: Easing.OutCubic }
+      }
+      Behavior on width {
+        NumberAnimation { duration: Commons.Style.duration(160); easing.type: Easing.OutCubic }
+      }
 
-        anchors.verticalCenter: parent.verticalCenter
-        text: modelData.text
-        textFormat: Text.PlainText
-        color: singing ? stage.accent : (index > stage.current ? stage.accentAlt : stage.foreground)
-        opacity: singing ? 1 : Math.max(0.22, (index < stage.current ? 0.52 : 0.78) - distance * 0.04)
-        font.family: stage.fontFamily
-        font.pixelSize: Commons.Style.space(26)
-        font.weight: Font.DemiBold
+      Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 1
+        width: Math.max(Commons.Style.space(12), parent.width * 0.52)
+        height: 2
+        radius: 1
+        color: stage.accent
+      }
+    }
 
-        Behavior on color { ColorAnimation { duration: Commons.Style.duration(140) } }
-        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(140) } }
+    Row {
+      id: row
+      spacing: Commons.Style.space(12)
+      height: parent.height
+      readonly property real activeOffset: {
+        var _w = childrenRect.width
+        return stage.slotCenter(Math.max(0, stage.current))
+      }
+      x: stage.targetCenterX - activeOffset
+
+      Behavior on x {
+        NumberAnimation { duration: Commons.Style.duration(180); easing.type: Easing.OutCubic }
+      }
+
+      Repeater {
+        id: strip
+        model: stage.words
+
+        Text {
+          id: wordItem
+          objectName: "lyricWord"
+          required property var modelData
+          required property int index
+          readonly property bool singing: index === stage.current
+          readonly property int distance: stage.current >= 0 ? Math.abs(index - stage.current) : index
+          readonly property bool showBreakDot: !!(modelData.lineStart && index > 0)
+          readonly property real wordScreenCenter: row.x + x + leftPadding + (width - leftPadding) / 2
+          readonly property real edgeZone: Math.max(Commons.Style.space(48), stage.width * 0.10)
+          readonly property real edgeFactor: singing || stage.width <= 0 ? 1.0
+            : Math.max(0.15, Math.min(1.0,
+                Math.min(wordScreenCenter, stage.width - wordScreenCenter) / edgeZone))
+
+          anchors.verticalCenter: parent.verticalCenter
+          leftPadding: showBreakDot ? Commons.Style.space(18) : 0
+          text: modelData.text
+          textFormat: Text.PlainText
+          color: singing
+            ? stage.foreground
+            : (index > stage.current
+              ? Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.35))
+              : stage.foreground)
+          opacity: (singing ? 1.0 : Math.max(0.24, (index < stage.current ? 0.42 : 0.72) - distance * 0.035))
+            * (stage.useShaderMask ? 1.0 : edgeFactor)
+          style: Text.Outline
+          styleColor: "#aa000000"
+          font.family: stage.fontFamily
+          font.pixelSize: Commons.Style.space(22)
+          font.weight: singing ? Font.Bold : Font.DemiBold
+
+          Behavior on color { ColorAnimation { duration: Commons.Style.duration(140) } }
+          Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(140) } }
+
+          Rectangle {
+            visible: wordItem.showBreakDot
+            width: Commons.Style.space(4)
+            height: width
+            radius: width / 2
+            x: Commons.Style.space(3)
+            anchors.verticalCenter: parent.verticalCenter
+            color: Commons.Util.alpha(stage.accentAlt, 0.52)
+          }
+        }
       }
     }
   }

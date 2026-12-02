@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Gate LRCLIB lyrics lookups strictly on `lyricsOn` and `lyricsPanelVisible`, cancel in-flight lookups immediately when disabled or closed, and document track metadata transmission in the README, tooltip, and Settings.
+- Fix LRC parsing for multi-timestamp lines, `[offset:]` tags, inline `<mm:ss.xx>` word timestamps, and unsorted entries, and improve `helpers/lyrics` matching for multi-artist credits and versioned titles.
+- Redesign `LyricsStage` with an active-word highlight pill, line-break dots, edge fades, non-clipped descender height, binary-search lookup, and clock resync on track or visibility transitions.
+- Polish full-player header alignment, frosted header pills, visualizer center protection (`protectedCenterX`), `PlayerSettings` theming/wrapping/Synced Lyrics control, `BarWidget` mini-player keyboard shortcuts, and disk caching for album palettes.
 - Setup and updates preserve existing OmaPandora installations and the shared Quickshell cache. Config Sync recovery keeps a backup of the previous Micro-Pandora copy.
 
 ## [0.7.3] - 2026-11-23

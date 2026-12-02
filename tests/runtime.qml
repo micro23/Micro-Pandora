@@ -123,6 +123,29 @@ ShellRoot {
         root.check(stations === service.stations, "stable station delegate input during polling")
         root.check(palette === service.artPalette, "stable palette during polling")
 
+        // Privacy / gating: closed panel or disabled lyrics must not query LRCLIB
+        service.lyricsPanelVisible = false
+        service.lyricsOn = true
+        service.applyStatus(Object.assign(snapshot(), { connected: true, title: "Secret Song", artist: "Secret Artist" }))
+        root.check(!service.shouldFetchLyrics && service.lyricState === "none",
+                   "lyrics lookup stays idle while full player is closed")
+        service.lyricsPanelVisible = true
+        root.check(service.shouldFetchLyrics && service.lyricState === "loading",
+                   "opening the full player initiates lyrics lookup when enabled")
+        service.lyricsOn = false
+        root.check(!service.shouldFetchLyrics && service.lyricState === "none",
+                   "disabling lyrics cancels pending lookup and clears loading state")
+        service.lyricsOn = true
+        service.lyricsPanelVisible = false
+
+        var parsedLrc = service.parseLyricsLrc("[offset:+500]\n[00:25.00][00:05.00]Chorus line\n[00:10.00]<00:10.00>Word <00:10.50>two\n")
+        root.check(parsedLrc.length === 3 && Math.abs(parsedLrc[0].time - 4.5) < 0.001
+                   && Math.abs(parsedLrc[1].time - 9.5) < 0.001
+                   && parsedLrc[1].text === "Word two"
+                   && parsedLrc[1].wordTimes.length === 2
+                   && Math.abs(parsedLrc[2].time - 24.5) < 0.001,
+                   "LRC parser handles multi-timestamp lines, offset, sorting, and inline word tags")
+
         Style.reduceMotion = true
         var panel = root.component("Panel").createObject(null, { service: service })
         panel.open("{}")
@@ -171,16 +194,35 @@ ShellRoot {
         panel.closeSearch()
         root.check(panel.currentTab === "nowplaying", "search returns to now playing")
         var settings = root.component("PlayerSettings").createObject(null, {
-          account: service.account, updater: service.updater, foreground: "#eee", muted: "#ccc",
-          accent: "#8cf", accentAlt: "#fba", background: "#203243"
+          account: service.account, updater: service.updater, service: service,
+          foreground: "#eee", muted: "#ccc", accent: "#8cf", accentAlt: "#fba", background: "#203243"
         })
         root.check(settings && !settings.formReady, "sign-in waits for dependency checks")
         root.check(root.findVisualChild(settings, "appUpdates").visible, "Settings includes app updates")
+        root.check(root.findVisualChild(settings, "lyricsPrivacyCard").visible,
+                   "Settings includes synced lyrics privacy control")
         root.check(service.updater.isNewer("0.10.0", "0.9.12")
                    && !service.updater.isNewer("0.9.4", "0.9.12")
                    && !service.updater.isNewer("0.10.0-beta", "0.9.12"),
                    "update availability compares stable version numbers")
         settings.destroy()
+
+        var lyricsStageStandalone = root.component("LyricsStage").createObject(null, {
+          width: 800, position: 10, playing: true, active: false
+        })
+        lyricsStageStandalone.timedLines = [
+          { time: 10, text: "2024 日本語", wordTimes: [{ time: 10, text: "2024" }, { time: 10.5, text: "日本語" }] },
+          { time: 10, text: "same timestamp" }
+        ]
+        root.check(lyricsStageStandalone.words.length === 4
+                   && lyricsStageStandalone.words[1].time === 10.5
+                   && lyricsStageStandalone.words[3].time > lyricsStageStandalone.words[2].time,
+                   "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
+        lyricsStageStandalone.position = 42
+        lyricsStageStandalone.active = true
+        root.check(Math.abs(lyricsStageStandalone.smooth - 42) < 0.001,
+                   "LyricsStage resyncs clock position when becoming active")
+        lyricsStageStandalone.destroy()
         service.account.missing = ["pithos"]
         service.account.checked = true
         panel.open("{}")

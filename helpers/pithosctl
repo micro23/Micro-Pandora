@@ -285,6 +285,45 @@ def choose_art_swatches(ranked, vivid_ranked):
     return accents, base, surface, text
 
 
+def cover_cache_dir():
+    cache_root = Path(os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("XDG_CACHE_HOME")
+                      or Path.home() / ".cache")
+    cache = cache_root / "micro-pandora-cover-backdrops"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cache_stat = cache.lstat()
+    if cache.is_symlink() or cache_stat.st_uid != os.getuid() or cache_stat.st_mode & 0o077:
+        return None
+    return cache
+
+
+def local_cover_key(url):
+    uri = urlsplit(url)
+    if uri.scheme != "file" or uri.netloc not in ("", "localhost"):
+        return None, None
+    source = Path(unquote(uri.path))
+    if not source.is_absolute():
+        return None, None
+    source_stat = source.stat()
+    if not stat.S_ISREG(source_stat.st_mode):
+        return None, None
+    signature = f"v3:{source}:{source_stat.st_dev}:{source_stat.st_ino}:{source_stat.st_mtime_ns}:{source_stat.st_size}"
+    return source, hashlib.sha256(os.fsencode(signature)).hexdigest()
+
+
+def prune_cache(cache, suffix, keep, exclude=None):
+    pattern = re.compile(rf"[a-f0-9]{{64}}{re.escape(suffix)}$")
+    entries = [entry for entry in cache.glob(f"*{suffix}")
+               if entry != exclude and pattern.fullmatch(entry.name)]
+    by_age = []
+    for entry in entries:
+        try:
+            by_age.append((entry.stat().st_mtime_ns, entry))
+        except FileNotFoundError:
+            continue
+    for _, stale in sorted(by_age, reverse=True)[keep:]:
+        stale.unlink(missing_ok=True)
+
+
 def extract_art_palette(url):
     if not url.startswith("file://"):
         return {}
@@ -292,11 +331,26 @@ def extract_art_palette(url):
         from PIL import Image
     except ImportError:
         return {}
+    cache = None
+    palette_file = None
     try:
-        uri = urlsplit(url)
-        if uri.netloc not in ("", "localhost"):
+        source, key = local_cover_key(url)
+        if source is None:
             return {}
-        with Image.open(unquote(uri.path)) as cover:
+        try:
+            cache = cover_cache_dir()
+        except OSError:
+            cache = None
+        if cache is not None:
+            palette_file = cache / (key + ".palette.json")
+            if palette_file.is_file():
+                try:
+                    cached = json.loads(palette_file.read_text(encoding="utf-8"))
+                    if isinstance(cached, dict) and cached:
+                        return cached
+                except (OSError, ValueError):
+                    pass
+        with Image.open(source) as cover:
             cover.thumbnail((96, 96))
             rgba = cover.convert("RGBA")
             flatten = getattr(rgba, "get_flattened_data", rgba.getdata)
@@ -336,7 +390,18 @@ def extract_art_palette(url):
             color = readable_tint(sample, lightest_surface, lightness, saturation, 5.5)
         colors[role] = color
 
-    return {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
+    result = {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
+    if cache is not None and palette_file is not None:
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache, delete=False) as tmp:
+                tmp_path = tmp.name
+                json.dump(result, tmp, ensure_ascii=False)
+                tmp.flush()
+            os.replace(tmp_path, palette_file)
+            prune_cache(cache, ".palette.json", 47, exclude=palette_file)
+        except OSError:
+            pass
+    return result
 
 
 def cover_backdrop_url(url):
@@ -345,26 +410,14 @@ def cover_backdrop_url(url):
     except ImportError:
         return ""
     try:
-        uri = urlsplit(url)
-        if uri.scheme != "file" or uri.netloc not in ("", "localhost"):
+        source, key = local_cover_key(url)
+        if source is None:
             return ""
-        source = Path(unquote(uri.path))
-        if not source.is_absolute():
-            return ""
-        source_stat = source.stat()
-        if not stat.S_ISREG(source_stat.st_mode):
-            return ""
-        cache_root = Path(os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("XDG_CACHE_HOME")
-                          or Path.home() / ".cache")
-        cache = cache_root / "micro-pandora-cover-backdrops"
-        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        cache_stat = cache.lstat()
-        if cache.is_symlink() or cache_stat.st_uid != os.getuid() or cache_stat.st_mode & 0o077:
+        cache = cover_cache_dir()
+        if cache is None:
             return ""
         # The Pithos cache keeps the original download. Key our derivative by
         # the file identity so a replaced cover gets the right blur next poll.
-        signature = f"v3:{source}:{source_stat.st_dev}:{source_stat.st_ino}:{source_stat.st_mtime_ns}:{source_stat.st_size}"
-        key = hashlib.sha256(os.fsencode(signature)).hexdigest()
         target = cache / (key + ".jpg")
         if target.is_file():
             return target.as_uri()
@@ -384,16 +437,7 @@ def cover_backdrop_url(url):
                 os.link(temporary.name, target)
             except FileExistsError:
                 pass
-        images = [image for image in cache.glob("*.jpg")
-                  if image != target and re.fullmatch(r"[a-f0-9]{64}\.jpg", image.name)]
-        by_age = []
-        for image in images:
-            try:
-                by_age.append((image.stat().st_mtime_ns, image))
-            except FileNotFoundError:
-                continue
-        for _, stale in sorted(by_age, reverse=True)[23:]:
-            stale.unlink(missing_ok=True)
+        prune_cache(cache, ".jpg", 23, exclude=target)
         return target.as_uri()
     except (OSError, ValueError, Image.DecompressionBombError):
         return ""
@@ -803,6 +847,23 @@ def quit_launched(bus, name):
     return {"ok": True, "quit": True}
 
 
+def write_pins_atomic(pins):
+    folder = os.path.dirname(PINS_FILE)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".omapandora-pins-", dir=folder)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(pins, handle, ensure_ascii=False)
+        os.replace(tmp, PINS_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def save_pins():
     """Store the pinned stations (JSON array on stdin) as a private file.
 
@@ -828,20 +889,7 @@ def save_pins():
         old = None
     if not isinstance(old, list):
         raise SystemExit(f"{PINS_FILE} could not be read, so it was not replaced")
-    folder = os.path.dirname(PINS_FILE)
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".omapandora-pins-", dir=folder)
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            json.dump(pins, handle, ensure_ascii=False)
-        os.replace(tmp, PINS_FILE)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    write_pins_atomic(pins)
     return {"ok": True, "pins": len(pins)}
 
 
@@ -891,8 +939,7 @@ def delete_stations(station_tokens):
                 pins = json.load(handle)
             if isinstance(pins, list):
                 new_pins = [pin for pin in pins if str(pin.get("id")) not in deleted]
-                with open(PINS_FILE, "w", encoding="utf-8") as handle:
-                    json.dump(new_pins, handle, ensure_ascii=False)
+                write_pins_atomic(new_pins)
     except Exception:
         pass
 

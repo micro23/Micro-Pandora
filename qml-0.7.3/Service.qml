@@ -104,22 +104,127 @@ Item {
   property bool lyricsPanelVisible: false
   readonly property string lyricsKey: title !== ""
     ? artist + "\u0001" + title : ""
+  readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+
+  function parseLrcTimestamp(minutes, seconds) {
+    var secText = String(seconds).replace(":", ".")
+    return Math.max(0, parseInt(minutes, 10) * 60 + parseFloat(secText))
+  }
+
+  function parseLyricsLrc(rawText) {
+    var rows = String(rawText || "").split(/\r?\n/)
+    var offsetSeconds = 0
+    for (var o = 0; o < rows.length; o++) {
+      var om = rows[o].match(/^\[offset:\s*([+-]?\d+)\s*\]$/i)
+      if (om) {
+        var offsetMs = Math.max(-10000, Math.min(10000, parseInt(om[1], 10)))
+        offsetSeconds = offsetMs / 1000
+      }
+    }
+    var out = []
+    var lineTagRe = /^\[(\d+):(\d+(?:[.:]\d+)?)\]/
+    var wordTagRe = /<(\d+):(\d+(?:[.:]\d+)?)>/g
+    for (var i = 0; i < rows.length; i++) {
+      var line = rows[i]
+      if (!line || line.charAt(0) === "#") continue
+      var times = []
+      var match = line.match(lineTagRe)
+      while (match) {
+        times.push(Math.max(0, parseLrcTimestamp(match[1], match[2]) - offsetSeconds))
+        line = line.slice(match[0].length)
+        match = line.match(lineTagRe)
+      }
+      if (!times.length) continue
+
+      var body = line.trim()
+      var wordTimes = null
+      if (body.indexOf("<") !== -1) {
+        var parsedWords = []
+        var lastIdx = 0
+        var pendingTime = -1
+        wordTagRe.lastIndex = 0
+        var wm = wordTagRe.exec(body)
+        while (wm) {
+          var chunk = body.slice(lastIdx, wm.index).trim()
+          if (chunk && pendingTime >= 0) {
+            var pieces = chunk.split(/\s+/)
+            for (var p = 0; p < pieces.length; p++) {
+              if (pieces[p]) parsedWords.push({ time: pendingTime, text: pieces[p] })
+            }
+          }
+          pendingTime = Math.max(0, parseLrcTimestamp(wm[1], wm[2]) - offsetSeconds)
+          lastIdx = wordTagRe.lastIndex
+          wm = wordTagRe.exec(body)
+        }
+        var tail = body.slice(lastIdx).trim()
+        if (tail && pendingTime >= 0) {
+          var tailPieces = tail.split(/\s+/)
+          for (var tp = 0; tp < tailPieces.length; tp++) {
+            if (tailPieces[tp]) parsedWords.push({ time: pendingTime, text: tailPieces[tp] })
+          }
+        }
+        if (parsedWords.length) wordTimes = parsedWords
+        body = body.replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").replace(/\s+/g, " ").trim()
+      }
+
+      for (var t = 0; t < times.length; t++) {
+        var entry = { time: times[t], text: body }
+        if (wordTimes && times.length === 1) entry.wordTimes = wordTimes
+        out.push(entry)
+      }
+    }
+    out.sort(function(a, b) { return a.time - b.time })
+    return out
+  }
+
+  function requestLyricsIfNeeded() {
+    var active = lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+    if (!active) {
+      lyricsDebounce.stop()
+      if (lyricsProc.running) {
+        lyricsProc.restartPending = false
+        lyricsProc.running = false
+      }
+      if (!lyricsKey) {
+        lyricsFetchedKey = ""
+        lyricLines = []
+        lyricState = "none"
+      } else if (lyricsKey !== lyricsFetchedKey) {
+        lyricLines = []
+        lyricState = "none"
+      }
+      return
+    }
+    if (lyricsKey !== lyricsFetchedKey) {
+      lyricLines = []
+      lyricState = "loading"
+      lyricsDebounce.restart()
+    }
+  }
+
   onLyricsKeyChanged: {
     if (lyricsKey !== lyricsFetchedKey) {
       lyricsFetchedKey = ""
-      lyricLines = []
-      lyricState = "loading"
-      if (lyricsProc.running) lyricsProc.running = false
+      if (lyricsProc.running) {
+        lyricsProc.restartPending = false
+        lyricsProc.running = false
+      }
     }
-    lyricsDebounce.restart()
+    requestLyricsIfNeeded()
   }
+  onLyricsPanelVisibleChanged: requestLyricsIfNeeded()
+  onLyricsOnChanged: requestLyricsIfNeeded()
 
   Timer {
     id: lyricsDebounce
     interval: 350
     onTriggered: {
-      if (!root.lyricsKey || root.lyricsKey === root.lyricsFetchedKey) return
-      if (lyricsProc.running) lyricsProc.running = false
+      if (!root.shouldFetchLyrics || root.lyricsKey === root.lyricsFetchedKey) return
+      if (lyricsProc.running) {
+        lyricsProc.restartPending = true
+        lyricsProc.running = false
+        return
+      }
       lyricsProc.trackKey = root.lyricsKey
       var len = root.lengthSeconds > 0 && root.lengthSeconds < 36000 ? Math.round(root.lengthSeconds) : 0
       lyricsProc.command = ["timeout", "15", root.lyricsHelper, root.artist, root.title, root.album, String(len)]
@@ -561,13 +666,17 @@ Item {
   Process {
     id: lyricsProc
     property string trackKey: ""
+    property bool restartPending: false
     stdout: StdioCollector { id: lyricsOut; waitForEnd: true }
     stderr: StdioCollector { id: lyricsErr; waitForEnd: true }
     onExited: function(code) {
-      if (trackKey !== root.lyricsKey) {
-        lyricsDebounce.restart()
+      var pending = restartPending
+      restartPending = false
+      if (pending || trackKey !== root.lyricsKey) {
+        if (root.shouldFetchLyrics) lyricsDebounce.restart()
         return
       }
+      if (!root.shouldFetchLyrics) return
       root.lyricsFetchedKey = trackKey
       if (code !== 0) {
         root.lyricLines = []
@@ -575,12 +684,7 @@ Item {
         console.warn("Micro-Pandora lyrics lookup failed:", lyricsErr.text.trim() || ("exit " + code))
         return
       }
-      var out = []
-      var rows = lyricsOut.text.split("\n")
-      for (var i = 0; i < rows.length; i++) {
-        var r = rows[i].match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/)
-        if (r) out.push({ time: parseInt(r[1]) * 60 + parseFloat(r[2]), text: r[3].trim() })
-      }
+      var out = root.parseLyricsLrc(lyricsOut.text)
       root.lyricLines = out
       root.lyricState = out.length ? "ready" : "none"
     }

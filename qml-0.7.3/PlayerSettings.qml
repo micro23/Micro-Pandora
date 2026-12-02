@@ -38,6 +38,31 @@ Flickable {
   boundsBehavior: Flickable.StopAtBounds
   Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
+  onPlaylistEditorOpenChanged: {
+    if (!playlistEditorOpen) playlistFilter = ""
+  }
+
+  Connections {
+    target: root.service
+    function onStationsChanged() {
+      var list = root.getStationsList()
+      var valid = {}
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id) valid[String(list[i].id)] = true
+      }
+      var next = {}
+      var changed = false
+      for (var k in root.selectedPlaylists) {
+        if (valid[k]) next[k] = true
+        else changed = true
+      }
+      if (changed) {
+        root.selectedPlaylists = next
+        root.updateSelectedCount()
+      }
+    }
+  }
+
   function getStationsList() {
     if (!service || !Array.isArray(service.stations)) return []
     return service.stations
@@ -153,7 +178,7 @@ Flickable {
 
     DeckSurface {
       Layout.fillWidth: true
-      Layout.alignment: Qt.AlignTop
+      Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
       Layout.preferredHeight: signIn.implicitHeight + Style.space(42)
       baseColor: root.formSurface
@@ -304,7 +329,7 @@ Flickable {
 
     DeckSurface {
       Layout.fillWidth: true
-      Layout.alignment: Qt.AlignTop
+      Layout.fillHeight: true
       Layout.preferredWidth: Style.space(350)
       Layout.preferredHeight: backend.implicitHeight + Style.space(42)
       baseColor: root.formSurface
@@ -339,7 +364,7 @@ Flickable {
           wrapMode: Text.WordWrap
         }
 
-        RowLayout {
+        Flow {
           Layout.fillWidth: true
           spacing: Style.space(8)
 
@@ -348,6 +373,8 @@ Flickable {
             text: "Install dependencies"
             foreground: root.accentAlt
             accent: root.accentAlt
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
             bordered: true
             focusable: true
             onClicked: root.account.installDependencies()
@@ -359,6 +386,9 @@ Flickable {
             text: root.account && root.account.showBackend ? "Hide Pithos window" : "Show Pithos window"
             foreground: root.accentAlt
             accent: root.accentAlt
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
+            bordered: true
             focusable: true
             onClicked: root.account.setWindowVisible(!root.account.showBackend)
           }
@@ -368,6 +398,9 @@ Flickable {
             enabled: !!root.account && !root.busy
             foreground: root.foreground
             accent: root.accentAlt
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
+            bordered: true
             focusable: true
             onClicked: root.account.refresh()
           }
@@ -378,6 +411,9 @@ Flickable {
           enabled: !!root.account && !root.account.registeringLauncher
           foreground: root.foreground
           accent: root.accentAlt
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
           focusable: true
           onClicked: root.account.registerLauncher()
         }
@@ -453,6 +489,7 @@ Flickable {
               enabled: root.formReady && root.getStationsList().length > 0
               foreground: root.foreground
               accent: root.accent
+              fontFamily: root.displayFamily
               focusable: true
               bordered: true
               radius: Style.space(8)
@@ -489,17 +526,20 @@ Flickable {
             wrapMode: Text.WordWrap
           }
 
-          RowLayout {
+          Flow {
             Layout.fillWidth: true
             spacing: Style.space(8)
 
             AccountField {
               id: filterField
-              Layout.fillWidth: true
-              Layout.preferredHeight: Style.space(38)
+              width: Math.max(Style.space(180), parent.width - Style.space(220))
+              height: Style.space(38)
+              foreground: root.foreground
+              accent: root.accent
               placeholderText: "Search playlists…"
+              Accessible.name: "Search playlists"
               text: root.playlistFilter
-              onTextChanged: root.playlistFilter = text.trim()
+              onTextEdited: root.playlistFilter = text
             }
 
             Button {
@@ -525,8 +565,8 @@ Flickable {
 
             Rectangle {
               visible: root.selectedCount > 0
-              Layout.preferredHeight: Style.space(32)
-              Layout.preferredWidth: selectedText.implicitWidth + Style.space(18)
+              height: Style.space(32)
+              width: selectedText.implicitWidth + Style.space(18)
               radius: height / 2
               color: Util.alpha(root.accent, 0.16)
               border.width: 1
@@ -613,7 +653,8 @@ Flickable {
                           anchors.centerIn: parent
                           textFormat: Text.PlainText
                           text: rowItem.isQuickMix ? "󰌾" : "󰄬"
-                          color: rowItem.isQuickMix ? root.muted : "#000000"
+                          color: rowItem.isQuickMix ? root.muted
+                            : (root.accent.hslLightness > 0.45 ? "#0b0d10" : "#ffffff")
                           font.family: Style.font.family
                           font.pixelSize: Style.space(12)
                           font.weight: Font.Bold
@@ -681,7 +722,7 @@ Flickable {
             wrapMode: Text.WordWrap
           }
 
-          RowLayout {
+          Flow {
             Layout.fillWidth: true
             spacing: Style.space(10)
 
@@ -700,18 +741,22 @@ Flickable {
               onClicked: root.confirmDelete = true
             }
 
-            RowLayout {
+            Flow {
               visible: root.confirmDelete
-              Layout.fillWidth: true
+              width: parent.width
               spacing: Style.space(10)
 
               Text {
+                width: Math.min(implicitWidth, parent.width)
+                height: Style.space(34)
+                verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: "Permanently delete " + root.selectedCount + " playlist" + (root.selectedCount > 1 ? "s" : "") + " from Pandora?"
                 color: Commons.Color.urgent
                 font.family: root.displayFamily
                 font.pixelSize: Style.font.body
                 font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
               }
 
               Button {
@@ -738,6 +783,59 @@ Flickable {
               }
             }
           }
+        }
+      }
+    }
+
+    DeckSurface {
+      objectName: "lyricsPrivacyCard"
+      visible: !!root.service
+      Layout.columnSpan: layout.columns
+      Layout.fillWidth: true
+      Layout.preferredHeight: lyricsPrefs.implicitHeight + Style.space(42)
+      baseColor: root.formSurface
+      accent: root.accentAlt
+      themed: true
+      radius: Style.space(15)
+
+      ColumnLayout {
+        id: lyricsPrefs
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(21)
+        spacing: Style.space(10)
+
+        CardHeading {
+          Layout.fillWidth: true
+          title: "Synced lyrics"
+          symbol: "󰎈"
+          tone: root.accentAlt
+        }
+
+        Text {
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: "When Lyrics is on and the full player is open, Micro-Pandora sends the playing track's artist, title, album, and duration over HTTPS to lrclib.net. Turning Lyrics off or closing the full player stops and cancels lookups."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          text: root.service && root.service.lyricsOn ? "Lyrics enabled" : "Lyrics disabled"
+          enabled: !!root.service
+          foreground: root.service && root.service.lyricsOn ? root.foreground : root.muted
+          accent: root.accentAlt
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          background: root.service && root.service.lyricsOn ? Util.alpha(root.accentAlt, 0.14) : "transparent"
+          Accessible.checkable: true
+          Accessible.checked: !!(root.service && root.service.lyricsOn)
+          onClicked: if (root.service) root.service.lyricsOn = !root.service.lyricsOn
         }
       }
     }
@@ -799,6 +897,8 @@ Flickable {
             enabled: !!(root.updater && root.updater.currentVersion && !root.updater.busy)
             foreground: root.foreground
             accent: root.accent
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
             focusable: true
             bordered: true
             onClicked: root.updater.check()
@@ -810,6 +910,8 @@ Flickable {
             text: "Update"
             foreground: root.foreground
             accent: root.accent
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
             focusable: true
             bordered: true
             background: Util.alpha(root.accent, 0.17)
@@ -823,6 +925,9 @@ Flickable {
           enabled: !!root.updater
           foreground: root.muted
           accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
           focusable: true
           tooltipText: "Check GitHub for updates in the background"
           Accessible.checkable: true

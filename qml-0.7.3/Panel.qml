@@ -141,6 +141,21 @@ Item {
 
   function chooseTab(id) { currentTab = id }
 
+  function toggleLyrics() {
+    if (service && service.lyricsOn !== undefined) service.lyricsOn = !service.lyricsOn
+    else localLyricsOn = !localLyricsOn
+  }
+
+  function stationWithId(path, name) {
+    var key = String(path || "")
+    var list = service && service.stations instanceof Array ? service.stations : []
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].path || "") === key)
+        return { path: key, name: list[i].name || name || "", id: list[i].id || "" }
+    }
+    return { path: key, name: name || "", id: "" }
+  }
+
   function toggleSidebar() {
     var next = !sidebarCollapsed
     if (service && service.stationSidebarCollapsed !== undefined)
@@ -442,7 +457,7 @@ Item {
         enabled: root.opened && !root.shortcutHelpOpen
           && root.currentTab !== "setup"
           && !(stationSearch.visible && stationSearch.activeFocus)
-        onActivated: if (root.service && root.service.lyricsOn !== undefined) root.service.lyricsOn = !root.service.lyricsOn; else root.localLyricsOn = !root.localLyricsOn
+        onActivated: root.toggleLyrics()
       }
 
       Shortcut {
@@ -639,11 +654,11 @@ Item {
                       contentHeight: pinnedContents.implicitHeight
                       clip: true
                       boundsBehavior: Flickable.StopAtBounds
-                      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                      ScrollBar.vertical: ScrollBar { id: pinnedScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
                       Column {
                         id: pinnedContents
-                        width: pinnedFlick.width - Style.space(6)
+                        width: pinnedFlick.width - (pinnedScrollBar.visible ? pinnedScrollBar.width + Style.space(4) : 0)
                         spacing: Style.space(2)
 
                         Text {
@@ -652,7 +667,7 @@ Item {
                           leftPadding: Style.space(5)
                           readonly property string pinsError: root.service ? root.service.pinsError : ""
                           visible: root.pinnedStations.length === 0 || pinsError !== ""
-                          text: pinsError !== "" ? pinsError : "Pin a station with P"
+                          text: pinsError !== "" ? pinsError : "Pin a station with P or right-click"
                           color: pinsError !== "" ? Commons.Color.urgent : root.muted
                           font.family: root.displayFamily
                           font.pixelSize: Style.font.body
@@ -669,17 +684,19 @@ Item {
                             width: pinnedContents.width
                             text: pin && pin.name ? pin.name : "Station"
                             iconText: "󰐃"
-                            playingStation: currentStation && root.service.playing
+                            playingStation: currentStation && !!(root.service && root.service.playing)
                             foreground: currentStation ? root.accentAlt : root.foreground
                             accent: root.accentAlt
                             active: root.isPinnedCursor(index)
                             currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
+                            tooltipText: "Right-click to unpin"
                             onClicked: {
                               root.browseTarget = "nowplaying"
                               root.pinCursor = index
                               root.chooseTab("nowplaying")
                               if (root.service && pin) root.service.activateStation(pin.path)
                             }
+                            onRightClicked: if (root.service && pin) root.service.togglePin(pin)
                           }
                         }
                       }
@@ -711,37 +728,57 @@ Item {
                       font.weight: Font.DemiBold
                     }
 
-                    ListView {
-                      id: stationFlick
+                    Item {
                       Layout.fillWidth: true
                       Layout.fillHeight: true
-                      clip: true
-                      visible: root.connected
-                      boundsBehavior: Flickable.StopAtBounds
-                      focus: false
-                      Keys.enabled: false
-                      spacing: Style.space(2)
-                      reuseItems: true
-                      model: root.unpinnedStations
-                      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                      delegate: StationTile {
-                        required property int index
-                        required property var modelData
-                        width: stationFlick.width - Style.space(6)
-                        text: modelData.name || "Station"
-                        iconText: "󰐹"
-                        playingStation: currentStation && root.service.playing
-                        foreground: currentStation ? root.accent : root.foreground
-                        accent: root.accent
-                        active: root.isCursor(modelData.path)
-                        currentStation: !!(root.service && modelData.path === root.service.stationPath)
-                        onClicked: {
-                          root.chooseTab("nowplaying")
-                          root.stationCursor = index
-                          root.browseTarget = "stations"
-                          root.playStation(modelData.path)
+                      ListView {
+                        id: stationFlick
+                        anchors.fill: parent
+                        clip: true
+                        visible: root.connected && root.unpinnedStations.length > 0
+                        boundsBehavior: Flickable.StopAtBounds
+                        focus: false
+                        Keys.enabled: false
+                        spacing: Style.space(2)
+                        reuseItems: true
+                        model: root.unpinnedStations
+                        ScrollBar.vertical: ScrollBar { id: stationScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
+
+                        delegate: StationTile {
+                          required property int index
+                          required property var modelData
+                          width: stationFlick.width - (stationScrollBar.visible ? stationScrollBar.width + Style.space(4) : 0)
+                          text: modelData.name || "Station"
+                          iconText: "󰐹"
+                          playingStation: currentStation && !!(root.service && root.service.playing)
+                          foreground: currentStation ? root.accent : root.foreground
+                          accent: root.accent
+                          active: root.isCursor(modelData.path)
+                          currentStation: !!(root.service && modelData.path === root.service.stationPath)
+                          tooltipText: "Right-click to pin"
+                          onClicked: {
+                            root.chooseTab("nowplaying")
+                            root.stationCursor = index
+                            root.browseTarget = "stations"
+                            root.playStation(modelData.path)
+                          }
+                          onRightClicked: if (root.service) root.service.togglePin(modelData)
                         }
+                      }
+
+                      Text {
+                        anchors.centerIn: parent
+                        width: parent.width - Style.space(12)
+                        visible: !root.connected || root.unpinnedStations.length === 0
+                        textFormat: Text.PlainText
+                        text: !root.connected ? "Sign in through Settings to load stations."
+                          : "All stations are pinned in My list."
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        color: root.muted
+                        font.family: root.displayFamily
+                        font.pixelSize: Style.font.bodySmall
                       }
                     }
                   }
@@ -749,13 +786,13 @@ Item {
 
                 StationTile {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(32)
+                  Layout.preferredHeight: Style.space(34)
                   text: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Settings"
                   iconText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                   foreground: root.accentAlt
                   accent: root.accentAlt
                   active: root.currentTab === "setup"
-                  onClicked: root.chooseTab("setup")
+                  onClicked: root.chooseTab(root.currentTab === "setup" ? "nowplaying" : "setup")
                 }
               }
             }
@@ -824,6 +861,23 @@ Item {
                 }
               }
 
+              Button {
+                visible: root.currentTab !== "nowplaying"
+                text: "Now playing"
+                iconText: "󰁍"
+                foreground: root.foreground
+                accent: root.accentAlt
+                bordered: true
+                radius: Style.space(9)
+                fontFamily: root.displayFamily
+                fontSize: Style.font.bodySmall
+                color: Util.alpha("#05070a", 0.56)
+                onClicked: {
+                  root.chooseTab("nowplaying")
+                  keyRoot.forceActiveFocus()
+                }
+              }
+
               Text {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
@@ -847,111 +901,160 @@ Item {
                 onChosen: function(mode) { root.selectVisualizer(mode) }
               }
 
-              // Lyrics toggle pill
-              Rectangle {
+              // Lyrics toggle pill (fixed-width label avoids shifting ModePicker on track change)
+              BorderSurface {
+                id: lyricsTogglePill
                 visible: root.currentTab === "nowplaying"
                 Layout.alignment: Qt.AlignVCenter
-                width: lyricsLabel.implicitWidth + Style.space(22)
-                height: Style.space(26)
-                radius: height / 2
-                color: root.lyricsOn && (root.service && root.service.lyricState === "ready")
-                  ? Util.alpha(root.accent, 0.28)
-                  : Util.alpha(root.foreground, 0.09)
-                opacity: root.service && root.service.lyricState === "none" && !root.lyricsOn ? 0.4 : 1.0
-                Behavior on color { ColorAnimation { duration: 180 } }
-                Behavior on opacity { NumberAnimation { duration: 180 } }
+                readonly property string state: root.service ? root.service.lyricState : "none"
+                readonly property bool lyricsActive: root.lyricsOn && state === "ready"
+                readonly property bool lyricsBusy: root.lyricsOn && state === "loading"
+                width: lyricsRow.implicitWidth + Style.space(22)
+                height: Style.space(37)
+                radius: Style.space(12)
+                color: lyricsActive
+                  ? Qt.tint(Util.alpha("#05070a", 0.62), Util.alpha(root.accent, 0.24))
+                  : Util.alpha("#05070a", 0.62)
+                borderSpec: Border.flat(
+                  lyricsActive ? Util.alpha(root.accent, 0.45) : Util.alpha(root.foreground, 0.15), 1)
 
-                Text {
-                  id: lyricsLabel
+                Behavior on color { ColorAnimation { duration: Style.duration(180) } }
+
+                Row {
+                  id: lyricsRow
                   anchors.centerIn: parent
-                  textFormat: Text.PlainText
-                  text: {
-                    if (!root.lyricsOn || !root.service || !root.service.title) return "♪ Lyrics"
-                    switch (root.service.lyricState) {
-                    case "loading": return "♪ Loading lyrics…"
-                    case "unavailable": return "♪ Lyrics unavailable"
-                    case "none": return "♪ No synced lyrics"
-                    default: return "♪ Lyrics"
-                    }
+                  spacing: Style.space(6)
+
+                  Rectangle {
+                    width: Style.space(6)
+                    height: width
+                    radius: width / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.lyricsOn && !!(root.service && root.service.title)
+                    color: lyricsTogglePill.lyricsActive ? root.accent
+                      : lyricsTogglePill.lyricsBusy ? root.accentAlt
+                      : Util.alpha(root.muted, 0.55)
+                    Behavior on color { ColorAnimation { duration: Style.duration(180) } }
                   }
-                  color: root.lyricsOn && (root.service && root.service.lyricState === "ready")
-                    ? root.accent : root.foreground
-                  font.family: root.displayFamily
-                  font.pixelSize: Style.font.caption
-                  Behavior on color { ColorAnimation { duration: 180 } }
+
+                  Text {
+                    id: lyricsLabel
+                    textFormat: Text.PlainText
+                    text: "♪ Lyrics"
+                    color: lyricsTogglePill.lyricsActive ? root.foreground
+                      : root.lyricsOn ? root.foreground : root.muted
+                    opacity: !root.lyricsOn ? 0.78
+                      : (lyricsTogglePill.state === "none" || lyricsTogglePill.state === "unavailable") ? 0.65 : 1.0
+                    font.family: root.displayFamily
+                    font.pixelSize: Style.font.bodySmall
+                    font.weight: lyricsTogglePill.lyricsActive ? Font.DemiBold : Font.Normal
+                    anchors.verticalCenter: parent.verticalCenter
+                    Behavior on color { ColorAnimation { duration: Style.duration(180) } }
+                    Behavior on opacity { NumberAnimation { duration: Style.duration(180) } }
+                  }
                 }
 
                 MouseArea {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: if (root.service && root.service.lyricsOn !== undefined) root.service.lyricsOn = !root.service.lyricsOn; else root.localLyricsOn = !root.localLyricsOn
+                  onClicked: root.toggleLyrics()
                 }
 
                 PanelToolTip {
                   visible: lyricsPillHover.hovered
-                  text: (root.lyricsOn ? "Hide lyrics" : "Show lyrics") + " · L"
+                  text: {
+                    var s = lyricsTogglePill.state
+                    var hint = !root.lyricsOn ? "Show lyrics (queries lrclib.net while open)"
+                      : s === "ready" ? "Hide lyrics (synced via lrclib.net)"
+                      : s === "loading" ? "Searching lrclib.net for synced lyrics…"
+                      : s === "unavailable" ? "Lyrics lookup failed (click to hide)"
+                      : (root.service && root.service.title ? "No synced lyrics for this track" : "Hide lyrics")
+                    return hint + " · L"
+                  }
                   fontFamily: root.fontFamily
                 }
                 HoverHandler { id: lyricsPillHover }
               }
 
-              TransportButton {
-                glyphText: "󰍉"
-                visible: root.sidebarCollapsed
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: "Search stations · Ctrl+F"
-                onClicked: root.focusSearch()
-              }
+              BorderSurface {
+                Layout.alignment: Qt.AlignVCenter
+                width: headerActionsRow.implicitWidth + Style.space(8)
+                height: Style.space(37)
+                radius: Style.space(12)
+                color: Util.alpha("#05070a", 0.56)
+                borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
 
-              TransportButton {
-                glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
-                visible: root.sidebarCollapsed
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Pandora settings"
-                onClicked: root.chooseTab(root.currentTab === "setup" ? "nowplaying" : "setup")
-              }
+                Row {
+                  id: headerActionsRow
+                  anchors.centerIn: parent
+                  spacing: Style.space(2)
 
-              TransportButton {
-                glyphText: "󰖲"
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: "Show mini player"
-                onClicked: if (root.service) root.service.enterMini(root.service.preferredScreenName)
-              }
+                  TransportButton {
+                    glyphText: "󰍉"
+                    controlSize: Style.space(30)
+                    visible: root.sidebarCollapsed
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    tooltipText: "Search stations · Ctrl+F"
+                    onClicked: root.focusSearch()
+                  }
 
-              TransportButton {
-                readonly property bool tiled: !!(root.service && root.service.windowTiled)
-                glyphText: tiled ? "󰕴" : "󰕰"
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: tiled ? "Float in the middle" : "Tile with your windows"
-                onClicked: if (root.service) root.service.setWindowTiled(!tiled)
-              }
+                  TransportButton {
+                    glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
+                    controlSize: Style.space(30)
+                    visible: root.sidebarCollapsed
+                    foreground: root.currentTab === "setup" ? root.accentAlt : root.foreground
+                    accent: root.accentAlt
+                    tooltipText: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Pandora settings"
+                    onClicked: root.chooseTab(root.currentTab === "setup" ? "nowplaying" : "setup")
+                  }
 
-              TransportButton {
-                glyphText: "󰋗"
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: "Keyboard shortcuts · Ctrl+/"
-                onClicked: root.shortcutHelpOpen = !root.shortcutHelpOpen
-              }
+                  TransportButton {
+                    glyphText: "󰖲"
+                    controlSize: Style.space(30)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    tooltipText: "Show mini player"
+                    onClicked: if (root.service) root.service.enterMini(root.service.preferredScreenName)
+                  }
 
-              TransportButton {
-                glyphText: "󰑐"
-                foreground: root.muted
-                accent: root.accentAlt
-                tooltipText: "Refresh"
-                onClicked: if (root.service) root.service.refresh()
-              }
+                  TransportButton {
+                    readonly property bool tiled: !!(root.service && root.service.windowTiled)
+                    glyphText: tiled ? "󰕴" : "󰕰"
+                    controlSize: Style.space(30)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    tooltipText: tiled ? "Float in the middle" : "Tile with your windows"
+                    onClicked: if (root.service) root.service.setWindowTiled(!tiled)
+                  }
 
-              TransportButton {
-                glyphText: "󰅖"
-                foreground: root.foreground
-                accent: root.accentAlt
-                tooltipText: "Close Micro-Pandora"
-                onClicked: root.stopAndClose()
+                  TransportButton {
+                    glyphText: "󰋗"
+                    controlSize: Style.space(30)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    tooltipText: "Keyboard shortcuts · Ctrl+/"
+                    onClicked: root.shortcutHelpOpen = !root.shortcutHelpOpen
+                  }
+
+                  TransportButton {
+                    glyphText: "󰑐"
+                    controlSize: Style.space(30)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    tooltipText: "Refresh"
+                    onClicked: if (root.service) root.service.refresh()
+                  }
+
+                  TransportButton {
+                    glyphText: "󰅖"
+                    controlSize: Style.space(30)
+                    foreground: root.foreground
+                    accent: Commons.Color.urgent
+                    tooltipText: "Close Micro-Pandora"
+                    onClicked: root.stopAndClose()
+                  }
+                }
               }
             }
 
@@ -1010,15 +1113,17 @@ Item {
 
                 Flickable {
                   id: heroStage
-                  readonly property bool compact: height < Style.space(380)
+                  readonly property bool compact: height < Style.space(360)
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
                   anchors.margins: Style.space(28)
-                  anchors.topMargin: Style.space(30)
-                  anchors.bottomMargin: (visualizer.visualizing ? visualizer.centerHeight * (lyricsStage.visible ? 0.75 : 0.35) : 0)
-                    + (lyricsStage.visible ? lyricsStage.height + Style.space(16) : Style.space(6))
+                  anchors.topMargin: Style.space(28)
+                  anchors.bottomMargin: (visualizer.visualizing
+                      ? visualizer.centerHeight * (lyricsStage.visible ? 0.85 : 0.72)
+                      : Style.space(6))
+                    + (lyricsStage.visible ? lyricsStage.height + Style.space(18) : Style.space(8))
                   contentWidth: width
                   contentHeight: Math.max(height, nowPlayingHero.implicitHeight)
                   flickableDirection: Flickable.VerticalFlick
@@ -1121,8 +1226,11 @@ Item {
                         visible: !root.connected && !!root.service
                         enabled: root.service && !root.service.launching
                         text: root.service && root.service.launching ? "Connecting…" : "Pandora settings"
-                        foreground: root.accent
+                        foreground: root.foreground
                         accent: root.accent
+                        fontFamily: root.displayFamily
+                        radius: Style.space(8)
+                        background: Util.alpha(root.accent, 0.18)
                         bordered: true
                         onClicked: root.chooseTab("setup")
                       }
@@ -1165,12 +1273,12 @@ Item {
                         x: heroStage.compact
                           ? (LayoutMirroring.enabled ? nowPlayingMeta.width - width : 0)
                           : (nowPlayingMeta.width - width) / 2
-                        width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(17))
-                        height: Style.space(30)
+                        width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(18))
+                        height: Style.space(31)
                         visible: root.service && root.service.stationName !== ""
                         radius: height / 2
-                        color: Util.alpha(root.accentAlt, 0.10)
-                        borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.24), 1)
+                        color: Qt.tint(Util.alpha("#05070a", 0.44), Util.alpha(root.accentAlt, 0.14))
+                        borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.28), 1)
 
                         Row {
                           id: stationBadgeContent
@@ -1193,7 +1301,7 @@ Item {
                             textFormat: Text.PlainText
                             text: root.service ? root.service.stationName : ""
                             color: root.accentAlt
-                            style: windowBackdrop.silhouetteReady ? Text.Outline : Text.Normal
+                            style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                             styleColor: "#cc000000"
                             font.family: root.displayFamily
                             font.pixelSize: Style.font.bodySmall
@@ -1214,10 +1322,7 @@ Item {
                             tooltipText: root.service && root.service.isPinned(root.service.stationPath)
                               ? "Unpin from My list" : "Pin to My list"
                             onClicked: if (root.service)
-                              root.service.togglePin({
-                                path: root.service.stationPath,
-                                name: root.service.stationName
-                              })
+                              root.service.togglePin(root.stationWithId(root.service.stationPath, root.service.stationName))
                           }
                         }
                       }
@@ -1233,10 +1338,9 @@ Item {
                   anchors.bottom: parent.bottom
                   anchors.leftMargin: Style.space(15)
                   anchors.rightMargin: Style.space(15)
-                  anchors.bottomMargin: Style.space(6)
-                  height: Style.space(34)
+                  anchors.bottomMargin: Style.space(10)
                   targetCenterX: Math.max(Style.space(40), Math.min(width - Style.space(40),
-                    Math.round((workspace.width / 2) - (sidebarSlot.width + Style.space(15)))))
+                    heroStage.x + nowPlayingHero.x + nowPlayingHero.width / 2 - x))
                   visible: root.lyricsOn && !!(root.service && root.service.lyricState === "ready")
                   active: root.opened && root.currentTab === "nowplaying" && visible
                   timedLines: root.service && Array.isArray(root.service.lyricLines) ? root.service.lyricLines : []
@@ -1256,10 +1360,12 @@ Item {
                   anchors.top: parent.top
                   anchors.bottom: lyricsStage.visible ? lyricsStage.top : parent.bottom
                   anchors.margins: Style.space(15)
-                  anchors.bottomMargin: lyricsStage.visible ? Style.space(4) : Style.space(6)
+                  anchors.bottomMargin: lyricsStage.visible ? Style.space(6) : Style.space(6)
                   lyricsBelow: lyricsStage.visible
-                  centerHeight: Math.round(parent.height * (lyricsBelow ? 0.22 : 0.48))
-                  Behavior on centerHeight { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
+                  centerHeight: Math.round(parent.height * (lyricsBelow ? 0.19 : 0.25))
+                  Behavior on centerHeight { NumberAnimation { duration: Style.duration(300); easing.type: Easing.InOutQuad } }
+                  protectedCenterX: Math.max(Style.space(80), Math.min(width - Style.space(80),
+                    heroStage.x + nowPlayingHero.x + nowPlayingHero.width / 2 - x))
                   protectedWidth: heroStage.compact ? nowPlayingHero.width + Style.space(28)
                     : Math.max(nowPlayingHero.coverSize + Style.space(56),
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
@@ -1326,13 +1432,13 @@ Item {
                       spacing: Style.space(4)
                       model: root.currentTab === "stations" ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
-                      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                      ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
                       delegate: RowLayout {
                         id: searchResult
                         required property int index
                         required property var modelData
-                        width: searchFlick.width - Style.space(10)
+                        width: searchFlick.width - (searchScrollBar.visible ? searchScrollBar.width + Style.space(4) : 0)
                         spacing: Style.space(6)
 
                         StationTile {
@@ -1344,7 +1450,7 @@ Item {
                           accent: root.accent
                           active: searchResult.index === root.stationCursor
                           currentStation: !!(root.service && searchResult.modelData.path === root.service.stationPath)
-                          playingStation: currentStation && root.service.playing
+                          playingStation: currentStation && !!(root.service && root.service.playing)
                           onClicked: root.playStation(searchResult.modelData.path)
                         }
 
@@ -1446,64 +1552,80 @@ Item {
             anchors.bottomMargin: Style.space(9)
 
             // Left section: Track Info + Album Art (matched to right volume width)
-            RowLayout {
+            Item {
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               width: Math.min(Style.space(245), playerFooter.width * 0.25)
-              spacing: Style.space(10)
+              height: footerTrackRow.implicitHeight
 
-              AlbumFrame {
-                Layout.preferredWidth: Style.space(53)
-                Layout.preferredHeight: Style.space(53)
-                radius: Style.space(8)
-                color: root.surface
-                foreground: root.foreground
-                accent: root.accent
-                accentAlt: root.accentAlt
-                tinted: true
+              RowLayout {
+                id: footerTrackRow
+                anchors.fill: parent
+                spacing: Style.space(10)
 
-                CoverTransition {
-                  id: footerArtImage
-                  anchors.fill: parent
-                  anchors.margins: Style.space(2)
-                  requestedSource: root.opened && root.service ? root.service.artUrl : ""
-                  decodeSize: 128
-                }
-
-                FallbackCover {
-                  anchors.fill: parent
-                  anchors.margins: Style.space(2)
-                  visible: !footerArtImage.hasArtwork
-                  baseColor: root.background
+                AlbumFrame {
+                  Layout.preferredWidth: Style.space(53)
+                  Layout.preferredHeight: Style.space(53)
+                  radius: Style.space(8)
+                  color: root.surface
+                  foreground: root.foreground
                   accent: root.accent
                   accentAlt: root.accentAlt
+                  tinted: true
+
+                  CoverTransition {
+                    id: footerArtImage
+                    anchors.fill: parent
+                    anchors.margins: Style.space(2)
+                    requestedSource: root.opened && root.service ? root.service.artUrl : ""
+                    decodeSize: 128
+                  }
+
+                  FallbackCover {
+                    anchors.fill: parent
+                    anchors.margins: Style.space(2)
+                    visible: !footerArtImage.hasArtwork
+                    baseColor: root.background
+                    accent: root.accent
+                    accentAlt: root.accentAlt
+                  }
+                }
+
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.space(3)
+
+                  Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: root.service && root.service.title ? root.service.title : "Nothing playing"
+                    color: root.foreground
+                    font.family: root.displayFamily
+                    font.pixelSize: Style.font.title * 1.06
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: root.service && root.service.artist
+                      ? root.service.artist : "Choose a station to play"
+                    color: root.muted
+                    font.family: root.displayFamily
+                    font.pixelSize: Style.font.bodySmall
+                    elide: Text.ElideRight
+                  }
                 }
               }
 
-              ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Style.space(3)
-
-                Text {
-                  Layout.fillWidth: true
-                  textFormat: Text.PlainText
-                  text: root.service && root.service.title ? root.service.title : "Nothing playing"
-                  color: root.foreground
-                  font.family: root.displayFamily
-                  font.pixelSize: Style.font.title * 1.06
-                  font.weight: Font.DemiBold
-                  elide: Text.ElideRight
-                }
-
-                Text {
-                  Layout.fillWidth: true
-                  textFormat: Text.PlainText
-                  text: root.service && root.service.artist
-                    ? root.service.artist : "Choose a station to play"
-                  color: root.muted
-                  font.family: root.displayFamily
-                  font.pixelSize: Style.font.bodySmall
-                  elide: Text.ElideRight
+              MouseArea {
+                anchors.fill: parent
+                enabled: root.currentTab !== "nowplaying"
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: {
+                  root.chooseTab("nowplaying")
+                  keyRoot.forceActiveFocus()
                 }
               }
             }
@@ -1655,20 +1777,23 @@ Item {
         DeckSurface {
           anchors.centerIn: parent
           width: Math.min(parent.width - Style.space(80), Style.space(560))
-          height: helpColumn.implicitHeight + Style.space(36)
+          height: Math.min(parent.height - Style.space(40), helpColumn.implicitHeight + Style.space(36))
           baseColor: root.surface
           accent: root.accentAlt
           themed: true
           emphasized: true
           radius: Style.space(16)
 
+          MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+          }
+
           ColumnLayout {
             id: helpColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
+            anchors.fill: parent
             anchors.margins: Style.space(18)
-            spacing: Style.space(7)
+            spacing: Style.space(8)
 
             RowLayout {
               Layout.fillWidth: true
@@ -1698,54 +1823,71 @@ Item {
               color: Util.alpha(root.foreground, 0.11)
             }
 
-            Repeater {
-              model: [
-                ["Ctrl+F or /", "Search stations"],
-                ["Ctrl+B", "Hide or show the station sidebar"],
-                ["Tab / F6", "Cycle through My list, stations, and the player"],
-                ["↑ / ↓", "Move within the current section"],
-                ["Enter", "Play the highlighted station"],
-                ["P", "Pin or unpin the highlighted station"],
-                ["Space", "Play or pause"],
-                ["Ctrl+→", "Skip to the next song"],
-                ["Ctrl+↑ / Ctrl+↓", "Adjust volume"],
-                ["M", "Mute or restore volume"],
-                ["V", "Cycle visualizers"],
-                ["L", "Toggle lyrics on or off"],
-                ["Esc", "Close the active view"]
-              ]
+            Flickable {
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              Layout.preferredHeight: helpList.implicitHeight
+              contentWidth: width
+              contentHeight: helpList.implicitHeight
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+              ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; interactive: true }
 
-              RowLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                spacing: Style.space(12)
+              ColumnLayout {
+                id: helpList
+                width: parent.width
+                spacing: Style.space(7)
 
-                Rectangle {
-                  Layout.preferredWidth: Style.space(147)
-                  Layout.preferredHeight: Style.space(23)
-                  radius: Style.space(5)
-                  color: Util.alpha(root.accentAlt, 0.09)
-                  border.width: 1
-                  border.color: Util.alpha(root.accentAlt, 0.15)
+                Repeater {
+                  model: [
+                    ["Ctrl+F or /", "Search stations"],
+                    ["Ctrl+B", "Hide or show the station sidebar"],
+                    ["Tab / F6", "Cycle through My list, stations, and the player"],
+                    ["↑ / ↓", "Move within the current section"],
+                    ["Enter", "Play the highlighted station"],
+                    ["P", "Pin or unpin the highlighted station"],
+                    ["Space", "Play or pause"],
+                    ["Ctrl+→", "Skip to the next song"],
+                    ["Ctrl+↑ / Ctrl+↓", "Adjust volume"],
+                    ["M", "Mute or restore volume"],
+                    ["V", "Cycle visualizers"],
+                    ["L", "Toggle lyrics on or off"],
+                    ["Esc", "Close the active view"]
+                  ]
 
-                  Text {
-                    anchors.centerIn: parent
-                    textFormat: Text.PlainText
-                    text: modelData[0]
-                    color: root.accentAlt
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
+                  RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Style.space(12)
+
+                    Rectangle {
+                      Layout.preferredWidth: Style.space(147)
+                      Layout.preferredHeight: Style.space(23)
+                      radius: Style.space(5)
+                      color: Util.alpha(root.accentAlt, 0.09)
+                      border.width: 1
+                      border.color: Util.alpha(root.accentAlt, 0.15)
+
+                      Text {
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        text: modelData[0]
+                        color: root.accentAlt
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                      }
+                    }
+
+                    Text {
+                      Layout.fillWidth: true
+                      textFormat: Text.PlainText
+                      text: modelData[1]
+                      color: root.muted
+                      font.family: root.displayFamily
+                      font.pixelSize: Style.font.body
+                      wrapMode: Text.WordWrap
+                    }
                   }
-                }
-
-                Text {
-                  Layout.fillWidth: true
-                  textFormat: Text.PlainText
-                  text: modelData[1]
-                  color: root.muted
-                  font.family: root.displayFamily
-                  font.pixelSize: Style.font.body
-                  wrapMode: Text.WordWrap
                 }
               }
             }

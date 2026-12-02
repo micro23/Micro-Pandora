@@ -220,6 +220,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
+    focusTarget: miniKeyRoot
     contentWidth: fittedContentWidth(Style.space(412))
     contentHeight: fittedContentHeight(contentColumn.implicitHeight, Style.space(560))
 
@@ -282,19 +283,52 @@ BarWidget {
     borderSpec: Border.flat(Util.alpha(popup.accentAlt, 0.31), 1)
 
     AlbumBackdrop {
-      anchors.fill: contentColumn
+      anchors.fill: miniKeyRoot
       anchors.margins: -(popup.padding - Style.space(1))
       baseColor: popup.surface
       secondaryColor: Qt.tint(popup.surface, Util.alpha(popup.artPalette.backgroundAlt || popup.accent, 0.28))
       artSource: root.popupOpen && root.pandora ? root.pandora.artUrl : ""
-      radius: Style.space(7)
+      radius: Math.max(0, Style.cornerRadius - Style.space(1))
       z: -1
     }
 
-    Column {
-      id: contentColumn
+    FocusScope {
+      id: miniKeyRoot
       anchors.fill: parent
-      spacing: Style.space(11)
+      focus: true
+
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          root.close()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Space) {
+          if (root.pandora) root.pandora.togglePlayback()
+          event.accepted = true
+        } else if (event.key === Qt.Key_M) {
+          root.toggleMute()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Right && (event.modifiers & Qt.ControlModifier)) {
+          if (root.pandora) root.pandora.next()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Up) {
+          if (root.pandora) root.pandora.adjustVolume(0.05)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+          if (root.pandora) root.pandora.adjustVolume(-0.05)
+          event.accepted = true
+        } else if (event.key === Qt.Key_L) {
+          if (root.pandora) root.pandora.toggleLove()
+          event.accepted = true
+        } else if (event.key === Qt.Key_F) {
+          root.openFullPanel()
+          event.accepted = true
+        }
+      }
+
+      Column {
+        id: contentColumn
+        anchors.fill: parent
+        spacing: Style.space(11)
 
       RowLayout {
         width: parent.width
@@ -333,7 +367,7 @@ BarWidget {
 
         TransportButton {
           glyphText: "󰒓"
-          controlSize: Style.space(27)
+          controlSize: Style.space(28)
           foreground: popup.muted
           accent: popup.accentAlt
           tooltipText: "Pandora settings"
@@ -342,19 +376,19 @@ BarWidget {
 
         TransportButton {
           glyphText: "󰘖"
-          controlSize: Style.space(29)
+          controlSize: Style.space(28)
           foreground: popup.accentAlt
           accent: popup.accentAlt
           bordered: true
-          tooltipText: "Open full player"
+          tooltipText: "Open full player · F"
           onClicked: root.openFullPanel()
         }
 
         TransportButton {
           glyphText: "󰅖"
-          controlSize: Style.space(27)
+          controlSize: Style.space(28)
           foreground: popup.muted
-          accent: popup.accentAlt
+          accent: Commons.Color.urgent
           tooltipText: "Close Micro-Pandora"
           onClicked: root.stopAndClose()
         }
@@ -535,7 +569,7 @@ BarWidget {
 
       DeckSurface {
         width: parent.width
-        height: miniControls.implicitHeight + Style.space(20)
+        height: miniControls.implicitHeight + Style.space(22)
         visible: popup.connected
         baseColor: popup.surface
         accent: popup.accentAlt
@@ -547,8 +581,9 @@ BarWidget {
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Style.space(11)
-          spacing: Style.space(5)
+          anchors.leftMargin: Style.space(12)
+          anchors.rightMargin: Style.space(12)
+          spacing: Style.space(7)
 
           ProgressTrack {
             Layout.fillWidth: true
@@ -671,6 +706,7 @@ BarWidget {
             }
           }
         }
+      }
       }
     }
 

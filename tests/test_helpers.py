@@ -351,3 +351,87 @@ esac
             pactl.write_text("#!/bin/sh\n[ \"$1\" != get-default-sink ] || printf '%s\\n' speakers\n")
             result = subprocess.check_output([ROOT / "helpers/cava-run", "--monitor"], env=env, text=True)
             self.assertEqual(result.strip(), "speakers.monitor")
+
+
+class LyricsHelperTests(unittest.TestCase):
+    def _run_lyrics(self, args, responses):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / "urls.txt"
+            resp_file = root / "responses.json"
+            resp_file.write_text(json.dumps(responses))
+            curl = root / "curl"
+            curl.write_text("""#!/usr/bin/env python3
+import json, os, sys
+url = sys.argv[-1]
+with open(os.environ["MOCK_LOG"], "a") as fh:
+    fh.write(url + "\\n")
+with open(os.environ["MOCK_RESP"]) as fh:
+    table = json.load(fh)
+for needle, body in table.items():
+    if needle in url:
+        sys.stdout.write(json.dumps(body))
+        sys.exit(0)
+sys.stdout.write("[]")
+""")
+            curl.chmod(0o755)
+            env = {
+                **os.environ,
+                "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                "MOCK_LOG": str(log),
+                "MOCK_RESP": str(resp_file),
+            }
+            out = subprocess.check_output([ROOT / "helpers/lyrics", *args], env=env, text=True)
+            urls = log.read_text().splitlines() if log.exists() else []
+            return out, urls
+
+    def test_lyrics_skips_junk_and_falls_back_to_primary_artist_and_clean_title(self):
+        good_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 8))
+        responses = {
+            "/api/get?": {},
+            "artist_name=Eminem%2C%20Jack%20Harlow%20%26%20Cordae": [
+                {"trackName": "Killer", "artistName": "Eminem", "duration": 236, "syncedLyrics": "[00:00.00]probe"},
+            ],
+            "artist_name=Eminem&track_name=Killer": [
+                {"trackName": "Killer", "artistName": "Eminem", "duration": 236, "instrumental": True, "syncedLyrics": good_lrc},
+                {"trackName": "Killer", "artistName": "Eminem", "duration": 236, "syncedLyrics": good_lrc},
+            ],
+        }
+        out, urls = self._run_lyrics(
+            ["Eminem, Jack Harlow & Cordae", "Killer (Remix) Album Version", "Music To Be Murdered By", "236"],
+            responses,
+        )
+        self.assertIn("#match\tKiller\tEminem\t", out)
+        self.assertIn("[00:07.00]Line 7", out)
+        self.assertTrue(any("artist_name=Eminem&track_name=Killer" in u for u in urls))
+
+    def test_lyrics_falls_back_to_full_text_search_with_artist_and_duration_filter(self):
+        good_lrc = "\n".join(f"[00:1{i}.00]Word {i}" for i in range(1, 8))
+        responses = {
+            "/api/search?q=": [
+                {"trackName": "Living Proof", "artistName": "Someone Else", "duration": 235, "syncedLyrics": good_lrc},
+                {"trackName": "Living Proof", "artistName": "Bad Meets Evil", "duration": 500, "syncedLyrics": good_lrc},
+                {"trackName": "Living Proof", "artistName": "Bad Meets Evil", "duration": 235, "albumName": "Hell", "syncedLyrics": good_lrc},
+            ],
+        }
+        out, _ = self._run_lyrics(["Bad Meets Evil", "Living Proof Album Version", "", "235"], responses)
+        self.assertIn("#match\tLiving Proof\tBad Meets Evil\tHell", out)
+        self.assertIn("[00:17.00]Word 7", out)
+
+
+class PaletteCacheTests(unittest.TestCase):
+    def test_palette_cache_hits_and_invalidates_when_cover_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cover = Path(tmp) / "cover.png"
+            Image.new("RGB", (64, 64), "#cc3344").save(cover)
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                first = pithosctl.extract_art_palette(cover.as_uri())
+                self.assertTrue(first)
+                cached_files = list((Path(tmp) / "micro-pandora-cover-backdrops").glob("*.palette.json"))
+                self.assertEqual(len(cached_files), 1)
+                with patch.object(pithosctl, "ranked_swatches", side_effect=AssertionError("should hit cache")):
+                    second = pithosctl.extract_art_palette(cover.as_uri())
+                self.assertEqual(first, second)
+                Image.new("RGB", (64, 64), "#2277cc").save(cover)
+                third = pithosctl.extract_art_palette(cover.as_uri())
+                self.assertNotEqual(first["accent"], third["accent"])
