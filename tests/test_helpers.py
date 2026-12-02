@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -435,3 +436,40 @@ class PaletteCacheTests(unittest.TestCase):
                 Image.new("RGB", (64, 64), "#2277cc").save(cover)
                 third = pithosctl.extract_art_palette(cover.as_uri())
                 self.assertNotEqual(first["accent"], third["accent"])
+
+
+class StationSearchAndCreateTests(unittest.TestCase):
+    def test_search_music_normalizes_artist_song_and_genre_results(self):
+        artist = SimpleNamespace(resultType="artist", musicId="R1", name="Daft Punk", score=100)
+        song = SimpleNamespace(resultType="song", musicId="S2", title="Get Lucky", artist="Daft Punk", score=95)
+        genre = SimpleNamespace(resultType="genre", musicId="G3", stationName="French House Radio", score=88)
+        client = Mock()
+        client.search.return_value = [artist, song, genre]
+        with patch.object(pithosctl, "pandora_client", return_value=client):
+            result = pithosctl.search_music("Daft Punk")
+        self.assertTrue(result["ok"])
+        self.assertEqual([r["type"] for r in result["results"]], ["artist", "song", "genre"])
+        self.assertEqual(result["results"][0], {
+            "musicId": "R1", "type": "artist", "title": "Daft Punk", "subtitle": "Artist", "score": 100
+        })
+        self.assertEqual(result["results"][1]["subtitle"], "Daft Punk")
+        self.assertEqual(result["results"][2]["subtitle"], "Genre station")
+        self.assertEqual(pithosctl.search_music("   ")["results"], [])
+
+    def test_create_station_adds_station_and_rejects_invalid_token(self):
+        client = Mock()
+        client.add_station_by_music_id.return_value = SimpleNamespace(id="12345", name="Daft Punk Radio")
+        with (
+            patch.object(pithosctl, "pandora_client", return_value=client),
+            patch.object(pithosctl, "reconnect_pithos") as reconnect,
+        ):
+            res = pithosctl.create_station("R1")
+        client.add_station_by_music_id.assert_called_once_with("R1")
+        reconnect.assert_called_once()
+        self.assertEqual(res["station"], {
+            "id": "12345",
+            "name": "Daft Punk Radio",
+            "path": "/io/github/Pithos/PlaylistId/12345",
+        })
+        with self.assertRaisesRegex(SystemExit, "Invalid station selection"):
+            pithosctl.create_station("bad\ntoken")

@@ -149,9 +149,13 @@ ShellRoot {
         Style.reduceMotion = true
         var panel = root.component("Panel").createObject(null, { service: service })
         panel.open("{}")
+        var win = null
         var content = null
         for (var object of panel.data) {
-          if (object.contentItem && object.title === "Micro-Pandora") content = object.contentItem
+          if (object.contentItem && object.title === "Micro-Pandora") {
+            win = object
+            content = object.contentItem
+          }
         }
         root.check(content !== null, "full player window exists")
         var sidebar = root.findVisualChild(content, "stationSidebar")
@@ -188,9 +192,15 @@ ShellRoot {
 
         panel.focusSearch()
         panel.stationFilter = "jazz"
-        root.check(panel.currentTab === "stations", "search opens its results")
+        root.check(panel.currentTab === "stations" && panel.stationMode === "library",
+                   "search opens library results")
         root.check(panel.keyboardStations.length === 1
                    && panel.keyboardStations[0].path === "/jazz", "keyboard navigation uses filtered results")
+        root.check(panel.existingStationByName("Evening Jazz") !== null,
+                   "existingStationByName detects library stations")
+        panel.focusAddStation("")
+        root.check(panel.currentTab === "stations" && panel.stationMode === "discover",
+                   "Add station opens Pandora catalog search mode")
         panel.closeSearch()
         root.check(panel.currentTab === "nowplaying", "search returns to now playing")
         var settings = root.component("PlayerSettings").createObject(null, {
@@ -268,11 +278,21 @@ ShellRoot {
         root.check(title && title.text === root.testedService.title
                    && title.lineCount > 2 && !title.truncated,
                    "the full player wraps long song titles without truncating them")
+        var lyricsPill = root.findVisualChild(root.testedBackdrop.parent, "lyricsTogglePill")
+        var actionsPill = root.findVisualChild(root.testedBackdrop.parent, "headerActionsPill")
+        var modePicker = lyricsPill.parent.children.find(child => child.modes !== undefined)
+        root.check(lyricsPill.width > 40 && actionsPill.width > 100
+                   && modePicker.x + modePicker.width <= lyricsPill.x
+                   && lyricsPill.x + lyricsPill.width <= actionsPill.x,
+                   "header pills do not overlap with sidebar expanded")
         root.testedPanel.toggleSidebar()
         for (var mode of [0, 1, 2, 3]) {
           root.testedPanel.selectVisualizer(mode)
           root.check(root.testedBackdrop.silhouetteReady, "sidebar and mode changes preserve the backdrop")
         }
+        root.check(modePicker.x + modePicker.width <= lyricsPill.x
+                   && lyricsPill.x + lyricsPill.width <= actionsPill.x,
+                   "header pills do not overlap with sidebar collapsed")
         var lyrics = root.findVisualChild(stage.parent, "playerLyrics")
         var visualizer = root.findVisualChild(stage.parent, "playerVisualizer")
         root.testedService.lyricLines = [{ time: 0, text: "First second third" }]

@@ -23,6 +23,16 @@ Item {
   property var pendingActions: []
   property var stationRows: []
   property string stationSnapshot: "[]"
+  property var musicSearchResults: []
+  property string musicSearchQuery: ""
+  property bool musicSearching: false
+  property string musicSearchError: ""
+  property string musicSearchMessage: ""
+  property bool creatingStation: false
+  property string creatingMusicId: ""
+  property string createStationError: ""
+  property string pendingActivateStationPath: ""
+  signal stationCreated(string stationPath, string stationName)
   property var paletteColors: ({})
   property string paletteSnapshot: "{}"
   property bool daemonStartAttempted: false
@@ -359,6 +369,16 @@ Item {
     if (stationKey !== stationSnapshot) {
       stationSnapshot = stationKey
       stationRows = incomingStations
+      if (pendingActivateStationPath !== "") {
+        for (var k = 0; k < incomingStations.length; k++) {
+          if (String(incomingStations[k].path || "") === pendingActivateStationPath) {
+            var targetPath = pendingActivateStationPath
+            pendingActivateStationPath = ""
+            Qt.callLater(function() { root.activateStation(targetPath) })
+            break
+          }
+        }
+      }
     }
     if (paletteKey !== paletteSnapshot) {
       paletteSnapshot = paletteKey
@@ -409,6 +429,50 @@ Item {
     if (!path) return
     runHelper(["station", String(path)])
     Qt.callLater(refresh)
+  }
+
+  function clearMusicSearch() {
+    musicSearchQuery = ""
+    musicSearchResults = []
+    musicSearchError = ""
+    musicSearchMessage = ""
+    musicSearching = false
+    if (musicSearchProc.running) {
+      musicSearchProc.restartPending = false
+      musicSearchProc.running = false
+    }
+  }
+
+  function searchPandoraMusic(query) {
+    var needle = String(query || "").trim()
+    if (!needle) {
+      clearMusicSearch()
+      return
+    }
+    musicSearchQuery = needle
+    musicSearchError = ""
+    musicSearchMessage = ""
+    musicSearching = true
+    if (musicSearchProc.running) {
+      musicSearchProc.restartPending = true
+      musicSearchProc.running = false
+      return
+    }
+    musicSearchProc.activeQuery = needle
+    musicSearchProc.command = helperCommand(20, ["search-music", needle])
+    musicSearchProc.running = true
+  }
+
+  function createPandoraStation(musicId, playAfter) {
+    var token = String(musicId || "").trim()
+    if (!token || creatingStation) return
+    creatingStation = true
+    creatingMusicId = token
+    createStationError = ""
+    musicSearchMessage = ""
+    createStationProc.playAfter = !!playAfter
+    createStationProc.command = helperCommand(30, ["create-station", token])
+    createStationProc.running = true
   }
 
   function isPinned(path) {
@@ -661,6 +725,68 @@ Item {
 
   Process {
     id: pinMonProc
+  }
+
+  Process {
+    id: musicSearchProc
+    property string activeQuery: ""
+    property bool restartPending: false
+    stdout: StdioCollector { id: musicSearchOut; waitForEnd: true }
+    stderr: StdioCollector { id: musicSearchErr; waitForEnd: true }
+    onExited: function(code) {
+      var pending = restartPending
+      restartPending = false
+      if (pending || (activeQuery !== root.musicSearchQuery && root.musicSearchQuery !== "")) {
+        if (root.musicSearchQuery !== "") {
+          activeQuery = root.musicSearchQuery
+          command = root.helperCommand(20, ["search-music", root.musicSearchQuery])
+          running = true
+        }
+        return
+      }
+      root.musicSearching = false
+      if (root.musicSearchQuery === "") return
+      if (code !== 0) {
+        root.musicSearchResults = []
+        root.musicSearchError = String(musicSearchErr.text || "Could not search Pandora.").trim()
+        return
+      }
+      var parsed = Api.parseStatus(musicSearchOut.text)
+      if (!parsed || !Array.isArray(parsed.results)) {
+        root.musicSearchResults = []
+        root.musicSearchError = "Could not read Pandora search results."
+        return
+      }
+      root.musicSearchError = ""
+      root.musicSearchResults = parsed.results
+    }
+  }
+
+  Process {
+    id: createStationProc
+    property bool playAfter: true
+    stdout: StdioCollector { id: createStationOut; waitForEnd: true }
+    stderr: StdioCollector { id: createStationErr; waitForEnd: true }
+    onExited: function(code) {
+      root.creatingStation = false
+      root.creatingMusicId = ""
+      if (code !== 0) {
+        root.createStationError = String(createStationErr.text || "Could not add station.").trim()
+        return
+      }
+      var parsed = Api.parseStatus(createStationOut.text)
+      var st = parsed && parsed.station ? parsed.station : null
+      if (!st || !st.id) {
+        root.createStationError = "Station was created, but its details were unavailable."
+        root.refresh()
+        return
+      }
+      root.createStationError = ""
+      root.musicSearchMessage = "Added \"" + String(st.name || "station") + "\" to your stations."
+      if (playAfter && st.path) root.pendingActivateStationPath = String(st.path)
+      root.stationCreated(String(st.path || ""), String(st.name || ""))
+      root.refresh()
+    }
   }
 
   Process {

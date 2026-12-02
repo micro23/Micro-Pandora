@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## [0.7.4] - 2026-12-02
 
-- Gate LRCLIB lyrics lookups strictly on `lyricsOn` and `lyricsPanelVisible`, cancel in-flight lookups immediately when disabled or closed, and document track metadata transmission in the README, tooltip, and Settings.
-- Fix LRC parsing for multi-timestamp lines, `[offset:]` tags, inline `<mm:ss.xx>` word timestamps, and unsorted entries, and improve `helpers/lyrics` matching for multi-artist credits and versioned titles.
-- Redesign `LyricsStage` with an active-word highlight pill, line-break dots, edge fades, non-clipped descender height, binary-search lookup, and clock resync on track or visibility transitions.
-- Polish full-player header alignment, frosted header pills, visualizer center protection (`protectedCenterX`), `PlayerSettings` theming/wrapping/Synced Lyrics control, `BarWidget` mini-player keyboard shortcuts, and disk caching for album palettes.
+- **Search & Add Pandora Stations**: Search Pandora's catalog for artists, songs, and genre stations directly inside Micro-Pandora (`+` in the sidebar, header, or the **Add station** tab in Stations) and create and play new stations in one click.
+- **Header Pill Layout Fix**: Fixed `lyricsTogglePill` and `headerActionsPill` overlapping with neighboring controls when expanding or collapsing the stations sidebar or resizing the window.
+- **LRCLIB Privacy Gating & Disclosure**: Strictly gate LRCLIB lyrics lookups on `lyricsOn` and `lyricsPanelVisible`, cancel in-flight lookups immediately when disabled or closed, add a **Synced lyrics** control in Settings, and document track metadata transmission in the README, tooltip, and Settings.
+- **Lyrics Sync & Visual Redesign**: Fixed LRC multi-timestamp, `[offset:]`, inline `<mm:ss.xx>` word tag, and unsorted line parsing; improved `helpers/lyrics` matching for multi-artist credits and versioned titles; and redesigned `LyricsStage` with an active-word highlight pill, line-break dots, smooth edge fades, binary-search lookup, and clock resync.
+- **UI, Visualizer & Caching Polish**: Added `protectedCenterX` visualizer centering, unified frosted header pills, `PlayerSettings` theming/wrapping fixes, `BarWidget` mini-player keyboard navigation, atomic pin writes, and disk caching for album palettes.
 - Setup and updates preserve existing OmaPandora installations and the shared Quickshell cache. Config Sync recovery keeps a backup of the previous Micro-Pandora copy.
 
 ## [0.7.3] - 2026-11-23

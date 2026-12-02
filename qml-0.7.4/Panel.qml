@@ -16,7 +16,9 @@ Item {
   property bool opened: false
   property bool closingFromHost: false
   property string currentTab: "nowplaying"
+  property string stationMode: "library" // "library" or "discover"
   property string stationFilter: ""
+  property string discoverQuery: ""
   property real volumeBeforeMute: 0.5
   property int stationCursor: 0
   property int pinCursor: -1
@@ -289,11 +291,44 @@ Item {
   function focusSearch() {
     browseTarget = "stations"
     currentTab = "stations"
+    stationMode = "library"
     stationCursor = 0
     Qt.callLater(function() {
       stationSearch.forceActiveFocus()
       stationSearch.selectAll()
     })
+  }
+
+  function focusAddStation(initialQuery) {
+    browseTarget = "stations"
+    currentTab = "stations"
+    stationMode = "discover"
+    var q = String(initialQuery || "").trim()
+    if (q) {
+      discoverQuery = q
+      if (service) service.searchPandoraMusic(q)
+    }
+    Qt.callLater(function() {
+      stationSearch.forceActiveFocus()
+      stationSearch.selectAll()
+    })
+  }
+
+  function submitDiscoverSearch() {
+    if (!service) return
+    service.searchPandoraMusic(discoverQuery)
+  }
+
+  function existingStationByName(name) {
+    var needle = String(name || "").trim().toLowerCase()
+    if (!needle || !service || !(service.stations instanceof Array)) return null
+    var radioNeedle = needle + " radio"
+    for (var i = 0; i < service.stations.length; i++) {
+      var st = service.stations[i]
+      var sname = String(st && st.name || "").trim().toLowerCase()
+      if (sname === needle || sname === radioNeedle) return st
+    }
+    return null
   }
 
   function closeSearch() {
@@ -510,10 +545,19 @@ Item {
           if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
           event.accepted = true
         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+          if (root.currentTab === "stations" && root.stationMode === "discover" && typing)
+            return
           root.moveStation(event.key === Qt.Key_Down ? 1 : -1)
           event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          root.activateCursorStation()
+          if (root.currentTab === "stations" && root.stationMode === "discover") {
+            root.submitDiscoverSearch()
+          } else if (root.currentTab === "stations" && root.stationMode === "library"
+              && root.filteredStations.length === 0 && root.stationFilter.trim() !== "") {
+            root.focusAddStation(root.stationFilter.trim())
+          } else {
+            root.activateCursorStation()
+          }
           event.accepted = true
         } else if (typing) {
           return
@@ -610,16 +654,35 @@ Item {
                   }
                 }
 
-                StationTile {
+                RowLayout {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(37)
-                  text: "Search stations"
-                  iconText: "󰍉"
-                  foreground: root.muted
-                  accent: root.accentAlt
-                  active: root.currentTab === "stations"
-                  bordered: true
-                  onClicked: root.focusSearch()
+                  spacing: Style.space(6)
+
+                  StationTile {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Style.space(37)
+                    text: "Search stations"
+                    iconText: "󰍉"
+                    foreground: root.muted
+                    accent: root.accentAlt
+                    active: root.currentTab === "stations" && root.stationMode === "library"
+                    bordered: true
+                    onClicked: root.focusSearch()
+                  }
+
+                  TransportButton {
+                    objectName: "addStationSidebarButton"
+                    controlSize: Style.space(37)
+                    glyphSize: Style.font.icon
+                    glyphText: "󰐕"
+                    foreground: root.currentTab === "stations" && root.stationMode === "discover"
+                      ? root.foreground : root.accent
+                    accent: root.accent
+                    bordered: true
+                    active: root.currentTab === "stations" && root.stationMode === "discover"
+                    tooltipText: "Add station from Pandora"
+                    onClicked: root.focusAddStation("")
+                  }
                 }
 
                 DeckSurface {
@@ -814,6 +877,7 @@ Item {
                 id: sidebarToggle
                 objectName: "stationSidebarToggle"
                 Layout.preferredWidth: stationToggleContent.implicitWidth + Style.space(23)
+                Layout.preferredHeight: Style.space(36)
                 controlSize: Style.space(36)
                 radius: Style.space(9)
                 foreground: root.accentAlt
@@ -863,6 +927,8 @@ Item {
 
               Button {
                 visible: root.currentTab !== "nowplaying"
+                Layout.preferredWidth: implicitWidth
+                Layout.preferredHeight: Style.space(36)
                 text: "Now playing"
                 iconText: "󰁍"
                 foreground: root.foreground
@@ -880,6 +946,7 @@ Item {
 
               Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 textFormat: Text.PlainText
                 text: root.pageTitle()
                 color: root.foreground
@@ -891,26 +958,33 @@ Item {
               }
 
               ModePicker {
+                id: visualizerPicker
                 visible: root.currentTab === "nowplaying"
+                Layout.preferredWidth: implicitWidth
+                Layout.preferredHeight: implicitHeight
                 modes: visualizer.modeNames
                 current: visualizer.modeIndex
-                slotWidth: Style.space(pageHeader.width < Style.space(660) ? 57 : 74)
+                slotWidth: Style.space(pageHeader.width < Style.space(660) ? 50
+                  : pageHeader.width < Style.space(760) ? 60 : 74)
                 foreground: root.foreground
                 muted: root.muted
                 accent: root.accent
                 onChosen: function(mode) { root.selectVisualizer(mode) }
               }
 
-              // Lyrics toggle pill (fixed-width label avoids shifting ModePicker on track change)
+              // Lyrics toggle pill (fixed-width label + Layout.preferredWidth prevents collisions)
               BorderSurface {
                 id: lyricsTogglePill
+                objectName: "lyricsTogglePill"
                 visible: root.currentTab === "nowplaying"
                 Layout.alignment: Qt.AlignVCenter
                 readonly property string state: root.service ? root.service.lyricState : "none"
                 readonly property bool lyricsActive: root.lyricsOn && state === "ready"
                 readonly property bool lyricsBusy: root.lyricsOn && state === "loading"
-                width: lyricsRow.implicitWidth + Style.space(22)
-                height: Style.space(37)
+                implicitWidth: lyricsRow.implicitWidth + Style.space(22)
+                implicitHeight: Style.space(37)
+                Layout.preferredWidth: implicitWidth
+                Layout.preferredHeight: implicitHeight
                 radius: Style.space(12)
                 color: lyricsActive
                   ? Qt.tint(Util.alpha("#05070a", 0.62), Util.alpha(root.accent, 0.24))
@@ -977,9 +1051,13 @@ Item {
               }
 
               BorderSurface {
+                id: headerActionsPill
+                objectName: "headerActionsPill"
                 Layout.alignment: Qt.AlignVCenter
-                width: headerActionsRow.implicitWidth + Style.space(8)
-                height: Style.space(37)
+                implicitWidth: headerActionsRow.implicitWidth + Style.space(8)
+                implicitHeight: Style.space(37)
+                Layout.preferredWidth: implicitWidth
+                Layout.preferredHeight: implicitHeight
                 radius: Style.space(12)
                 color: Util.alpha("#05070a", 0.56)
                 borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
@@ -993,10 +1071,22 @@ Item {
                     glyphText: "󰍉"
                     controlSize: Style.space(30)
                     visible: root.sidebarCollapsed
-                    foreground: root.foreground
+                    foreground: root.currentTab === "stations" && root.stationMode === "library"
+                      ? root.accentAlt : root.foreground
                     accent: root.accentAlt
                     tooltipText: "Search stations · Ctrl+F"
                     onClicked: root.focusSearch()
+                  }
+
+                  TransportButton {
+                    glyphText: "󰐕"
+                    controlSize: Style.space(30)
+                    visible: root.sidebarCollapsed
+                    foreground: root.currentTab === "stations" && root.stationMode === "discover"
+                      ? root.accent : root.foreground
+                    accent: root.accent
+                    tooltipText: "Add station from Pandora"
+                    onClicked: root.focusAddStation("")
                   }
 
                   TransportButton {
@@ -1058,33 +1148,88 @@ Item {
               }
             }
 
-            TextField {
-              id: stationSearch
+            RowLayout {
+              id: stationSearchRow
               visible: root.currentTab === "stations"
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: pageHeader.bottom
               anchors.topMargin: visible ? Style.space(8) : 0
               height: visible ? Style.space(44) : 0
-              foreground: root.foreground
-              accent: root.accentAlt
-              font.family: root.displayFamily
-              font.pixelSize: Style.font.subtitle
-              placeholderText: "Search stations"
-              Accessible.name: "Search stations"
-              background: BorderSurface {
-                radius: Style.space(10)
-                color: Qt.tint(root.surface, Util.alpha(root.accentAlt, 0.065))
-                borderSpec: Border.flat(Util.alpha(root.accentAlt, stationSearch.activeFocus ? 0.52 : 0.22), 1)
+              spacing: Style.space(8)
+
+              TextField {
+                id: stationSearch
+                Layout.fillWidth: true
+                Layout.preferredHeight: Style.space(44)
+                foreground: root.foreground
+                accent: root.stationMode === "discover" ? root.accent : root.accentAlt
+                font.family: root.displayFamily
+                font.pixelSize: Style.font.subtitle
+                rightPadding: clearSearchButton.visible ? clearSearchButton.width + Style.space(10) : horizontalPadding
+                placeholderText: root.stationMode === "discover"
+                  ? "Search artists, songs, or genres on Pandora…"
+                  : "Filter your stations…"
+                Accessible.name: root.stationMode === "discover"
+                  ? "Search Pandora to add a station"
+                  : "Search stations"
+                background: BorderSurface {
+                  radius: Style.space(10)
+                  color: Qt.tint(root.surface, Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt, 0.065))
+                  borderSpec: Border.flat(Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt,
+                    stationSearch.activeFocus ? 0.52 : 0.22), 1)
+                }
+                text: root.stationMode === "discover" ? root.discoverQuery : root.stationFilter
+                onTextEdited: {
+                  if (root.stationMode === "discover") root.discoverQuery = text
+                  else root.stationFilter = text
+                }
+
+                TransportButton {
+                  id: clearSearchButton
+                  anchors.right: parent.right
+                  anchors.rightMargin: Style.space(6)
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: stationSearch.text.length > 0
+                  controlSize: Style.space(28)
+                  glyphSize: Style.font.body
+                  glyphText: "󰅖"
+                  foreground: root.muted
+                  accent: root.accentAlt
+                  tooltipText: "Clear search"
+                  onClicked: {
+                    if (root.stationMode === "discover") {
+                      root.discoverQuery = ""
+                      if (root.service) root.service.clearMusicSearch()
+                    } else {
+                      root.stationFilter = ""
+                    }
+                    stationSearch.forceActiveFocus()
+                  }
+                }
               }
-              text: root.stationFilter
-              onTextEdited: root.stationFilter = text
+
+              Button {
+                visible: root.stationMode === "discover"
+                Layout.preferredHeight: Style.space(44)
+                text: root.service && root.service.musicSearching ? "Searching…" : "Search"
+                iconText: "󰍉"
+                enabled: root.connected && root.discoverQuery.trim() !== ""
+                  && !(root.service && root.service.musicSearching)
+                foreground: root.foreground
+                accent: root.accent
+                fontFamily: root.displayFamily
+                radius: Style.space(10)
+                bordered: true
+                background: Util.alpha(root.accent, 0.16)
+                onClicked: root.submitDiscoverSearch()
+              }
             }
 
             Item {
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.top: stationSearch.visible ? stationSearch.bottom : pageHeader.bottom
+              anchors.top: stationSearchRow.visible ? stationSearchRow.bottom : pageHeader.bottom
               anchors.topMargin: Style.space(10)
               anchors.bottom: parent.bottom
 
@@ -1377,38 +1522,103 @@ Item {
               }
 
               DeckSurface {
+                id: stationsDeck
+                objectName: "stationsDeck"
                 anchors.fill: parent
                 visible: root.currentTab === "stations"
                 baseColor: root.surface
-                accent: root.accentAlt
+                accent: root.stationMode === "discover" ? root.accent : root.accentAlt
                 themed: true
+                litEdge: true
                 radius: Style.space(16)
 
                 ColumnLayout {
                   anchors.fill: parent
                   anchors.margins: Style.space(14)
-                  spacing: Style.space(8)
+                  spacing: Style.space(10)
 
                   RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: Style.space(7)
+                    spacing: Style.space(10)
 
-                    Text {
-                      textFormat: Text.PlainText
-                      text: root.stationFilter.trim() ? "Search results" : "All stations"
-                      color: root.foreground
-                      font.family: root.displayFamily
-                      font.pixelSize: Style.font.subtitle
-                      font.weight: Font.DemiBold
+                    // Segmented switcher: Your stations | Add station
+                    BorderSurface {
+                      Layout.preferredWidth: stationsModeRow.implicitWidth + Style.space(8)
+                      Layout.preferredHeight: Style.space(36)
+                      radius: Style.space(10)
+                      color: Util.alpha("#05070a", 0.52)
+                      borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
+
+                      Row {
+                        id: stationsModeRow
+                        anchors.centerIn: parent
+                        spacing: Style.space(4)
+
+                        Button {
+                          text: "Your stations"
+                          iconText: "󰐹"
+                          active: root.stationMode === "library"
+                          height: Style.space(28)
+                          radius: Style.space(7)
+                          horizontalPadding: Style.space(10)
+                          verticalPadding: 0
+                          foreground: active ? root.foreground : root.muted
+                          accent: root.accentAlt
+                          fontFamily: root.displayFamily
+                          fontSize: Style.font.bodySmall
+                          color: active ? Util.alpha(root.accentAlt, 0.22)
+                            : (hot ? Util.alpha(root.accentAlt, 0.10) : "transparent")
+                          borderSpec: active ? Border.flat(Util.alpha(root.accentAlt, 0.38), 1) : Border.none()
+                          onClicked: root.focusSearch()
+                        }
+
+                        Button {
+                          objectName: "addStationTabButton"
+                          text: "Add station"
+                          iconText: "󰐕"
+                          active: root.stationMode === "discover"
+                          height: Style.space(28)
+                          radius: Style.space(7)
+                          horizontalPadding: Style.space(10)
+                          verticalPadding: 0
+                          foreground: active ? root.foreground : root.muted
+                          accent: root.accent
+                          fontFamily: root.displayFamily
+                          fontSize: Style.font.bodySmall
+                          color: active ? Util.alpha(root.accent, 0.24)
+                            : (hot ? Util.alpha(root.accent, 0.11) : "transparent")
+                          borderSpec: active ? Border.flat(Util.alpha(root.accent, 0.42), 1) : Border.none()
+                          onClicked: root.focusAddStation("")
+                        }
+                      }
                     }
 
-                    Item { Layout.fillWidth: true }
+                    Text {
+                      Layout.fillWidth: true
+                      Layout.minimumWidth: 0
+                      textFormat: Text.PlainText
+                      text: root.stationMode === "discover"
+                        ? (root.service && root.service.musicSearchQuery
+                          ? "Results for “" + root.service.musicSearchQuery + "”"
+                          : "Create a Pandora station")
+                        : (root.stationFilter.trim() ? "Filtered library" : "All stations")
+                      color: root.muted
+                      font.family: root.displayFamily
+                      font.pixelSize: Style.font.bodySmall
+                      elide: Text.ElideRight
+                    }
 
                     Text {
                       visible: root.connected
                       textFormat: Text.PlainText
-                      text: Commons.I18n.formatNumber(root.filteredStations.length)
-                      color: root.accentAlt
+                      text: {
+                        var count = root.stationMode === "discover"
+                          ? (root.service && Array.isArray(root.service.musicSearchResults)
+                            ? root.service.musicSearchResults.length : 0)
+                          : root.filteredStations.length
+                        return Commons.I18n.formatNumber(count)
+                      }
+                      color: root.stationMode === "discover" ? root.accent : root.accentAlt
                       font.family: root.fontFamily
                       font.pixelSize: Style.font.caption
                     }
@@ -1420,17 +1630,24 @@ Item {
                     color: Util.alpha(root.foreground, 0.10)
                   }
 
+                  // ── Mode 1: Library filter ──────────────────
                   Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    visible: root.stationMode === "library"
 
                     ListView {
                       id: searchFlick
-                      anchors.fill: parent
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.bottom: libraryPrompt.visible ? libraryPrompt.top : parent.bottom
+                      anchors.bottomMargin: libraryPrompt.visible ? Style.space(8) : 0
                       clip: true
                       reuseItems: true
                       spacing: Style.space(4)
-                      model: root.currentTab === "stations" ? root.filteredStations : []
+                      model: root.currentTab === "stations" && root.stationMode === "library"
+                        ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
@@ -1467,18 +1684,330 @@ Item {
                       }
                     }
 
+                    BorderSurface {
+                      id: libraryPrompt
+                      visible: root.connected && root.stationFilter.trim() !== ""
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.bottom: parent.bottom
+                      height: libraryPromptRow.implicitHeight + Style.space(18)
+                      radius: Style.space(11)
+                      color: Qt.tint(root.surface, Util.alpha(root.accent, 0.10))
+                      borderSpec: Border.flat(Util.alpha(root.accent, 0.30), 1)
+
+                      RowLayout {
+                        id: libraryPromptRow
+                        anchors.fill: parent
+                        anchors.margins: Style.space(9)
+                        spacing: Style.space(10)
+
+                        Text {
+                          Layout.fillWidth: true
+                          textFormat: Text.PlainText
+                          text: "Want a new station for “" + root.stationFilter.trim() + "”?"
+                          color: root.foreground
+                          font.family: root.displayFamily
+                          font.pixelSize: Style.font.body
+                          elide: Text.ElideRight
+                        }
+
+                        Button {
+                          text: "Search Pandora"
+                          iconText: "󰐕"
+                          foreground: root.foreground
+                          accent: root.accent
+                          fontFamily: root.displayFamily
+                          radius: Style.space(8)
+                          bordered: true
+                          background: Util.alpha(root.accent, 0.18)
+                          onClicked: root.focusAddStation(root.stationFilter.trim())
+                        }
+                      }
+                    }
+
                     Text {
                       anchors.centerIn: parent
                       width: Math.min(parent.width - Style.space(24), Style.space(460))
                       visible: !root.filteredStations.length
                       textFormat: Text.PlainText
                       text: !root.connected ? "Sign in through Settings to load your stations."
-                        : root.stationFilter.trim() ? "No stations match your search." : "No stations are available."
+                        : root.stationFilter.trim() ? "No stations in your library match “" + root.stationFilter.trim() + "”."
+                        : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter
                       wrapMode: Text.WordWrap
                       color: root.muted
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.subtitle
+                    }
+                  }
+
+                  // ── Mode 2: Discover & Add Station ──────────
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: root.stationMode === "discover"
+                    spacing: Style.space(8)
+
+                    BorderSurface {
+                      Layout.fillWidth: true
+                      visible: !!(root.service && (root.service.createStationError
+                        || root.service.musicSearchError || root.service.musicSearchMessage))
+                      Layout.preferredHeight: discoverStatusText.implicitHeight + Style.space(16)
+                      radius: Style.space(10)
+                      readonly property bool hasError: !!(root.service
+                        && (root.service.createStationError || root.service.musicSearchError))
+                      color: Util.alpha(hasError ? Commons.Color.urgent : root.accentAlt, 0.12)
+                      borderSpec: Border.flat(Util.alpha(hasError ? Commons.Color.urgent : root.accentAlt, 0.34), 1)
+
+                      Text {
+                        id: discoverStatusText
+                        anchors.fill: parent
+                        anchors.margins: Style.space(8)
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: root.service
+                          ? (root.service.createStationError || root.service.musicSearchError
+                            || root.service.musicSearchMessage)
+                          : ""
+                        color: parent.hasError ? Commons.Color.urgent : root.foreground
+                        font.family: root.displayFamily
+                        font.pixelSize: Style.font.body
+                        wrapMode: Text.WordWrap
+                      }
+                    }
+
+                    Item {
+                      Layout.fillWidth: true
+                      Layout.fillHeight: true
+
+                      ListView {
+                        id: discoverFlick
+                        objectName: "discoverResultsList"
+                        anchors.fill: parent
+                        clip: true
+                        reuseItems: true
+                        spacing: Style.space(6)
+                        visible: root.connected && !!(root.service
+                          && Array.isArray(root.service.musicSearchResults)
+                          && root.service.musicSearchResults.length > 0)
+                        model: root.currentTab === "stations" && root.stationMode === "discover"
+                          && root.service && Array.isArray(root.service.musicSearchResults)
+                          ? root.service.musicSearchResults : []
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { id: discoverScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
+
+                        delegate: BorderSurface {
+                          id: resultCard
+                          required property int index
+                          required property var modelData
+                          width: discoverFlick.width - (discoverScrollBar.visible ? discoverScrollBar.width + Style.space(6) : 0)
+                          height: Style.space(60)
+                          radius: Style.space(11)
+                          readonly property string kind: String(modelData.type || "artist")
+                          readonly property color kindColor: kind === "song" ? root.accentAlt
+                            : kind === "genre" ? root.detailAccent : root.accent
+                          readonly property var existingStation: root.existingStationByName(modelData.title)
+                          readonly property bool isCreatingThis: !!(root.service
+                            && root.service.creatingStation
+                            && root.service.creatingMusicId === modelData.musicId)
+                          color: resultHover.containsMouse
+                            ? Qt.tint(root.surface, Util.alpha(kindColor, 0.13))
+                            : Qt.tint(root.surface, Util.alpha(kindColor, 0.055))
+                          borderSpec: Border.flat(Util.alpha(kindColor,
+                            resultHover.containsMouse ? 0.42 : 0.18), 1)
+
+                          Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+                          HoverHandler { id: resultHover }
+
+                          RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Style.space(12)
+                            anchors.rightMargin: Style.space(12)
+                            spacing: Style.space(12)
+
+                            Rectangle {
+                              Layout.preferredWidth: Style.space(36)
+                              Layout.preferredHeight: Style.space(36)
+                              radius: Style.space(9)
+                              color: Util.alpha(resultCard.kindColor, 0.16)
+                              border.width: 1
+                              border.color: Util.alpha(resultCard.kindColor, 0.34)
+
+                              OpticalGlyph {
+                                anchors.centerIn: parent
+                                width: Style.space(18)
+                                height: width
+                                text: resultCard.kind === "song" ? "󰎈"
+                                  : resultCard.kind === "genre" ? "󰀥" : "󰠃"
+                                color: resultCard.kindColor
+                                fontFamily: root.fontFamily
+                                fontSize: Style.font.iconLarge
+                              }
+                            }
+
+                            ColumnLayout {
+                              Layout.fillWidth: true
+                              spacing: Style.space(2)
+
+                              Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: String(resultCard.modelData.title || "")
+                                color: root.foreground
+                                font.family: root.displayFamily
+                                font.pixelSize: Style.font.subtitle
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                              }
+
+                              Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: String(resultCard.modelData.subtitle || "")
+                                color: root.muted
+                                font.family: root.displayFamily
+                                font.pixelSize: Style.font.bodySmall
+                                elide: Text.ElideRight
+                              }
+                            }
+
+                            Rectangle {
+                              Layout.preferredHeight: Style.space(22)
+                              Layout.preferredWidth: kindLabel.implicitWidth + Style.space(14)
+                              radius: height / 2
+                              color: Util.alpha(resultCard.kindColor, 0.14)
+                              border.width: 1
+                              border.color: Util.alpha(resultCard.kindColor, 0.26)
+
+                              Text {
+                                id: kindLabel
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: resultCard.kind === "song" ? "Song"
+                                  : resultCard.kind === "genre" ? "Genre" : "Artist"
+                                color: resultCard.kindColor
+                                font.family: root.displayFamily
+                                font.pixelSize: Style.font.caption
+                                font.weight: Font.DemiBold
+                              }
+                            }
+
+                            Button {
+                              visible: resultCard.existingStation !== null
+                              text: "Play"
+                              iconText: "󰐊"
+                              foreground: root.foreground
+                              accent: root.accentAlt
+                              fontFamily: root.displayFamily
+                              radius: Style.space(8)
+                              bordered: true
+                              background: Util.alpha(root.accentAlt, 0.14)
+                              onClicked: root.playStation(resultCard.existingStation.path)
+                            }
+
+                            Button {
+                              visible: resultCard.existingStation === null
+                              text: resultCard.isCreatingThis ? "Adding…" : "Add station"
+                              iconText: "󰐕"
+                              enabled: !(root.service && root.service.creatingStation)
+                              foreground: root.foreground
+                              accent: resultCard.kindColor
+                              fontFamily: root.displayFamily
+                              radius: Style.space(8)
+                              bordered: true
+                              background: Util.alpha(resultCard.kindColor, 0.18)
+                              onClicked: if (root.service)
+                                root.service.createPandoraStation(resultCard.modelData.musicId, true)
+                            }
+                          }
+                        }
+                      }
+
+                      // Welcome / searching / empty state for Add station
+                      ColumnLayout {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - Style.space(28), Style.space(520))
+                        spacing: Style.space(14)
+                        visible: !discoverFlick.visible
+
+                        Rectangle {
+                          Layout.alignment: Qt.AlignHCenter
+                          Layout.preferredWidth: Style.space(52)
+                          Layout.preferredHeight: Style.space(52)
+                          radius: Style.space(14)
+                          color: Util.alpha(root.accent, 0.14)
+                          border.width: 1
+                          border.color: Util.alpha(root.accent, 0.30)
+
+                          OpticalGlyph {
+                            anchors.centerIn: parent
+                            width: Style.space(26)
+                            height: width
+                            text: root.service && root.service.musicSearching ? "󰑐" : "󰐹"
+                            color: root.accent
+                            fontFamily: root.fontFamily
+                            fontSize: Style.font.iconLarge * 1.25
+                          }
+                        }
+
+                        Text {
+                          Layout.fillWidth: true
+                          horizontalAlignment: Text.AlignHCenter
+                          textFormat: Text.PlainText
+                          text: !root.connected ? "Sign in to add stations"
+                            : root.service && root.service.musicSearching ? "Searching Pandora catalog…"
+                            : root.service && root.service.musicSearchQuery
+                              ? "No stations matched “" + root.service.musicSearchQuery + "”"
+                              : "Search Pandora by artist, song, or genre"
+                          color: root.foreground
+                          font.family: root.displayFamily
+                          font.pixelSize: Style.font.display
+                          font.weight: Font.DemiBold
+                          wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                          Layout.fillWidth: true
+                          horizontalAlignment: Text.AlignHCenter
+                          textFormat: Text.PlainText
+                          text: !root.connected
+                            ? "Open Settings to connect your Pandora account, then search and create stations here."
+                            : root.service && root.service.musicSearching
+                              ? "Looking up matching artists, tracks, and genre stations…"
+                              : root.service && root.service.musicSearchQuery
+                                ? "Try another spelling, an artist name, or one of the genres below."
+                                : "Pick any match to create a new Pandora station and start listening right away."
+                          color: root.muted
+                          font.family: root.displayFamily
+                          font.pixelSize: Style.font.body
+                          wrapMode: Text.WordWrap
+                        }
+
+                        Flow {
+                          Layout.alignment: Qt.AlignHCenter
+                          Layout.maximumWidth: parent.width
+                          visible: root.connected && !(root.service && root.service.musicSearching)
+                          spacing: Style.space(8)
+
+                          Repeater {
+                            model: ["Lo-Fi Beats", "Classic Rock", "90s Hip Hop", "Jazz", "Synthwave", "Indie Pop"]
+
+                            Button {
+                              required property string modelData
+                              text: modelData
+                              foreground: root.accentAlt
+                              accent: root.accentAlt
+                              fontFamily: root.displayFamily
+                              fontSize: Style.font.bodySmall
+                              radius: Style.space(16)
+                              bordered: true
+                              background: Util.alpha(root.accentAlt, 0.10)
+                              onClicked: root.focusAddStation(modelData)
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }

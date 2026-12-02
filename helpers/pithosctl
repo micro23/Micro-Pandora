@@ -893,11 +893,7 @@ def save_pins():
     return {"ok": True, "pins": len(pins)}
 
 
-def delete_stations(station_tokens):
-    tokens = [str(t).strip() for t in station_tokens if str(t).strip()]
-    if not tokens:
-        raise SystemExit("No playlists provided to delete.")
-
+def pandora_client():
     settings = pithos_settings()
     email = settings.get_string("email") if settings else ""
     if not email:
@@ -922,6 +918,72 @@ def delete_stations(station_tokens):
     p = make_pandora(False)
     client = client_keys[default_client_id]
     p.connect(client, email, password)
+    return p
+
+
+def search_music(query):
+    needle = str(query or "").strip()[:128]
+    if not needle:
+        return {"ok": True, "query": "", "results": []}
+    p = pandora_client()
+    items = p.search(needle) or []
+    rows = []
+    for item in items[:40]:
+        kind = str(getattr(item, "resultType", "") or "")
+        music_id = clip(getattr(item, "musicId", ""), 256)
+        if not music_id:
+            continue
+        if kind == "song":
+            title = clip(getattr(item, "title", ""))
+            subtitle = clip(getattr(item, "artist", ""))
+        elif kind == "artist":
+            title = clip(getattr(item, "name", ""))
+            subtitle = "Artist"
+        elif kind == "genre":
+            title = clip(getattr(item, "stationName", ""))
+            subtitle = "Genre station"
+        else:
+            continue
+        if not title:
+            continue
+        rows.append({
+            "musicId": music_id,
+            "type": kind,
+            "title": title,
+            "subtitle": subtitle,
+            "score": int(getattr(item, "score", 0) or 0),
+        })
+    return {"ok": True, "query": needle, "results": rows}
+
+
+def create_station(music_id):
+    token = str(music_id or "").strip()
+    if not token or len(token) > 256 or any(ord(ch) < 32 for ch in token):
+        raise SystemExit("Invalid station selection.")
+    p = pandora_client()
+    station = p.add_station_by_music_id(token)
+    station_id = clip(getattr(station, "id", ""), 128)
+    station_name = clip(getattr(station, "name", ""))
+    try:
+        reconnect_pithos()
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "station": {
+            "id": station_id,
+            "name": station_name,
+            "path": f"/io/github/Pithos/PlaylistId/{station_id}" if station_id else "",
+        },
+    }
+
+
+def delete_stations(station_tokens):
+    tokens = [str(t).strip() for t in station_tokens if str(t).strip()]
+    if not tokens:
+        raise SystemExit("No playlists provided to delete.")
+
+    p = pandora_client()
 
     deleted = []
     errors = []
@@ -955,6 +1017,14 @@ def delete_stations(station_tokens):
 def main(argv):
     command = (argv[1] if len(argv) > 1 else "status").strip().lower()
     argument = argv[2] if len(argv) > 2 else ""
+
+    if command == "search-music":
+        print_json(search_music(argument))
+        return 0
+
+    if command == "create-station":
+        print_json(create_station(argument))
+        return 0
 
     if command == "delete-stations":
         tokens = argv[2:]
