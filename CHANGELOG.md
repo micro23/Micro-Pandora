@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.5] - 2026-12-02
+
+- **Smarter LRCLIB Lyric Matching & Scoring**: Normalized curly quotes/dashes and stripped additional remaster/anniversary/edition tags before fallback lookup; ranked candidates by studio album/title match, strict duration tolerance, line density, and enhanced `<mm:ss.xx>` ELRC word timing while penalizing karaoke, live, instrumental, remix, tribute, sped-up, and cover variants; preserved `&`/comma band names in full-text fallback.
+- **Tighter Lyric Sync & Musical Phrasing**: Tightened MPRIS playback position polling to `100ms`, blended moderate clock drift (`0.12s`–`0.65s`) smoothly instead of letting drift linger, added a `0.10s` lead, weighted word durations by syllable count, punctuation pauses, function words, and final-note holds, and inserted `♪` instrumental rest markers across `>= 3.0s` inter-line gaps.
+- **Per-Track Sync Nudge & Shortcuts**: Added persisted per-track lyric sync offsets (`-5.0s` to `+5.0s`), an on-hover/on-nudge `- / +0.00s / +` control pill on `LyricsStage`, and `[` / `]` / `\` keyboard shortcuts (documented in the shortcuts help modal).
+
 ## [0.7.4] - 2026-12-02
 
 - **Search & Add Pandora Stations**: Search Pandora's catalog for artists, songs, and genre stations directly inside Micro-Pandora (`+` in the sidebar, header, or the **Add station** tab in Stations) and create and play new stations in one click.

@@ -16,23 +16,41 @@ Item {
   property color accentAlt: "white"
   property string fontFamily: ""
   property real targetCenterX: width / 2
+  property real syncOffset: 0
+
+  signal nudgeRequested(real delta)
+  signal resetRequested()
 
   implicitHeight: Math.max(Commons.Style.space(44), row.implicitHeight + Commons.Style.space(12))
   height: implicitHeight
   clip: true
 
   // ── Words with estimated or inline times ────────────────
-  // Rough syllable count: vowel groups for Latin words, length fallback for
-  // numbers and non-Latin scripts so every token gets proportional time.
+  // Rough syllable count: vowel groups for Latin words (handling syllabic
+  // endings like -le/-nt/-sm), plus length fallback for numbers/non-Latin text.
   function syllables(word) {
     var raw = String(word || "").trim()
     var latin = raw.toLowerCase().replace(/[^a-z]/g, "")
     if (latin) {
-      var n = (latin.replace(/e$/, "").match(/[aeiouy]+/g) || []).length
+      var trimmed = latin.replace(/(?:[^aeiouy])e$/, function(m) { return m.charAt(0) })
+      var n = (trimmed.match(/[aeiouy]+/g) || []).length
+      if (/[bcdfghjklmnpqrstvwxz](?:le|nt|sm)$/.test(latin)) n += 1
       return Math.max(1, n)
     }
     var stripped = raw.replace(/[\s.,!?;:'"()\[\]{}-]/g, "")
     return Math.max(1, Math.min(5, Math.ceil(stripped.length / 2)))
+  }
+
+  function wordWeight(word, isLastInLine, tightLine) {
+    var raw = String(word || "").trim()
+    var weight = syllables(raw)
+    var bare = raw.toLowerCase().replace(/[^a-z']/g, "")
+    if (/^(a|an|the|in|on|at|to|of|and|or|is|it|my|you|i|we|for|so)$/.test(bare))
+      weight *= 0.78
+    if (/[,;:]$/.test(raw)) weight += 0.40
+    else if (/[.!?—\-]$/.test(raw)) weight += 0.65
+    if (isLastInLine && !tightLine) weight += 0.35
+    return Math.max(0.5, weight)
   }
 
   property var words: []
@@ -68,33 +86,49 @@ Item {
       }
       var parts = String(entry.text || "").split(/\s+/).filter(function(w) { return w !== "" })
       if (!parts.length) {
-        out.push({ text: "♪", time: t, line: i, lineStart: true })
+        out.push({ text: "♪", time: t, line: i, lineStart: true, rest: true })
         continue
       }
-      // Spread the words over the whole line by syllables (singers hold long
-      // words longer). Clamp gap so duplicate timestamps never invert timing.
-      var syl = parts.map(stage.syllables)
-      var total = syl.reduce(function(n, v) { return n + v }, 0)
+      // Spread words across the line by syllable, punctuation cadence, and
+      // final-note hold; mark long instrumental gaps (> 3s) with a ♪ rest.
       var gap = Math.max(0.25, nextT - t)
-      var span = Math.min(gap * 0.92, Math.max(0.8, total * 0.42 + 0.7))
-      var at = t
+      var totalSyl = 0
+      for (var s = 0; s < parts.length; s++) totalSyl += syllables(parts[s])
+      var span = Math.min(gap * 0.92, Math.max(0.7, totalSyl * 0.34 + 0.45))
+      var tightLine = gap <= span * 1.1
+      var weights = []
+      var totalWeight = 0
       for (var k = 0; k < parts.length; k++) {
-        out.push({ text: parts[k], time: at, line: i, lineStart: k === 0 })
-        at += span * syl[k] / total
+        var wt = wordWeight(parts[k], k === parts.length - 1, tightLine)
+        weights.push(wt)
+        totalWeight += wt
+      }
+      var at = t
+      for (var m = 0; m < parts.length; m++) {
+        out.push({ text: parts[m], time: at, line: i, lineStart: m === 0 })
+        at += span * weights[m] / Math.max(0.1, totalWeight)
+      }
+      if (i + 1 < entries.length && gap - span >= 3.0) {
+        out.push({ text: "♪", time: t + span + 0.45, line: i, lineStart: true, rest: true })
       }
     }
     words = out
   }
 
-  // Smooth position between the service's reports.
-  // A report a hair behind our running clock is ignored (it would step the
-  // word back); a real jump (seek, new song) is taken as is.
+  // Smooth position between the service's reports with gradual drift convergence.
   property real smooth: 0
   property real base: 0
   property real stamp: 0
   onPositionChanged: {
     var est = playing ? base + (Date.now() - stamp) / 1000 : smooth
-    base = (position < est && est - position < 0.8) ? est : position
+    var drift = est - position
+    if (!playing || Math.abs(drift) >= 0.65) {
+      base = position
+    } else if (Math.abs(drift) > 0.12) {
+      base = est - drift * 0.35
+    } else {
+      base = est
+    }
     stamp = Date.now()
     smooth = base
   }
@@ -111,7 +145,7 @@ Item {
     var list = words
     var count = list.length
     if (!count) return -1
-    var target = smooth + 0.12
+    var target = smooth + syncOffset + 0.10
     if (list[0].time > target) return -1
     var lo = 0
     var hi = count - 1
@@ -164,13 +198,13 @@ Item {
 
     Rectangle {
       id: activePill
-      visible: stage.current >= 0 && stage.activeItem !== null && stage.activeWordWidth > 0
+      visible: !!stage && stage.current >= 0 && stage.activeItem !== null && stage.activeWordWidth > 0
       readonly property real padX: Commons.Style.space(10)
-      readonly property real pillHeight: Math.min(stage.height - Commons.Style.space(4),
-        (stage.activeItem ? stage.activeItem.height : Commons.Style.space(28)) + Commons.Style.space(8))
-      x: stage.activeItem ? row.x + stage.activeItem.x + stage.activeLeftInset - padX : 0
-      y: Math.round((stage.height - pillHeight) / 2)
-      width: stage.activeWordWidth + padX * 2
+      readonly property real pillHeight: stage ? Math.min(stage.height - Commons.Style.space(4),
+        (stage.activeItem ? stage.activeItem.height : Commons.Style.space(28)) + Commons.Style.space(8)) : 0
+      x: stage && stage.activeItem ? row.x + stage.activeItem.x + stage.activeLeftInset - padX : 0
+      y: stage ? Math.round((stage.height - pillHeight) / 2) : 0
+      width: stage ? stage.activeWordWidth + padX * 2 : 0
       height: pillHeight
       radius: Commons.Style.space(9)
       color: Qt.tint(Commons.Util.alpha("#05070a", 0.44), Commons.Util.alpha(stage.accent, 0.24))
@@ -201,7 +235,7 @@ Item {
       height: parent.height
       readonly property real activeOffset: {
         var _w = childrenRect.width
-        return stage.slotCenter(Math.max(0, stage.current))
+        return stage ? stage.slotCenter(Math.max(0, stage.current)) : 0
       }
       x: stage.targetCenterX - activeOffset
 
@@ -222,8 +256,8 @@ Item {
           readonly property int distance: stage.current >= 0 ? Math.abs(index - stage.current) : index
           readonly property bool showBreakDot: !!(modelData.lineStart && index > 0)
           readonly property real wordScreenCenter: row.x + x + leftPadding + (width - leftPadding) / 2
-          readonly property real edgeZone: Math.max(Commons.Style.space(48), stage.width * 0.10)
-          readonly property real edgeFactor: singing || stage.width <= 0 ? 1.0
+          readonly property real edgeZone: stage ? Math.max(Commons.Style.space(48), stage.width * 0.10) : Commons.Style.space(48)
+          readonly property real edgeFactor: !stage || singing || stage.width <= 0 ? 1.0
             : Math.max(0.15, Math.min(1.0,
                 Math.min(wordScreenCenter, stage.width - wordScreenCenter) / edgeZone))
 
@@ -255,6 +289,104 @@ Item {
             x: Commons.Style.space(3)
             anchors.verticalCenter: parent.verticalCenter
             color: Commons.Util.alpha(stage.accentAlt, 0.52)
+          }
+        }
+      }
+    }
+  }
+
+  HoverHandler { id: stageHover }
+
+  property bool nudgeFlash: false
+  function flashSyncNudge() {
+    nudgeFlash = true
+    nudgeFlashTimer.restart()
+  }
+  Timer {
+    id: nudgeFlashTimer
+    interval: 1600
+    onTriggered: stage.nudgeFlash = false
+  }
+
+  Rectangle {
+    id: syncNudgePill
+    objectName: "lyricsSyncNudge"
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    width: nudgeRow.implicitWidth + Commons.Style.space(12)
+    height: Commons.Style.space(28)
+    radius: height / 2
+    color: Commons.Util.alpha("#05070a", 0.76)
+    border.width: 1
+    border.color: Commons.Util.alpha(stage.accentAlt, 0.32)
+    opacity: (stageHover.hovered || nudgeHover.hovered || stage.nudgeFlash) && stage.words.length > 0 ? 1 : 0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(150); easing.type: Easing.OutCubic } }
+
+    HoverHandler { id: nudgeHover }
+
+    Row {
+      id: nudgeRow
+      anchors.centerIn: parent
+      spacing: Commons.Style.space(4)
+
+      Text {
+        textFormat: Text.PlainText
+        text: "−"
+        color: minusArea.containsMouse ? stage.accent : stage.foreground
+        font.family: stage.fontFamily
+        font.pixelSize: Commons.Style.font.body
+        font.weight: Font.Bold
+        leftPadding: Commons.Style.space(4)
+        rightPadding: Commons.Style.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        MouseArea {
+          id: minusArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            stage.nudgeRequested(-0.25)
+            stage.flashSyncNudge()
+          }
+        }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        text: (stage.syncOffset >= 0 ? "+" : "") + stage.syncOffset.toFixed(2) + "s"
+        color: Math.abs(stage.syncOffset) >= 0.01 ? stage.accent : stage.foreground
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.caption
+        anchors.verticalCenter: parent.verticalCenter
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            stage.resetRequested()
+            stage.flashSyncNudge()
+          }
+        }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        text: "+"
+        color: plusArea.containsMouse ? stage.accent : stage.foreground
+        font.family: stage.fontFamily
+        font.pixelSize: Commons.Style.font.body
+        font.weight: Font.Bold
+        leftPadding: Commons.Style.space(4)
+        rightPadding: Commons.Style.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        MouseArea {
+          id: plusArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            stage.nudgeRequested(0.25)
+            stage.flashSyncNudge()
           }
         }
       }

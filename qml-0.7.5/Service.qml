@@ -57,6 +57,7 @@ Item {
     property bool sidebarCollapsed: false
     property int visualizerMode: 0
     property bool lyricsOn: true
+    property string lyricsOffsetsJson: "{}"
   }
 
   property string preferredScreenName: ""
@@ -115,6 +116,47 @@ Item {
   readonly property string lyricsKey: title !== ""
     ? artist + "\u0001" + title : ""
   readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+  readonly property real lyricsOffsetSeconds: {
+    var _ver = lyricsOffsetRevision
+    if (!lyricsKey) return 0
+    var map = readLyricsOffsets()
+    var v = Number(map[lyricsKey])
+    return isFinite(v) ? Math.max(-5.0, Math.min(5.0, v)) : 0
+  }
+  property int lyricsOffsetRevision: 0
+
+  function readLyricsOffsets() {
+    try {
+      var parsed = JSON.parse(viewPreferences.lyricsOffsetsJson || "{}")
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+    } catch (e) {
+      return {}
+    }
+  }
+
+  function setLyricsOffset(seconds) {
+    if (!lyricsKey) return
+    var clamped = Math.round(Math.max(-5.0, Math.min(5.0, Number(seconds) || 0)) * 20) / 20
+    var map = readLyricsOffsets()
+    if (Math.abs(clamped) < 0.01) delete map[lyricsKey]
+    else map[lyricsKey] = clamped
+    var keys = Object.keys(map)
+    if (keys.length > 120) {
+      var trimmed = {}
+      for (var i = keys.length - 120; i < keys.length; i++) trimmed[keys[i]] = map[keys[i]]
+      map = trimmed
+    }
+    viewPreferences.lyricsOffsetsJson = JSON.stringify(map)
+    lyricsOffsetRevision++
+  }
+
+  function nudgeLyricsOffset(delta) {
+    setLyricsOffset(lyricsOffsetSeconds + (Number(delta) || 0))
+  }
+
+  function resetLyricsOffset() {
+    setLyricsOffset(0)
+  }
 
   function parseLrcTimestamp(minutes, seconds) {
     var secText = String(seconds).replace(":", ".")
@@ -853,7 +895,7 @@ Item {
   }
 
   Timer {
-    interval: 125
+    interval: 100
     repeat: true
     running: root.uiVisible && root.playing && !!root.pithosPlayer && root.pithosPlayer.positionSupported
     onTriggered: root.pithosPlayer.positionChanged()

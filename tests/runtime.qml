@@ -232,7 +232,32 @@ ShellRoot {
         lyricsStageStandalone.active = true
         root.check(Math.abs(lyricsStageStandalone.smooth - 42) < 0.001,
                    "LyricsStage resyncs clock position when becoming active")
+        lyricsStageStandalone.position = 42.3
+        root.check(lyricsStageStandalone.smooth > 42.05 && lyricsStageStandalone.smooth < 42.29,
+                   "LyricsStage smoothly converges moderate clock drift")
+        lyricsStageStandalone.syncOffset = 1.0
+        lyricsStageStandalone.timedLines = [
+          { time: 10, text: "a word, last" },
+          { time: 18, text: "next line" }
+        ]
+        var gapWords = lyricsStageStandalone.words
+        root.check(gapWords.some(w => w.rest === true && w.text === "♪"),
+                   "LyricsStage inserts an instrumental rest marker across long gaps")
+        root.check(gapWords[2].time - gapWords[1].time > gapWords[1].time - gapWords[0].time,
+                   "LyricsStage gives punctuated words longer beat weight than short articles")
+        lyricsStageStandalone.smooth = 9.0
+        root.check(lyricsStageStandalone.current >= 0,
+                   "LyricsStage applies positive syncOffset to line activation")
         lyricsStageStandalone.destroy()
+
+        service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
+        service.nudgeLyricsOffset(0.25)
+        root.check(Math.abs(service.lyricsOffsetSeconds - 0.25) < 0.001,
+                   "Service nudges and persists track lyric sync offset")
+        service.resetLyricsOffset()
+        root.check(Math.abs(service.lyricsOffsetSeconds) < 0.001,
+                   "Service resets track lyric sync offset")
+        service.applyStatus(snapshot())
         service.account.missing = ["pithos"]
         service.account.checked = true
         panel.open("{}")

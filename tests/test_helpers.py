@@ -419,6 +419,36 @@ sys.stdout.write("[]")
         self.assertIn("#match\tLiving Proof\tBad Meets Evil\tHell", out)
         self.assertIn("[00:17.00]Word 7", out)
 
+    def test_lyrics_prefers_studio_album_and_elrc_over_karaoke_and_live(self):
+        plain_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        elrc_lrc = "\n".join(f"[00:0{i}.00] <00:0{i}.10> Line <00:0{i}.40> {i}" for i in range(1, 9))
+        responses = {
+            "/api/get?": {},
+            "/api/search?artist_name=": [
+                {"trackName": "September (Karaoke Version)", "artistName": "Earth, Wind & Fire", "albumName": "Karaoke Hits", "duration": 215, "syncedLyrics": plain_lrc},
+                {"trackName": "September (Live)", "artistName": "Earth, Wind & Fire", "albumName": "Live at Budokan", "duration": 215, "syncedLyrics": plain_lrc},
+                {"trackName": "September", "artistName": "Earth, Wind & Fire", "albumName": "Best of Earth, Wind & Fire", "duration": 170, "syncedLyrics": plain_lrc},
+                {"trackName": "September", "artistName": "Earth, Wind & Fire", "albumName": "The Best of Earth, Wind & Fire Vol. 1", "duration": 215, "syncedLyrics": elrc_lrc},
+            ],
+        }
+        out, _ = self._run_lyrics(
+            ["Earth, Wind & Fire", "September (2014 Remaster)", "The Best of Earth, Wind & Fire Vol. 1", "215"],
+            responses,
+        )
+        self.assertIn("#match\tSeptember\tEarth, Wind & Fire\tThe Best of Earth, Wind & Fire Vol. 1\t215", out)
+        self.assertIn("<00:01.10>", out)
+
+    def test_lyrics_full_text_search_keeps_ampersand_band_name(self):
+        good_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        responses = {
+            "/api/search?q=": [
+                {"trackName": "September", "artistName": "Earth, Wind & Fire", "albumName": "Greatest Hits", "duration": 215, "syncedLyrics": good_lrc},
+            ],
+        }
+        out, urls = self._run_lyrics(["Earth, Wind & Fire", "September", "", "215"], responses)
+        self.assertIn("#match\tSeptember\tEarth, Wind & Fire\tGreatest Hits\t215", out)
+        self.assertTrue(any("Earth" in u and "Wind" in u and "Fire" in u for u in urls))
+
 
 class PaletteCacheTests(unittest.TestCase):
     def test_palette_cache_hits_and_invalidates_when_cover_changes(self):

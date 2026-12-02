@@ -573,6 +573,18 @@ Item {
         } else if (!ctrl && event.key === Qt.Key_P) {
           root.pinCursorStation()
           event.accepted = true
+        } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
+          root.service.nudgeLyricsOffset(-0.25)
+          lyricsStage.flashSyncNudge()
+          event.accepted = true
+        } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketRight) {
+          root.service.nudgeLyricsOffset(0.25)
+          lyricsStage.flashSyncNudge()
+          event.accepted = true
+        } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_Backslash) {
+          root.service.resetLyricsOffset()
+          lyricsStage.flashSyncNudge()
+          event.accepted = true
         }
       }
 
@@ -1490,11 +1502,14 @@ Item {
                   active: root.opened && root.currentTab === "nowplaying" && visible
                   timedLines: root.service && Array.isArray(root.service.lyricLines) ? root.service.lyricLines : []
                   position: root.service ? root.service.positionSeconds : 0
+                  syncOffset: root.service ? root.service.lyricsOffsetSeconds : 0
                   playing: !!(root.service && root.service.playing)
                   foreground: root.foreground
                   accent: root.accent
                   accentAlt: root.accentAlt
                   fontFamily: root.displayFamily
+                  onNudgeRequested: function(delta) { if (root.service) root.service.nudgeLyricsOffset(delta) }
+                  onResetRequested: if (root.service) root.service.resetLyricsOffset()
                 }
 
                 Visualizer {
@@ -2381,6 +2396,7 @@ Item {
                     ["M", "Mute or restore volume"],
                     ["V", "Cycle visualizers"],
                     ["L", "Toggle lyrics on or off"],
+                    ["[ / ] / \\", "Nudge or reset lyric sync timing"],
                     ["Esc", "Close the active view"]
                   ]
 
