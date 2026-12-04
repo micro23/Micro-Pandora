@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.14] - 2026-12-04
+
+- **Exact play-button lyric alignment and bigger lookahead**: Position the live word from the play control's real coordinates, retry alignment if Qt is still creating its delegate, and preload more upcoming words so lyrics stay continuous across the viewport.
+
 ## [0.7.13] - 2026-12-04
 
 - **Centered, uninterrupted lyrics**: Use a virtualized word list so lyrics stay in place as they scroll off the left edge, center each live word over the play control with a smooth cue transition, and strengthen the accent capsule and text spacing.

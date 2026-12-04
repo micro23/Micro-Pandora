@@ -299,6 +299,13 @@ ShellRoot {
                    && standaloneTicker.contentX > beforeContentX
                    && Math.abs(beforeWordCenter - lyricsStageStandalone.scrollAnchorX) < 2,
                    "the virtual ticker advances left without replacing or losing lyric words")
+        lyricsStageStandalone.targetCenterX -= 100
+        standaloneTicker.forceLayout()
+        lyricsStageStandalone.alignCurrentWord()
+        standaloneTicker.forceLayout()
+        root.check(Math.abs(lyricsStageStandalone.activeWordCenterX
+                   - lyricsStageStandalone.scrollAnchorX) < 2,
+                   "the active word follows an asymmetric play-button anchor")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
@@ -389,8 +396,8 @@ ShellRoot {
                      - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
                      "the lyric anchor follows the actual play-button center")
         } else {
-          root.check(Math.abs(lyrics.scrollAnchorX - lyrics.width / 2) < 1,
-                     "the fallback lyric anchor stays centered above the player controls")
+          root.check(Math.abs(lyrics.scrollAnchorX - lyrics.targetCenterX) < 1,
+                     "the fallback lyric anchor uses the configured stage coordinate")
         }
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
