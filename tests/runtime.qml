@@ -242,7 +242,8 @@ ShellRoot {
                    && lyricsStageStandalone.words[3].time >= lyricsStageStandalone.words[2].time
                    && lyricsStageStandalone.words.every((word, index, all) =>
                      index === 0 || word.time >= all[index - 1].time)
-                   && lyricsStageStandalone.lineMarkup.includes("<font color=\"#"),
+                   && lyricsStageStandalone.lineMarkup.includes("<font color=\"#")
+                   && lyricsStageStandalone.lineMarkup.includes("<u>2024</u>"),
                    "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
@@ -357,10 +358,10 @@ ShellRoot {
                      "the lyric row fits directly below the visualizer in every mode")
         }
         var lyricLine = root.findVisualChild(lyrics, "lyricLine")
-        var lineText = lyricLine.text
         lyrics.smooth = lyrics.words[1].time
-        root.check(lyricLine.text === lineText && !lyricLine.text.includes("<font color=\"#"),
-                   "estimated word times keep the complete timed lyric line stable")
+        root.check(lyricLine.text.includes("First") && lyricLine.text.includes("second")
+                   && lyricLine.text.includes("<u>second</u>"),
+                   "estimated word times highlight the active word without moving the full lyric line")
         root.testedService.lyricsOn = false
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
         root.testedService.applyStatus({ connected: true, artUrl: "" })

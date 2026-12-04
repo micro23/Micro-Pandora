@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.10] - 2026-12-04
+
+- **Live word cue restored**: Keep the full current lyric line visible and underline/color the active word using explicit LRCLIB timing when present or the existing estimated word timing otherwise. The phrase remains fixed in place as the active cue advances.
+
 ## [0.7.9] - 2026-12-04
 
 - **Repository-wide Qt 6.12 compatibility**: Qualify the legacy `qml-0.7.5/NameBackdrop.qml` palette reference so Marketplace scans across archived versioned QML trees no longer report a bare `Color` reference. Runtime entry points continue to use the stable lyric rendering introduced in 0.7.8.
