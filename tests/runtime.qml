@@ -290,27 +290,30 @@ ShellRoot {
         lyricsStageStandalone.timedLines = windowLines
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
+        lyricsStageStandalone.cueSlideDuration = 110
+        root.check(lyricsStageStandalone.cueSlideDuration > 0,
+                   "word changes use a short eased scroll instead of a position snap")
+        lyricsStageStandalone.cueSlideDuration = 0
         standaloneTicker.positionViewAtIndex(27, ListView.Center)
         standaloneTicker.forceLayout()
         lyricsStageStandalone.smooth = 27.30
         lyricsStageStandalone.updateTickerScroll()
         standaloneTicker.forceLayout()
-        var currentAtHalf = standaloneTicker.itemAtIndex(27).x
-          - standaloneTicker.contentX + standaloneTicker.itemAtIndex(27).width / 2
+        var currentAtHalf = lyricsStageStandalone.activeWordCenterX
         var nextAtHalf = standaloneTicker.itemAtIndex(28).x
           - standaloneTicker.contentX + standaloneTicker.itemAtIndex(28).width / 2
         lyricsStageStandalone.smooth = 27.60
         lyricsStageStandalone.updateTickerScroll()
         standaloneTicker.forceLayout()
-        var currentAtEighty = standaloneTicker.itemAtIndex(27).x
-          - standaloneTicker.contentX + standaloneTicker.itemAtIndex(27).width / 2
+        var currentAtEighty = lyricsStageStandalone.activeWordCenterX
         var nextAtEighty = standaloneTicker.itemAtIndex(28).x
           - standaloneTicker.contentX + standaloneTicker.itemAtIndex(28).width / 2
         root.check(lyricsStageStandalone.current === 27
-                   && currentAtEighty < currentAtHalf
-                   && nextAtEighty < nextAtHalf
+                   && Math.abs(currentAtEighty - currentAtHalf) < 1
+                   && Math.abs(nextAtEighty - nextAtHalf) < 1
+                   && Math.abs(currentAtEighty - lyricsStageStandalone.scrollAnchorX) < 1
                    && nextAtEighty > lyricsStageStandalone.scrollAnchorX,
-                   "the live and upcoming words travel left continuously between cues")
+                   "the live word stays centered while upcoming words remain visible to the right")
         lyricsStageStandalone.smooth = 27.79
         lyricsStageStandalone.updateTickerScroll()
         standaloneTicker.forceLayout()
@@ -319,7 +322,7 @@ ShellRoot {
           ? beforeNextWord.x - standaloneTicker.contentX + beforeNextWord.width / 2 : -1
         var beforeContentX = standaloneTicker.contentX
         lyricsStageStandalone.smooth = 27.80
-        lyricsStageStandalone.updateTickerScroll()
+        standaloneTicker.forceLayout()
         standaloneTicker.forceLayout()
         var afterWordCenter = standaloneTicker.currentItem.x - standaloneTicker.contentX
           + standaloneTicker.currentItem.width / 2
@@ -327,9 +330,8 @@ ShellRoot {
                    && standaloneTicker.currentIndex === 28
                    && Math.abs(afterWordCenter - lyricsStageStandalone.scrollAnchorX) < 2
                    && standaloneTicker.contentX > beforeContentX
-                   && beforeNextWordCenter >= 0
-                   && Math.abs(beforeNextWordCenter - afterWordCenter) < 2,
-                   "the virtual ticker smoothly carries the upcoming word through the center cue")
+                   && beforeNextWordCenter > afterWordCenter,
+                   "the next word eases in from the right and lands centered at its cue")
         lyricsStageStandalone.targetCenterX -= 100
         standaloneTicker.forceLayout()
         lyricsStageStandalone.updateTickerScroll()
@@ -432,6 +434,7 @@ ShellRoot {
         }
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
+        lyrics.cueSlideDuration = 0
         ticker.forceLayout()
         lyrics.smooth = lyrics.words[1].time - lyrics.lyricLeadSeconds
         lyrics.updateTickerScroll()

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.17] - 2026-12-04
+
+- **Centered active-word glide**: Keep the live word centered on the play control and ease the complete lyric strip left at each cue, leaving upcoming words visible. This removes the mid-word drift from the active highlight while retaining smooth transitions.
+
 ## [0.7.16] - 2026-12-04
 
 - **Steadier lyrics and full-line theme**: Smooth clock corrections by adjusting playback rate instead of jumping lyric time, update the ticker from one frame clock, pixel-center the play cue, and tint past and upcoming words with the album palette around a brighter active-word capsule and accent rail.
