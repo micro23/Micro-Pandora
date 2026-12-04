@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.20] - 2026-12-04
+
+- Replace Aurora and Pulse with Prism, a faceted sculpture, and Echo, a perspective view of recent audio. Both render with Qt Quick items and use the album palette. Move Off to the end of the picker while preserving saved settings.
+- Glide into the next lyric on the playback clock so each new word reaches the play button at its cue.
+
 ## [0.7.19] - 2026-12-04
 
 - **Preserve saved visualizer settings**: Keep Off at its existing mode index so upgrades retain users' previous preference while adding Aurora and Pulse.

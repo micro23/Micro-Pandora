@@ -37,7 +37,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Off", "Aurora", "Pulse", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Prism", "Echo", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -188,18 +188,30 @@ ShellRoot {
         root.check(!panel.sidebarCollapsed && sidebar.width > 0, "the header control restores the sidebar")
         panel.selectVisualizer(2)
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
-        panel.selectVisualizer(4)
+        var picker = root.findVisualChild(content, "visualizerPicker")
+        root.check(picker.modes[picker.modes.length - 1] === "Off", "Off is the last picker slot")
+        picker.chosen(3)
         var panelVisualizer = root.findVisualChild(content, "playerVisualizer")
         var playButton = root.findVisualChild(content, "playerPlayButton")
         var playCenterX = playButton.mapToItem(panelVisualizer,
           playButton.width / 2, playButton.height / 2).x
         root.check(Math.abs(panelVisualizer.targetCenterX - playCenterX) < 1,
                    "visualizers share the transport center with the station sidebar open")
+        var panelOrbit = root.findVisualChild(content, "orbitVisualizer")
+        root.check(Math.abs(panelOrbit.mapToItem(panelVisualizer, panelOrbit.originX, 0).x - playCenterX) < 1,
+                   "Orbit keeps its own center aligned with the sidebar open")
         service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing" }))
-        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Aurora"
+        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Prism"
                    && panelVisualizer.visualizing,
-                   "the added Aurora mode persists through the picker")
-        panel.selectVisualizer(3)
+                   "the fourth picker slot selects the saved Prism ID")
+        var scene = root.findVisualChild(content, "visualizerScene")
+        root.check(Math.abs(scene.x + scene.width / 2 - playCenterX) < 1
+                   && scene.x >= -1 && scene.x + scene.width <= panelVisualizer.width + 1,
+                   "Prism and Echo fit around the play control with the sidebar open")
+        picker.chosen(4)
+        root.check(service.visualizerMode === 5 && panelVisualizer.modeName === "Echo",
+                   "the fifth picker slot selects the saved Echo ID")
+        picker.chosen(5)
         root.check(service.visualizerMode === 3 && !panelVisualizer.visualizing
                    && !panelVisualizer.shouldCapture && panelVisualizer.stageEnergy === 0
                    && service.playing && panelVisualizer.playing,
@@ -208,8 +220,8 @@ ShellRoot {
         panel.open("{}")
         root.check(panelVisualizer.modeName === "Off", "Off survives reopening the player")
         panel.nextVisualizer()
-        root.check(service.visualizerMode === 4 && panelVisualizer.shouldCapture,
-                   "the saved Off index stays compatible and cycles to Aurora")
+        root.check(service.visualizerMode === 0 && panelVisualizer.shouldCapture,
+                   "the saved Off ID remains compatible and cycles to Spectrum")
         service.applyStatus(snapshot())
 
         panel.focusSearch()
@@ -252,7 +264,7 @@ ShellRoot {
                    && lyricsStageStandalone.words.every((word, index, all) =>
                      index === 0 || word.time >= all[index - 1].time)
                    && lyricsStageStandalone.current === 0
-                   && root.findVisualChild(lyricsStageStandalone, "lyricsTicker").count === 4,
+                   && lyricsStageStandalone.words[3].text === "timestamp",
                    "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
@@ -264,8 +276,7 @@ ShellRoot {
                    && lyricsStageStandalone.clockRate > 1
                    && lyricsStageStandalone.clockRate <= 1.03,
                    "LyricsStage corrects normal backend drift without jumping the lyric clock")
-        lyricsStageStandalone.lastClockTick = Date.now() - 100
-        lyricsStageStandalone.advanceClock(Date.now())
+        lyricsStageStandalone.advanceClock(0.1)
         root.check(lyricsStageStandalone.smooth > smoothBeforeCorrection
                    && lyricsStageStandalone.smooth < smoothBeforeCorrection + 0.11,
                    "LyricsStage advances the corrected clock continuously between reports")
@@ -289,9 +300,7 @@ ShellRoot {
         lyricsStageStandalone.timedLines = abusiveLyrics
         var boundedTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
         root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
-                   && boundedTicker.count <= lyricsStageStandalone.maxWords
-                   && boundedTicker.cacheBuffer === lyricsStageStandalone.listCacheBuffer
-                   && boundedTicker.contentItem.children.length < 100,
+                   && boundedTicker.children.length < 100,
                    "LyricsStage bounds generated words and virtualizes the rendered ticker")
         var windowLines = []
         for (var lineIndex = 0; lineIndex < 100; lineIndex++)
@@ -299,52 +308,31 @@ ShellRoot {
         lyricsStageStandalone.timedLines = windowLines
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
-        lyricsStageStandalone.cueSlideDuration = 110
-        root.check(lyricsStageStandalone.cueSlideDuration > 0,
-                   "word changes use a short eased scroll instead of a position snap")
-        lyricsStageStandalone.cueSlideDuration = 0
-        standaloneTicker.positionViewAtIndex(27, ListView.Center)
-        standaloneTicker.forceLayout()
-        lyricsStageStandalone.smooth = 27.30
-        lyricsStageStandalone.updateTickerScroll()
-        standaloneTicker.forceLayout()
-        var currentAtHalf = lyricsStageStandalone.activeWordCenterX
-        var nextAtHalf = standaloneTicker.itemAtIndex(28).x
-          - standaloneTicker.contentX + standaloneTicker.itemAtIndex(28).width / 2
-        lyricsStageStandalone.smooth = 27.60
-        lyricsStageStandalone.updateTickerScroll()
-        standaloneTicker.forceLayout()
-        var currentAtEighty = lyricsStageStandalone.activeWordCenterX
-        var nextAtEighty = standaloneTicker.itemAtIndex(28).x
-          - standaloneTicker.contentX + standaloneTicker.itemAtIndex(28).width / 2
+        lyricsStageStandalone.cueSlideDuration = 240
+        lyricsStageStandalone.smooth = 27.52
+        var startX = lyricsStageStandalone.stripOffset
+        var previousWord = standaloneTicker.children.find(item => item.wordIndex === 27)
+        var nextWord = standaloneTicker.children.find(item => item.wordIndex === 28)
+        var nextCenter = nextWord.x + nextWord.width / 2
         root.check(lyricsStageStandalone.current === 27
-                   && Math.abs(currentAtEighty - currentAtHalf) < 1
-                   && Math.abs(nextAtEighty - nextAtHalf) < 1
-                   && Math.abs(currentAtEighty - lyricsStageStandalone.scrollAnchorX) < 1
-                   && nextAtEighty > lyricsStageStandalone.scrollAnchorX,
-                   "the live word stays centered while upcoming words remain visible to the right")
+                   && Math.abs(lyricsStageStandalone.activeWordCenterX
+                     - lyricsStageStandalone.scrollAnchorX) < 1
+                   && nextCenter - startX > lyricsStageStandalone.scrollAnchorX,
+                   "the live word holds the center before the glide")
+        lyricsStageStandalone.smooth = 27.68
+        var middleX = lyricsStageStandalone.stripOffset
         lyricsStageStandalone.smooth = 27.79
-        lyricsStageStandalone.updateTickerScroll()
-        standaloneTicker.forceLayout()
-        var beforeNextWord = standaloneTicker.itemAtIndex(28)
-        var beforeNextWordCenter = beforeNextWord
-          ? beforeNextWord.x - standaloneTicker.contentX + beforeNextWord.width / 2 : -1
-        var beforeContentX = standaloneTicker.contentX
+        var nearingCue = lyricsStageStandalone.stripOffset
         lyricsStageStandalone.smooth = 27.80
-        standaloneTicker.forceLayout()
-        standaloneTicker.forceLayout()
-        var afterWordCenter = standaloneTicker.currentItem.x - standaloneTicker.contentX
-          + standaloneTicker.currentItem.width / 2
         root.check(lyricsStageStandalone.current === 28
-                   && standaloneTicker.currentIndex === 28
-                   && Math.abs(afterWordCenter - lyricsStageStandalone.scrollAnchorX) < 2
-                   && standaloneTicker.contentX > beforeContentX
-                   && beforeNextWordCenter > afterWordCenter,
-                   "the next word eases in from the right and lands centered at its cue")
+                   && startX < middleX && middleX < nearingCue
+                   && Math.abs(lyricsStageStandalone.stripOffset - nearingCue) < 2
+                   && Math.abs(lyricsStageStandalone.activeWordCenterX
+                     - lyricsStageStandalone.scrollAnchorX) < 1
+                   && standaloneTicker.children.find(item => item.wordIndex === 27) === previousWord,
+                   "the tape moves left into the next cue without popping or dropping its previous delegate")
         lyricsStageStandalone.targetCenterX -= 100
-        standaloneTicker.forceLayout()
         lyricsStageStandalone.updateTickerScroll()
-        standaloneTicker.forceLayout()
         root.check(Math.abs(lyricsStageStandalone.activeWordCenterX
                    - lyricsStageStandalone.scrollAnchorX) < 2,
                    "the active word follows an asymmetric play-button anchor")
@@ -372,7 +360,7 @@ ShellRoot {
         coverCheck.start()
         return
       } catch (error) {
-        console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error)
+        console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error, error.stack)
       }
       Qt.quit()
     }
@@ -425,7 +413,7 @@ ShellRoot {
         root.testedService.lyricState = "ready"
         root.check(root.testedPanel.lyricsOn && root.testedService.lyricsKey !== "",
                    "the open full player requests lyrics and shows them by default")
-        for (var lyricMode of [0, 1, 2, 3]) {
+        for (var lyricMode of [0, 1, 2, 3, 4, 5]) {
           root.testedPanel.selectVisualizer(lyricMode)
           root.check(lyrics.visible && visualizer.lyricsBelow && visualizer.clip
                      && Math.abs(lyrics.y - visualizer.y - visualizer.height
@@ -444,11 +432,9 @@ ShellRoot {
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
         lyrics.cueSlideDuration = 0
-        ticker.forceLayout()
         lyrics.smooth = lyrics.words[1].time - lyrics.lyricLeadSeconds
         lyrics.updateTickerScroll()
-        ticker.forceLayout()
-        var activeWord = ticker.currentItem
+        var activeWord = ticker.children.find(item => item.singing)
         var activeLabel = activeWord.children.find(child => child.text !== undefined)
         root.check(activeWord && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1,
                    "the active lyric word remains directly over the play-button center")
@@ -456,14 +442,12 @@ ShellRoot {
                    "the singing word uses the high contrast theme foreground")
         var cueIndex = lyrics.current
         var cueEnd = lyrics.words[cueIndex + 1].time
-        var earlierX = ticker.contentX
+        var earlierX = lyrics.stripOffset
         lyrics.smooth = cueEnd - lyrics.lyricLeadSeconds
         lyrics.updateTickerScroll()
-        ticker.forceLayout()
-        var nextActiveWord = ticker.currentItem
+        var nextActiveWord = ticker.children.find(item => item.singing)
         root.check(activeWord && nextActiveWord && nextActiveWord.singing && activeGlow.visible
-                   && ticker.count === lyrics.words.length
-                   && lyrics.current === cueIndex + 1 && ticker.contentX > earlierX
+                   && lyrics.current === cueIndex + 1 && lyrics.stripOffset > earlierX
                    && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1
                    && Math.abs(activeGlow.x
                      - (lyrics.activeWordCenterX - activeGlow.width / 2)) < 1,
@@ -479,7 +463,7 @@ ShellRoot {
         root.testedService.destroy()
         console.log("MICRO_PANDORA_RUNTIME_OK")
       } catch (error) {
-        console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error)
+        console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error, error.stack)
       }
       stop()
       Qt.quit()
