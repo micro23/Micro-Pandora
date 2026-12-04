@@ -13,7 +13,27 @@ omarchy plugin list
 
 ## 2. Dependencies
 
-For a guided installation, clone [Micro-Pandora](https://github.com/micro23/Micro-Pandora) and run `./scripts/setup.sh`. That command installs missing dependencies, installs the plugin, and adds Micro-Pandora to the app launcher. For manual package installation:
+For the complete guided install, clone [Micro-Pandora](https://github.com/micro23/Micro-Pandora) and run `./scripts/setup.sh`. That command installs missing dependencies, installs and enables the plugin, and adds Micro-Pandora to the app launcher.
+
+To install from the Omarchy Plugins marketplace, run:
+
+```bash
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
+```
+
+Omarchy's plugin command does not run plugin setup scripts or install system packages. For a fresh install, use this combined command to install and enable the plugin, then install dependencies and register the launcher:
+
+```bash
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "$HOME/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
+```
+
+If you already added it, complete dependency and launcher setup with:
+
+```bash
+~/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh
+```
+
+For manual package installation:
 
 ```bash
 omarchy pkg add cava python-pillow python-gobject libsecret
@@ -41,10 +61,7 @@ Details: [dependencies.md](dependencies.md)
 omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 ```
 
-That clones into `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/`
-and puts the widget on the bar. To register it in the launcher, open
-**Settings** in the player and choose **Add to app launcher** under
-**Playback backend**. Launcher registration preserves customized entries.
+That clones into `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/` and puts the widget on the bar. Run the setup helper above to install missing packages and register the launcher. Launcher registration preserves customized entries.
 
 ### From a git clone (local development)
 

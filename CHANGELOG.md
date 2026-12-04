@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.6] - 2026-12-04
+
+- **Omarchy 4.5 / 4.6+ compatibility**: Qualify the Qt 6.12 palette reference with `Commons.Color` and close the bar popup when Omarchy reports that the bar is covered by a fullscreen window.
+- **Marketplace installation docs**: Document the copyable Omarchy plugin command and the follow-up setup helper for dependencies and launcher registration.
+- **Dependency metadata**: Declare PyGObject in the plugin manifest.
+
+
 ## [0.7.5] - 2026-12-02
 
 - **Smarter LRCLIB Lyric Matching & Scoring**: Normalized curly quotes/dashes and stripped additional remaster/anniversary/edition tags before fallback lookup; ranked candidates by studio album/title match, strict duration tolerance, line density, and enhanced `<mm:ss.xx>` ELRC word timing while penalizing karaoke, live, instrumental, remix, tribute, sped-up, and cover variants; preserved `&`/comma band names in full-text fallback.

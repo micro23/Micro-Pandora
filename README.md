@@ -28,19 +28,38 @@ See the [screenshot gallery](https://micro23.github.io/Micro-Pandora/) and the [
 
 ## Install
 
-On a current Omarchy desktop, install from GitHub:
+Micro-Pandora supports Omarchy 4.5 and 4.6+. The Omarchy Plugins marketplace
+install command is:
 
 ```bash
-git clone https://github.com/micro23/Micro-Pandora.git
-cd Micro-Pandora
-./scripts/setup.sh
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 ```
 
-Setup installs the missing packages, enables the player, and registers **Micro-Pandora** in the app launcher. It uses Omarchy’s package tools, which can prompt for your system password or AUR review.
+Omarchy installs and enables the plugin, but it deliberately does not execute
+plugin setup scripts or install system packages. To complete a fresh install
+with missing dependencies and the app launcher, paste this command:
 
-Use this checkout for setup if you downloaded the v0.7.3 archive. The setup and update scripts in that archive can delete an existing OmaPandora plugin folder and remove Quickshell’s shared QML cache.
+```bash
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "$HOME/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
+```
 
-If you installed Micro-Pandora before v0.5.10, follow the [upgrade steps](docs/install.md#upgrade-from-v059-or-earlier) to switch to the new plugin ID and keep your pinned stations.
+If you already added the plugin, run only the setup helper:
+
+```bash
+~/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh
+```
+
+Alternatively, install everything from a source checkout:
+
+```bash
+git clone https://github.com/micro23/Micro-Pandora.git && cd Micro-Pandora && ./scripts/setup.sh
+```
+
+Setup uses Omarchy’s package tools. It may prompt for your password or ask you
+to review the Pithos AUR package. Dependencies are listed in `manifest.json`
+and explained in [the dependency guide](docs/dependencies.md).
+
+If you downloaded the old v0.7.3 archive, do not run its setup or update scripts; use the current checkout instead. If you installed Micro-Pandora before v0.5.10, follow the [upgrade steps](docs/install.md#upgrade-from-v059-or-earlier) to switch to the current plugin ID and keep your pinned stations.
 
 ## Remove
 
