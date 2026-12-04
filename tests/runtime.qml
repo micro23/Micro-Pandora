@@ -37,7 +37,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Aurora", "Pulse", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -190,8 +190,17 @@ ShellRoot {
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
         panel.nextVisualizer()
         var panelVisualizer = root.findVisualChild(content, "playerVisualizer")
+        var playButton = root.findVisualChild(content, "playerPlayButton")
+        var playCenterX = playButton.mapToItem(panelVisualizer,
+          playButton.width / 2, playButton.height / 2).x
+        root.check(Math.abs(panelVisualizer.targetCenterX - playCenterX) < 1,
+                   "visualizers share the transport center with the station sidebar open")
         service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing" }))
-        root.check(service.visualizerMode === 3 && !panelVisualizer.visualizing
+        root.check(service.visualizerMode === 3 && panelVisualizer.modeName === "Aurora"
+                   && panelVisualizer.visualizing,
+                   "the added Aurora mode persists through the picker")
+        panel.selectVisualizer(5)
+        root.check(service.visualizerMode === 5 && !panelVisualizer.visualizing
                    && !panelVisualizer.shouldCapture && panelVisualizer.stageEnergy === 0
                    && service.playing && panelVisualizer.playing,
                    "Off stops the visualizer and keeps Pandora playing")

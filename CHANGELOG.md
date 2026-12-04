@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.18] - 2026-12-04
+
+- **Centered and expanded visualizers**: Anchor every visualizer to the full player transport so the open stations sidebar cannot shift its center. Add Aurora ribbons and Pulse rings, with album/theme palette colors, eased shared audio levels, and bounded canvas rendering.
+
 ## [0.7.17] - 2026-12-04
 
 - **Centered active-word glide**: Keep the live word centered on the play control and ease the complete lyric strip left at each cue, leaving upcoming words visible. This removes the mid-word drift from the active highlight while retaining smooth transitions.
