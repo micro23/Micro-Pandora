@@ -37,7 +37,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Aurora", "Pulse", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Off", "Aurora", "Pulse", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -188,7 +188,7 @@ ShellRoot {
         root.check(!panel.sidebarCollapsed && sidebar.width > 0, "the header control restores the sidebar")
         panel.selectVisualizer(2)
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
-        panel.nextVisualizer()
+        panel.selectVisualizer(4)
         var panelVisualizer = root.findVisualChild(content, "playerVisualizer")
         var playButton = root.findVisualChild(content, "playerPlayButton")
         var playCenterX = playButton.mapToItem(panelVisualizer,
@@ -196,11 +196,11 @@ ShellRoot {
         root.check(Math.abs(panelVisualizer.targetCenterX - playCenterX) < 1,
                    "visualizers share the transport center with the station sidebar open")
         service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing" }))
-        root.check(service.visualizerMode === 3 && panelVisualizer.modeName === "Aurora"
+        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Aurora"
                    && panelVisualizer.visualizing,
                    "the added Aurora mode persists through the picker")
-        panel.selectVisualizer(5)
-        root.check(service.visualizerMode === 5 && !panelVisualizer.visualizing
+        panel.selectVisualizer(3)
+        root.check(service.visualizerMode === 3 && !panelVisualizer.visualizing
                    && !panelVisualizer.shouldCapture && panelVisualizer.stageEnergy === 0
                    && service.playing && panelVisualizer.playing,
                    "Off stops the visualizer and keeps Pandora playing")
@@ -208,8 +208,8 @@ ShellRoot {
         panel.open("{}")
         root.check(panelVisualizer.modeName === "Off", "Off survives reopening the player")
         panel.nextVisualizer()
-        root.check(service.visualizerMode === 0 && panelVisualizer.shouldCapture,
-                   "V cycles from Off to Spectrum and resumes capture")
+        root.check(service.visualizerMode === 4 && panelVisualizer.shouldCapture,
+                   "the saved Off index stays compatible and cycles to Aurora")
         service.applyStatus(snapshot())
 
         panel.focusSearch()

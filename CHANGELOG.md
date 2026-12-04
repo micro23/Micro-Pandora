@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.19] - 2026-12-04
+
+- **Preserve saved visualizer settings**: Keep Off at its existing mode index so upgrades retain users' previous preference while adding Aurora and Pulse.
+
 ## [0.7.18] - 2026-12-04
 
 - **Centered and expanded visualizers**: Anchor every visualizer to the full player transport so the open stations sidebar cannot shift its center. Add Aurora ribbons and Pulse rings, with album/theme palette colors, eased shared audio levels, and bounded canvas rendering.
