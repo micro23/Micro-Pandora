@@ -280,12 +280,12 @@ ShellRoot {
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
         standaloneTicker.forceLayout()
-        lyricsStageStandalone.smooth = 27.89
+        lyricsStageStandalone.smooth = 27.79
         standaloneTicker.forceLayout()
         var beforeWord = lyricsStageStandalone.nextItem
         var beforeWordCenter = standaloneTicker.x
           + beforeWord.x + (beforeWord.width + beforeWord.leftPadding) / 2
-        lyricsStageStandalone.smooth = 27.90
+        lyricsStageStandalone.smooth = 27.80
         standaloneTicker.forceLayout()
         var afterWord = lyricsStageStandalone.activeItem
         var afterWordCenter = standaloneTicker.x
@@ -378,6 +378,8 @@ ShellRoot {
                      && lyrics.y + lyrics.height < stage.height,
                      "the lyric row fits directly below the visualizer in every mode")
         }
+        root.check(Math.abs(lyrics.scrollAnchorX - lyrics.targetCenterX) < 1,
+                   "the live lyric crossing point aligns with the configured play-button center")
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
         ticker.forceLayout()
@@ -387,9 +389,9 @@ ShellRoot {
         var cueIndex = lyrics.current
         var cueStart = lyrics.words[cueIndex].time
         var cueEnd = lyrics.words[cueIndex + 1].time
-        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.2 - 0.10
+        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.2 - lyrics.lyricLeadSeconds
         var earlierX = ticker.x
-        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.8 - 0.10
+        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.8 - lyrics.lyricLeadSeconds
         root.check(activeWord && activeWord.singing && activeGlow.visible
                    && lyrics.visibleWords.length > cueIndex - lyrics.firstVisibleWord + 1
                    && lyrics.current === cueIndex && ticker.x < earlierX

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.12] - 2026-12-04
+
+- **Play-button lyric alignment**: Center the active lyric crossing point on the full-player play control. Advance lyric time by 0.20 seconds (up from 0.10) to reduce the small perceived playback lag while retaining per-track sync nudges.
+
 ## [0.7.11] - 2026-12-04
 
 - **Continuous right-to-left lyrics ticker**: Show upcoming words across line boundaries, move the bounded text window in larger chunks, interpolate the whole tape between word timestamps, and add a themed active-word glow marker. The ticker moves continuously with playback instead of re-centering the row at each word.
