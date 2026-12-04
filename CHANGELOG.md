@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.16] - 2026-12-04
+
+- **Steadier lyrics and full-line theme**: Smooth clock corrections by adjusting playback rate instead of jumping lyric time, update the ticker from one frame clock, pixel-center the play cue, and tint past and upcoming words with the album palette around a brighter active-word capsule and accent rail.
+
 ## [0.7.15] - 2026-12-04
 
 - **Smooth lyric ticker motion**: Interpolate the lyric tape between word timestamps on the playback clock, letting upcoming words glide through the play-button cue instead of snapping the row at each word.

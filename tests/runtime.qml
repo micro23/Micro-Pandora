@@ -249,9 +249,17 @@ ShellRoot {
         lyricsStageStandalone.active = true
         root.check(Math.abs(lyricsStageStandalone.smooth - 42) < 0.001,
                    "LyricsStage resyncs clock position when becoming active")
+        var smoothBeforeCorrection = lyricsStageStandalone.smooth
         lyricsStageStandalone.position = 42.3
-        root.check(lyricsStageStandalone.smooth > 42.05 && lyricsStageStandalone.smooth < 42.29,
-                   "LyricsStage smoothly converges moderate clock drift")
+        root.check(Math.abs(lyricsStageStandalone.smooth - smoothBeforeCorrection) < 0.001
+                   && lyricsStageStandalone.clockRate > 1
+                   && lyricsStageStandalone.clockRate <= 1.03,
+                   "LyricsStage corrects normal backend drift without jumping the lyric clock")
+        lyricsStageStandalone.lastClockTick = Date.now() - 100
+        lyricsStageStandalone.advanceClock(Date.now())
+        root.check(lyricsStageStandalone.smooth > smoothBeforeCorrection
+                   && lyricsStageStandalone.smooth < smoothBeforeCorrection + 0.11,
+                   "LyricsStage advances the corrected clock continuously between reports")
         lyricsStageStandalone.syncOffset = 1.0
         lyricsStageStandalone.timedLines = [
           { time: 10, text: "a word, last" },
@@ -429,8 +437,11 @@ ShellRoot {
         lyrics.updateTickerScroll()
         ticker.forceLayout()
         var activeWord = ticker.currentItem
+        var activeLabel = activeWord.children.find(child => child.text !== undefined)
         root.check(activeWord && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1,
                    "the active lyric word remains directly over the play-button center")
+        root.check(activeLabel && activeLabel.color === lyrics.foreground,
+                   "the singing word uses the high contrast theme foreground")
         var cueIndex = lyrics.current
         var cueEnd = lyrics.words[cueIndex + 1].time
         var earlierX = ticker.contentX
