@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.11] - 2026-12-04
+
+- **Continuous right-to-left lyrics ticker**: Show upcoming words across line boundaries, move the bounded text window in larger chunks, interpolate the whole tape between word timestamps, and add a themed active-word glow marker. The ticker moves continuously with playback instead of re-centering the row at each word.
+
 ## [0.7.10] - 2026-12-04
 
 - **Live word cue restored**: Keep the full current lyric line visible and underline/color the active word using explicit LRCLIB timing when present or the existing estimated word timing otherwise. The phrase remains fixed in place as the active cue advances.

@@ -242,8 +242,8 @@ ShellRoot {
                    && lyricsStageStandalone.words[3].time >= lyricsStageStandalone.words[2].time
                    && lyricsStageStandalone.words.every((word, index, all) =>
                      index === 0 || word.time >= all[index - 1].time)
-                   && lyricsStageStandalone.lineMarkup.includes("<font color=\"#")
-                   && lyricsStageStandalone.lineMarkup.includes("<u>2024</u>"),
+                   && lyricsStageStandalone.current === 0
+                   && lyricsStageStandalone.visibleWords.length === 4,
                    "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
@@ -271,8 +271,29 @@ ShellRoot {
           abusiveLyrics.push({ time: flood, text: abusiveLine })
         lyricsStageStandalone.timedLines = abusiveLyrics
         root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
-                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxWordsPerLine,
-                   "LyricsStage bounds generated words and rendered delegates")
+                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxRenderedWords,
+                   "LyricsStage bounds generated words and rendered ticker delegates")
+        var windowLines = []
+        for (var lineIndex = 0; lineIndex < 100; lineIndex++)
+          windowLines.push({ time: lineIndex, text: "word" })
+        lyricsStageStandalone.timedLines = windowLines
+        lyricsStageStandalone.syncOffset = 0
+        var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
+        standaloneTicker.forceLayout()
+        lyricsStageStandalone.smooth = 27.89
+        standaloneTicker.forceLayout()
+        var beforeWord = lyricsStageStandalone.nextItem
+        var beforeWordCenter = standaloneTicker.x
+          + beforeWord.x + (beforeWord.width + beforeWord.leftPadding) / 2
+        lyricsStageStandalone.smooth = 27.90
+        standaloneTicker.forceLayout()
+        var afterWord = lyricsStageStandalone.activeItem
+        var afterWordCenter = standaloneTicker.x
+          + afterWord.x + (afterWord.width + afterWord.leftPadding) / 2
+        root.check(lyricsStageStandalone.current === 28
+                   && lyricsStageStandalone.firstVisibleWord === 20
+                   && Math.abs(afterWordCenter - beforeWordCenter) < 2,
+                   "the ticker keeps the next word in place when its bounded window advances")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
@@ -357,11 +378,24 @@ ShellRoot {
                      && lyrics.y + lyrics.height < stage.height,
                      "the lyric row fits directly below the visualizer in every mode")
         }
-        var lyricLine = root.findVisualChild(lyrics, "lyricLine")
+        var ticker = root.findVisualChild(lyrics, "lyricsTicker")
+        var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
+        ticker.forceLayout()
         lyrics.smooth = lyrics.words[1].time
-        root.check(lyricLine.text.includes("First") && lyricLine.text.includes("second")
-                   && lyricLine.text.includes("<u>second</u>"),
-                   "estimated word times highlight the active word without moving the full lyric line")
+        var activeWord = ticker.children.find(child => child.objectName === "lyricWord"
+          && child.globalIndex === lyrics.current)
+        var cueIndex = lyrics.current
+        var cueStart = lyrics.words[cueIndex].time
+        var cueEnd = lyrics.words[cueIndex + 1].time
+        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.2 - 0.10
+        var earlierX = ticker.x
+        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.8 - 0.10
+        root.check(activeWord && activeWord.singing && activeGlow.visible
+                   && lyrics.visibleWords.length > cueIndex - lyrics.firstVisibleWord + 1
+                   && lyrics.current === cueIndex && ticker.x < earlierX
+                   && Math.abs(activeGlow.x - (ticker.x + activeWord.x
+                     + activeWord.leftPadding - activeGlow.padX)) < 1,
+                   "the bounded lyrics tape scrolls smoothly to the right while highlighting the active word")
         root.testedService.lyricsOn = false
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
         root.testedService.applyStatus({ connected: true, artUrl: "" })
