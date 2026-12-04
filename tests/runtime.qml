@@ -243,7 +243,7 @@ ShellRoot {
                    && lyricsStageStandalone.words.every((word, index, all) =>
                      index === 0 || word.time >= all[index - 1].time)
                    && lyricsStageStandalone.current === 0
-                   && lyricsStageStandalone.visibleWords.length === 4,
+                   && root.findVisualChild(lyricsStageStandalone, "lyricsTicker").count === 4,
                    "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
@@ -270,30 +270,35 @@ ShellRoot {
         for (var flood = 0; flood < 5000; flood++)
           abusiveLyrics.push({ time: flood, text: abusiveLine })
         lyricsStageStandalone.timedLines = abusiveLyrics
+        var boundedTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
         root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
-                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxRenderedWords,
-                   "LyricsStage bounds generated words and rendered ticker delegates")
+                   && boundedTicker.count <= lyricsStageStandalone.maxWords
+                   && boundedTicker.cacheBuffer === lyricsStageStandalone.listCacheBuffer
+                   && boundedTicker.contentItem.children.length < 100,
+                   "LyricsStage bounds generated words and virtualizes the rendered ticker")
         var windowLines = []
         for (var lineIndex = 0; lineIndex < 100; lineIndex++)
           windowLines.push({ time: lineIndex, text: "word" })
         lyricsStageStandalone.timedLines = windowLines
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
+        lyricsStageStandalone.cueSlideDuration = 0
         standaloneTicker.forceLayout()
         lyricsStageStandalone.smooth = 27.79
         standaloneTicker.forceLayout()
-        var beforeWord = lyricsStageStandalone.nextItem
-        var beforeWordCenter = standaloneTicker.x
-          + beforeWord.x + (beforeWord.width + beforeWord.leftPadding) / 2
+        var beforeWordCenter = standaloneTicker.currentItem.x - standaloneTicker.contentX
+          + standaloneTicker.currentItem.width / 2
+        var beforeContentX = standaloneTicker.contentX
         lyricsStageStandalone.smooth = 27.80
         standaloneTicker.forceLayout()
-        var afterWord = lyricsStageStandalone.activeItem
-        var afterWordCenter = standaloneTicker.x
-          + afterWord.x + (afterWord.width + afterWord.leftPadding) / 2
+        var afterWordCenter = standaloneTicker.currentItem.x - standaloneTicker.contentX
+          + standaloneTicker.currentItem.width / 2
         root.check(lyricsStageStandalone.current === 28
-                   && lyricsStageStandalone.firstVisibleWord === 20
-                   && Math.abs(afterWordCenter - beforeWordCenter) < 2,
-                   "the ticker keeps the next word in place when its bounded window advances")
+                   && standaloneTicker.currentIndex === 28
+                   && Math.abs(afterWordCenter - lyricsStageStandalone.scrollAnchorX) < 2
+                   && standaloneTicker.contentX > beforeContentX
+                   && Math.abs(beforeWordCenter - lyricsStageStandalone.scrollAnchorX) < 2,
+                   "the virtual ticker advances left without replacing or losing lyric words")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
@@ -366,6 +371,7 @@ ShellRoot {
                    "header pills do not overlap with sidebar collapsed")
         var lyrics = root.findVisualChild(stage.parent, "playerLyrics")
         var visualizer = root.findVisualChild(stage.parent, "playerVisualizer")
+        var playButton = root.findVisualChild(root.testedPanel, "playerPlayButton")
         root.testedService.lyricLines = [{ time: 0, text: "First second third" }]
         root.testedService.lyricState = "ready"
         root.check(root.testedPanel.lyricsOn && root.testedService.lyricsKey !== "",
@@ -378,26 +384,35 @@ ShellRoot {
                      && lyrics.y + lyrics.height < stage.height,
                      "the lyric row fits directly below the visualizer in every mode")
         }
-        root.check(Math.abs(lyrics.scrollAnchorX - lyrics.targetCenterX) < 1,
-                   "the live lyric crossing point aligns with the configured play-button center")
+        if (playButton) {
+          root.check(Math.abs(lyrics.targetCenterX
+                     - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
+                     "the lyric anchor follows the actual play-button center")
+        } else {
+          root.check(Math.abs(lyrics.scrollAnchorX - lyrics.width / 2) < 1,
+                     "the fallback lyric anchor stays centered above the player controls")
+        }
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
+        lyrics.cueSlideDuration = 0
         ticker.forceLayout()
         lyrics.smooth = lyrics.words[1].time
-        var activeWord = ticker.children.find(child => child.objectName === "lyricWord"
-          && child.globalIndex === lyrics.current)
+        ticker.forceLayout()
+        var activeWord = ticker.currentItem
+        root.check(activeWord && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1,
+                   "the active lyric word remains directly over the play-button center")
         var cueIndex = lyrics.current
-        var cueStart = lyrics.words[cueIndex].time
         var cueEnd = lyrics.words[cueIndex + 1].time
-        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.2 - lyrics.lyricLeadSeconds
-        var earlierX = ticker.x
-        lyrics.smooth = cueStart + (cueEnd - cueStart) * 0.8 - lyrics.lyricLeadSeconds
-        root.check(activeWord && activeWord.singing && activeGlow.visible
-                   && lyrics.visibleWords.length > cueIndex - lyrics.firstVisibleWord + 1
-                   && lyrics.current === cueIndex && ticker.x < earlierX
-                   && Math.abs(activeGlow.x - (ticker.x + activeWord.x
-                     + activeWord.leftPadding - activeGlow.padX)) < 1,
-                   "the bounded lyrics tape scrolls smoothly to the right while highlighting the active word")
+        var earlierX = ticker.contentX
+        lyrics.smooth = cueEnd - lyrics.lyricLeadSeconds
+        ticker.forceLayout()
+        var nextActiveWord = ticker.currentItem
+        root.check(activeWord && nextActiveWord && nextActiveWord.singing && activeGlow.visible
+                   && ticker.count === lyrics.words.length
+                   && lyrics.current === cueIndex + 1 && ticker.contentX > earlierX
+                   && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1
+                   && Math.abs(activeGlow.x - (lyrics.scrollAnchorX - activeGlow.width / 2)) < 1,
+                   "the active word stays centered as the lyrics tape advances left to the next cue")
         root.testedService.lyricsOn = false
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
         root.testedService.applyStatus({ connected: true, artUrl: "" })

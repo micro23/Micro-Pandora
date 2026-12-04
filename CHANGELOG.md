@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.13] - 2026-12-04
+
+- **Centered, uninterrupted lyrics**: Use a virtualized word list so lyrics stay in place as they scroll off the left edge, center each live word over the play control with a smooth cue transition, and strengthen the accent capsule and text spacing.
+
 ## [0.7.12] - 2026-12-04
 
 - **Play-button lyric alignment**: Center the active lyric crossing point on the full-player play control. Advance lyric time by 0.20 seconds (up from 0.10) to reduce the small perceived playback lag while retaining per-track sync nudges.
