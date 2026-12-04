@@ -23,6 +23,32 @@ pithosctl = importlib.util.module_from_spec(spec)
 loader.exec_module(pithosctl)
 
 
+class PlaybackPollingTests(unittest.TestCase):
+    def test_light_poll_reuses_art_and_skips_playlist_listing(self):
+        metadata = {"mpris:artUrl": "file:///cover.jpg", "xesam:title": "Track"}
+        calls = {
+            pithosctl.PLAYER: {"Metadata": metadata},
+            pithosctl.PLAYLISTS: {"ActivePlaylist": (True, ("/station", "Station", ""))},
+        }
+        with patch.object(pithosctl, "get_all", side_effect=lambda _, __, name: calls[name]), \
+                patch.object(pithosctl, "call") as dbus, \
+                patch.object(pithosctl, "cover_backdrop_url") as backdrop, \
+                patch.object(pithosctl, "extract_art_palette") as palette:
+            status = pithosctl.dump_status(None, "pithos", include_stations=False,
+                                           known_art="file:///cover.jpg")
+            self.assertEqual(status["stationName"], "Station")
+            self.assertEqual(status["title"], "Track")
+            self.assertNotIn("stations", status)
+            self.assertNotIn("artPalette", status)
+            dbus.assert_not_called()
+            backdrop.assert_not_called()
+            palette.assert_not_called()
+            metadata["mpris:artUrl"] = "file:///next.jpg"
+            pithosctl.dump_status(None, "pithos", include_stations=False, known_art="file:///cover.jpg")
+            backdrop.assert_called_once_with("file:///next.jpg")
+            palette.assert_called_once_with("file:///next.jpg")
+
+
 class AlbumPaletteTests(unittest.TestCase):
     def test_colorful_album_uses_seven_source_swatches_and_keeps_labels_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -312,7 +338,8 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "MICRO_SETUP_QA": tmp, "XDG_DATA_HOME": str(root / "data"),
                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
-            subprocess.run([ROOT / "scripts/setup.sh"], env=env, check=True, capture_output=True)
+            setup = subprocess.run([ROOT / "scripts/setup.sh"], env=env, capture_output=True, text=True)
+            self.assertEqual(setup.returncode, 0, setup.stderr)
             self.assertEqual((root / "events").read_text().splitlines(), [
                 "plugin validate " + str(ROOT),
                 "pkg add cava python-pillow python-gobject libsecret",
@@ -371,9 +398,11 @@ with open(os.environ["MOCK_RESP"]) as fh:
     table = json.load(fh)
 for needle, body in table.items():
     if needle in url:
-        sys.stdout.write(json.dumps(body))
+        if body == "transport failure":
+            sys.exit(7)
+        sys.stdout.write(json.dumps(body) + "\\n200")
         sys.exit(0)
-sys.stdout.write("[]")
+sys.stdout.write("[]\\n200")
 """)
             curl.chmod(0o755)
             env = {
@@ -385,6 +414,11 @@ sys.stdout.write("[]")
             out = subprocess.check_output([ROOT / "helpers/lyrics", *args], env=env, text=True)
             urls = log.read_text().splitlines() if log.exists() else []
             return out, urls
+
+    def test_network_failure_is_not_reported_as_missing_lyrics(self):
+        with self.assertRaises(subprocess.CalledProcessError) as err:
+            self._run_lyrics(["Artist", "Title"], {"/api/get": "transport failure"})
+        self.assertEqual(err.exception.returncode, 1)
 
     def test_lyrics_skips_junk_and_falls_back_to_primary_artist_and_clean_title(self):
         good_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 8))
@@ -418,6 +452,21 @@ sys.stdout.write("[]")
         out, _ = self._run_lyrics(["Bad Meets Evil", "Living Proof Album Version", "", "235"], responses)
         self.assertIn("#match\tLiving Proof\tBad Meets Evil\tHell", out)
         self.assertIn("[00:17.00]Word 7", out)
+
+    def test_lyrics_promotes_word_timestamps_only_for_the_same_recording(self):
+        plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        word_timed = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Line <00:0{i}.40>{i}" for i in range(1, 7))
+        exact = {"trackName": "Fast Verse", "artistName": "Artist",
+                 "albumName": "Record", "duration": 175, "syncedLyrics": plain}
+        different = {**exact, "albumName": "Live", "syncedLyrics": word_timed}
+        same = {**exact, "syncedLyrics": word_timed}
+        responses = {"/api/get?": exact, "/api/search?": [different]}
+        args = ["Artist", "Fast Verse", "Record", "175"]
+        out, _ = self._run_lyrics(args, responses)
+        self.assertNotIn("<00:01.00>", out)
+        responses["/api/search?"].append(same)
+        out, _ = self._run_lyrics(args, responses)
+        self.assertIn("<00:01.00>", out)
 
     def test_lyrics_prefers_studio_album_and_elrc_over_karaoke_and_live(self):
         plain_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))

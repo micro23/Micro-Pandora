@@ -443,9 +443,9 @@ def cover_backdrop_url(url):
         return ""
 
 
-def dump_status(bus, name):
+def dump_status(bus, name, *, include_stations=True, known_art=None):
     player = get_all(bus, name, PLAYER)
-    root = get_all(bus, name, ROOT)
+    root = get_all(bus, name, ROOT) if include_stations else {}
     playlists = {}
     try:
         playlists = get_all(bus, name, PLAYLISTS)
@@ -462,26 +462,28 @@ def dump_status(bus, name):
             station_path = clip(playlist[0], MAX_URL)
             station_name = clip(playlist[1]) if len(playlist) > 1 else ""
 
-    stations = []
-    try:
-        reply = call(
-            bus,
-            name,
-            PLAYLISTS,
-            "GetPlaylists",
-            GLib.Variant("(uusb)", (0, MAX_STATIONS, "Alphabetical", False)),
-            GLib.VariantType.new("(a(oss))"),
-        )
-        for path, title, _icon in reply.unpack()[0][:MAX_STATIONS]:
-            stations.append(
-                {
-                    "id": clip(station_id_from_path(path)),
-                    "path": clip(path, MAX_URL),
-                    "name": clip(title),
-                }
-            )
-    except GLib.Error:
+    stations = None
+    if include_stations:
         stations = []
+        try:
+            reply = call(
+                bus,
+                name,
+                PLAYLISTS,
+                "GetPlaylists",
+                GLib.Variant("(uusb)", (0, MAX_STATIONS, "Alphabetical", False)),
+                GLib.VariantType.new("(a(oss))"),
+            )
+            for path, title, _icon in reply.unpack()[0][:MAX_STATIONS]:
+                stations.append(
+                    {
+                        "id": clip(station_id_from_path(path)),
+                        "path": clip(path, MAX_URL),
+                        "name": clip(title),
+                    }
+                )
+        except GLib.Error:
+            stations = []
 
     rating = float(meta.get("xesam:userRating") or 0)
     length_us = int(meta.get("mpris:length") or 0)
@@ -489,7 +491,7 @@ def dump_status(bus, name):
     art_url = clip(meta.get("mpris:artUrl"), MAX_URL)
     raw_title = clip(meta.get("xesam:title"))
     clean_title = re.sub(r"\s*[\(\[\{]\s*explicit(\s+version|\s+content)?\s*[\)\]\}]\s*", " ", raw_title, flags=re.IGNORECASE).strip() if raw_title else ""
-    return {
+    result = {
         "connected": True,
         "bus": clip(name),
         "identity": clip(root.get("Identity") or "Pithos"),
@@ -498,8 +500,6 @@ def dump_status(bus, name):
         "artist": first_artist(meta),
         "album": clip(meta.get("xesam:album")),
         "artUrl": art_url,
-        "backdropUrl": cover_backdrop_url(art_url),
-        "artPalette": extract_art_palette(art_url),
         "trackId": clip(meta.get("mpris:trackid"), MAX_URL),
         "loved": rating >= 0.99,
         "volume": float(player.get("Volume") or 0),
@@ -510,8 +510,13 @@ def dump_status(bus, name):
         "canGoNext": bool(player.get("CanGoNext")),
         "stationPath": station_path,
         "stationName": station_name,
-        "stations": stations,
     }
+    if stations is not None:
+        result["stations"] = stations
+    if known_art != art_url:
+        result["backdropUrl"] = cover_backdrop_url(art_url)
+        result["artPalette"] = extract_art_palette(art_url)
+    return result
 
 
 def disconnected():
@@ -1089,13 +1094,14 @@ def main(argv):
     bus = session_bus()
     name = find_bus_name(bus)
     if not name:
-        if command == "status":
+        if command in ("status", "status-lite"):
             print_json(disconnected())
             return 0
         raise SystemExit("pithos is not running")
 
-    if command == "status":
-        print_json(dump_status(bus, name))
+    if command in ("status", "status-lite"):
+        known_art = argv[2] if len(argv) > 2 else None
+        print_json(dump_status(bus, name, include_stations=command == "status", known_art=known_art))
         return 0
 
     if command == "playpause":

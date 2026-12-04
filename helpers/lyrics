@@ -3,7 +3,7 @@
 # primary source Caelestia uses. Prints the LRC text, or nothing.
 # usage: lyrics <artist> <title> [album] [duration-seconds]
 set -uo pipefail
-# Network: HTTPS requests to lrclib.net (only), 8 s each, bodies capped at
+# Network: HTTPS requests to lrclib.net (only), 4 s each, bodies capped at
 # 4 MB, no redirects. It sends the song's artist, title, album and length.
 uri() { jq -rn --arg s "$1" '$s|@uri'; }
 ua="Micro-Pandora (Omarchy plugin)"
@@ -21,9 +21,24 @@ album=$(norm_punct "$album")
 # of timed lines, and score candidates by title, album, duration, and sync density.
 good() { [[ $(grep -cE '^\[[0-9]+:[0-9]+' <<<"$1") -ge 6 ]]; }
 
+lookup_failed=0
+response=""
 fetch() {
-  curl -fsS --proto =https --max-redirs 0 --max-time 8 --max-filesize 4000000 -A "$ua" "$1" 2>/dev/null || true
+  local result status
+  response=""
+  if ! result=$(curl -sS --proto =https --max-redirs 0 --max-time 4 \
+    --max-filesize 4000000 -A "$ua" --write-out $'\n%{http_code}' "$1" 2>/dev/null); then
+    lookup_failed=1
+    return
+  fi
+  status="${result##*$'\n'}"
+  case "$status" in
+    200) response="${result%$'\n'*}" ;;
+    404) ;;
+    *) lookup_failed=1 ;;
+  esac
 }
+
 
 clean_title=$(sed -E '
   s/\s*(\(|\[)\s*([0-9]{4}\s+)?(feat\.?|ft\.?|featuring|with|live|remaster(ed)?|explicit|deluxe|clean|radio\s+edit|single(\s+version)?|album(\s+version)?|lp\s+version|acoustic|mono|stereo|bonus\s+track|extended|remix|main|from\s+[^)\]]+|motion\s+picture[^)\]]*|soundtrack[^)\]]*|digital\s+45|version|anniversary|edition)[^)\]]*(\)|\])//gi
@@ -38,8 +53,9 @@ primary_artist=$(sed -E '
 ' <<<"$artist")
 
 pick_search() {
-  local json="$1" hint="${2:-}"
-  jq -c --argjson d "$dur" --arg hint "$hint" --arg title "${clean_title:-$title}" --arg raw_title "$title" --arg album "$album" '
+  local json="$1" hint="${2:-}" precise="${3:-false}" match_album="${4:-$album}"
+  jq -c --argjson d "$dur" --argjson precise "$precise" --arg hint "$hint" \
+    --arg title "${clean_title:-$title}" --arg raw_title "$title" --arg album "$match_album" '
     def norm: ascii_downcase
       | gsub("\\([^)]*\\)|\\[[^\\]]*\\]"; " ")
       | gsub("[^a-z0-9 ]"; " ")
@@ -81,6 +97,14 @@ pick_search() {
         and (line_count(.syncedLyrics // "") >= 6)
         and ($hint == "" or ((.artistName // "") | ascii_downcase | contains($hint | ascii_downcase)))
         and ($hint == "" or $d <= 0 or (((.duration // 0) - $d | fabs) <= 25))
+        and (if $precise then
+          (((.artistName // "") | norm) == ($hint | norm))
+          and (((.trackName // "") | norm) == $t_norm)
+          and (((.albumName // "") | norm) == $a_norm)
+          and (((.duration // 0) - $d | fabs) <= 2)
+          and (((.syncedLyrics // "") | test("<[0-9]+:[0-9]+")))
+          and (variant_penalty((.trackName // ""); $raw_title) == 0)
+        else true end)
       ))
     | sort_by(-(score($t_norm; $a_norm)))
     | .[0] // empty' 2>/dev/null <<<"$json" || true
@@ -93,26 +117,45 @@ s=""
 q="artist_name=$(uri "$artist")&track_name=$(uri "$title")"
 [[ -n $album ]] && q+="&album_name=$(uri "$album")"
 [[ $dur -gt 0 ]] && q+="&duration=$dur"
-rec=$(fetch "https://lrclib.net/api/get?$q")
+fetch "https://lrclib.net/api/get?$q"
+rec=$response
 s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
+
+# An exact line-timed result can coexist with enhanced LRC for the same
+# recording. Only promote a tightly matched candidate with inline timestamps.
+if good "$s" && [[ $dur -gt 0 ]] && [[ ! $s =~ '<'[0-9]+:[0-9]+ ]]; then
+  exact_album=$(jq -r '.albumName // empty' 2>/dev/null <<<"$rec" || true)
+  exact_artist=$(jq -r '.artistName // empty' 2>/dev/null <<<"$rec" || true)
+  if [[ -n "$exact_album" && -n "$exact_artist" ]]; then
+    fetch "https://lrclib.net/api/search?artist_name=$(uri "$exact_artist")&track_name=$(uri "$title")"
+    richer=$(pick_search "$response" "$exact_artist" true "$exact_album")
+    if [[ -n "$richer" ]]; then
+      rec=$richer
+      s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
+    fi
+  fi
+fi
 
 # 2. Try search by full artist and title
 if ! good "$s"; then
-  search=$(fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$title")")
+  fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$title")"
+  search=$response
   rec=$(pick_search "$search")
   s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
 fi
 
 # 3. Try clean title with full artist
 if ! good "$s" && [[ -n "$clean_title" && "$clean_title" != "$title" ]]; then
-  search=$(fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$clean_title")")
+  fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$clean_title")"
+  search=$response
   rec=$(pick_search "$search")
   s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
 fi
 
 # 4. Try primary artist with clean title (e.g. "Eminem, Jack Harlow & Cordae" -> "Eminem")
 if ! good "$s" && [[ -n "$primary_artist" && "$primary_artist" != "$artist" ]]; then
-  search=$(fetch "https://lrclib.net/api/search?artist_name=$(uri "$primary_artist")&track_name=$(uri "${clean_title:-$title}")")
+  fetch "https://lrclib.net/api/search?artist_name=$(uri "$primary_artist")&track_name=$(uri "${clean_title:-$title}")"
+  search=$response
   rec=$(pick_search "$search")
   s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
 fi
@@ -122,12 +165,14 @@ fi
 if ! good "$s"; then
   query_title="${clean_title:-$title}"
   if [[ -n "$artist" && -n "$query_title" ]]; then
-    search=$(fetch "https://lrclib.net/api/search?q=$(uri "$artist $query_title")")
+    fetch "https://lrclib.net/api/search?q=$(uri "$artist $query_title")"
+    search=$response
     rec=$(pick_search "$search" "$artist")
     s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
   fi
   if ! good "$s" && [[ -n "$primary_artist" && "$primary_artist" != "$artist" && -n "$query_title" ]]; then
-    search=$(fetch "https://lrclib.net/api/search?q=$(uri "$primary_artist $query_title")")
+    fetch "https://lrclib.net/api/search?q=$(uri "$primary_artist $query_title")"
+    search=$response
     rec=$(pick_search "$search" "$primary_artist")
     s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
   fi
@@ -138,5 +183,10 @@ if good "$s"; then
   jq -r '"#match\t" + ([.trackName, .artistName, .albumName, ((.duration // 0) | tostring)] | map(. // "" | gsub("[\t\n]"; " ")) | join("\t"))' 2>/dev/null <<<"$rec" || true
   # A song's lyrics are a few KB; never hand the shell more than 200 KB.
   printf '%s' "$s" | head -c 200000
+  exit 0
+fi
+if (( lookup_failed )); then
+  printf 'Lyrics service is temporarily unavailable.\n' >&2
+  exit 1
 fi
 exit 0

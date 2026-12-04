@@ -17,3 +17,13 @@ Playback goes through Pithos because Pandora has no public login for apps
 like this one. Please keep Pithos as the backend rather than swapping it out.
 
 Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
+
+For Orbit and Reactor shader changes, regenerate the matching `.frag.qsb`
+from its `.frag` source in the active QML directory:
+
+```bash
+qsb --qt6 --qsbversion 64 -o reactor.frag.qsb reactor.frag
+qsb --qt6 --qsbversion 64 -o orbit.frag.qsb orbit.frag
+```
+
+Commit both the source and the baked shader so installation requires no compiler.

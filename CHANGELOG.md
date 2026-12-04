@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.21] - 2026-12-04
+
+- Enhance Echo with a live row of lights, beat transients preserved in its trail, and perspective guides tinted by the album palette.
+- Replace Prism with Reactor, a GPU effect with luminous filaments and outward bursts driven by bass. Move Mirror and Orbit off Canvas.
+- Smooth consecutive rapid lyric cues, improve estimates for dense verses, and prefer word timestamps when they match the recording.
+- Recover audio capture after transient errors and retry temporary lyric lookup failures. Match lyrics and saved timing to the recording.
+- Skip station lists and unchanged artwork on routine playback polls. Refresh stations on demand and less frequently in the background.
+
 ## [0.7.20] - 2026-12-04
 
 - Replace Aurora and Pulse with Prism, a faceted sculpture, and Echo, a perspective view of recent audio. Both render with Qt Quick items and use the album palette. Move Off to the end of the picker while preserving saved settings.

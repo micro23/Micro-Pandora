@@ -37,7 +37,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Prism", "Echo", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Reactor", "Echo", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -102,6 +102,30 @@ ShellRoot {
         root.check(!orbit.moving && !orbit.settling, "Orbit respects reduced motion")
         orbit.destroy()
 
+        var bassHit = Array(10).fill(0.94).concat(Array(46).fill(0.07))
+        var quiet = Array(56).fill(0.03)
+        var reactor = root.component("ReactorVisualizer").createObject(null, {
+          width: 900, height: 260, tones: [], running: true
+        })
+        reactor.sample(bassHit)
+        root.check(reactor.pulseAge < 0.1 && reactor.pulseStrength > 0.7 && reactor.bass > 0.6,
+                   "Reactor reacts to the first bass transient")
+        reactor.running = false
+        root.check(reactor.bass === 0 && reactor.pulseAge === 1, "Reactor idles when playback stops")
+        reactor.destroy()
+
+        var echo = root.component("EchoVisualizer").createObject(null, {
+          width: 900, height: 260, tones: [], running: true
+        })
+        echo.sample(quiet)
+        echo.sample(bassHit)
+        root.check(echo.bass > 0.7 && echo.history.length === 0,
+                   "Echo lights up on a transient between history slices")
+        for (var sample = 0; sample < 3; sample++) echo.sample(quiet)
+        root.check(echo.history.length > 0 && echo.history[0][0] > 0.6,
+                   "Echo preserves transients in the next history slice")
+        echo.destroy()
+
         var cover = root.component("CoverTransition").createObject(null, {
           artworkOpacity: 0.43, blend: 0.58
         })
@@ -122,6 +146,11 @@ ShellRoot {
         service.applyStatus(snapshot())
         root.check(stations === service.stations, "stable station delegate input during polling")
         root.check(palette === service.artPalette, "stable palette during polling")
+
+        service.applyStatus({ connected: true, title: "Light poll" })
+        root.check(service.stations === stations && service.artPalette === palette
+                   && service.title === "Light poll",
+                   "light playback updates preserve cached station rows and artwork")
 
         // Privacy / gating: closed panel or disabled lyrics must not query LRCLIB
         service.lyricsPanelVisible = false
@@ -201,13 +230,13 @@ ShellRoot {
         root.check(Math.abs(panelOrbit.mapToItem(panelVisualizer, panelOrbit.originX, 0).x - playCenterX) < 1,
                    "Orbit keeps its own center aligned with the sidebar open")
         service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing" }))
-        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Prism"
+        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Reactor"
                    && panelVisualizer.visualizing,
-                   "the fourth picker slot selects the saved Prism ID")
+                   "the fourth picker slot selects the saved Reactor ID")
         var scene = root.findVisualChild(content, "visualizerScene")
         root.check(Math.abs(scene.x + scene.width / 2 - playCenterX) < 1
                    && scene.x >= -1 && scene.x + scene.width <= panelVisualizer.width + 1,
-                   "Prism and Echo fit around the play control with the sidebar open")
+                   "Reactor and Echo fit around the play control with the sidebar open")
         picker.chosen(4)
         root.check(service.visualizerMode === 5 && panelVisualizer.modeName === "Echo",
                    "the fifth picker slot selects the saved Echo ID")
@@ -309,7 +338,7 @@ ShellRoot {
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
         lyricsStageStandalone.cueSlideDuration = 240
-        lyricsStageStandalone.smooth = 27.52
+        lyricsStageStandalone.smooth = 27.72 - lyricsStageStandalone.lyricLeadSeconds
         var startX = lyricsStageStandalone.stripOffset
         var previousWord = standaloneTicker.children.find(item => item.wordIndex === 27)
         var nextWord = standaloneTicker.children.find(item => item.wordIndex === 28)
@@ -319,11 +348,11 @@ ShellRoot {
                      - lyricsStageStandalone.scrollAnchorX) < 1
                    && nextCenter - startX > lyricsStageStandalone.scrollAnchorX,
                    "the live word holds the center before the glide")
-        lyricsStageStandalone.smooth = 27.68
+        lyricsStageStandalone.smooth = 27.88 - lyricsStageStandalone.lyricLeadSeconds
         var middleX = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 27.79
+        lyricsStageStandalone.smooth = 27.99 - lyricsStageStandalone.lyricLeadSeconds
         var nearingCue = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 27.80
+        lyricsStageStandalone.smooth = 28.00001 - lyricsStageStandalone.lyricLeadSeconds
         root.check(lyricsStageStandalone.current === 28
                    && startX < middleX && middleX < nearingCue
                    && Math.abs(lyricsStageStandalone.stripOffset - nearingCue) < 2
@@ -336,12 +365,30 @@ ShellRoot {
         root.check(Math.abs(lyricsStageStandalone.activeWordCenterX
                    - lyricsStageStandalone.scrollAnchorX) < 2,
                    "the active word follows an asymmetric play-button anchor")
+        lyricsStageStandalone.timedLines = [{ time: 0, text: "One two three four",
+          wordTimes: [{ time: 0, text: "One" }, { time: 0, text: "two" },
+            { time: 0.32, text: "three" }, { time: 0.48, text: "four" }] }]
+        root.check(Math.abs(lyricsStageStandalone.words[1].time - 0.16) < 0.001,
+                   "words under one enhanced-LRC tag fill the interval to the next cue")
+        var inFastRun = []
+        for (var step = 0; step < 5; step++) {
+          lyricsStageStandalone.smooth = 0.14 + step * 0.01 - lyricsStageStandalone.lyricLeadSeconds
+          inFastRun.push(lyricsStageStandalone.stripOffset)
+        }
+        root.check(inFastRun.every((x, i) => i === 0 || x > inFastRun[i - 1] + 0.4),
+                   "an uninterrupted fast phrase keeps sliding through adjacent cue boundaries")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
         service.nudgeLyricsOffset(0.25)
         root.check(Math.abs(service.lyricsOffsetSeconds - 0.25) < 0.001,
                    "Service nudges and persists track lyric sync offset")
+        var firstLyricsKey = service.lyricsKey
+        service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist",
+          album: "Live", lengthMs: 210000 })
+        root.check(service.lyricsKey !== firstLyricsKey && service.lyricsOffsetSeconds === 0,
+                   "recordings with the same title have independent lyric offsets")
+        service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
         service.resetLyricsOffset()
         root.check(Math.abs(service.lyricsOffsetSeconds) < 0.001,
                    "Service resets track lyric sync offset")

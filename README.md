@@ -75,7 +75,7 @@ Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin
 - The full player shows synchronized lyrics when **♪ Lyrics** is enabled and the full player is open, sending the current track's artist, title, album, and duration over HTTPS to [lrclib.net](https://lrclib.net). Press **L**, click **♪ Lyrics**, or toggle **Synced lyrics** in **Settings** to turn lookups off (or close the full player to stop and cancel any in-flight request); when lyrics are turned off, the audio visualizer smoothly expands to claim the full stage.
 - The mini player on the Omarchy bar gives you a quick centered popup card with track details, album art, station badge, volume, and thumbs/tired controls.
 - Track and album titles automatically hide `(Explicit)` tags for a cleaner look.
-- Choose **Spectrum**, **Mirror**, **Orbit**, or **Off** in the header. Press **V** to cycle through all four. Pandora keeps playing in **Off** mode.
+- Choose **Spectrum**, **Mirror**, **Orbit**, **Reactor**, **Echo**, or **Off** in the header. Press **V** to cycle through the modes. Pandora keeps playing in **Off** mode.
 - Open **Settings → App updates** to check for a release and install it when you’re ready. Background checks can be turned off there.
 - Open **Settings → Edit playlists** to browse all your Pandora stations, check the ones you want removed, and delete them in one step. Pandora's website and apps make this painfully slow — the playlist manager does it in seconds. QuickMix is locked. The list refreshes automatically after deletion.
 
