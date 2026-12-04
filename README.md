@@ -40,7 +40,7 @@ plugin setup scripts or install system packages. To complete a fresh install
 with missing dependencies and the app launcher, paste this command:
 
 ```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "$HOME/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
 ```
 
 If you already added the plugin, run only the setup helper:

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.8] - 2026-12-04
+
+- **Stable, readable synced lyrics**: Keep the current lyric line centered instead of sliding a word ticker on every syllable, and wrap long lines cleanly. Remove edge fades and dimming so the full line stays readable. Enforce monotonic lyric timestamps to prevent duplicate or out-of-order LRC entries from moving the active cue backward. Highlight individual words only when the source supplies word-level timestamps; otherwise keep the accurately timed lyric line stable rather than presenting estimated word timing as exact.
+
 ## [0.7.7] - 2026-12-04
 
 - **Bounded synced lyrics**: Limit LRCLIB input length, rows, repeated timestamps, inline word tags, and per-word text. Cap generated lyric words and render only a moving 31-word window around the active word.

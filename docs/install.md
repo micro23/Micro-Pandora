@@ -24,7 +24,7 @@ omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 Omarchy's plugin command does not run plugin setup scripts or install system packages. For a fresh install, use this combined command to install and enable the plugin, then install dependencies and register the launcher:
 
 ```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "$HOME/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
 ```
 
 If you already added it, complete dependency and launcher setup with:

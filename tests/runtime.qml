@@ -239,7 +239,10 @@ ShellRoot {
         ]
         root.check(lyricsStageStandalone.words.length === 4
                    && lyricsStageStandalone.words[1].time === 10.5
-                   && lyricsStageStandalone.words[3].time > lyricsStageStandalone.words[2].time,
+                   && lyricsStageStandalone.words[3].time >= lyricsStageStandalone.words[2].time
+                   && lyricsStageStandalone.words.every((word, index, all) =>
+                     index === 0 || word.time >= all[index - 1].time)
+                   && lyricsStageStandalone.lineMarkup.includes("<font color=\"#"),
                    "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
@@ -267,7 +270,7 @@ ShellRoot {
           abusiveLyrics.push({ time: flood, text: abusiveLine })
         lyricsStageStandalone.timedLines = abusiveLyrics
         root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
-                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxRenderedWords,
+                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxWordsPerLine,
                    "LyricsStage bounds generated words and rendered delegates")
         lyricsStageStandalone.destroy()
 
@@ -353,15 +356,11 @@ ShellRoot {
                      && lyrics.y + lyrics.height < stage.height,
                      "the lyric row fits directly below the visualizer in every mode")
         }
-        var firstWord = root.findVisualChild(lyrics, "lyricWord")
-        var lyricRow = firstWord.parent
-        lyricRow.forceLayout()
-        var secondWord = lyricRow.children.find(child => child.objectName === "lyricWord" && child.index === 1)
-        var wordY = firstWord.y
+        var lyricLine = root.findVisualChild(lyrics, "lyricLine")
+        var lineText = lyricLine.text
         lyrics.smooth = lyrics.words[1].time
-        root.check(!firstWord.singing && secondWord.singing && secondWord.y === wordY
-                   && secondWord.y >= 0 && secondWord.y + secondWord.height <= lyrics.height,
-                   "the active highlight moves between words on the same visible line")
+        root.check(lyricLine.text === lineText && !lyricLine.text.includes("<font color=\"#"),
+                   "estimated word times keep the complete timed lyric line stable")
         root.testedService.lyricsOn = false
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
         root.testedService.applyStatus({ connected: true, artUrl: "" })
