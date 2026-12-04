@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.9] - 2026-12-04
+
+- **Repository-wide Qt 6.12 compatibility**: Qualify the legacy `qml-0.7.5/NameBackdrop.qml` palette reference so Marketplace scans across archived versioned QML trees no longer report a bare `Color` reference. Runtime entry points continue to use the stable lyric rendering introduced in 0.7.8.
+
 ## [0.7.8] - 2026-12-04
 
 - **Stable, readable synced lyrics**: Keep the current lyric line centered instead of sliding a word ticker on every syllable, and wrap long lines cleanly. Remove edge fades and dimming so the full line stays readable. Enforce monotonic lyric timestamps to prevent duplicate or out-of-order LRC entries from moving the active cue backward. Highlight individual words only when the source supplies word-level timestamps; otherwise keep the accurately timed lyric line stable rather than presenting estimated word timing as exact.

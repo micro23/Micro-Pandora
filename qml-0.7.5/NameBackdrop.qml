@@ -1,5 +1,5 @@
 import QtQuick
-import qs.Commons
+import qs.Commons as Commons
 import "Logo.js" as Logo
 
 // Faint "OMAPANDORA" in the font of Omarchy's logo, repeated in rows that run
@@ -11,8 +11,8 @@ Item {
   anchors.fill: parent
   clip: true
 
-  property color color: Color.accent
-  property string fontFamily: Style.font.family
+  property color color: Commons.Color.accent
+  property string fontFamily: Commons.Style.font.family
   // How strong the pattern is.
   property real strength: 0.09
   // Width of one copy, as a share of the surface's width.
