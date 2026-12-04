@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.22] - 2026-12-04
+
+- Rebuild Orbit around a luminous gyroscope with album colored comet trails, a floating ring deck, dancing spectrum pillars, and overlapping bass waves. It stays centered with the station sidebar open and renders through a single GPU shader.
+- Give Reactor independent midrange and treble response, with stronger filament motion and brighter sparks on quick high-frequency hits.
+
 ## [0.7.21] - 2026-12-04
 
 - Enhance Echo with a live row of lights, beat transients preserved in its trail, and perspective guides tinted by the album palette.

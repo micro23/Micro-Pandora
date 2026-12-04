@@ -100,6 +100,18 @@ ShellRoot {
         for (var releaseFrame = 0; releaseFrame < 60; releaseFrame++) orbit.advance(0.016)
         root.check(orbit.lift < peakLift * 0.18, "Orbit settles after the hit")
         root.check(!orbit.moving && !orbit.settling, "Orbit respects reduced motion")
+        orbit.resetMotion()
+        orbit.levels = lowHit
+        orbit.advance(0.016)
+        orbit.levels = Array(56).fill(0.03)
+        for (var kickGap = 0; kickGap < 11; kickGap++) orbit.advance(0.016)
+        orbit.levels = lowHit
+        orbit.advance(0.016)
+        root.check(orbit.waveAge < 0.06 && orbit.oldWaveAge > 0.30 && orbit.oldWaveAge < 0.60,
+                   "a fast second kick launches a new ripple while the first is still visible")
+        orbit.resetMotion()
+        root.check(orbit.oldWaveAge === 1 && orbit.waveAge === 1,
+                   "reset clears both active ripples")
         orbit.destroy()
 
         var bassHit = Array(10).fill(0.94).concat(Array(46).fill(0.07))
@@ -112,6 +124,24 @@ ShellRoot {
                    "Reactor reacts to the first bass transient")
         reactor.running = false
         root.check(reactor.bass === 0 && reactor.pulseAge === 1, "Reactor idles when playback stops")
+        reactor.running = true
+        var midsOnly = quiet.slice()
+        midsOnly[19] = 0.41
+        reactor.sample(midsOnly)
+        root.check(reactor.mid > 0.20 && reactor.midAccent > 0.60 && reactor.pulseAge === 1
+                   && reactor.bass === 0 && reactor.high === 0,
+                   "a midrange transient animates Reactor without bass")
+        reactor.running = false
+        reactor.running = true
+        var trebleOnly = quiet.slice()
+        trebleOnly[44] = 0.31
+        reactor.sample(trebleOnly)
+        root.check(reactor.high > 0.29 && reactor.highAccent > 0.8 && reactor.pulseAge === 1
+                   && reactor.bass === 0 && reactor.mid === 0,
+                   "a treble transient lights Reactor sparks without bass")
+        for (var release = 0; release < 36; release++) reactor.sample(quiet)
+        root.check(reactor.high < 0.01 && reactor.highAccent === 0,
+                   "Reactor settles after the high notes stop")
         reactor.destroy()
 
         var echo = root.component("EchoVisualizer").createObject(null, {
