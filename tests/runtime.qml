@@ -146,6 +146,19 @@ ShellRoot {
                    && Math.abs(parsedLrc[2].time - 24.5) < 0.001,
                    "LRC parser handles multi-timestamp lines, offset, sorting, and inline word tags")
 
+        var repeatedTimes = "[00:01.00]".repeat(500) + "bounded"
+        var repeatedTimeLines = service.parseLyricsLrc(repeatedTimes)
+        root.check(repeatedTimeLines.length <= service.maxLyricsTimesPerLine,
+                   "LRC parser caps repeated timestamps on one line")
+        var repeatedWordTags = "[00:00.00]" + "<00:00.00>word ".repeat(300)
+        var repeatedWordLines = service.parseLyricsLrc(repeatedWordTags)
+        root.check(repeatedWordLines.length === 1
+                   && repeatedWordLines[0].wordTimes.length <= service.maxLyricsWordsPerLine,
+                   "LRC parser caps inline word tags")
+        var manyLyricRows = "[00:01.00]line\n".repeat(service.maxLyricsEntries + 200)
+        root.check(service.parseLyricsLrc(manyLyricRows).length <= service.maxLyricsEntries,
+                   "LRC parser caps total line entries")
+
         Style.reduceMotion = true
         var panel = root.component("Panel").createObject(null, { service: service })
         panel.open("{}")
@@ -248,6 +261,14 @@ ShellRoot {
         lyricsStageStandalone.smooth = 9.0
         root.check(lyricsStageStandalone.current >= 0,
                    "LyricsStage applies positive syncOffset to line activation")
+        var abusiveLyrics = []
+        var abusiveLine = "word ".repeat(100)
+        for (var flood = 0; flood < 5000; flood++)
+          abusiveLyrics.push({ time: flood, text: abusiveLine })
+        lyricsStageStandalone.timedLines = abusiveLyrics
+        root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
+                   && lyricsStageStandalone.visibleWords.length <= lyricsStageStandalone.maxRenderedWords,
+                   "LyricsStage bounds generated words and rendered delegates")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })

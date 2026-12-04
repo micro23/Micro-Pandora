@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.7] - 2026-12-04
+
+- **Bounded synced lyrics**: Limit LRCLIB input length, rows, repeated timestamps, inline word tags, and per-word text. Cap generated lyric words and render only a moving 31-word window around the active word.
+
+
 ## [0.7.6] - 2026-12-04
 
 - **Omarchy 4.5 / 4.6+ compatibility**: Qualify the Qt 6.12 palette reference with `Commons.Color` and close the bar popup when Omarchy reports that the bar is covered by a fullscreen window.
