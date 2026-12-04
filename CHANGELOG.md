@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.15] - 2026-12-04
+
+- **Smooth lyric ticker motion**: Interpolate the lyric tape between word timestamps on the playback clock, letting upcoming words glide through the play-button cue instead of snapping the row at each word.
+
 ## [0.7.14] - 2026-12-04
 
 - **Exact play-button lyric alignment and bigger lookahead**: Position the live word from the play control's real coordinates, retry alignment if Qt is still creating its delegate, and preload more upcoming words so lyrics stay continuous across the viewport.
