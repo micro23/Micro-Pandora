@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.23] - 2026-12-09
+
+- Add a saved **Player theme** preference. Choose **Omarchy theme** to follow the desktop palette live in the full and mini players, or **Album cover** to use the current artwork's colors.
+- Fix **Add station** by loading Pithos's station list before creating the station.
+
 ## [0.7.22] - 2026-12-04
 
 - Rebuild Orbit around a luminous gyroscope with album colored comet trails, a floating ring deck, dancing spectrum pillars, and overlapping bass waves. It stays centered with the station sidebar open and renders through a single GPU shader.
