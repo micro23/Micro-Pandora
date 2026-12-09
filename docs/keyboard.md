@@ -14,6 +14,8 @@
 | `Ctrl+Up` / `Ctrl+Down` | Volume |
 | `M` | Mute or restore volume |
 | `V` | Cycle Spectrum, Mirror, Orbit, Reactor, Echo, and Off in the full player |
+| `L` | Toggle synced lyrics |
+| `[` / `]` / `\` | Nudge lyrics earlier or later, or reset timing for the track |
 | `/` or `Ctrl+F` | Search stations |
 | `Ctrl+/` | Shortcut list |
 | `Esc` | Return from station search, or close the player and keep listening |
