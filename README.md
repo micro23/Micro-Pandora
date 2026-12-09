@@ -1,62 +1,33 @@
-# Micro-Pandora
+# Micro-Pandora sign-in service
 
-Micro-Pandora is a Pandora radio player for the Omarchy desktop. Open a mini player from the bar or bring up the full player for lyrics, visualizers, and stations. Pithos handles playback in the background.
+This service handles the Pandora OAuth requests that require the application secret. Micro-Pandora opens Pandora’s sign-in page and plays audio from Pandora directly. Listeners install the Omarchy plugin separately. [Native player draft](https://github.com/micro23/Micro-Pandora/pull/11)
 
-[Install](#install) · [Screenshots](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
+## Run the service
 
-## Features
+An approved Pandora application supplies the application ID and secret. Set `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET` as runtime secrets on the host. The service exits at startup if either is missing or malformed. [Pandora application setup](https://developer.pandora.com/docs/key-concepts/applications/)
 
-| Feature | What you can do |
-| --- | --- |
-| Bar mini player and full player | See album art and track details, pause, skip, rate tracks, adjust volume, and mark a track as tired. |
-| Word-synced lyrics | Follow the active word as you listen, adjust the timing for an individual track, or turn lyrics off. |
-| Five audio visualizers | Choose Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo trails, or Off. |
-| Two theme modes | Follow the current Omarchy theme live in both players, or derive the player colors from each album cover. |
-| Station library and catalog search | Pin favorites to **My list**, filter your library, and add Pandora stations by artist, song, or genre. |
-| Playlist management | Select and remove unwanted stations in bulk. QuickMix stays protected. |
-| Keyboard controls and release checks | Switch visualizers, toggle the station sidebar, pin stations, and view available release notes without leaving the player. |
+Build the container from this directory:
 
-## Install
+```bash
+docker build -t micro-pandora-sign-in .
+```
 
-Open [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste the command into an Omarchy 4.5 or newer terminal. The button checks GitHub for the latest stable release and copies a command pinned to that version’s exact commit. Setup enables the bar widget and adds Micro-Pandora to the launcher. For the [Pithos backend](docs/dependencies.md), install any missing packages before running setup from a source checkout.
+For a Docker host with a local HTTPS proxy, forward requests to `127.0.0.1:8080`. Export the two runtime variables in the shell before starting the container:
 
-Open **Micro-Pandora** from the launcher and sign in. The [installation guide](docs/install.md#2-check-out-the-reviewed-commit) also covers installing the exact snapshot verified by the Marketplace. For an existing installation, see the [update instructions](docs/install.md#app-updates).
+```bash
+docker run --rm --name micro-pandora-sign-in \
+  --read-only --tmpfs /tmp \
+  --publish 127.0.0.1:8080:8080 \
+  --env MICRO_PANDORA_APP_ID --env MICRO_PANDORA_APP_SECRET \
+  micro-pandora-sign-in
+```
 
-## Screenshots
+For a managed container host, use internal port `8080`, inject both values with the host’s secret settings, and route a public HTTPS hostname to the container. Configure the ingress to rate-limit `POST /v1/device` per client and keep request and response bodies out of logs. Renewal and revocation requests carry refresh tokens.
 
-[![Six views of Micro-Pandora showing the full player with lyrics, the bar mini player, station search, Spectrum, Orbit, and the live Omarchy theme with Echo](preview.webp)](https://micro23.github.io/Micro-Pandora/)
+## Verify the public endpoint
 
-The [full-size gallery](https://micro23.github.io/Micro-Pandora/) has all 15 screenshots with demo playback and station data. The [player guide](docs/layout.md#screenshots) includes a walkthrough of each view.
+```bash
+curl --fail --silent --show-error https://YOUR_SIGN_IN_HOST/healthz
+```
 
-| Full player | Mini player |
-| --- | --- |
-| [![Full player with a pinned station sidebar, album artwork, and Spectrum underneath](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp) | [![Mini player with track artwork and playback controls](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp) |
-
-| Add station | Player settings |
-| --- | --- |
-| [![Pandora catalog results with Add station buttons](docs/screenshots/add-station.webp)](docs/screenshots/add-station.webp) | [![Settings with Omarchy theme selected and the Pandora account field blank](docs/screenshots/settings.webp)](docs/screenshots/settings.webp) |
-
-## Remove
-
-Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin and its bar widget. See the [removal guide](docs/uninstall.md) for removing the launcher and optional local data.
-
-## Use
-
-- Left-click the music note in the bar for the mini player. Right-click for the full player.
-- On first use, enter your Pandora email and password in **Settings**, then choose **Save and connect**. The password stays in the desktop keyring on that computer.
-- Pithos runs on a hidden workspace by default. **Settings → Show Pithos window** opens the native interface when you need it.
-- Use **Stations → Add station** to search the Pandora catalog. Press **Ctrl+B** to show or hide the station sidebar, and **P** to pin a station.
-- In **Settings → Player theme**, choose **Omarchy theme** or **Album cover**. Press **V** to cycle through the visualizer choices.
-- Press **L** to toggle lyrics, `[` or `]` to adjust timing, and `\` to reset. When enabled in the full player, lyrics lookups send the track’s artist, title, album, and duration over HTTPS to [LRCLIB](https://lrclib.net).
-- Open **Settings → App updates** to check for new releases and view their notes. Use the [pinned update instructions](docs/install.md#app-updates) when you’re ready to install.
-- Open **Settings → Edit playlists** to select and remove unwanted stations. QuickMix is protected, and the station list refreshes after deletion.
-
-See the [user guides](docs/README.md) for setup, keyboard shortcuts, and troubleshooting. For source layout and local testing, see [Contributing](CONTRIBUTING.md).
-
-## Contact
-
-For problems, feedback, or questions about Micro-Pandora, email [micro23@gmail.com](mailto:micro23@gmail.com). You can also open an issue on [GitHub](https://github.com/micro23/Micro-Pandora/issues).
-
-## Credits
-
-Micro-Pandora is based on [OmaPandora by Dankestrick](https://github.com/Dankestrick/OmaPandora), which was built on [OmaSpotify](https://github.com/jeremylanger/omaspotify). See the [MIT license](LICENSE) for the original copyright notices.
+`{"status":"ready"}` confirms that the service loaded its runtime configuration. Use the [native player guide](https://github.com/micro23/Micro-Pandora/blob/native-pandora-prototype/docs/native-sign-in.md) to pair a listener, play a station, restart the player, and sign out. That exercise verifies the application’s access to Pandora.

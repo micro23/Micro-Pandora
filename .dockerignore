@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!requirements.txt
+!server/
+!server/pandora_sign_in.py
+!helpers/
+!helpers/native_pandora.py
+!helpers/native_pandora_pulse.py
+!helpers/native_pandora_session.py

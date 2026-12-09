@@ -1,0 +1,33 @@
+name: Build and check the sign-in container
+
+on:
+  push:
+    branches: [pandora-sign-in-service]
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact deployment revision
+        run: |
+          git init -q
+          git fetch --quiet --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build the service image
+        run: docker build --tag micro-pandora-sign-in .
+      - name: Start the container and check readiness
+        run: |
+          docker run --detach --rm --name gateway-test \
+            --publish 127.0.0.1:8080:8080 \
+            --env MICRO_PANDORA_APP_ID=fixture-app \
+            --env MICRO_PANDORA_APP_SECRET=fixture-only \
+            micro-pandora-sign-in
+          trap 'docker rm -f gateway-test >/dev/null 2>&1 || true' EXIT
+          curl --fail --silent --show-error --retry 12 --retry-connrefused \
+            --retry-delay 1 --max-time 2 http://127.0.0.1:8080/healthz |
+            jq -e '.status == "ready"'
