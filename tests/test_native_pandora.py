@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import Mock
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
 
 
@@ -23,20 +24,32 @@ def device_response():
             "device_code": "device-fixture", "expires_in": 60, "interval": 2}
 
 
-def playback_item(kind="TrackItem"):
-    return {"id": STATION, "current": {"__typename": kind, "index": 1, "audioUrl": AUDIO,
-                                       "track": {"name": "Fixture track"}, "progressFrequency": 1}}
+def token_response(token="demo.token", refresh="demo.refresh"):
+    return {"token_type": "Bearer", "access_token": token, "refresh_token": refresh, "expires_in": 60}
+
+
+def playback_item(kind="TrackItem", index=1, url=AUDIO):
+    return {"id": STATION, "current": {"__typename": kind, "index": index, "audioUrl": url,
+                                       "track": {"name": "Fixture track"}, "progressFrequency": 1,
+                                       "trackToken": f"fixture-{index}"}}
+
+
+def fixture_audio(duration):
+    return subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"sine=f=440:d={duration}",
+        "-c:a", "libmp3lame", "-f", "mp3", "pipe:1",
+    ], timeout=5)
 
 
 class DevicePairingTests(unittest.TestCase):
     def test_pairing_respects_pending_and_server_poll_slowdown(self):
         request = Mock(side_effect=[
             (200, device_response()), (400, {"error": "authorization_pending"}),
-            (429, {"error": "slow_down"}), (200, {"token_type": "Bearer", "access_token": "demo.token"}),
+            (429, {"error": "slow_down"}), (200, token_response()),
         ])
-        client = native.Pandora("app-fixture", request=request)
+        client = native.Pandora("app-fixture", request=request, clock=lambda: 0)
         show = Mock()
-        client.pair("demo.secret", show, clock=lambda: 0, sleep=(waits := Mock()))
+        client.pair("demo.secret", show, sleep=(waits := Mock()))
         show.assert_called_once_with("https://www.pandora.com/activate", "TEST1234")
         self.assertEqual([call.args[0] for call in waits.call_args_list], [2, 2, 7])
         self.assertEqual(client.session, "demo.token")
@@ -55,9 +68,9 @@ class DevicePairingTests(unittest.TestCase):
                        {"expires_in": 2}):
             with self.subTest(params=params):
                 request = Mock(return_value=(200, {**device_response(), **params}))
-                client = native.Pandora("app-fixture", request=request)
+                client = native.Pandora("app-fixture", request=request, clock=lambda: 0)
                 with self.assertRaises(native.PandoraError):
-                    client.pair("demo.secret", Mock(), clock=lambda: 0, sleep=Mock())
+                    client.pair("demo.secret", Mock(), sleep=Mock())
                 request.assert_called_once()
                 self.assertIsNone(client.session)
 
@@ -67,8 +80,82 @@ class DevicePairingTests(unittest.TestCase):
         with self.assertRaises(native.PandoraError):
             native.MediaRedirects().redirect_request(None, None, 302, "", {}, "https://example.invalid/")
 
+    def test_access_token_renews_before_expiry_and_rotates_refresh_token(self):
+        refreshed = token_response("replaced.token", "rotated.refresh")
+        refreshed["authToken"] = refreshed.pop("access_token")
+        request = Mock(side_effect=[
+            (200, device_response()), (200, token_response()),
+            (200, refreshed), (200, {"data": {"collection": {"items": []}}}),
+        ])
+        clock = Mock(return_value=0)
+        client = native.Pandora("app-fixture", request=request, clock=clock)
+        client.pair("demo.secret", Mock(), sleep=Mock())
+        clock.return_value = 51
+        self.assertEqual(client.stations(), [])
+        self.assertEqual(client.refresh_token, "rotated.refresh")
+        url, payload, fields = request.call_args_list[2].args
+        self.assertEqual(url, native.TOKEN_URL)
+        self.assertEqual(parse_qs(payload.decode()), {
+            "grant_type": ["refresh_token"], "refresh_token": ["demo.refresh"],
+        })
+        self.assertTrue(fields["Authorization"].startswith("Basic "))
+        self.assertEqual(request.call_args_list[3].args[2]["Authorization"], "Bearer replaced.token")
+
+    def test_one_retry_after_unauthorized_and_no_replay_after_a_second_failure(self):
+        request = Mock(side_effect=[
+            (200, device_response()), (200, token_response()), (401, {}),
+            (200, token_response("renewed.token", "renewed.refresh")), (401, {}),
+        ])
+        client = native.Pandora("app-fixture", request=request, clock=lambda: 0)
+        client.pair("demo.secret", Mock(), sleep=Mock())
+        with self.assertRaises(native.PandoraError):
+            client.stations()
+        self.assertEqual([call.args[0] for call in request.call_args_list],
+                         [native.DEVICE_URL, native.TOKEN_URL, native.GRAPHQL_URL,
+                          native.TOKEN_URL, native.GRAPHQL_URL])
+        first, retry = request.call_args_list[2].args, request.call_args_list[4].args
+        self.assertEqual(first[1], retry[1])
+        self.assertEqual(first[2]["Authorization"], "Bearer demo.token")
+        self.assertEqual(retry[2]["Authorization"], "Bearer renewed.token")
+
 
 class NativePlaybackTests(unittest.TestCase):
+    def test_station_collection_uses_two_supported_pages_without_reordering(self):
+        first = [{"id": f"ST:0:{i}", "name": f"Station {i}"} for i in range(50)]
+        second = [{"id": "ST:0:50", "name": "Next page"}, {"id": "ST:0:0", "name": "Repeated"}]
+        request = Mock(side_effect=[(200, {"data": {"collection": {"items": page}}})
+                                    for page in (first, second)])
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
+        results = client.stations()
+        self.assertEqual(len(results), 51)
+        self.assertEqual(results[0], ("ST:0:0", "Station 0"))
+        self.assertEqual(results[-1], ("ST:0:50", "Next page"))
+        queries = [json.loads(call.args[1])["query"] for call in request.call_args_list]
+        self.assertIn("limit:50,offset:0", queries[0])
+        self.assertIn("limit:50,offset:50", queries[1])
+
+    def test_search_factory_is_read_only_until_explicit_station_creation(self):
+        factory = "SF:17:125"
+        request = Mock(side_effect=[
+            (200, {"data": {"search": {"items": [{"id": factory, "name": "Catalog fixture"}]}}}),
+            (200, {"data": {"playback": {"setSource": playback_item()}}}),
+        ])
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
+        self.assertEqual(client.search_factories("   "), [])
+        request.assert_not_called()
+        self.assertEqual(client.search_factories('My "radio"'), [(factory, "Catalog fixture")])
+        with self.assertRaises(native.PandoraError):
+            client.select(factory)
+        self.assertEqual(request.call_count, 1)
+        item = client.select(factory, create=True)
+        self.assertEqual(item.source, STATION)
+        search, create = [json.loads(call.args[1])["query"] for call in request.call_args_list]
+        self.assertIn(json.dumps('My "radio"'), search)
+        self.assertIn("query NativeSearch", search)
+        self.assertIn(f'sourceId:"{factory}"', create)
+
     def test_documented_client_feeds_ffmpeg_and_reports_real_progress(self):
         requests = []
 
@@ -90,10 +177,7 @@ class NativePlaybackTests(unittest.TestCase):
         client.session = "demo.token"
         self.assertEqual(client.stations(), [(STATION, "Fixture")])
         item = client.select(STATION)
-        audio = subprocess.check_output([
-            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1.5",
-            "-c:a", "libmp3lame", "-f", "mp3", "pipe:1",
-        ], timeout=5)
+        audio = fixture_audio(1.8)
         opener = Mock()
         opener.open.return_value = io.BytesIO(audio)
 
@@ -127,3 +211,68 @@ class NativePlaybackTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             native.play_one(client, item, render=interrupted)
         self.assertEqual([call.args[0] for call in client.event.call_args_list], ["started", "paused"])
+
+    def test_station_uses_service_order_including_ads_and_refreshes_a_rejected_link(self):
+        ad_url = "https://audio.p-cdn.us/fixture-ad.mp3"
+        next_url = "https://audio.p-cdn.us/final.mp3"
+        renewed_url = "https://audio.p-cdn.us/fixture-ad.mp3?token=refreshed"
+        operations = []
+        opened = []
+        audio = fixture_audio(0.45)
+
+        def api(_url, data, _headers):
+            query = json.loads(data)["query"]
+            if "NativeAudio" in query:
+                operations.append("renew")
+                current = playback_item("AudioAdItem", 2, renewed_url)["current"]
+                return 200, {"data": {"playback": {"current": current}}}
+            if "setSource" in query:
+                operations.append("select")
+                return 200, {"data": {"playback": {"setSource": playback_item()}}}
+            for method in ("setStarted", "setProgress", "setEnded"):
+                if f"{method}(" not in query:
+                    continue
+                operations.append(method)
+                response = {"status": "OK"}
+                if method == "setEnded":
+                    if "index:1" in query:
+                        response["current"] = playback_item("AudioAdItem", 2, ad_url)["current"]
+                    elif "index:2" in query:
+                        response["current"] = playback_item("TrackItem", 3, next_url)["current"]
+                    else:
+                        response["current"] = None
+                return 200, {"data": {"playback": {method: response}}}
+            self.fail("unexpected operation")
+
+        def render(url, progress):
+            opened.append(url)
+            opener = Mock()
+            if url == ad_url:
+                opener.open.side_effect = HTTPError(url, 403, "fixture link expired", {}, io.BytesIO())
+            else:
+                opener.open.return_value = io.BytesIO(audio)
+            native.render_audio(url, progress, opener=opener, output=("null", "-"))
+
+        client = native.Pandora("app-fixture", request=api)
+        client.session = "demo.token"
+        native.play_station(client, STATION, render=render)
+        self.assertEqual(opened, [AUDIO, ad_url, renewed_url, next_url])
+        self.assertEqual(operations, [
+            "select", "setStarted", "setEnded", "renew",
+            "setStarted", "setEnded", "setStarted", "setEnded",
+        ])
+
+    def test_refreshed_url_must_match_same_track(self):
+        different = playback_item("TrackItem", 2, "https://audio.p-cdn.us/other.mp3")
+        request = Mock(return_value=(200, {"data": {"playback": {"current": different["current"]}}}))
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
+        item = native.read_item(playback_item())
+        with self.assertRaises(native.PandoraError):
+            client.renew_audio(item)
+
+    def test_expired_url_is_raised_without_starting_ffmpeg(self):
+        opener = Mock()
+        opener.open.side_effect = HTTPError(AUDIO, 403, "fixture", {}, io.BytesIO())
+        with self.assertRaises(native.AudioUrlExpired):
+            native.render_audio(AUDIO, Mock(), opener=opener)
