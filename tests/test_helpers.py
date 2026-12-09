@@ -392,7 +392,7 @@ class LauncherTests(unittest.TestCase):
             subprocess.run(arguments, env=env, check=True)
             self.assertEqual(entry.read_text(), stock)
 
-    def test_fresh_setup_installs_dependencies_before_enabling_the_app(self):
+    def test_setup_checks_existing_packages_before_enabling_the_app(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / "bin"
@@ -404,12 +404,7 @@ grep -Fxq -- "$package" "$MICRO_SETUP_QA/packages" 2>/dev/null
 """,
                 "omarchy": """#!/bin/sh
 printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
-if [ "$1" = pkg ]; then
-    shift
-    [ "$1" != aur ] || shift
-    shift
-    printf '%s\n' "$@" >> "$MICRO_SETUP_QA/packages"
-fi
+test "$1" = plugin
 """,
                 "omarchy-shell": """#!/bin/sh
 printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
@@ -429,18 +424,25 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "MICRO_SETUP_QA": tmp, "XDG_DATA_HOME": str(root / "data"),
                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
-            setup = subprocess.run([ROOT / "scripts/setup.sh"], env=env, capture_output=True, text=True)
+            command = [ROOT / "scripts/setup.sh"]
+            plugin = root / "config/omarchy/plugins/io.github.micro23.micro-pandora"
+            missing = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("pithos", missing.stderr.splitlines())
+            self.assertFalse(plugin.exists())
+            self.assertEqual((root / "events").read_text().splitlines(), ["plugin validate " + str(ROOT)])
+
+            (root / "packages").write_text("pithos\nffmpeg\nimagemagick\npython-gobject\nlibsecret\n")
+            setup = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(setup.returncode, 0, setup.stderr)
             self.assertEqual((root / "events").read_text().splitlines(), [
                 "plugin validate " + str(ROOT),
-                "pkg add ffmpeg imagemagick python-gobject libsecret",
-                "pkg aur add pithos",
+                "plugin validate " + str(ROOT),
                 "shell rescanPlugins",
                 "plugin enable io.github.micro23.micro-pandora",
             ])
             self.assertEqual(legacy_file.read_text(), "// user customization\n")
             self.assertEqual(cache_file.read_text(), "shared cache entry")
-            plugin = root / "config/omarchy/plugins/io.github.micro23.micro-pandora"
             manifest = json.loads((plugin / "manifest.json").read_text())
             ui = Path(manifest["entryPoints"]["panel"]).parent
             self.assertTrue((plugin / ui / "PlayerSettings.qml").exists())

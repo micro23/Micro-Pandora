@@ -66,6 +66,7 @@ exit 0
 SH
 chmod +x "$scratch/bin/pacman" "$scratch/bin/gnome-keyring-daemon"
 PATH="$scratch/bin:$PATH" "$native_copy/helpers/setup-deps" --check | jq -e '.missing == []' >/dev/null
+PATH="$scratch/bin:$PATH" "$native_copy/helpers/setup-deps" --require
 printf '%s\n' '["/io/github/Pithos/PlaylistId/5"]' >"$config/omarchy/omapandora-pins.json"
 for helper in pithosctl setup-deps; do
   cat >"$native_copy/helpers/$helper" <<'SH'

@@ -524,14 +524,14 @@ Flickable {
 
           Button {
             visible: !!(root.account && root.account.checked && root.account.missing.length)
-            text: "Install dependencies"
+            text: "Dependency guide"
             foreground: root.accentAlt
             accent: root.accentAlt
             fontFamily: root.displayFamily
             radius: Style.space(8)
             bordered: true
             focusable: true
-            onClicked: root.account.installDependencies()
+            onClicked: Qt.openUrlExternally("https://github.com/micro23/Micro-Pandora/blob/main/docs/dependencies.md")
           }
 
           Button {

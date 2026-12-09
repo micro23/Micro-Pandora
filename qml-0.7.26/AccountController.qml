@@ -30,11 +30,6 @@ Item {
     if (active) dependencyCheck.running = true
   }
 
-  function installDependencies() {
-    if (!active) return
-    Quickshell.execDetached(["xdg-terminal-exec", "--", root.setupHelper, "--install"])
-  }
-
   function report(text, error) {
     root.message = text
     root.failed = error

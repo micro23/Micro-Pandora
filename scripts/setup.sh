@@ -6,7 +6,7 @@ id=io.github.micro23.micro-pandora
 plugin="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$id"
 
 "$root/scripts/validate.sh"
-"$root/helpers/setup-deps" --install
+"$root/helpers/setup-deps" --require
 if [[ $(realpath -m "$plugin") != "$root" ]]; then
   "$root/helpers/install-copy" "$root" "" "--recover-synced-install"
 fi
