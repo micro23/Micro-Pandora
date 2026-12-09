@@ -54,6 +54,20 @@ h1 {
 }
 .button:hover { border-color: var(--accent); }
 .primary { background: var(--accent); color: #102621; border-color: var(--accent); }
+.install-panel { max-width: 44rem; margin-top: 1.7rem; }
+.install-panel p { font-size: 1rem; margin-top: 0; }
+.install-panel .actions { align-items: center; margin: .75rem 0; }
+.install-panel button { cursor: pointer; font: inherit; font-weight: 700; }
+.install-panel details, #install-status { color: var(--muted); font-size: .9rem; }
+.install-panel summary { cursor: pointer; width: fit-content; }
+.install-panel pre {
+  overflow: auto;
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: var(--surface);
+}
+button:focus-visible, summary:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
 section[id] { margin-bottom: clamp(3rem, 8vw, 5rem); scroll-margin-top: 1rem; }
 h2 { margin-bottom: .9rem; font-size: clamp(1.55rem, 4vw, 2.35rem); letter-spacing: -.04em; }

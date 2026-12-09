@@ -2,6 +2,24 @@
 
 Micro-Pandora brings Pandora radio to the Omarchy desktop. Use the bar mini player for quick controls, or open the full player for timed lyrics, audio visualizers, and station management. Both players can take their colors from the album cover or follow the current Omarchy theme. Pithos handles playback.
 
+## Install
+
+Copy this command into a terminal on Omarchy 4.5 or 4.6+. It fetches the pinned [v0.7.25 release](https://github.com/micro23/Micro-Pandora/releases/tag/v0.7.25), installs missing dependencies, enables the bar widget, and adds Micro-Pandora to the launcher. Omarchy may ask you to approve the Pithos AUR package.
+
+```bash
+bash -c 'set -eu
+  commit=b9503aa2ecca422db3ff3bef4a959aed5470bc86
+  setup_dir=$(mktemp -d)
+  trap "rm -rf -- \"\$setup_dir\"" EXIT
+  git -C "$setup_dir" init -q
+  git -C "$setup_dir" fetch --quiet --depth=1 --no-tags https://github.com/micro23/Micro-Pandora.git "$commit"
+  test "$(git -C "$setup_dir" rev-parse --verify "FETCH_HEAD^{commit}")" = "$commit"
+  git -C "$setup_dir" checkout --quiet --detach "$commit"
+  "$setup_dir/scripts/setup.sh"'
+```
+
+Open **Micro-Pandora** from the launcher and sign in. For an existing installation, see the [update instructions](docs/install.md#app-updates).
+
 ## Screenshots
 
 [![Full player with a pinned station sidebar, album artwork, and Spectrum underneath](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
@@ -27,12 +45,6 @@ Micro-Pandora brings Pandora radio to the Omarchy desktop. Use the bar mini play
 | [![Full player matching a violet Omarchy palette](docs/screenshots/omarchy-theme.webp)](docs/screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay](docs/screenshots/shortcuts.webp)](docs/screenshots/shortcuts.webp) |
 
 Screenshots use fictional playback and station data. See the [full screenshot gallery](https://micro23.github.io/Micro-Pandora/) and [layout guide](docs/layout.md).
-
-## Install
-
-Micro-Pandora supports Omarchy 4.5 and 4.6+. Follow the [pinned installation guide](docs/install.md) to check out the exact commit you intend to install, then run setup from that checkout. Setup uses Omarchy’s package tools for missing dependencies, enables the plugin, and registers its launcher. Pithos is an AUR dependency and may require a package review.
-
-See the [dependency guide](docs/dependencies.md) and the [migration steps for versions before v0.5.10](docs/install.md#upgrade-from-v059-or-earlier).
 
 ## Remove
 
