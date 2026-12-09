@@ -12,7 +12,8 @@ Item {
   property var shell: null
   property var manifest: null
   property var settings: ({})
-  property string nativeSignInUrl: Quickshell.env("MICRO_PANDORA_SIGN_IN_URL") || ""
+  property string nativeSignInUrl: (manifest && manifest.nativeSignInUrl)
+    || Quickshell.env("MICRO_PANDORA_SIGN_IN_URL") || ""
   property NativePandoraController nativeBackend: nativeBackendLoader.item
 
   Loader {
@@ -89,7 +90,7 @@ Item {
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/pithosctl"))
   readonly property var players: Mpris.players ? Mpris.players.values : []
-  readonly property var pithosPlayer: nativeBackend ? null : findPithosPlayer()
+  readonly property var pithosPlayer: nativeSignInUrl || nativeBackend ? null : findPithosPlayer()
   readonly property bool connected: !!(status && status.connected)
   onConnectedChanged: {
     if (connected) {

@@ -26,7 +26,7 @@ install_launcher() {
 
 missing_packages() {
   local package
-  for package in pithos ffmpeg imagemagick python-gobject libsecret; do
+  for package in "${packages[@]}"; do
     if ! pacman -Q -- "$package" >/dev/null 2>&1; then printf '%s\n' "$package"; fi
   done
   if ! command -v gnome-keyring-daemon >/dev/null &&
@@ -35,6 +35,15 @@ missing_packages() {
     printf '%s\n' gnome-keyring
   fi
 }
+
+if [[ ${1:---check} != --launcher ]]; then
+  configured_origin=$(jq -r '.nativeSignInUrl // empty' "$directory/../manifest.json")
+  if [[ -n $configured_origin ]]; then
+    packages=(ffmpeg imagemagick python libpulse libsecret)
+  else
+    packages=(pithos ffmpeg imagemagick python-gobject libsecret)
+  fi
+fi
 
 case "${1:---check}" in
   --check)

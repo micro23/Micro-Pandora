@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Configure the manifest of a Pithos-free Micro-Pandora build."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import NamedTemporaryFile
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "helpers"))
+from native_pandora import PandoraError, sign_in_origin
+
+DEPENDENCIES = {
+    "ffmpeg": "Play Pandora audio and render the visualizers",
+    "imagemagick": "Generate album artwork palettes and backdrops",
+    "python": "Run the bundled Pandora backend",
+    "libpulse": "Control and visualize the player's PipeWire PulseAudio stream",
+    "libsecret": "Save the Pandora session in the desktop keyring",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin", help="public HTTPS origin of the Pandora sign-in service")
+    args = parser.parse_args()
+    try:
+        origin = sign_in_origin(args.origin)
+    except PandoraError as error:
+        parser.error(str(error))
+
+    path = ROOT / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["nativeSignInUrl"] = origin
+    manifest["description"] = manifest["description"].removesuffix(" Pithos powers playback.")
+    manifest["dependencies"] = [
+        {"name": name, "package": name, "why": why} for name, why in DEPENDENCIES.items()
+    ]
+    manifest["barWidget"]["aliases"] = [
+        alias for alias in manifest["barWidget"]["aliases"] if alias != "pithos"
+    ]
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stage:
+        try:
+            os.fchmod(stage.fileno(), path.stat().st_mode & 0o777)
+            json.dump(manifest, stage, indent=2, ensure_ascii=False)
+            stage.write("\n")
+            stage.close()
+            os.replace(stage.name, path)
+        finally:
+            Path(stage.name).unlink(missing_ok=True)
+    print(f"Configured native Pandora sign-in at {origin}.")
+
+
+if __name__ == "__main__":
+    main()

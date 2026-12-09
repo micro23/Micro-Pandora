@@ -834,7 +834,7 @@ ShellRoot {
           break
         case 22:
           root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
-            nativeSignInUrl: "https://sign-in.example.invalid", manifest: { id: "micro-pandora.native-config-fixture" }
+            manifest: JSON.parse(Quickshell.env("MICRO_PANDORA_NATIVE_MANIFEST"))
           })
           break
         case 23:
@@ -864,7 +864,7 @@ ShellRoot {
           break
         case 25:
           root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
-            nativeSignInUrl: "https://sign-in.example.invalid", manifest: { id: "micro-pandora.native-signout-fixture" }
+            manifest: JSON.parse(Quickshell.env("MICRO_PANDORA_NATIVE_MANIFEST"))
           })
           break
         case 26:

@@ -13,3 +13,7 @@ Use `server.pandora_sign_in:application` as the WSGI application. Set `MICRO_PAN
 Run `scripts/native-pandora --sign-in-url HTTPS_ORIGIN` to pair and list stations. To try the same flow in an isolated Omarchy shell session, set `MICRO_PANDORA_SIGN_IN_URL` to that origin in the shell’s environment before loading the plugin. Settings opens to Pandora sign-in when the native backend starts without a session.
 
 The service and the player have offline fixture coverage. A live test still needs an approved Pandora application and a running HTTPS endpoint. The regular Micro-Pandora installation currently uses Pithos. [Pandora partner access](https://developer.pandora.com/partners/join/)
+
+## Prepare a native release
+
+Once the sign-in service is deployed, run `scripts/configure-native-release https://YOUR_SIGN_IN_HOST` in the release checkout. It records the public sign-in origin in the manifest and declares the native player’s package dependencies. Keep the application secret in the service’s environment. Commit the manifest so the standard `omarchy plugin add REPOSITORY --enable` path loads the configured player and exposes Pandora sign-in in Settings. Release the configured commit after testing playback and sign-out with a real account on stock Omarchy.
