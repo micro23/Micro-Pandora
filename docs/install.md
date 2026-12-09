@@ -11,27 +11,24 @@ You need a working Omarchy desktop (Hyprland + `omarchy-shell`). Check:
 omarchy plugin list
 ```
 
-## 2. Dependencies
+## 2. Check out the reviewed commit
 
-For the complete guided install, clone [Micro-Pandora](https://github.com/micro23/Micro-Pandora) and run `./scripts/setup.sh`. That command installs missing dependencies, installs and enables the plugin, and adds Micro-Pandora to the app launcher.
-
-To install from the Omarchy Plugins marketplace, run:
+Copy the full 40-character commit SHA for the version you intend to install from the [Omarchy Marketplace verification record](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora) or the [release notes](https://github.com/micro23/Micro-Pandora/releases). Use the Marketplace’s verified SHA when you want the reviewed snapshot. The version and SHA can differ from GitHub’s latest branch head.
 
 ```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
+reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'
+[[ "$reviewed_commit" =~ ^[0-9a-f]{40}$ ]] &&
+  git clone --no-checkout https://github.com/micro23/Micro-Pandora.git &&
+  cd Micro-Pandora &&
+  git fetch --no-tags origin "$reviewed_commit" &&
+  test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$reviewed_commit" &&
+  git checkout --detach "$reviewed_commit" &&
+  test "$(git rev-parse HEAD)" = "$reviewed_commit"
 ```
 
-Omarchy's plugin command does not run plugin setup scripts or install system packages. For a fresh install, use this combined command to install and enable the plugin, then install dependencies and register the launcher:
+Review `scripts/setup.sh` and `helpers/setup-deps` in that checkout. When you are ready to install the checked-out version, run `./scripts/setup.sh`. It installs missing dependencies, copies and enables the plugin, and adds the app to the launcher.
 
-```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
-```
-
-If you already added it, complete dependency and launcher setup with:
-
-```bash
-~/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh
-```
+## 3. Dependencies
 
 For manual package installation:
 
@@ -53,35 +50,7 @@ command -v cava
 
 Details: [dependencies.md](dependencies.md)
 
-## 3. Add the plugin
-
-### From GitHub
-
-```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
-```
-
-That clones into `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/` and puts the widget on the bar. Run the setup helper above to install missing packages and register the launcher. Launcher registration preserves customized entries.
-
-### From a git clone (local development)
-
-```bash
-git clone https://github.com/micro23/Micro-Pandora.git
-cd Micro-Pandora
-./scripts/install.sh
-omarchy plugin enable io.github.micro23.micro-pandora left
-omarchy restart shell
-```
-
-That copies `manifest.json`, the versioned QML directory, and `helpers/` only. Do **not** symlink
-the plugin folder. Omarchy rejects plugin trees that are symlinks.
-
-`install.sh` only replaces a plugin folder it created itself that still holds
-exactly what it put there. The `.omapandora-dev-install` marker lists each
-installed file with its SHA-256. If the folder has a file that is not on that
-list, a listed file was changed, or you installed from GitHub first, it stops
-without touching the folder and lists what it found. Move your files out, or run
-`omarchy plugin remove io.github.micro23.micro-pandora`, then `install.sh`.
+For a local development copy, `./scripts/install.sh` copies the manifest, active QML, and helpers from the checkout you are working in. It stops if the installed copy has edits, missing files, or an existing Git checkout. Copied installations use a same-filesystem exchange and keep the entire previous directory at the backup path printed by the installer.
 
 ## 4. Optional window rules
 
@@ -121,8 +90,8 @@ Starting with v0.5.10, Micro-Pandora uses `io.github.micro23.micro-pandora`. To 
 existing Micro-Pandora installation from the former OmaPandora ID:
 
 1. Disable the old player with `omarchy plugin disable io.github.dankestrick.omapandora`.
-2. Clone the current Micro-Pandora repository (or update your existing
-   checkout) and run `./scripts/setup.sh`. This enables the new ID and
+2. Follow the [pinned installation steps](#2-check-out-the-reviewed-commit).
+   Setup enables the new ID and
    updates the launcher entry.
 3. If you customized the old bar widget, reapply those settings to the new
    widget. In custom shortcuts for Micro-Pandora, replace
@@ -137,33 +106,18 @@ The new player reads the same pinned-station file and Pithos credentials.
 
 ## App updates
 
-If your version has no **App updates** card, update it once to v0.6.0 or
-newer. For a copy installed with setup, clone Micro-Pandora and run
-`./scripts/setup.sh`. Use the same GitHub setup to replace an archived
-v0.7.3 copy before using in-app updates. For a Git install already using
-the Micro-Pandora ID, run `omarchy plugin update io.github.micro23.micro-pandora`.
-Versions before v0.5.10 use the upgrade steps above.
+**Settings → App updates → Check for updates** announces new stable releases and opens their notes. You choose the version and commit to install from the terminal.
 
-Open **Settings → App updates** and choose **Check for updates**. If
-a newer stable GitHub release is available, choose **Update** to install
-it. When automatic checks are on, the player checks on startup and every
-12 hours and sends a desktop notification for each newly available version.
-The player reloads after an update. Updates keep your Pithos credentials,
-station pins, and widget settings.
-
-The updater supports copies created with `scripts/setup.sh` and clean
-Git checkouts installed through `omarchy plugin add`. Updates to Git
-checkouts must fast-forward. Local edits in a Git checkout or in files
-managed by setup need to be set aside before the updater can replace them.
-
-If Config Sync restored an older copy without its install record and the
-in-app update fails, clone Micro-Pandora or update your checkout and run:
+On v0.7.25 and later, the installed helper accepts the release version and the full commit SHA from the review record or release notes:
 
 ```bash
-./scripts/install.sh --recover-synced-install
-omarchy restart shell
+release_version='PASTE_VERSION_WITHOUT_V_HERE'
+reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'
+plugin="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micro-pandora"
+"$plugin/helpers/release-update" install "$release_version" "$reviewed_commit" &&
+  omarchy restart shell
 ```
 
-Recovery keeps the entire previous plugin directory in a backup and prints
-its location. With v0.7.3 or later installed, in-app updates can recover
-an unmarked copy automatically and keep the same kind of backup.
+The helper verifies the fetched commit and manifest version. It fast-forwards clean Git installations and keeps a complete backup when replacing a copied installation. Credentials, pins, and widget settings live outside the replaced directory.
+
+For an older copy, use the [pinned checkout steps](#2-check-out-the-reviewed-commit) and run `./scripts/setup.sh` from that checkout. For an older Git installation already using the current plugin ID, fetch the full reviewed SHA from the plugin directory, verify `FETCH_HEAD^{commit}` matches that SHA, and run `git merge --ff-only --no-overwrite-ignore "$reviewed_commit"` before restarting the shell. Older plugin IDs use the migration above.

@@ -2,6 +2,7 @@
 """Talk to a running Pithos player over MPRIS. Prints JSON."""
 
 import colorsys
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -139,6 +140,8 @@ def first_artist(meta):
 MAX_TEXT = 512
 MAX_URL = 2048
 MAX_STATIONS = 200
+PLAYLIST_DELETE_SECONDS = 30
+PLAYLIST_REFRESH_SECONDS = 12
 
 
 def clip(value, limit=MAX_TEXT):
@@ -985,40 +988,83 @@ def create_station(music_id):
     }
 
 
-def delete_stations(station_tokens):
-    tokens = [str(t).strip() for t in station_tokens if str(t).strip()]
-    if not tokens:
-        raise SystemExit("No playlists provided to delete.")
+class PlaylistDeadline(Exception):
+    pass
 
-    p = pandora_client()
+
+def raise_playlist_deadline(_signum, _frame):
+    raise PlaylistDeadline
+
+
+@contextmanager
+def playlist_deadline(seconds):
+    previous = signal.signal(signal.SIGALRM, raise_playlist_deadline)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def delete_stations(station_ids):
+    ids = list(dict.fromkeys(str(value).strip() for value in station_ids if str(value).strip()))
+    if not ids:
+        raise SystemExit("No playlists provided to delete.")
+    if len(ids) > MAX_STATIONS or any(len(value) > MAX_TEXT or any(ord(ch) < 32 for ch in value) for value in ids):
+        raise SystemExit("Invalid playlist selection.")
 
     deleted = []
     errors = []
-    for token in tokens:
+    unconfirmed = []
+    in_flight = None
+    try:
+        with playlist_deadline(PLAYLIST_DELETE_SECONDS):
+            client = pandora_client()
+            stations = {str(station.id): station for station in client.get_stations()}
+            for station_id in ids:
+                station = stations.get(station_id)
+                if station is None or station.isQuickMix:
+                    errors.append({"id": station_id, "error": "Playlist was missing or protected."})
+                    continue
+                # Pithos resolves the station's Pandora token from the live
+                # Station object. An MPRIS playlist ID is not that token.
+                in_flight = station_id
+                try:
+                    client.delete_station(station)
+                except PlaylistDeadline:
+                    raise
+                except Exception:
+                    unconfirmed.append(station_id)
+                else:
+                    deleted.append(station_id)
+                in_flight = None
+    except PlaylistDeadline:
+        if in_flight is not None and in_flight not in deleted and in_flight not in unconfirmed:
+            unconfirmed.append(in_flight)
+        resolved = set(deleted) | set(unconfirmed) | {error["id"] for error in errors}
+        errors.extend({"id": value, "error": "The deletion deadline elapsed before this playlist was sent."}
+                      for value in ids if value not in resolved)
+
+    if deleted or unconfirmed:
         try:
-            p.json_call("station.deleteStation", {"stationToken": token})
-            deleted.append(token)
-        except Exception as exc:
-            errors.append({"id": token, "error": str(exc)})
+            with playlist_deadline(PLAYLIST_REFRESH_SECONDS):
+                if deleted and os.path.isfile(PINS_FILE):
+                    try:
+                        with open(PINS_FILE, encoding="utf-8") as handle:
+                            pins = json.loads(handle.read(MAX_PINS_BYTES + 1))
+                        if isinstance(pins, list):
+                            kept = [pin for pin in pins if not isinstance(pin, dict) or str(pin.get("id")) not in deleted]
+                            if kept != pins:
+                                write_pins_atomic(kept)
+                    except (OSError, ValueError):
+                        pass
+                reconnect_pithos()
+        except (Exception, SystemExit):
+            # A refresh failure must not discard the confirmed delete results.
+            pass
 
-    # Unpin deleted stations from pins file
-    try:
-        if os.path.exists(PINS_FILE):
-            with open(PINS_FILE, "r", encoding="utf-8") as handle:
-                pins = json.load(handle)
-            if isinstance(pins, list):
-                new_pins = [pin for pin in pins if str(pin.get("id")) not in deleted]
-                write_pins_atomic(new_pins)
-    except Exception:
-        pass
-
-    # Restart Pithos backend to refresh stations from Pandora
-    try:
-        reconnect_pithos()
-    except Exception:
-        pass
-
-    return {"ok": True, "deleted": deleted, "errors": errors}
+    return {"ok": not errors and not unconfirmed, "deleted": deleted, "errors": errors, "unconfirmed": unconfirmed}
 
 
 def main(argv):

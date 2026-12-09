@@ -337,6 +337,25 @@ ShellRoot {
                    && !service.updater.isNewer("0.9.4", "0.9.12")
                    && !service.updater.isNewer("0.10.0-beta", "0.9.12"),
                    "update availability compares stable version numbers")
+        root.check(typeof service.updater.install === "undefined"
+                   && typeof service.updater.openReleaseNotes === "function",
+                   "remote release metadata can only open the release notes")
+        settings.togglePlaylist("removed")
+        settings.togglePlaylist("protected")
+        settings.togglePlaylist("uncertain")
+        service.finishPlaylistDeletion(["removed", "protected", "uncertain"], {
+          deleted: ["removed", "unrequested", "removed"],
+          errors: [{ id: "protected" }], unconfirmed: ["uncertain"]
+        })
+        root.check(settings.selectedCount === 2 && !settings.isPlaylistSelected("removed")
+                   && settings.isPlaylistSelected("protected") && settings.isPlaylistSelected("uncertain")
+                   && settings.playlistMessageFailed && settings.playlistMessage.indexOf("Removed 1 playlist.") === 0
+                   && settings.playlistMessage.indexOf("Could not confirm 1.") >= 0,
+                   "partial deletion counts confirmed requests and keeps unresolved selections")
+        service.finishPlaylistDeletion(["uncertain"], null)
+        root.check(settings.playlistMessageFailed && settings.isPlaylistSelected("uncertain")
+                   && settings.playlistMessage.indexOf("Removed 0 playlists.") === 0,
+                   "a lost reply never reports any playlist removed")
         settings.destroy()
 
         var lyricsStageStandalone = root.component("LyricsStage").createObject(null, {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check for and install stable releases of this plugin."""
+"""Check for stable releases and install a commit pinned by the operator."""
 
 import argparse
 import fcntl
@@ -56,13 +56,16 @@ def latest_version():
     return tag[1:]
 
 
-def manifest_version(plugin):
-    manifest = json.loads((plugin / "manifest.json").read_text())
+def validate_manifest(manifest):
     if manifest.get("id") != PLUGIN_ID:
         raise ValueError("This directory does not contain Micro-Pandora.")
     version = manifest["version"]
     version_key(version)
     return version
+
+
+def manifest_version(plugin):
+    return validate_manifest(json.loads((plugin / "manifest.json").read_text()))
 
 
 def git(directory, *arguments, timeout=15):
@@ -74,7 +77,13 @@ def git(directory, *arguments, timeout=15):
 
 
 def stage_release(directory, commit, version, staging):
-    ui = f"qml-{version}"
+    manifest = json.loads(git(directory, "show", f"{commit}:manifest.json"))
+    if validate_manifest(manifest) != version:
+        raise ValueError("The pinned commit does not contain the requested release version.")
+    panel = Path(manifest["entryPoints"]["panel"])
+    if len(panel.parts) != 2 or not re.fullmatch(r"qml(?:-[0-9]+(?:\.[0-9]+){2})?", panel.parts[0]):
+        raise ValueError("The pinned commit has an invalid QML directory.")
+    ui = panel.parts[0]
     archive = git(directory, "archive", commit, "manifest.json", "helpers", ui)
     if len(archive) > MAX_PAYLOAD:
         raise ValueError("Release files exceed the size limit.")
@@ -85,15 +94,19 @@ def stage_release(directory, commit, version, staging):
         if any(not (item.isfile() or item.isdir()) for item in files):
             raise ValueError("Release must contain only regular files and directories.")
         payload.extractall(staging, members=files, filter="data")
-    if manifest_version(staging) != version:
-        raise ValueError("The release tag and plugin version do not match.")
     subprocess.run(
         ["omarchy", "plugin", "validate", str(staging)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15,
     )
 
 
-def install_release(plugin, version):
+def fetch_pinned_commit(directory, commit, *options):
+    git(directory, "fetch", "--quiet", "--no-tags", *options, REPOSITORY, commit, timeout=50)
+    if git(directory, "rev-parse", "--verify", "FETCH_HEAD^{commit}").decode().strip() != commit:
+        raise ValueError("GitHub did not deliver the pinned commit.")
+
+
+def install_release(plugin, version, commit):
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     installed = config / "omarchy" / "plugins" / PLUGIN_ID
     if installed.is_symlink() or plugin != installed.resolve():
@@ -103,16 +116,13 @@ def install_release(plugin, version):
     current = manifest_version(plugin)
     if version_key(version) <= version_key(current):
         raise ValueError("Micro-Pandora is already up to date.")
-    if version != latest_version():
-        raise ValueError("The latest release changed. Check for updates again.")
-    commit = get_metadata(f"/commits/v{version}").get("sha", "")
     if not isinstance(commit, str) or not SHA.fullmatch(commit):
-        raise ValueError("GitHub did not return a release commit.")
+        raise ValueError("Provide the full commit SHA from the reviewed release or Marketplace listing.")
 
     with tempfile.TemporaryDirectory(prefix="micro-pandora-update-") as temp:
         staging = Path(temp)
         git(staging, "init", "-q")
-        git(staging, "fetch", "--quiet", "--no-tags", "--depth=1", REPOSITORY, commit, timeout=50)
+        fetch_pinned_commit(staging, commit, "--depth=1")
         stage_release(staging, commit, version, staging)
         if (plugin / ".git").is_dir():
             lock = os.open(plugin.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -125,7 +135,7 @@ def install_release(plugin, version):
                     raise ValueError("The installed plugin has local changes. Keep or commit them before updating.")
                 if manifest_version(plugin) != current:
                     raise ValueError("The installed version changed. Check for updates again.")
-                git(plugin, "fetch", "--quiet", "--no-tags", REPOSITORY, commit, timeout=50)
+                fetch_pinned_commit(plugin, commit)
                 try:
                     git(plugin, "merge", "--ff-only", "--no-overwrite-ignore", commit)
                 except subprocess.CalledProcessError as error:
@@ -146,13 +156,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["check", "install"])
     parser.add_argument("version", nargs="?")
+    parser.add_argument("commit", nargs="?")
     args = parser.parse_args()
     plugin = Path(__file__).resolve().parents[1]
     try:
         if args.action == "check":
             print(latest_version(), flush=True)
         else:
-            install_release(plugin, args.version or "")
+            install_release(plugin, args.version or "", args.commit)
     except (OSError, ValueError, KeyError, AttributeError, TypeError,
             subprocess.SubprocessError, tarfile.TarError) as error:
         if type(error) is ValueError:

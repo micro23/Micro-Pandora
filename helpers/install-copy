@@ -6,7 +6,7 @@
 # The marker .omapandora-dev-install lists every
 # installed file with its SHA-256. If the folder has a file that is not on
 # that list, or a listed file was changed, it stops and changes nothing.
-# Recovery keeps an unmarked Micro-Pandora copy intact in a backup.
+# Every replacement keeps the previous copy intact in a backup.
 # Git checkouts are managed by Omarchy and are never replaced here.
 set -euo pipefail
 
@@ -35,7 +35,6 @@ refuse() {
 
 # Files the marker says this script installed: listed[relative path]=sha256.
 declare -A listed=() listed_dirs=()
-keep_previous=false
 
 read_marker() {
   local line hash rel
@@ -75,6 +74,9 @@ check_dest() {
       [ "${sum%% *}" = "${listed[$rel]}" ] || problems+=("$rel (changed since it was installed)")
     fi
   done < <(find "$DEST" -mindepth 1 -print0)
+  for rel in "${!listed[@]}"; do
+    [ -e "$DEST/$rel" ] || problems+=("$rel (removed since it was installed)")
+  done
   if [ "${#problems[@]}" -gt 0 ]; then
     refuse "$DEST has files this script did not install or has changed:" "${problems[@]}"
   fi
@@ -109,7 +111,8 @@ if [ -e "$DEST" ] || [ -L "$DEST" ]; then
        [ -f "$DEST/manifest.json" ] && [ ! -L "$DEST/manifest.json" ] &&
        jq -e --arg id "$ID" '.id == $id and (.version | strings | test("^[0-9]+[.][0-9]+[.][0-9]+$"))' \
          "$DEST/manifest.json" >/dev/null; then
-    keep_previous=true
+    # Recovery preserves the entire unmarked folder during the exchange.
+    :
   elif [ -e "$DEST/$MARKER" ]; then
     refuse "$DEST/$MARKER is not a regular file."
   else
@@ -120,11 +123,11 @@ elif [[ -n "$EXPECTED_VERSION" ]]; then
   refuse "The installed version changed. Check for updates again."
 fi
 
-# Build the new copy next to the old one, then swap it in, so a failed
-# copy never leaves a half-written plugin behind.
-STAGE="$(mktemp -d "$PLUGINS/.$ID.new.XXXXXX")"
-trap 'rm -rf -- "$STAGE"' EXIT
-mkdir "$STAGE/$UI" "$STAGE/helpers"
+# Build beside the live directory on the same filesystem.
+BACKUP="$(mktemp -d "$PLUGINS/.$ID.old.XXXXXX")"
+STAGE="$BACKUP/plugin"
+trap 'rm -rf -- "$BACKUP"' EXIT
+mkdir -p "$STAGE/$UI" "$STAGE/helpers"
 cp "$ROOT/manifest.json" "$STAGE/manifest.json"
 cp "$ROOT/$UI/"* "$STAGE/$UI/"
 cp "$ROOT/helpers/"* "$STAGE/helpers/"
@@ -137,35 +140,16 @@ chmod +x "$STAGE/helpers/pithosctl" "$STAGE/helpers/cava-run" "$STAGE/helpers/se
 chmod 755 "$STAGE"
 
 if [ -d "$DEST" ]; then
-  OLD="$(mktemp -d "$PLUGINS/.$ID.old.XXXXXX")"
-  mv -T "$DEST" "$OLD/plugin"
-  if ! mv -T "$STAGE" "$DEST"; then
-    mv -T "$OLD/plugin" "$DEST"
-    rmdir "$OLD"
+  # After the exchange this path holds the old installation. Never run
+  # cleanup against it, even if the process is interrupted during the swap.
+  trap - EXIT
+  if ! mv -T --exchange --no-copy -- "$STAGE" "$DEST"; then
+    echo "Could not exchange plugin directories. Inspect $DEST and $STAGE before retrying." >&2
     exit 1
   fi
-  trap - EXIT
-  if $keep_previous; then
-    echo "Kept the previous copy at $OLD/plugin"
-    echo "Installed to $DEST"
-    exit 0
-  fi
-  # The old copy was checked above to hold only the listed, unchanged files.
-  # Remove exactly those, then the empty folders. Anything that appeared
-  # since the check makes rmdir fail, and the old copy is kept.
-  for rel in "${!listed[@]}"; do
-    rm -f -- "$OLD/plugin/$rel"
-  done
-  rm -f -- "$OLD/plugin/$MARKER"
-  for dir in "${!listed_dirs[@]}"; do
-    [ -d "$OLD/plugin/$dir" ] && { rmdir -- "$OLD/plugin/$dir" 2>/dev/null || true; }
-  done
-  if ! rmdir -- "$OLD/plugin" "$OLD" 2>/dev/null; then
-    echo "Kept the previous copy at $OLD/plugin: it had new files in it." >&2
-  fi
+  echo "Kept the previous copy at $STAGE"
 else
-  mv -T "$STAGE" "$DEST"
-  trap - EXIT
+  mv -T --no-copy --update=none-fail -- "$STAGE" "$DEST"
 fi
 
 echo "Installed to $DEST"

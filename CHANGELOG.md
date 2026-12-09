@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.25] - 2026-12-09
+
+- Keep release checks in Settings and require an explicit commit SHA for installation or updates.
+- Exchange copied plugin directories atomically and preserve the complete previous copy.
+- Limit playlist deletion time, protect QuickMix in the backend, and report only confirmed removals as successful.
+
 ## [0.7.24] - 2026-12-09
 
 - Refresh the README, gallery, and Marketplace preview with current visualizers, station menus, lyrics, and both player themes.
