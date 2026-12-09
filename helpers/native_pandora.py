@@ -31,6 +31,7 @@ DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON_HEADERS = {"Content-Type": "application/json"}
+PANDORA_ACTIVATION_HOSTS = ("pandora.com", "www.pandora.com", "pdora.co")
 MAX_JSON = 512 * 1024
 STATION_ID = re.compile(r"ST(?::[A-Za-z0-9_-]{1,64}){1,4}")
 FACTORY_ID = re.compile(r"SF(?::[A-Za-z0-9_-]{1,64}){1,4}")
@@ -94,15 +95,18 @@ def basic_auth(client_id, secret):
 
 def pairing_details(pending):
     url, code = pending.get("verification_uri"), pending.get("user_code")
+    complete_url = pending.get("verification_uri_complete")
     device_code = pending.get("device_code")
     lifetime, interval = pending.get("expires_in"), pending.get("interval", 5)
-    if (allowed_host(url) not in ("pandora.com", "www.pandora.com", "pdora.co")
+    if (allowed_host(url) not in PANDORA_ACTIVATION_HOSTS
             or not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9-]{4,16}", code)
             or not isinstance(device_code, str) or not 0 < len(device_code) <= 8192
             or type(lifetime) is not int or type(interval) is not int
             or not 1 <= interval <= lifetime <= 1800):
         raise PandoraError("Pandora did not create a valid pairing session.")
-    return url, code, device_code, lifetime, interval
+    if allowed_host(complete_url) not in PANDORA_ACTIVATION_HOSTS:
+        complete_url = None
+    return url, complete_url, code, device_code, lifetime, interval
 
 
 def token_details(result, *, previous_refresh=None):
@@ -280,9 +284,9 @@ class Pandora:
             status, pending = self.request(DEVICE_URL, b"scope=webapi", {**FORM_HEADERS, "Authorization": authorization})
         if status != 200:
             raise PandoraError("Pandora did not create a valid pairing session.")
-        url, code, device_code, lifetime, interval = pairing_details(pending)
+        url, complete_url, code, device_code, lifetime, interval = pairing_details(pending)
         expires = self.clock() + lifetime
-        show(url, code)
+        show(complete_url or url, code)
         payload = urlencode({"grant_type": DEVICE_GRANT, "device_code": device_code,
                              "client_id": client_id}).encode()
         while expires - self.clock() > interval:

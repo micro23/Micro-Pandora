@@ -14,6 +14,7 @@ ShellRoot {
   property var nativeContent
   property int nativeStep: 0
   property bool sawPairingCode: false
+  property int pandoraBrowserOpens: 0
   property bool sawActivationControls: false
   property string ratedTrackKey: ""
 
@@ -604,7 +605,12 @@ ShellRoot {
         var fixture = Quickshell.env("MICRO_PANDORA_NATIVE_FIXTURE")
         root.check(fixture, "no native playback fixture configured")
         root.nativeController = root.component("NativePandoraController", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
-          signInUrl: "https://sign-in.example.invalid"
+          signInUrl: "https://sign-in.example.invalid",
+          openBrowser: function(url) {
+            root.check(url === "https://www.pandora.com/activate?code=FIXTURE1",
+                       "sign-in opens Pandora with the activation code filled in")
+            root.pandoraBrowserOpens++
+          }
         })
         root.nativeController.activationCodeChanged.connect(function() {
           if (root.nativeController.activationCode === "FIXTURE1") root.sawPairingCode = true
@@ -667,6 +673,7 @@ ShellRoot {
           }
           root.check(root.sawPairingCode && root.sawActivationControls && controller.activationCode === "" && !controller.pairing,
                      "pairing code and browser controls clear after approval")
+          root.check(root.pandoraBrowserOpens === 1, "the browser opens once for the sign-in click")
           root.check(player.stations.length === 1 && player.stations[0].name === "Fixture radio", "paired station collection")
           panel.chooseTab("nowplaying")
           panel.selectVisualizer(0)

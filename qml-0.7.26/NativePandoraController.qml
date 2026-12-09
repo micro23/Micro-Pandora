@@ -21,6 +21,7 @@ Item {
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
+  property var openBrowser: function(url) { Qt.openUrlExternally(url) }
   property bool pairing: false
   property bool restoring: false
   property bool signingOut: false
@@ -71,7 +72,7 @@ Item {
 
   function openActivationPage() {
     if (activationCode && /^https:\/\/(?:www\.pandora\.com|pandora\.com|pdora\.co)(?::443)?(?:[/?#]|$)/i.test(activationUrl))
-      Qt.openUrlExternally(activationUrl)
+      openBrowser(activationUrl)
   }
   function play(station) { return send("play", station) }
   function toggle() { return send("toggle") }
@@ -122,9 +123,10 @@ Item {
             root.updateResumeAllowed(true)
             root.clearPairing()
           }
-        } else if (message.type === "pairing") {
+        } else if (message.type === "pairing" && root.pairing && !root.activationCode) {
           root.activationUrl = String(message.url || "")
           root.activationCode = String(message.code || "")
+          root.openActivationPage()
         } else if (message.type === "search" || message.type === "create") {
           root.stationResponse(message)
         } else if (message.type === "authFinished") {

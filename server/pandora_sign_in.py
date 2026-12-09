@@ -67,10 +67,11 @@ def create_application(client_id, client_secret, *, request=post):
                 status, upstream = request(DEVICE_URL, b"scope=webapi", headers)
                 if status != 200:
                     return reply(start_response, 503, {"error": "pairing_unavailable"})
-                url, code, device_code, lifetime, interval = pairing_details(upstream)
+                url, complete_url, code, device_code, lifetime, interval = pairing_details(upstream)
                 return reply(start_response, 200, {
                     "client_id": client_id, "verification_uri": url, "user_code": code,
                     "device_code": device_code, "expires_in": lifetime, "interval": interval,
+                    **({"verification_uri_complete": complete_url} if complete_url else {}),
                 })
 
             refresh = body.get("refresh_token")

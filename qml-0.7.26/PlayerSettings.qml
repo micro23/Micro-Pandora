@@ -447,7 +447,7 @@ Flickable {
           visible: text !== ""
           textFormat: Text.PlainText
           text: root.nativeBackend && root.nativeBackend.activationCode
-            ? "Enter this code on Pandora: %1".arg(root.nativeBackend.activationCode) : ""
+            ? "Finish signing in on Pandora. If asked for a code, enter %1.".arg(root.nativeBackend.activationCode) : ""
           color: root.foreground
           font.family: root.displayFamily
           font.pixelSize: Style.font.body

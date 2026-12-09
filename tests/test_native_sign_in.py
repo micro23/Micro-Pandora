@@ -33,8 +33,11 @@ class SignInServiceTests(unittest.TestCase):
     def test_client_pairs_and_refreshes_with_application_secret_only_at_the_service(self):
         rotated = token_response("updated.access", "updated.refresh")
         rotated["authToken"] = rotated.pop("access_token")
+        complete_url = "https://www.pandora.com/activate?code=TEST1234"
         upstream = Mock(side_effect=[
-            (200, {**device_response(), "provider_private": "fixture upstream detail"}), (200, rotated),
+            (200, {**device_response(), "verification_uri_complete": complete_url,
+                   "provider_private": "fixture upstream detail"}),
+            (200, rotated),
         ])
         app = create_application("owned-app", "fixture-server-secret", request=upstream)
         direct = Mock(side_effect=[(400, {"error": "authorization_pending"}), (200, token_response()),
@@ -54,7 +57,7 @@ class SignInServiceTests(unittest.TestCase):
         client = native.Pandora(request=request, clock=clock, sign_in_url=ORIGIN + "/")
         show = Mock()
         client.pair(None, show, sleep=Mock())
-        show.assert_called_once_with("https://www.pandora.com/activate", "TEST1234")
+        show.assert_called_once_with(complete_url, "TEST1234")
         self.assertIsNone(client.refresh_auth)
         clock.return_value = 51
         self.assertEqual(client.stations(), [])
@@ -72,6 +75,17 @@ class SignInServiceTests(unittest.TestCase):
         self.assertEqual([entry.args[0] for entry in upstream.call_args_list], [native.DEVICE_URL, native.TOKEN_URL])
         for entry in upstream.call_args_list:
             self.assertEqual(entry.args[2]["Authorization"], native.basic_auth("owned-app", "fixture-server-secret"))
+
+    def test_untrusted_complete_link_falls_back_to_the_manual_activation_link(self):
+        expected = device_response()
+        for complete_url in ("http://pdora.co/activate", "https://www.pandora.com@example.invalid/activate",
+                             "https://www.pandora.com.example.invalid/activate"):
+            with self.subTest(url=complete_url):
+                upstream = Mock(return_value=(200, {**expected, "verification_uri_complete": complete_url}))
+                app = create_application("owned-app", "fixture-server-secret", request=upstream)
+                status, payload, _ = call_app(app, "/v1/device", b"{}")
+                self.assertEqual(status, 200)
+                self.assertEqual(payload, {**expected, "client_id": "owned-app"})
 
     def test_untrusted_requests_cannot_select_an_upstream_host_or_grant(self):
         upstream = Mock()

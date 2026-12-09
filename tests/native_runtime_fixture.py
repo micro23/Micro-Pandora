@@ -31,7 +31,7 @@ class FixturePandora:
     def pair(self, secret, show):
         if secret is not None:
             raise native.PandoraError("The sign-in screen provided an application secret.")
-        show("https://www.pandora.com/activate", "FIXTURE1")
+        show("https://www.pandora.com/activate?code=FIXTURE1", "FIXTURE1")
         time.sleep(0.18)
         self.saved.touch()
         self.session = "fixture-session"
