@@ -448,15 +448,19 @@ def cover_backdrop_url(url):
             return ""
         # The Pithos cache keeps the original download. Key our derivative by
         # the file identity so a replaced cover gets the right blur next poll.
-        target = cache / (key + ".jpg")
+        backdrop_key = hashlib.sha256(f"{key}:480px-blur".encode("ascii")).hexdigest()
+        target = cache / (backdrop_key + ".jpg")
         if target.is_file():
             return target.as_uri()
 
         data, decoder = cover_input(source)
+        # Blur large covers on a smaller working image, then restore the
+        # original backdrop dimensions. The blur radius scales with the image.
         rendered = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
-                          "-thumbnail", "960x960>", "-alpha", "off", "-blur",
-                          "0x%[fx:min(w,h)*0.008]", "-strip", "-quality", "88", "-write",
-                          "JPEG:-", "-format", "%w %h", "info:fd:2")
+                          "-thumbnail", "960x960>", "-alpha", "off", "-set", "option:backdrop",
+                          "%wx%h", "-resize", "480x480>", "-blur", "0x%[fx:min(w,h)*0.008]",
+                          "-resize", "%[option:backdrop]!", "-strip", "-quality", "88",
+                          "-write", "JPEG:-", "-format", "%w %h", "info:fd:2")
         if not re.fullmatch(rb"[0-9]+ [0-9]+", rendered.stderr.strip()) or not rendered.stdout:
             return ""
         width, height = map(int, rendered.stderr.split())
