@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.26] - 2026-12-09
+
+- Feed all five visualizers from FFmpeg on the Omarchy playback monitor. The separate Cava package is no longer required.
+- Generate album palettes and blurred backgrounds with Omarchy’s ImageMagick. Cover processing accepts local raster images and uses bounded decoding. The separate Pillow package is no longer required.
+- Make the project’s Copy Install button resolve the latest stable GitHub release and verify its exact commit.
+- Keep the active player source, feature overview, and full screenshot guide easy to find.
+
 ## [0.7.25] - 2026-12-09
 
 - Keep release checks in Settings and require an explicit commit SHA for installation or updates.

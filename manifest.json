@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.7.25",
+  "version": "0.7.26",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
   "description": "Pandora radio for Omarchy with a bar mini player and full player, word-synced lyrics, five audio visualizers, and live Omarchy or album-art colors. Search, add, pin, and manage stations. Pithos powers playback.",
@@ -40,9 +40,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.7.25/Service.qml",
-    "barWidget": "qml-0.7.25/BarWidget.qml",
-    "panel": "qml-0.7.25/Panel.qml"
+    "service": "qml-0.7.26/Service.qml",
+    "barWidget": "qml-0.7.26/BarWidget.qml",
+    "panel": "qml-0.7.26/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",
