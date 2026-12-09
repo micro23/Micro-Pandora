@@ -3,6 +3,8 @@
 Micro-Pandora is an Omarchy shell plugin. It needs **Pithos** (Pandora login and
 audio) and **cava** (the Now Playing visualizer).
 
+For a fresh installation, use [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste it into an Omarchy terminal. The command verifies the pinned release commit before running setup and keeps the normal package prompts. The steps below cover installing a different reviewed commit, reviewing setup manually, and updating an existing copy.
+
 ## 1. Omarchy
 
 You need a working Omarchy desktop (Hyprland + `omarchy-shell`). Check:
