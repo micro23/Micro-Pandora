@@ -26,6 +26,9 @@ DEVICE_URL = "https://www.pandora.com/oauth/v1/device"
 TOKEN_URL = "https://www.pandora.com/oauth/v1/token"
 GRAPHQL_URL = "https://ce.pandora.com/api/v1/graphql/graphql"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+FORM_HEADERS = {"Content-Type": "application/x-www-form-urlencoded"}
+JSON_HEADERS = {"Content-Type": "application/json"}
 MAX_JSON = 512 * 1024
 STATION_ID = re.compile(r"ST(?::[A-Za-z0-9_-]{1,64}){1,4}")
 FACTORY_ID = re.compile(r"SF(?::[A-Za-z0-9_-]{1,64}){1,4}")
@@ -62,6 +65,45 @@ def allowed_host(url):
     except ValueError:
         return None
     return uri.hostname
+
+
+def sign_in_origin(url):
+    if not allowed_host(url):
+        raise PandoraError("The Pandora sign-in service must use HTTPS.")
+    address = urlsplit(url)
+    if address.path not in ("", "/") or address.query or address.fragment:
+        raise PandoraError("Specify the HTTPS origin of the Pandora sign-in service.")
+    return f"https://{address.netloc}"
+
+
+def basic_auth(client_id, secret):
+    return "Basic " + b64encode(f"{client_id}:{secret}".encode()).decode("ascii")
+
+
+def pairing_details(pending):
+    url, code = pending.get("verification_uri"), pending.get("user_code")
+    device_code = pending.get("device_code")
+    lifetime, interval = pending.get("expires_in"), pending.get("interval", 5)
+    if (allowed_host(url) not in ("pandora.com", "www.pandora.com", "pdora.co")
+            or not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9-]{4,16}", code)
+            or not isinstance(device_code, str) or not 0 < len(device_code) <= 8192
+            or type(lifetime) is not int or type(interval) is not int
+            or not 1 <= interval <= lifetime <= 1800):
+        raise PandoraError("Pandora did not create a valid pairing session.")
+    return url, code, device_code, lifetime, interval
+
+
+def token_details(result, *, previous_refresh=None):
+    token = result.get("access_token", result.get("authToken") if previous_refresh is not None else None)
+    kind = result.get("token_type")
+    refresh = result.get("refresh_token", previous_refresh)
+    lifetime = result.get("expires_in")
+    if (not isinstance(kind, str) or kind.lower() != "bearer"
+            or not isinstance(token, str) or not TOKEN.fullmatch(token)
+            or not isinstance(refresh, str) or not TOKEN.fullmatch(refresh)
+            or type(lifetime) is not int or lifetime < 1):
+        raise PandoraError("Pandora returned an invalid token session.")
+    return token, refresh, lifetime
 
 
 def media_url(url):
@@ -171,8 +213,9 @@ def read_item(reply):
 
 
 class Pandora:
-    def __init__(self, client_id, request=post, *, clock=time.monotonic):
+    def __init__(self, client_id=None, request=post, *, clock=time.monotonic, sign_in_url=None):
         self.client_id = client_id
+        self.sign_in_url = sign_in_origin(sign_in_url) if sign_in_url is not None else None
         self.request = request
         self.clock = clock
         self.session = None
@@ -185,47 +228,46 @@ class Pandora:
         self.session = self.refresh_token = self.refresh_auth = self.expires_at = None
 
     def _accept_tokens(self, result, *, renewing=False):
-        token = result.get("access_token", result.get("authToken") if renewing else None)
-        kind = result.get("token_type")
-        refresh = result.get("refresh_token", self.refresh_token if renewing else None)
-        lifetime = result.get("expires_in")
-        if (not isinstance(kind, str) or kind.lower() != "bearer"
-                or not isinstance(token, str) or not TOKEN.fullmatch(token)
-                or not isinstance(refresh, str) or not TOKEN.fullmatch(refresh)
-                or type(lifetime) is not int or lifetime < 1):
-            raise PandoraError("Pandora returned an invalid token session.")
+        token, refresh, lifetime = token_details(result, previous_refresh=self.refresh_token if renewing else None)
         self.session = token
         self.refresh_token = refresh
         self.expires_at = self.clock() + lifetime
 
     def pair(self, secret, show, *, sleep=time.sleep):
         self._clear_session()
-        form = {"Content-Type": "application/x-www-form-urlencoded"}
-        basic = b64encode(f"{self.client_id}:{secret}".encode()).decode("ascii")
-        status, pending = self.request(
-            DEVICE_URL, b"scope=webapi", {**form, "Authorization": "Basic " + basic},
-        )
-        url, code = pending.get("verification_uri"), pending.get("user_code")
-        device_code = pending.get("device_code")
-        lifetime, interval = pending.get("expires_in"), pending.get("interval", 5)
-        if (status != 200 or allowed_host(url) not in ("pandora.com", "www.pandora.com", "pdora.co")
-                or not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9-]{4,16}", code)
-                or not isinstance(device_code, str) or not 0 < len(device_code) <= 8192
-                or type(lifetime) is not int or type(interval) is not int
-                or not 1 <= interval <= lifetime <= 1800):
+        authorization = None
+        client_id = self.client_id
+        if self.sign_in_url:
+            if secret is not None:
+                raise PandoraError("This Pandora sign-in uses the configured sign-in service.")
+            status, pending = self.request(self.sign_in_url + "/v1/device", b"{}", JSON_HEADERS)
+            if status != 200:
+                raise PandoraError("The Pandora sign-in service could not start pairing. Try again shortly.")
+            issued_client = pending.get("client_id")
+            if (not isinstance(issued_client, str) or not CLIENT_ID.fullmatch(issued_client)
+                    or (client_id and issued_client != client_id)):
+                raise PandoraError("The sign-in service did not identify the approved Pandora application.")
+            client_id = issued_client
+        else:
+            if not client_id or not isinstance(secret, str) or not 0 < len(secret) <= 4096:
+                raise PandoraError("Provide an approved Pandora application ID and secret.")
+            authorization = basic_auth(client_id, secret)
+            status, pending = self.request(DEVICE_URL, b"scope=webapi", {**FORM_HEADERS, "Authorization": authorization})
+        if status != 200:
             raise PandoraError("Pandora did not create a valid pairing session.")
+        url, code, device_code, lifetime, interval = pairing_details(pending)
         expires = self.clock() + lifetime
         show(url, code)
         payload = urlencode({"grant_type": DEVICE_GRANT, "device_code": device_code,
-                             "client_id": self.client_id}).encode()
+                             "client_id": client_id}).encode()
         while expires - self.clock() > interval:
             sleep(interval)
             if self.clock() >= expires:
                 break
-            status, result = self.request(TOKEN_URL, payload, form)
+            status, result = self.request(TOKEN_URL, payload, FORM_HEADERS)
             if status == 200:
                 self._accept_tokens(result)
-                self.refresh_auth = "Basic " + basic
+                self.refresh_auth = authorization
                 return
             issue = result.get("error")
             if issue == "authorization_pending":
@@ -239,12 +281,14 @@ class Pandora:
         raise PandoraError("The Pandora pairing code expired.")
 
     def refresh_session(self):
-        if not self.refresh_token or not self.refresh_auth:
+        if not self.refresh_token or not (self.refresh_auth or self.sign_in_url):
             raise PandoraError("The Pandora session expired. Pair the account again.")
-        payload = urlencode({"grant_type": "refresh_token", "refresh_token": self.refresh_token})
-        status, reply = self.request(TOKEN_URL, payload.encode(), {
-            "Content-Type": "application/x-www-form-urlencoded", "Authorization": self.refresh_auth,
-        })
+        if self.sign_in_url:
+            payload = json.dumps({"refresh_token": self.refresh_token}).encode()
+            status, reply = self.request(self.sign_in_url + "/v1/refresh", payload, JSON_HEADERS)
+        else:
+            payload = urlencode({"grant_type": "refresh_token", "refresh_token": self.refresh_token}).encode()
+            status, reply = self.request(TOKEN_URL, payload, {**FORM_HEADERS, "Authorization": self.refresh_auth})
         if status != 200:
             if status in (400, 401, 403):
                 self._clear_session()
@@ -529,7 +573,8 @@ def play_station(client, station, *, create=False, limit=None, render=render_aud
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client_id", metavar="APP_ID", help="approved Pandora application client ID")
+    parser.add_argument("client_id", nargs="?", metavar="APP_ID", help="approved Pandora application client ID")
+    parser.add_argument("--sign-in-url", metavar="HTTPS_ORIGIN", help="approved application’s sign-in service")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--station", help="play this Pandora station until stopped")
     action.add_argument("--search", help="find a station to create")
@@ -541,14 +586,17 @@ def main():
         parser.error("--limit needs a positive count and a station to play")
     if args.search is not None and not args.search.strip():
         parser.error("--search needs a nonempty query")
-    client = Pandora(args.client_id)
+    if not args.client_id and not args.sign_in_url:
+        parser.error("provide an approved APP_ID or --sign-in-url")
+    client = Pandora(args.client_id, sign_in_url=args.sign_in_url)
     if args.bridge:
         from native_pandora_bridge import serve
         serve(client, sys.stdin, sys.stdout)
         return
     if not sys.stdin.isatty():
         raise PandoraError("Open this Pandora partner test in an interactive terminal.")
-    client.pair(getpass("Pandora application secret: "),
+    secret = None if args.sign_in_url else getpass("Pandora application secret: ")
+    client.pair(secret,
                 lambda url, code: print(f"Open {url} and enter {code} to sign in.", flush=True))
     if args.search is not None:
         for factory, name in client.search_factories(args.search):

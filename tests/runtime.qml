@@ -14,6 +14,7 @@ ShellRoot {
   property var nativeContent
   property int nativeStep: 0
   property bool sawPairingCode: false
+  property bool sawActivationControls: false
   property string ratedTrackKey: ""
 
   function component(name, source) {
@@ -603,7 +604,7 @@ ShellRoot {
         var fixture = Quickshell.env("MICRO_PANDORA_NATIVE_FIXTURE")
         root.check(fixture, "no native playback fixture configured")
         root.nativeController = root.component("NativePandoraController", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
-          backendCommand: ["python3", "-B", fixture]
+          signInUrl: "https://sign-in.example.invalid"
         })
         root.nativeController.activationCodeChanged.connect(function() {
           if (root.nativeController.activationCode === "FIXTURE1") root.sawPairingCode = true
@@ -638,22 +639,36 @@ ShellRoot {
         var thumbUp = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbUpButton") : null
         var thumbDown = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbDownButton") : null
         var spectrum = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerVisualizer") : null
-        root.check(!controller.error, controller.error)
+        if (controller) root.check(!controller.error, controller.error)
         switch (root.nativeStep) {
         case 0:
           if (!controller.ready) return
           root.check(!player.account.active && player.pithosPlayer === null, "native mode uses no Pithos account or player")
-          root.check(controller.pair("fixture-only"), "could not send fixture credentials through the pipe")
-          break
-        case 1:
-          if (!player.connected) return
-          root.check(root.sawPairingCode && controller.activationCode === "", "pairing code is shown and then cleared")
-          root.check(player.stations.length === 1 && player.stations[0].name === "Fixture radio", "paired station collection")
           panel.open("{}")
           for (var window of panel.data) {
             if (window.contentItem && window.title === "Micro-Pandora") root.nativeContent = window.contentItem
           }
-          root.check(root.nativeContent, "native full player window exists")
+          root.check(root.nativeContent && panel.currentTab === "setup", "native player opens to sign-in")
+          var signIn = root.findVisualChild(root.nativeContent, "nativeSignInButton")
+          root.check(signIn && signIn.visible && signIn.enabled, "sign-in is available without a client secret entry")
+          signIn.clicked()
+          root.check(controller.pairing, "the sign-in button starts the device flow")
+          break
+        case 1:
+          if (!player.connected) {
+            if (controller.activationCode) {
+              var code = root.findVisualChild(root.nativeContent, "pandoraActivationCode")
+              var open = root.findVisualChild(root.nativeContent, "openPandoraActivationButton")
+              root.check(code && code.visible && code.text.indexOf("FIXTURE1") >= 0 && open && open.visible,
+                         "the native sign-in screen shows the code and browser button")
+              root.sawActivationControls = true
+            }
+            return
+          }
+          root.check(root.sawPairingCode && root.sawActivationControls && controller.activationCode === "" && !controller.pairing,
+                     "pairing code and browser controls clear after approval")
+          root.check(player.stations.length === 1 && player.stations[0].name === "Fixture radio", "paired station collection")
+          panel.chooseTab("nowplaying")
           panel.selectVisualizer(0)
           panel.playStation(player.stations[0].path)
           break
@@ -813,9 +828,22 @@ ShellRoot {
           if (player.pinnedRaw.length !== 1) return
           root.check(player.pinnedStations.length === 0 && player.pinnedRaw[0] === "/io/github/Pithos/PlaylistId/5",
                      "unpinning a native station leaves a legacy pin untouched")
-          stop()
           root.nativeService.destroy()
           root.nativeController.destroy()
+          root.nativeController = null
+          break
+        case 22:
+          root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
+            nativeSignInUrl: "https://sign-in.example.invalid", manifest: { id: "micro-pandora.native-config-fixture" }
+          })
+          break
+        case 23:
+          if (player.nativeBackend) root.check(!player.nativeBackend.error, player.nativeBackend.error)
+          if (!player.nativeBackend || !player.nativeBackend.ready) return
+          root.check(!player.account.active && player.nativeBackend.signInUrl === "https://sign-in.example.invalid",
+                     "the configured service starts the native helper with Pithos setup disabled")
+          stop()
+          root.nativeService.destroy()
           console.log("MICRO_PANDORA_RUNTIME_OK")
           Qt.quit()
           break

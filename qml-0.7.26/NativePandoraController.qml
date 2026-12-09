@@ -6,8 +6,12 @@ Item {
   id: root
 
   property string clientId: ""
-  property var backendCommand: clientId ? [Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora")),
-    clientId, "--bridge"] : []
+  property string signInUrl: ""
+  property var backendCommand: {
+    var helper = Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora"))
+    if (signInUrl) return [helper, "--sign-in-url", signInUrl, "--bridge"]
+    return clientId ? [helper, clientId, "--bridge"] : []
+  }
   readonly property alias ready: backend.readyForCommands
   property var snapshot: ({})
   property var stationLibrary: []
@@ -15,6 +19,7 @@ Item {
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
+  property bool pairing: false
   signal stationResponse(var message)
 
   function send(action, value) {
@@ -24,7 +29,16 @@ Item {
     return true
   }
 
-  function pair(secret) { return send("pair", secret) }
+  function pair(secret) {
+    if (pairing || !send("pair", secret)) return false
+    pairing = true
+    return true
+  }
+
+  function openActivationPage() {
+    if (activationCode && /^https:\/\/(?:www\.pandora\.com|pandora\.com|pdora\.co)(?::443)?(?:[/?#]|$)/i.test(activationUrl))
+      Qt.openUrlExternally(activationUrl)
+  }
   function play(station) { return send("play", station) }
   function toggle() { return send("toggle") }
   function next() { return send("next") }
@@ -38,6 +52,7 @@ Item {
   function createStation(request, factory) { return send("create", { request: request, factory: factory }) }
 
   function clearPairing() {
+    pairing = false
     activationUrl = ""
     activationCode = ""
   }

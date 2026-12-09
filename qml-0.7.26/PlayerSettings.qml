@@ -25,6 +25,7 @@ Flickable {
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool formReady: account && account.ready
   readonly property bool busy: !!(account && account.busy)
+  readonly property var nativeBackend: service && service.nativeBackend ? service.nativeBackend : null
 
   property bool playlistEditorOpen: false
   property var selectedPlaylists: ({})
@@ -220,6 +221,7 @@ Flickable {
     }
 
     DeckSurface {
+      visible: !root.nativeBackend
       Layout.fillWidth: true
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
@@ -371,6 +373,98 @@ Flickable {
     }
 
     DeckSurface {
+      visible: !!root.nativeBackend
+      Layout.columnSpan: layout.columns
+      Layout.fillWidth: true
+      Layout.preferredHeight: nativeSignIn.implicitHeight + Style.space(42)
+      baseColor: root.formSurface
+      accent: root.accent
+      themed: true
+      radius: Style.space(15)
+
+      ColumnLayout {
+        id: nativeSignIn
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(21)
+        spacing: Style.space(11)
+
+        CardHeading {
+          Layout.fillWidth: true
+          title: "Pandora account"
+          symbol: "󰍂"
+          tone: root.accent
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: !root.nativeBackend ? "" : root.service.connected ? "Connected to Pandora"
+            : root.nativeBackend.signInUrl ? "" : "Pandora sign-in is unavailable."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          objectName: "nativeSignInButton"
+          visible: !!(root.nativeBackend && root.nativeBackend.signInUrl && !root.service.connected
+            && !root.nativeBackend.activationCode)
+          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.pairing)
+          text: root.nativeBackend && root.nativeBackend.pairing ? "Starting sign-in…" : "Sign in with Pandora"
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.nativeBackend.pair()
+        }
+
+        Text {
+          objectName: "pandoraActivationCode"
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.nativeBackend && root.nativeBackend.activationCode
+            ? "Enter this code on Pandora: %1".arg(root.nativeBackend.activationCode) : ""
+          color: root.foreground
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          objectName: "openPandoraActivationButton"
+          visible: !!(root.nativeBackend && root.nativeBackend.activationCode)
+          text: "Open Pandora"
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.nativeBackend.openActivationPage()
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.nativeBackend ? root.nativeBackend.error : ""
+          color: Commons.Color.urgent
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+      }
+    }
+
+    DeckSurface {
+      visible: !root.nativeBackend
       Layout.fillWidth: true
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(350)
@@ -465,6 +559,7 @@ Flickable {
 
     DeckSurface {
       objectName: "playlistManager"
+      visible: !root.nativeBackend
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
       Layout.preferredHeight: playlistColumn.implicitHeight + Style.space(42)

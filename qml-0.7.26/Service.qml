@@ -12,7 +12,14 @@ Item {
   property var shell: null
   property var manifest: null
   property var settings: ({})
-  property NativePandoraController nativeBackend: null
+  property string nativeSignInUrl: Quickshell.env("MICRO_PANDORA_SIGN_IN_URL") || ""
+  property NativePandoraController nativeBackend: nativeBackendLoader.item
+
+  Loader {
+    id: nativeBackendLoader
+    active: root.nativeSignInUrl !== ""
+    sourceComponent: NativePandoraController { signInUrl: root.nativeSignInUrl }
+  }
 
   property var status: ({})
   property string commandError: ""
@@ -1017,7 +1024,7 @@ Item {
 
   AccountController {
     id: accountController
-    active: !root.nativeBackend
+    active: !root.nativeBackend && root.nativeSignInUrl === ""
     helper: root.helper
     hasStations: root.connected && root.stations.length > 0
     onReconnectRequested: root.reconnectAccount()

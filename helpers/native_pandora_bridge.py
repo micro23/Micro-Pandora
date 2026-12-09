@@ -158,7 +158,7 @@ class PlaybackBridge:
     def _pair(self, secret):
         if self.item is not None:
             raise PandoraError("Stop playback before changing accounts.")
-        if not isinstance(secret, str) or not 0 < len(secret) <= 4096:
+        if secret is not None and (not isinstance(secret, str) or not 0 < len(secret) <= 4096):
             raise PandoraError("Provide an approved Pandora application secret.")
         self.stations.clear()
         self.library_changed = True

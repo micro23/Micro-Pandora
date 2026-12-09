@@ -11,4 +11,5 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | [Keyboard](keyboard.md) | Shortcuts |
 | [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |
 | [Pithos](pithos.md) | Hidden playback process |
+| [Native sign-in preview](native-sign-in.md) | Developer testing with an approved Pandora application |
 | [Troubleshooting](troubleshooting.md) | Common fixes |

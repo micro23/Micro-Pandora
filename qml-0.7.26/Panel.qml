@@ -179,8 +179,9 @@ Item {
   }
 
   function maybeOpenSetup() {
-    if (!opened || connected || currentTab !== "nowplaying" || !account || !account.checked) return
-    if (account.missing.length || (account.ready && !account.email)) currentTab = "setup"
+    if (!opened || connected || currentTab !== "nowplaying") return
+    if ((service && service.nativeBackend) || (account && account.checked
+        && (account.missing.length || (account.ready && !account.email)))) currentTab = "setup"
   }
 
   function updateAccountPage() {

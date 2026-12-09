@@ -26,9 +26,10 @@ class FixturePandora:
     collection_updated = False
 
     def pair(self, secret, show):
-        if secret != "fixture-only":
-            raise native.PandoraError("Unexpected fixture credentials.")
+        if secret is not None:
+            raise native.PandoraError("The sign-in screen provided an application secret.")
         show("https://www.pandora.com/activate", "FIXTURE1")
+        time.sleep(0.18)
         self.session = "fixture-session"
 
     def stations(self):

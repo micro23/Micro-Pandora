@@ -33,7 +33,12 @@ printf '%s\n' 'The native configuration invoked a Pithos helper' >> "$HOME/unexp
 exit 1
 SH
 done
-if ! env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE \
+cat >"$native_copy/helpers/native-pandora" <<'SH'
+#!/bin/sh
+test "$#" = 3 && test "$1" = --sign-in-url && test "$2" = https://sign-in.example.invalid && test "$3" = --bridge || exit 2
+exec python3 -B "$MICRO_PANDORA_NATIVE_FIXTURE"
+SH
+if ! env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u MICRO_PANDORA_SIGN_IN_URL \
   PATH="$scratch/bin:$PATH" MICRO_PANDORA_AUDIO_STATE="$scratch/audio-stream.json" \
   XDG_RUNTIME_DIR="$scratch/runtime" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   HOME="$home" XDG_DATA_HOME="$scratch/data" XDG_STATE_HOME="$scratch/state" XDG_CONFIG_HOME="$config" \
