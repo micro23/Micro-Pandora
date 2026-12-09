@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "helpers"))
 import native_pandora as native
 from native_pandora_art import CoverRedirects, load_artwork
 from native_pandora_bridge import PlaybackBridge
-from native_pandora_volume import APPLICATION_NAME, pulse_volume
+from native_pandora_pulse import APPLICATION_NAME, pulse_volume, stream_monitor
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
 COVER = "https://dyn-images.p-cdn.com/fixture.png?test-only=1"
@@ -116,6 +116,21 @@ class NativeVolumeTests(unittest.TestCase):
             ["pactl", "set-sink-input-volume", "41", "55%"],
             ["pactl", "set-sink-input-mute", "41", "0"],
         ])
+
+    def test_native_monitor_uses_the_named_stream_on_its_actual_output(self):
+        name = native.AudioControl().stream_name
+        exact = {"index": 77, "sink": 20, "properties": {"media.name": name, "application.name": APPLICATION_NAME}}
+        other = {"index": 11, "sink": 13, "properties": {"media.name": name, "application.name": "Other app"}}
+        outputs = [{"index": 13, "monitor_source": "speakers.monitor"},
+                   {"index": 20, "monitor_source": "headphones.monitor"}]
+        run = Mock(side_effect=[Mock(stdout=json.dumps([other, exact])), Mock(stdout=json.dumps(outputs))])
+        self.assertEqual(stream_monitor(name, run=run), ("headphones.monitor", 77))
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["pactl", "--format=json", "list", "sink-inputs"], ["pactl", "--format=json", "list", "sinks"],
+        ])
+        run = Mock(return_value=Mock(stdout=json.dumps([other, exact, {**exact, "index": 78}])))
+        self.assertIsNone(stream_monitor(name, run=run))
+        run.assert_called_once()
 
     def test_ambiguous_or_missing_streams_are_never_adjusted(self):
         own = {"index": 41, "properties": {"media.name": "fixture-stream", "application.name": APPLICATION_NAME},

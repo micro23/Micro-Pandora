@@ -10,6 +10,8 @@ Item {
 
   property bool playing: false
   property bool active: visible
+  property bool nativeCapture: false
+  property string streamName: ""
   property bool lyricsBelow: false
   clip: lyricsBelow
   property var barColors: [Commons.Color.accent]
@@ -30,7 +32,8 @@ Item {
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex]
   readonly property bool visualizing: modeIndex !== 3
-  readonly property bool shouldCapture: active && playing && visualizing
+  readonly property string captureTarget: nativeCapture ? streamName : "output-monitor"
+  readonly property bool shouldCapture: active && playing && visualizing && captureTarget !== ""
   property bool initialized: false
   property string monitor: ""
   property string captureError: ""
@@ -77,7 +80,10 @@ Item {
   }
 
   function refreshMonitor() {
-    if (shouldCapture && !monitorProc.running) monitorProc.running = true
+    if (!shouldCapture || monitorProc.running) return
+    monitorProc.target = captureTarget
+    monitorProc.command = nativeCapture ? [runner, "--stream-monitor", streamName] : [runner, "--monitor"]
+    monitorProc.running = true
   }
 
   function stopCapture() {
@@ -89,8 +95,19 @@ Item {
   function startCapture() {
     if (!shouldCapture || !monitor || captureRetry.running || cavaProc.running || cavaProc.stopping) return
     cavaProc.currentMonitor = monitor
-    cavaProc.command = [runner, "--source", monitor]
+    cavaProc.command = nativeCapture ? [runner, "--stream-source"].concat(monitor.split(" "))
+      : [runner, "--source", monitor]
     cavaProc.running = true
+  }
+  onCaptureTargetChanged: {
+    if (!initialized) return
+    captureRetry.stop()
+    monitor = ""
+    captureError = ""
+    captureFailures = 0
+    stopCapture()
+    levels = blankLevels()
+    refreshMonitor()
   }
 
   onShouldCaptureChanged: {
@@ -235,11 +252,18 @@ Item {
 
   Process {
     id: monitorProc
-    command: [root.runner, "--monitor"]
+    property string target: ""
     stdout: StdioCollector { id: monitorOutput; waitForEnd: true }
     onExited: function(code) {
       if (!root.shouldCapture) return
-      var next = code === 0 ? monitorOutput.text.trim() || "auto" : "auto"
+      if (target !== root.captureTarget) {
+        root.refreshMonitor()
+        return
+      }
+      var next = code === 0 ? monitorOutput.text.trim() : ""
+      if (root.nativeCapture) {
+        if (!/^[A-Za-z0-9_.:-]+\.monitor [0-9]{1,10}$/.test(next)) next = ""
+      } else if (!next) next = "auto"
       if (next !== root.monitor) {
         root.monitor = next
         captureRetry.stop()
@@ -257,7 +281,9 @@ Item {
     property string currentMonitor: ""
     stdout: SplitParser {
       splitMarker: "\n"
-      onRead: function(line) { if (root.shouldCapture) root.parseFrame(line) }
+      onRead: function(line) {
+        if (root.shouldCapture && !cavaProc.stopping && cavaProc.currentMonitor === root.monitor) root.parseFrame(line)
+      }
     }
     stderr: StdioCollector { id: cavaErrors; waitForEnd: true }
     onExited: function(code) {

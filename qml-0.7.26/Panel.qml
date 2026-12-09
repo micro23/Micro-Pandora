@@ -1555,6 +1555,8 @@ Item {
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
                   active: root.opened && root.currentTab === "nowplaying"
+                  nativeCapture: !!(root.service && root.service.nativeBackend)
+                  streamName: root.service ? root.service.nativeAudioStream : ""
                   barColors: [root.accentAlt, root.detailAccent, root.accent, root.artAccent, root.volumeAccent]
                   dimColor: root.muted
                 }

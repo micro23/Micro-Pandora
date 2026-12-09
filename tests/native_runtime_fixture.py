@@ -1,7 +1,10 @@
 """Drive the real native player pipe against local station and audio fixtures."""
 
 from dataclasses import replace
+from functools import partial
 import json
+import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -10,7 +13,7 @@ from types import SimpleNamespace
 from test_native_pandora import AUDIO, COVER, ROOT, STATION, native, playback_item
 from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
-from native_pandora_volume import APPLICATION_NAME, pulse_volume
+from native_pandora_pulse import APPLICATION_NAME, pulse_volume
 
 
 FACTORY = "SF:0:451"
@@ -79,9 +82,10 @@ class FixturePandora:
         return replace(item, rating=rating)
 
 
-def render(url, progress, *, control):
+def render(url, progress, *, control, pulse):
     if url != AUDIO:
         raise native.PandoraError("Unexpected fixture media URL.")
+    pulse.publish(control.stream_name)
     progress(1250)
     while not control.cancelled:
         time.sleep(0.02)
@@ -101,6 +105,16 @@ class FixturePulse:
     def __init__(self):
         self.levels = {}
 
+    def publish(self, stream_name):
+        index, _ = self.levels.setdefault(stream_name, (len(self.levels) + 100, 70))
+        state = os.environ.get("MICRO_PANDORA_AUDIO_STATE")
+        if state:
+            target = Path(state)
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"index": index, "sink": 22, "properties": {
+                "application.name": APPLICATION_NAME, "media.name": stream_name}}))
+            temporary.replace(target)
+
     def update(self, stream_name, target):
         assert re.fullmatch(fr"{APPLICATION_NAME} [a-f0-9]{{32}}", stream_name)
         index, level = self.levels.setdefault(stream_name, (len(self.levels) + 100, 70))
@@ -119,4 +133,6 @@ class FixturePulse:
 
 
 if __name__ == "__main__":
-    serve(FixturePandora(), sys.stdin, sys.stdout, render=render, artwork=artwork, volume=FixturePulse().update)
+    pulse = FixturePulse()
+    serve(FixturePandora(), sys.stdin, sys.stdout, render=partial(render, pulse=pulse),
+          artwork=artwork, volume=pulse.update)

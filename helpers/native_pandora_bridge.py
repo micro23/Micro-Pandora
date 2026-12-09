@@ -9,7 +9,7 @@ from threading import Thread
 
 from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
 from native_pandora_art import load_artwork
-from native_pandora_volume import pulse_volume
+from native_pandora_pulse import pulse_volume
 
 
 MAX_COMMAND = 16384
@@ -71,6 +71,7 @@ class PlaybackBridge:
             "thumbedDown": bool(item and item.rating == "DOWN"),
             "volume": self.track_volume,
             "volumeSupported": self.track_volume is not None,
+            "audioStream": self.audio.stream_name if self.audio else "",
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]

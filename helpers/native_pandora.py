@@ -19,7 +19,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-from native_pandora_volume import APPLICATION_NAME
+from native_pandora_pulse import APPLICATION_NAME
 
 
 DEVICE_URL = "https://www.pandora.com/oauth/v1/device"

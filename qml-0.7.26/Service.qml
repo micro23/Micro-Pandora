@@ -113,6 +113,7 @@ Item {
     ? pithosPlayer.volume : status.volume)
   readonly property bool volumeSupported: nativeBackend ? !!status.volumeSupported
     : pithosPlayer ? pithosPlayer.volumeSupported : connected
+  readonly property string nativeAudioStream: nativeBackend ? String(status.audioStream || "") : ""
   readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     var value = pithosPlayer && pithosPlayer.positionSupported

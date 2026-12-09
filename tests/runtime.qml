@@ -637,6 +637,7 @@ ShellRoot {
         var playPause = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerPlayButton") : null
         var thumbUp = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbUpButton") : null
         var thumbDown = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbDownButton") : null
+        var spectrum = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerVisualizer") : null
         root.check(!controller.error, controller.error)
         switch (root.nativeStep) {
         case 0:
@@ -653,10 +654,12 @@ ShellRoot {
             if (window.contentItem && window.title === "Micro-Pandora") root.nativeContent = window.contentItem
           }
           root.check(root.nativeContent, "native full player window exists")
+          panel.selectVisualizer(0)
           panel.playStation(player.stations[0].path)
           break
         case 2:
           if (!player.playing || !player.volumeSupported) return
+          if (!spectrum || spectrum.monitor !== "headphones.monitor 100" || !spectrum.levels.some(level => level > 0.1)) return
           root.check(player.title === "Fixture track" && player.artist === "Fixture artist" && player.stationName === "Fixture radio"
                      && player.positionSeconds === 1.25 && player.lengthSeconds === 2, "station metadata and playback progress")
           root.check(controller.snapshot.stations === undefined && player.stations.length === 1,
@@ -685,7 +688,8 @@ ShellRoot {
           break
         case 6:
           if (player.status.status !== "Paused") return
-          root.check(!player.playing && player.positionSeconds === 1.25, "pause retains playback position")
+          root.check(!player.playing && player.positionSeconds === 1.25 && !spectrum.shouldCapture && !spectrum.monitor,
+                     "pause retains playback position and stops the native visualizer capture")
           playPause.clicked()
           break
         case 7:
@@ -694,8 +698,11 @@ ShellRoot {
           break
         case 8:
           if (!player.playing || player.title !== "Pandora ad" || !player.volumeSupported) return
+          if (spectrum.monitor !== "headphones.monitor 101" || !spectrum.levels.some(level => level > 0.1)) return
           root.check(player.volume === 0.45, "the chosen volume follows the next playback stream")
           root.check(!next.enabled && !thumbUp.enabled && !thumbDown.enabled, "ads cannot be skipped or rated")
+          panel.selectVisualizer(3)
+          root.check(!spectrum.shouldCapture && !spectrum.monitor, "Off releases the native visualizer capture")
           panel.focusAddStation("discard this search")
           player.clearMusicSearch()
           panel.focusAddStation("expected failure")
