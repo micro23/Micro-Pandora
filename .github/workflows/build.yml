@@ -38,7 +38,7 @@ jobs:
             docker logs gateway-test
             exit 1
           fi
-      - name: Verify HTTPS routing and pairing limits
+      - name: Verify native sign-in and rate limits over HTTPS
         env:
           MICRO_PANDORA_HOST: sign-in.example.invalid
           MICRO_PANDORA_ACME_EMAIL: fixture@example.invalid
@@ -53,7 +53,17 @@ jobs:
             -keyout "$fixture/key.pem" -out "$fixture/cert.pem" >/dev/null 2>&1
           cat >"$fixture/compose.fixture.yaml" <<EOF
           services:
+            gateway:
+              command: [waitress-serve, "--listen=0.0.0.0:8080", "--call", "https_sign_in:fixture_application"]
+              environment:
+                PYTHONPATH: /app:/checks
+              volumes:
+                - $GITHUB_WORKSPACE/tests/https_sign_in.py:/checks/https_sign_in.py:ro
+                - $fixture/cert.pem:/checks/cert.pem:ro
             edge:
+              networks:
+                default:
+                  aliases: [$MICRO_PANDORA_HOST]
               environment:
                 MICRO_PANDORA_TLS_CERT_FILE: /fixture/cert.pem
                 MICRO_PANDORA_TLS_KEY_FILE: /fixture/key.pem
@@ -78,6 +88,8 @@ jobs:
               exit 1
             fi
           done
+          "${compose[@]}" exec -T gateway env -u MICRO_PANDORA_APP_SECRET \
+            python /checks/https_sign_in.py "$MICRO_PANDORA_HOST" /checks/cert.pem
       - name: Export the tested Linux amd64 image
         run: docker save micro-pandora-sign-in | gzip -n > micro-pandora-sign-in-linux-amd64.tar.gz
       - name: Upload the image
