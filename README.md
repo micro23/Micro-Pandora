@@ -30,38 +30,9 @@ Screenshots use fictional playback and station data. See the [full screenshot ga
 
 ## Install
 
-Micro-Pandora supports Omarchy 4.5 and 4.6+. The Omarchy Plugins marketplace
-install command is:
+Micro-Pandora supports Omarchy 4.5 and 4.6+. Follow the [pinned installation guide](docs/install.md) to check out the exact commit you intend to install, then run setup from that checkout. Setup uses Omarchy’s package tools for missing dependencies, enables the plugin, and registers its launcher. Pithos is an AUR dependency and may require a package review.
 
-```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
-```
-
-Omarchy installs and enables the plugin, but it deliberately does not execute
-plugin setup scripts or install system packages. To complete a fresh install
-with missing dependencies and the app launcher, paste this command:
-
-```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable && "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh"
-```
-
-If you already added the plugin, run only the setup helper:
-
-```bash
-~/.config/omarchy/plugins/io.github.micro23.micro-pandora/scripts/setup.sh
-```
-
-Alternatively, install everything from a source checkout:
-
-```bash
-git clone https://github.com/micro23/Micro-Pandora.git && cd Micro-Pandora && ./scripts/setup.sh
-```
-
-Setup uses Omarchy’s package tools. It may prompt for your password or ask you
-to review the Pithos AUR package. Dependencies are listed in `manifest.json`
-and explained in [the dependency guide](docs/dependencies.md).
-
-If you downloaded the old v0.7.3 archive, do not run its setup or update scripts; use the current checkout instead. If you installed Micro-Pandora before v0.5.10, follow the [upgrade steps](docs/install.md#upgrade-from-v059-or-earlier) to switch to the current plugin ID and keep your pinned stations.
+See the [dependency guide](docs/dependencies.md) and the [migration steps for versions before v0.5.10](docs/install.md#upgrade-from-v059-or-earlier).
 
 ## Remove
 
@@ -79,7 +50,7 @@ Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin
 - In **Settings → Player theme**, choose **Omarchy theme** to match the desktop in both players and follow theme changes live. **Album cover** is the default and colors the player from each track's artwork.
 - Track and album titles automatically hide `(Explicit)` tags for a cleaner look.
 - Choose **Spectrum** for frequency bars and peak markers, **Mirror** for reflecting waveforms, **Orbit** for bass-driven rings, **Reactor** for filaments that respond to bass, mids, and treble, or **Echo** for recent audio trails. **Off** stops the visualizer while Pandora keeps playing. Press **V** to cycle through the choices.
-- Open **Settings → App updates** to check for a release and install it when you’re ready. Background checks can be turned off there.
+- Open **Settings → App updates** to check for new releases and view their notes. Use the [pinned update instructions](docs/install.md#app-updates) when you’re ready to install.
 - Open **Settings → Edit playlists** to select and remove unwanted stations. QuickMix is protected, and the station list refreshes after deletion.
 
 See [installation](docs/install.md), [keyboard shortcuts](docs/keyboard.md), and [troubleshooting](docs/troubleshooting.md) for more.

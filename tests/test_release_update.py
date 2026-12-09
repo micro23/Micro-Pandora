@@ -63,14 +63,17 @@ class ReleaseUpdateTests(unittest.TestCase):
                     commit = self.commit_version(repo, "0.10.0")
                     with (
                         patch.object(updater, "REPOSITORY", str(repo)),
-                        patch.object(updater, "latest_version", return_value="0.10.0"),
-                        patch.object(updater, "get_metadata", return_value={"sha": commit}),
+                        patch.object(updater, "get_metadata", side_effect=AssertionError("Install must not look up the latest release or a tag")),
                     ):
+                        with self.assertRaisesRegex(ValueError, "full commit SHA"):
+                            updater.install_release(plugin, "0.10.0", "v0.10.0")
+                        with self.assertRaisesRegex(ValueError, "requested release version"):
+                            updater.install_release(plugin, "0.10.1", commit)
                         modified = plugin / "qml-0.9.4/Player.qml"
                         original = modified.read_text()
                         modified.write_text(original + "// user edit\n")
                         with self.assertRaises(ValueError):
-                            updater.install_release(plugin, "0.10.0")
+                            updater.install_release(plugin, "0.10.0", commit)
                         self.assertEqual(updater.manifest_version(plugin), "0.9.4")
                         self.assertIn("user edit", modified.read_text())
 
@@ -78,7 +81,7 @@ class ReleaseUpdateTests(unittest.TestCase):
                         if copied:
                             (plugin / ".omapandora-dev-install").unlink()
                             modified.write_text(original + "// synced customization\n")
-                        updater.install_release(plugin, "0.10.0")
+                        updater.install_release(plugin, "0.10.0", commit)
 
                     self.assertEqual(updater.manifest_version(plugin), "0.10.0")
                     self.assertEqual(legacy_file.read_text(), "// user customization\n")
@@ -92,6 +95,52 @@ class ReleaseUpdateTests(unittest.TestCase):
                         self.assertIn("synced customization",
                                       (backups[0] / "qml-0.9.4/Player.qml").read_text())
                         self.assertTrue((plugin / ".omapandora-dev-install").is_file())
+
+    def test_atomic_copy_keeps_a_concurrent_edit_and_survives_a_failed_exchange(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = work / "source"
+            source.mkdir()
+            helpers = source / "helpers"
+            helpers.mkdir()
+            for name in ("install-copy", "pithosctl", "cava-run", "setup-deps"):
+                shutil.copy2(ROOT / "helpers" / name, helpers / name)
+            ui = source / "qml"
+            ui.mkdir()
+            (ui / "Panel.qml").write_text("import QtQuick\nItem {}\n")
+            manifest = source / "manifest.json"
+            original = {"id": updater.PLUGIN_ID, "version": "0.7.24", "entryPoints": {"panel": "qml/Panel.qml"}}
+            manifest.write_text(json.dumps(original))
+            config = work / "config"
+            plugin = config / "omarchy" / "plugins" / updater.PLUGIN_ID
+            env = {**os.environ, "XDG_CONFIG_HOME": str(config)}
+            install = [helpers / "install-copy", source]
+            subprocess.run(install, check=True, capture_output=True, env=env)
+            manifest.write_text(json.dumps({**original, "version": "0.7.25"}))
+
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            move = bin_dir / "mv"
+            real_move = shutil.which("mv")
+            move.write_text(f"""#!/usr/bin/env bash
+[[ "$1 $2 $3 $4" == '-T --exchange --no-copy --' ]] || exit 4
+if [[ ${{FAIL_EXCHANGE:-}} ]]; then exit 5; fi
+printf '// edit arrived during the exchange\\n' >> "$6/qml/Panel.qml"
+exec "{real_move}" "$@"
+""")
+            move.chmod(0o755)
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            failed = subprocess.run(install, capture_output=True, env={**env, "FAIL_EXCHANGE": "1"})
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(updater.manifest_version(plugin), "0.7.24")
+
+            completed = subprocess.run(install, check=True, capture_output=True, text=True, env=env)
+            backup = next(line.removeprefix("Kept the previous copy at ") for line in completed.stdout.splitlines()
+                          if line.startswith("Kept the previous copy at "))
+            self.assertEqual(updater.manifest_version(plugin), "0.7.25")
+            self.assertEqual(updater.manifest_version(Path(backup)), "0.7.24")
+            self.assertIn("edit arrived", (Path(backup) / "qml/Panel.qml").read_text())
+            self.assertNotIn("edit arrived", (plugin / "qml/Panel.qml").read_text())
 
     def commit_version(self, repo, version):
         existing = next(repo.glob("qml-*"), None)

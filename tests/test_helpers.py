@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
@@ -149,6 +150,53 @@ class AlbumPaletteTests(unittest.TestCase):
                 image.rotate(180).save(source)
                 self.assertNotEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
                 self.assertEqual(pithosctl.cover_backdrop_url("https://example.invalid/art"), "")
+
+
+class PlaylistDeletionTests(unittest.TestCase):
+    def test_only_confident_removals_unpin_stations_and_quickmix_is_protected(self):
+        kept = SimpleNamespace(id="quickmix", isQuickMix=True)
+        removed = SimpleNamespace(id="removed", isQuickMix=False, idToken="pandora-token")
+        uncertain = SimpleNamespace(id="uncertain", isQuickMix=False)
+        client = Mock()
+        client.get_stations.return_value = [kept, removed, uncertain]
+        client.delete_station.side_effect = [None, OSError("Connection lost")]
+        with tempfile.TemporaryDirectory() as directory:
+            pins = Path(directory) / "pins.json"
+            pins.write_text(json.dumps([{"id": station.id} for station in (removed, uncertain)]))
+            with (
+                patch.object(pithosctl, "PINS_FILE", str(pins)),
+                patch.object(pithosctl, "pandora_client", return_value=client),
+                patch.object(pithosctl, "reconnect_pithos", side_effect=SystemExit("Backend unavailable")),
+            ):
+                result = pithosctl.delete_stations(["removed", "removed", "uncertain", "quickmix", "missing"])
+            self.assertEqual(json.loads(pins.read_text()), [{"id": "uncertain"}])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["deleted"], ["removed"])
+        self.assertEqual(result["unconfirmed"], ["uncertain"])
+        self.assertEqual([error["id"] for error in result["errors"]], ["quickmix", "missing"])
+        self.assertEqual(client.mock_calls, [call.get_stations(), call.delete_station(removed), call.delete_station(uncertain)])
+
+    def test_deadline_keeps_completed_work_and_stops_before_the_next_request(self):
+        stations = [SimpleNamespace(id=value, isQuickMix=False) for value in ("done", "slow", "skipped")]
+        client = Mock()
+        client.get_stations.return_value = stations
+
+        def delete(station):
+            if station.id == "slow":
+                time.sleep(1)
+
+        client.delete_station.side_effect = delete
+        with (
+            patch.object(pithosctl, "PLAYLIST_DELETE_SECONDS", 0.04),
+            patch.object(pithosctl, "PINS_FILE", "/no-such-pins-file"),
+            patch.object(pithosctl, "pandora_client", return_value=client),
+            patch.object(pithosctl, "reconnect_pithos"),
+        ):
+            result = pithosctl.delete_stations(["done", "slow", "skipped"])
+        self.assertEqual(result["deleted"], ["done"])
+        self.assertEqual(result["unconfirmed"], ["slow"])
+        self.assertEqual([error["id"] for error in result["errors"]], ["skipped"])
+        self.assertEqual(client.delete_station.call_args_list, [call(stations[0]), call(stations[1])])
 
 
 class PlayerCommandTests(unittest.TestCase):
