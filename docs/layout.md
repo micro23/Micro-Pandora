@@ -1,4 +1,4 @@
-# Layout
+# Player and screenshots
 
 Micro-Pandora is a Quickshell plugin with three entry points declared in [manifest.json](../manifest.json).
 
@@ -61,6 +61,12 @@ Right-click the music note or open Micro-Pandora from the app launcher. The full
 
 [![Full player with coastal artwork, a station sidebar, and transport controls](screenshots/full-player.webp)](screenshots/full-player.webp)
 
+### Synced lyrics
+
+The lyrics ticker highlights the current word when word timing is available.
+
+[![Lyrics ticker with the active word centered above the play button](screenshots/lyrics.webp)](screenshots/lyrics.webp)
+
 ### Spectrum
 
 A frequency trace with peak markers shows how the audio changes across the spectrum.
@@ -96,3 +102,13 @@ The live frequency bands leave a perspective trail.
 Turns off the visualizer and audio capture while Pandora keeps playing.
 
 [![Full player with the visualizer set to Off](screenshots/off.webp)](screenshots/off.webp)
+
+### Stations and menus
+
+| Station library | Add station |
+| --- | --- |
+| [![Searchable station library with pin controls](screenshots/stations.webp)](screenshots/stations.webp) | [![Pandora catalog search results with Add station buttons](screenshots/add-station.webp)](screenshots/add-station.webp) |
+| **Settings** | **Playlist manager** |
+| [![Settings with Omarchy theme selected and a blank account form](screenshots/settings.webp)](screenshots/settings.webp) | [![Playlist manager with station checkboxes](screenshots/playlist-manager.webp)](screenshots/playlist-manager.webp) |
+| **Omarchy theme** | **Keyboard shortcuts** |
+| [![Full player following a violet Omarchy theme](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay in the full player](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |

@@ -1,8 +1,21 @@
 # Contributing
 
-Read [LAYOUT.md](LAYOUT.md) first. New files go in the folder that table names.
+## Source layout
 
-1. Edit in your clone of this repo (the versioned `qml-*/` folder for UI, `helpers/` for pithosctl/cava).
+| Path | Contents |
+| --- | --- |
+| [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
+| [qml-0.7.25/](qml-0.7.25/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
+| [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
+| [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
+| [tests/](tests/) | Python helper tests and the offscreen QML smoke test. |
+| [docs/](docs/README.md) | User guides and the screenshot gallery site. The root [preview.webp](preview.webp) is the Marketplace preview. |
+
+The QML path changes when a release needs a fresh Quickshell cache. Carry the active directory forward with the manifest entry points and use [release tags](https://github.com/micro23/Micro-Pandora/tags) to find older sources.
+
+## Develop and test
+
+1. Edit in your clone of this repository.
 2. Copy into the live plugin folder:
 
    ```bash

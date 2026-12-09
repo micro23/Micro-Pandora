@@ -1,7 +1,6 @@
-# Docs
+# Micro-Pandora guides
 
-Guides for people installing or hacking on Micro-Pandora.
-The map of the source tree is [LAYOUT.md](../LAYOUT.md) in the repo root.
+Start with [installation](install.md) or browse the [screenshot gallery](https://micro23.github.io/Micro-Pandora/). For the source map and local tests, see [Contributing](../CONTRIBUTING.md).
 
 | Guide | What it covers |
 | --- | --- |
@@ -10,6 +9,6 @@ The map of the source tree is [LAYOUT.md](../LAYOUT.md) in the repo root.
 | [Dependencies](dependencies.md) | Pithos and cava |
 | [First run](first-run.md) | Sign in, play, pin stations |
 | [Keyboard](keyboard.md) | Shortcuts |
-| [Layout](layout.md) | Bar controls, player layouts, and screenshots of every visualizer mode |
+| [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |
 | [Pithos](pithos.md) | Hidden playback process |
 | [Troubleshooting](troubleshooting.md) | Common fixes |
