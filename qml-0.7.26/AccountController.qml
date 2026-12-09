@@ -7,6 +7,7 @@ Item {
   id: root
 
   required property string helper
+  property bool active: true
   readonly property string setupHelper: Api.helperPath(Qt.resolvedUrl("../helpers/setup-deps"))
   property bool settingsOpen: false
   property bool hasStations: false
@@ -26,10 +27,11 @@ Item {
   signal reconnectRequested()
 
   function refresh() {
-    dependencyCheck.running = true
+    if (active) dependencyCheck.running = true
   }
 
   function installDependencies() {
+    if (!active) return
     Quickshell.execDetached(["xdg-terminal-exec", "--", root.setupHelper, "--install"])
   }
 
@@ -39,7 +41,7 @@ Item {
   }
 
   function save(email, password) {
-    if (!ready || busy || changingWindow) return false
+    if (!active || !ready || busy || changingWindow) return false
     report("Saving in the desktop keyring…", false)
     credentialWriter.payload = JSON.stringify({email: email, password: password})
     credentialWriter.stdinEnabled = true
@@ -48,7 +50,7 @@ Item {
   }
 
   function connectAccount() {
-    if (!ready || connecting || !email) return
+    if (!active || !ready || connecting || !email) return
     connecting = true
     report("Connecting to Pandora…", false)
     reconnectRequested()
@@ -72,7 +74,7 @@ Item {
   }
 
   function setWindowVisible(show) {
-    if (!ready || busy || changingWindow) return
+    if (!active || !ready || busy || changingWindow) return
     windowCommand.command = ["timeout", "12", helper, "backend-window", show ? "show" : "hide"]
     windowCommand.running = true
   }
@@ -83,7 +85,7 @@ Item {
   Component.onCompleted: refresh()
 
   function registerLauncher() {
-    launcherCommand.running = true
+    if (active) launcherCommand.running = true
   }
 
   Process {
@@ -98,7 +100,7 @@ Item {
   Timer {
     interval: 2500
     repeat: true
-    running: root.settingsOpen && root.checked && root.missing.length > 0
+    running: root.active && root.settingsOpen && root.checked && root.missing.length > 0
     onTriggered: root.refresh()
   }
 

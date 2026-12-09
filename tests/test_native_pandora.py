@@ -1,9 +1,8 @@
-import importlib.machinery
-import importlib.util
 import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from unittest.mock import Mock
 from urllib.error import HTTPError
@@ -11,10 +10,8 @@ from urllib.parse import parse_qs
 
 
 ROOT = Path(__file__).resolve().parents[1]
-loader = importlib.machinery.SourceFileLoader("native_pandora", str(ROOT / "scripts/native-pandora"))
-spec = importlib.util.spec_from_loader(loader.name, loader)
-native = importlib.util.module_from_spec(spec)
-loader.exec_module(native)
+sys.path.insert(0, str(ROOT / "helpers"))
+import native_pandora as native
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
 
@@ -30,7 +27,9 @@ def token_response(token="demo.token", refresh="demo.refresh"):
 
 def playback_item(kind="TrackItem", index=1, url=AUDIO):
     return {"id": STATION, "current": {"__typename": kind, "index": index, "audioUrl": url,
-                                       "track": {"name": "Fixture track"}, "progressFrequency": 1,
+                                       "track": {"name": "Fixture track", "artist": {"name": "Fixture artist"},
+                                                 "duration": 2}, "progressFrequency": 1,
+                                       "interactions": ["SKIP"],
                                        "trackToken": f"fixture-{index}"}}
 
 

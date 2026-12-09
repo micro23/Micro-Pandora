@@ -12,6 +12,7 @@ Item {
   property var shell: null
   property var manifest: null
   property var settings: ({})
+  property NativePandoraController nativeBackend: null
 
   property var status: ({})
   property string commandError: ""
@@ -78,7 +79,7 @@ Item {
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/pithosctl"))
   readonly property var players: Mpris.players ? Mpris.players.values : []
-  readonly property var pithosPlayer: findPithosPlayer()
+  readonly property var pithosPlayer: nativeBackend ? null : findPithosPlayer()
   readonly property bool connected: !!(status && status.connected)
   onConnectedChanged: {
     if (connected) {
@@ -104,7 +105,7 @@ Item {
   readonly property bool loved: !!status.loved
   readonly property real volume: Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
-  readonly property bool volumeSupported: pithosPlayer ? pithosPlayer.volumeSupported : connected
+  readonly property bool volumeSupported: !nativeBackend && (pithosPlayer ? pithosPlayer.volumeSupported : connected)
   readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     var value = pithosPlayer && pithosPlayer.positionSupported
@@ -425,6 +426,7 @@ Item {
   }
 
   function runHelper(args) {
+    if (nativeBackend) return
     var queue = pendingActions.slice()
     if (args[0] === "volume" && queue.length && queue[queue.length - 1][0] === "volume")
       queue[queue.length - 1] = args
@@ -476,7 +478,7 @@ Item {
   }
 
   function refresh(forceStations) {
-    if ((!account.ready && !pithosPlayer) || accountRestarting) return
+    if (nativeBackend || (!account.ready && !pithosPlayer) || accountRestarting) return
     if (statusProc.running) {
       statusProc.refreshStationsPending = statusProc.refreshStationsPending || forceStations === true
       return
@@ -490,12 +492,20 @@ Item {
   }
 
   function togglePlayback() {
+    if (nativeBackend) {
+      nativeBackend.toggle()
+      return
+    }
     if (pithosPlayer && pithosPlayer.canTogglePlaying) pithosPlayer.togglePlaying()
     else runHelper(["playpause"])
     Qt.callLater(refresh)
   }
 
   function next() {
+    if (nativeBackend) {
+      nativeBackend.next()
+      return
+    }
     if (pithosPlayer && pithosPlayer.canGoNext) pithosPlayer.next()
     else runHelper(["next"])
     Qt.callLater(refresh)
@@ -523,6 +533,10 @@ Item {
 
   function activateStation(path) {
     if (!path) return
+    if (nativeBackend) {
+      nativeBackend.play(String(path))
+      return
+    }
     runHelper(["station", String(path)])
     Qt.callLater(refresh)
   }
@@ -540,6 +554,7 @@ Item {
   }
 
   function searchPandoraMusic(query) {
+    if (nativeBackend) return
     var needle = String(query || "").trim()
     if (!needle) {
       clearMusicSearch()
@@ -560,6 +575,7 @@ Item {
   }
 
   function createPandoraStation(musicId, playAfter) {
+    if (nativeBackend) return
     var token = String(musicId || "").trim()
     if (!token || creatingStation) return
     creatingStation = true
@@ -572,7 +588,7 @@ Item {
   }
 
   function deletePlaylists(ids) {
-    if (deletingPlaylists || !ids.length) return
+    if (nativeBackend || deletingPlaylists || !ids.length) return
     playlistDeletion = null
     deleteStationsProc.requestedIds = ids.slice()
     deleteStationsProc.command = helperCommand(48, ["delete-stations"].concat(ids))
@@ -641,7 +657,7 @@ Item {
   }
 
   function launchPithos() {
-    if (launching || !account.ready || !account.email || account.busy) return
+    if (nativeBackend || launching || !account.ready || !account.email || account.busy) return
     commandError = ""
     daemonStartAttempted = true
     runHelper(["launch"])
@@ -655,6 +671,7 @@ Item {
   }
 
   function reconnectAccount() {
+    if (nativeBackend) return
     accountRestarting = true
     daemonStartAttempted = true
     commandError = ""
@@ -671,6 +688,10 @@ Item {
     wanted = false
     daemonStartAttempted = true
     launchDeadline.stop()
+    if (nativeBackend) {
+      nativeBackend.stop()
+      return
+    }
     if (pithosPlayer) {
       if (pithosPlayer.canPause) pithosPlayer.pause()
       else if (pithosPlayer.canTogglePlaying && pithosPlayer.isPlaying)
@@ -964,6 +985,7 @@ Item {
 
   AccountController {
     id: accountController
+    active: !root.nativeBackend
     helper: root.helper
     hasStations: root.connected && root.stations.length > 0
     onReconnectRequested: root.reconnectAccount()
@@ -975,11 +997,19 @@ Item {
     }
   }
 
+  onNativeBackendChanged: if (nativeBackend) applyStatus(nativeBackend.snapshot)
+
+  Connections {
+    target: root.nativeBackend
+    function onSnapshotChanged() { root.applyStatus(root.nativeBackend.snapshot) }
+    function onErrorChanged() { root.statusError = root.nativeBackend.error }
+  }
+
   Timer {
     id: poll
     interval: root.launching ? 700 : root.uiVisible ? 1200 : 4000
     repeat: true
-    running: root.uiVisible || root.connected || !!root.pithosPlayer || root.launching
+    running: !root.nativeBackend && (root.uiVisible || root.connected || !!root.pithosPlayer || root.launching)
     onTriggered: root.refresh()
   }
 

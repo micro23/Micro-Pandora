@@ -8,6 +8,12 @@ ShellRoot {
   property var testedPanel
   property var testedService
   property var testedBackdrop
+  property var nativeController
+  property var nativeService
+  property var nativePanel
+  property var nativeContent
+  property int nativeStep: 0
+  property bool sawPairingCode: false
 
   function component(name) {
     var url = "file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/" + name + ".qml"
@@ -590,14 +596,102 @@ ShellRoot {
                    "Omarchy mode removes the cover backdrop and keeps the track cover")
         root.testedPanel.close()
         root.check(!root.testedBackdrop.silhouetteReady, "closing releases the backdrop")
+        stop()
         root.testedPanel.destroy()
         root.testedService.destroy()
-        console.log("MICRO_PANDORA_RUNTIME_OK")
+        var fixture = Quickshell.env("MICRO_PANDORA_NATIVE_FIXTURE")
+        root.check(fixture, "no native playback fixture configured")
+        root.nativeController = root.component("NativePandoraController").createObject(null, {
+          backendCommand: ["python3", "-B", fixture]
+        })
+        root.nativeController.activationCodeChanged.connect(function() {
+          if (root.nativeController.activationCode === "FIXTURE1") root.sawPairingCode = true
+        })
+        root.nativeService = root.component("Service").createObject(null, {
+          nativeBackend: root.nativeController, manifest: { id: "micro-pandora.native-fixture" }
+        })
+        root.nativePanel = root.component("Panel").createObject(null, {
+          service: root.nativeService
+        })
+        root.nativeService.lyricsOn = false
+        nativeTest.start()
       } catch (error) {
         console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error, error.stack)
+        Qt.quit()
       }
-      stop()
-      Qt.quit()
+    }
+  }
+
+  Timer {
+    id: nativeTest
+    interval: 30
+    repeat: true
+    onTriggered: {
+      try {
+        var player = root.nativeService
+        var controller = root.nativeController
+        var panel = root.nativePanel
+        var next = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerNextButton") : null
+        var playPause = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerPlayButton") : null
+        root.check(!controller.error, controller.error)
+        switch (root.nativeStep) {
+        case 0:
+          if (!controller.ready) return
+          root.check(!player.account.active && player.pithosPlayer === null, "native mode uses no Pithos account or player")
+          root.check(controller.pair("fixture-only"), "could not send fixture credentials through the pipe")
+          break
+        case 1:
+          if (!player.connected) return
+          root.check(root.sawPairingCode && controller.activationCode === "", "pairing code is shown and then cleared")
+          root.check(player.stations.length === 1 && player.stations[0].name === "Fixture radio", "paired station collection")
+          panel.open("{}")
+          for (var window of panel.data) {
+            if (window.contentItem && window.title === "Micro-Pandora") root.nativeContent = window.contentItem
+          }
+          root.check(root.nativeContent, "native full player window exists")
+          panel.playStation(player.stations[0].path)
+          break
+        case 2:
+          if (!player.playing) return
+          root.check(player.title === "Fixture track" && player.artist === "Fixture artist" && player.stationName === "Fixture radio"
+                     && player.positionSeconds === 1.25 && player.lengthSeconds === 2, "station metadata and playback progress")
+          var serialized = JSON.stringify(controller.snapshot)
+          root.check(serialized.indexOf("fixture-session") < 0 && serialized.indexOf("p-cdn.us") < 0,
+                     "snapshot excludes session and stream details")
+          root.check(playPause && next && next.enabled, "native track controls available")
+          playPause.clicked()
+          break
+        case 3:
+          if (player.status.status !== "Paused") return
+          root.check(!player.playing && player.positionSeconds === 1.25, "pause retains playback position")
+          playPause.clicked()
+          break
+        case 4:
+          if (!player.playing) return
+          next.clicked()
+          break
+        case 5:
+          if (!player.playing || player.title !== "Pandora ad") return
+          root.check(!next.enabled, "skip is unavailable for an ad")
+          player.stopAndQuit()
+          break
+        case 6:
+          if (player.playing || player.hasMedia) return
+          root.check(player.connected && player.stations.length === 1, "stop preserves the paired station collection")
+          stop()
+          root.nativePanel.destroy()
+          root.nativeService.destroy()
+          root.nativeController.destroy()
+          console.log("MICRO_PANDORA_RUNTIME_OK")
+          Qt.quit()
+          break
+        }
+        root.nativeStep++
+      } catch (error) {
+        console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error, error.stack)
+        stop()
+        Qt.quit()
+      }
     }
   }
 }

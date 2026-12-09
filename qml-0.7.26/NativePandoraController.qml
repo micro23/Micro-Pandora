@@ -1,0 +1,65 @@
+import QtQuick
+import Quickshell.Io
+import "Api.js" as Api
+
+Item {
+  id: root
+
+  property string clientId: ""
+  property var backendCommand: clientId ? [Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora")),
+    clientId, "--bridge"] : []
+  readonly property alias ready: backend.readyForCommands
+  property var snapshot: ({})
+  property string error: ""
+  property string activationUrl: ""
+  property string activationCode: ""
+
+  function send(action, value) {
+    if (!ready) return false
+    error = ""
+    backend.write(JSON.stringify({ action: action, value: value }) + "\n")
+    return true
+  }
+
+  function pair(secret) { return send("pair", secret) }
+  function play(station) { return send("play", station) }
+  function toggle() { return send("toggle") }
+  function next() { return send("next") }
+  function stop() { return send("stop") }
+
+  function clearPairing() {
+    activationUrl = ""
+    activationCode = ""
+  }
+
+  Process {
+    id: backend
+    property bool readyForCommands: false
+    command: root.backendCommand
+    running: command.length > 0
+    stdinEnabled: true
+    stdout: SplitParser {
+      onRead: function(line) {
+        var message = Api.parseStatus(line)
+        if (!message) return
+        if (message.type === "state") {
+          root.snapshot = message
+          if (message.connected) root.clearPairing()
+        } else if (message.type === "pairing") {
+          root.activationUrl = String(message.url || "")
+          root.activationCode = String(message.code || "")
+        } else if (message.type === "error") {
+          root.clearPairing()
+          root.error = String(message.message || "The native player could not complete that action.")
+        }
+      }
+    }
+    onStarted: readyForCommands = true
+    onExited: function(code) {
+      readyForCommands = false
+      root.snapshot = ({ connected: false, stations: [] })
+      root.clearPairing()
+      if (code !== 0) root.error = "The native Pandora backend stopped."
+    }
+  }
+}

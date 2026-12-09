@@ -2243,6 +2243,7 @@ Item {
                 }
 
                 TransportButton {
+                  objectName: "playerNextButton"
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
