@@ -3,22 +3,28 @@
 from contextlib import suppress
 from http.client import HTTPException
 import json
-from queue import Queue
+from queue import Empty, Queue
 import signal
 from threading import Thread
 
 from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
+from native_pandora_art import load_artwork
 
 
 MAX_COMMAND = 16384
 
 
 class PlaybackBridge:
-    def __init__(self, client, emit, *, render=render_audio):
+    def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork):
         self.client = client
         self.emit = emit
         self.render = render
+        self.load_artwork = artwork
         self.inbox = Queue(maxsize=64)
+        self.cover_requests = Queue(maxsize=1)
+        self.cover_worker = None
+        self.cover = {}
+        self.cover_changed = True
         self.stations = {}
         self.library_changed = True
         self.factories = {}
@@ -48,6 +54,7 @@ class PlaybackBridge:
             "trackId": self.track_key,
             "title": item.name if item else "",
             "artist": item.artist if item else "",
+            "album": item.album if item else "",
             "positionMs": self.position,
             "lengthMs": item.length_ms if item else 0,
             "stationPath": item.source if item else "",
@@ -60,6 +67,9 @@ class PlaybackBridge:
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
             self.library_changed = False
+        if self.cover_changed:
+            snapshot["artwork"] = self.cover
+            self.cover_changed = False
         self.emit("state", snapshot)
 
     def _render(self, item, audio, generation):
@@ -78,6 +88,11 @@ class PlaybackBridge:
         if not audio.cancelled:
             self.inbox.put((outcome, generation, 0))
 
+    def _load_covers(self):
+        while True:
+            generation, url = self.cover_requests.get()
+            self.inbox.put(("cover", generation, self.load_artwork(url)))
+
     def close(self):
         if self.audio is not None:
             self.audio.stop()
@@ -86,6 +101,10 @@ class PlaybackBridge:
         self.started = self.paused = False
         self.position = 0
         self.refresh_collection = False
+        with suppress(Empty):
+            self.cover_requests.get_nowait()
+        self.cover = {}
+        self.cover_changed = True
 
     def _start(self, item, *, retry=False, refresh_collection=False):
         self.close()
@@ -97,6 +116,11 @@ class PlaybackBridge:
             self.report_at = item.progress_every * 1000
             Thread(target=self._render, daemon=True,
                    args=(item, self.audio, self.generation)).start()
+            if item.cover_url:
+                self.cover_requests.put_nowait((self.generation, item.cover_url))
+                if self.cover_worker is None:
+                    self.cover_worker = Thread(target=self._load_covers, daemon=True)
+                    self.cover_worker.start()
         self.snapshot()
 
     def _pair(self, secret):
@@ -205,13 +229,18 @@ class PlaybackBridge:
         else:
             raise PandoraError("Unknown native player command.")
 
-    def audio_event(self, event, generation, position):
+    def audio_event(self, event, generation, payload):
         if self.generation != generation or self.item is None:
             return
-        if event == "progress":
+        if event == "cover":
+            if payload:
+                self.cover = payload
+                self.cover_changed = True
+                self.snapshot()
+        elif event == "progress":
             if self.paused:
                 return
-            self.position = max(self.position, position)
+            self.position = max(self.position, payload)
             if self.position and not self.started:
                 self.client.event("started", self.item, self.position)
                 self.started = True
@@ -238,7 +267,7 @@ class PlaybackBridge:
             raise PandoraError("The native audio stream stopped.")
 
 
-def serve(client, source, output, *, render=render_audio):
+def serve(client, source, output, *, render=render_audio, artwork=load_artwork):
     def emit(kind, payload):
         print(json.dumps({"type": kind, **payload}), file=output, flush=True)
 
@@ -256,7 +285,7 @@ def serve(client, source, output, *, render=render_audio):
     def interrupt(_signal, _frame):
         raise KeyboardInterrupt
 
-    bridge = PlaybackBridge(client, emit, render=render)
+    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork)
     signal.signal(signal.SIGTERM, interrupt)
     Thread(target=receive, daemon=True).start()
     try:

@@ -14,9 +14,12 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
+import cover_art
+
 loader = importlib.machinery.SourceFileLoader("pithosctl", str(ROOT / "helpers/pithosctl"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 pithosctl = importlib.util.module_from_spec(spec)
@@ -66,10 +69,10 @@ class AlbumPaletteTests(unittest.TestCase):
                 (value, (index * 12, 0, (index + 1) * 12, 84))
                 for index, value in enumerate(source)
             ])
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         raw = [(1008, tuple(bytes.fromhex(value[1:]))) for value in source]
-        accents, base, surface, text = pithosctl.choose_art_swatches(raw, raw[:5])
+        accents, base, surface, text = cover_art.choose_art_swatches(raw, raw[:5])
         self.assertEqual(len(set([*accents, base, surface, text])), 7)
         roles = ("accent", "accentAlt", "volumeAccent", "detailAccent", "artAccent")
         self.assertEqual(len({palette[role] for role in roles}), len(roles))
@@ -78,17 +81,17 @@ class AlbumPaletteTests(unittest.TestCase):
         for index, hue in enumerate(hues):
             self.assertTrue(all(min(abs(hue - other), 1 - abs(hue - other)) >= 0.053
                                 for other in hues[:index]))
-        surface_luminance = max(pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+        surface_luminance = max(cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
                                 for role in ("background", "backgroundAlt"))
         for role in (*roles, "foreground", "muted"):
-            ink = pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+            ink = cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
             self.assertGreaterEqual((ink + 0.05) / (surface_luminance + 0.05), 5.5, role)
 
     def test_monochrome_art_keeps_its_neutral_palette(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "gray.png"
             write_cover(cover, 20, 20, "#ebebeb")
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         self.assertTrue(all(len(set(bytes.fromhex(value[1:]))) == 1
                             for value in palette.values()))
@@ -100,7 +103,7 @@ class AlbumPaletteTests(unittest.TestCase):
                 ("#f01e54", (75, 0, 96, 96)), ("#f2a21c", (60, 0, 75, 96)),
                 ("#53a633", (51, 0, 60, 96)), ("#8d52aa", (45, 0, 51, 96)),
             ])
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         for role in ("background", "accent"):
             red, green, blue = bytes.fromhex(palette[role][1:])
@@ -116,39 +119,39 @@ class AlbumPaletteTests(unittest.TestCase):
                 ("#eb459c", (16, 16, 28, 35)), ("#29d8f0", (48, 16, 64, 35)),
             ])
 
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         accents = [tuple(bytes.fromhex(palette[role][1:])) for role in ("accent", "accentAlt")]
         self.assertTrue(any(red > green and red > blue for red, green, blue in accents))
         self.assertTrue(any(red < green and red < blue for red, green, blue in accents))
-        lightest = max(pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+        lightest = max(cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
                        for role in ("background", "backgroundAlt"))
         for role, minimum in (("foreground", 7), ("muted", 5.5), ("accent", 5.5), ("accentAlt", 5.5)):
-            light = pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+            light = cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
             self.assertGreaterEqual((light + 0.05) / (lightest + 0.05), minimum)
 
     def test_covers_missing_or_outside_the_local_cache_fall_back(self):
-        self.assertEqual(pithosctl.extract_art_palette("file:///nonexistent-pithos-test-cover.png"), {})
-        self.assertEqual(pithosctl.extract_art_palette("https://example.invalid/cover.png"), {})
-        self.assertEqual(pithosctl.extract_art_palette("file://elsewhere/cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("file:///nonexistent-pithos-test-cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("https://example.invalid/cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("file://elsewhere/cover.png"), {})
 
     def test_cover_processing_rejects_non_raster_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "cover.png"
             cover.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
-            with patch.object(pithosctl, "magick", side_effect=AssertionError("unexpected decoder")):
-                self.assertEqual(pithosctl.extract_art_palette(cover.as_uri()), {})
-                self.assertEqual(pithosctl.cover_backdrop_url(cover.as_uri()), "")
+            with patch.object(cover_art, "magick", side_effect=AssertionError("unexpected decoder")):
+                self.assertEqual(cover_art.extract_art_palette(cover.as_uri()), {})
+                self.assertEqual(cover_art.cover_backdrop_url(cover.as_uri()), "")
 
     def test_backdrop_preserves_detail_in_the_source_at_display_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "album with spaces.png"
             write_cover(source, 1500, 1000, "#101d4b", [("#f09449", (600, 0, 1500, 1000))])
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
-                url = pithosctl.cover_backdrop_url(source.as_uri())
+                url = cover_art.cover_backdrop_url(source.as_uri())
                 self.assertTrue(url.startswith(Path(tmp).as_uri()))
-                self.assertEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
-                image_path = pithosctl.unquote(pithosctl.urlsplit(url).path)
+                self.assertEqual(cover_art.cover_backdrop_url(source.as_uri()), url)
+                image_path = unquote(urlsplit(url).path)
                 sample = " ".join(f"%[fx:round(255*p{{{x},320}}.r)]" for x in (250, 375, 380, 387, 392, 600))
                 size, *samples = subprocess.check_output(
                     ["magick", image_path, "-format", "%wx%h " + sample, "info:"], text=True,
@@ -161,8 +164,8 @@ class AlbumPaletteTests(unittest.TestCase):
                 self.assertLess(transition[0], 35)
                 self.assertGreater(transition[-1], 225)
                 write_cover(source, 1500, 1000, "#f09449", [("#101d4b", (900, 0, 1500, 1000))])
-                self.assertNotEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
-                self.assertEqual(pithosctl.cover_backdrop_url("https://example.invalid/art"), "")
+                self.assertNotEqual(cover_art.cover_backdrop_url(source.as_uri()), url)
+                self.assertEqual(cover_art.cover_backdrop_url("https://example.invalid/art"), "")
 
 
 class PlaylistDeletionTests(unittest.TestCase):
@@ -617,15 +620,15 @@ class PaletteCacheTests(unittest.TestCase):
             cover = Path(tmp) / "cover.png"
             write_cover(cover, 64, 64, "#cc3344")
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
-                first = pithosctl.extract_art_palette(cover.as_uri())
+                first = cover_art.extract_art_palette(cover.as_uri())
                 self.assertTrue(first)
                 cached_files = list((Path(tmp) / "micro-pandora-cover-backdrops").glob("*.palette.json"))
                 self.assertEqual(len(cached_files), 1)
-                with patch.object(pithosctl, "ranked_swatches", side_effect=AssertionError("should hit cache")):
-                    second = pithosctl.extract_art_palette(cover.as_uri())
+                with patch.object(cover_art, "ranked_swatches", side_effect=AssertionError("should hit cache")):
+                    second = cover_art.extract_art_palette(cover.as_uri())
                 self.assertEqual(first, second)
                 write_cover(cover, 64, 64, "#2277cc")
-                third = pithosctl.extract_art_palette(cover.as_uri())
+                third = cover_art.extract_art_palette(cover.as_uri())
                 self.assertNotEqual(first["accent"], third["accent"])
 
 

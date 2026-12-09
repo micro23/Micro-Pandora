@@ -466,7 +466,8 @@ Item {
     var incomingStations = parsed.stations
     var incomingPalette = parsed.artPalette || ({})
     var stationKey = Array.isArray(incomingStations) ? JSON.stringify(incomingStations) : stationSnapshot
-    var paletteKey = parsed.artPalette === undefined ? paletteSnapshot : JSON.stringify(incomingPalette)
+    var paletteKey = parsed.artPalette === undefined || incomingPalette === paletteColors
+      ? paletteSnapshot : JSON.stringify(incomingPalette)
     if (stationKey !== stationSnapshot) {
       stationSnapshot = stationKey
       stationRows = incomingStations

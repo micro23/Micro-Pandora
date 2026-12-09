@@ -615,6 +615,7 @@ ShellRoot {
           service: root.nativeService
         })
         root.nativeService.lyricsOn = false
+        root.nativeService.useOmarchyTheme = false
         nativeTest.start()
       } catch (error) {
         console.error("MICRO_PANDORA_RUNTIME_FAILURE " + error, error.stack)
@@ -705,9 +706,18 @@ ShellRoot {
           break
         case 8:
           if (player.creatingStation || !player.playing || player.title === "Pandora ad") return
+          var backdrop = root.findVisualChild(root.nativeContent, "windowAlbumBackdrop")
+          if (!player.artUrl || !backdrop.silhouetteReady) return
           root.check(player.createStationError === "" && player.stationPath === "ST:0:451"
                      && player.title === "New fixture track" && player.stationName === "New fixture radio",
                      "the new station starts and refreshes its library name")
+          root.check(player.album === "Fixture release" && player.artUrl.startsWith("file://")
+                     && player.backdropUrl.startsWith("file://") && player.artPalette.background,
+                     "native artwork reaches the player with its album title and local theme assets")
+          player.useOmarchyTheme = true
+          var cover = root.findVisualChild(root.nativeContent, "nowPlayingCover")
+          root.check(!backdrop.silhouetteReady && cover.requestedSource === player.artUrl,
+                     "Omarchy theme mode keeps the native album cover while clearing its backdrop")
           root.check(player.stations.length === 2 && player.stations[1].factoryId === "SF:0:451",
                      "the new station reaches the library with its own factory ID")
           root.check(panel.existingStationByName("<b>Fixture station</b>", "SF:0:451").path === "ST:0:451"
@@ -729,6 +739,8 @@ ShellRoot {
           break
         case 11:
           if (!player.playing || player.title !== "Follow-on fixture track") return
+          root.check(!player.artUrl && !player.backdropUrl && !player.artPalette.background,
+                     "a track without artwork clears the previous native cover metadata")
           root.check(player.canRate && player.status.trackId !== root.ratedTrackKey,
                      "thumbs-down follows the next track from the provider")
           controller.rate(root.ratedTrackKey, "UP")

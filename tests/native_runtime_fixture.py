@@ -4,7 +4,8 @@ import sys
 import time
 from dataclasses import replace
 
-from test_native_pandora import AUDIO, STATION, native, playback_item
+from test_native_pandora import AUDIO, COVER, ROOT, STATION, native, playback_item
+from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
 
 
@@ -42,7 +43,7 @@ class FixturePandora:
         reply = playback_item()
         if create and station == FACTORY:
             reply["id"] = NEW_STATION
-            reply["current"]["track"]["name"] = "New fixture track"
+            reply["current"]["track"].update(name="New fixture track", album={"name": "Fixture release"}, art={"url": COVER})
         elif station != STATION or create:
             raise native.PandoraError("Unexpected fixture station.")
         return native.read_item(reply)
@@ -82,5 +83,15 @@ def render(url, progress, *, control):
         time.sleep(0.02)
 
 
+class FixtureCover:
+    def open(self, url, *, timeout):
+        assert url == COVER
+        return (ROOT / "helpers/micro-pandora.png").open("rb")
+
+
+def artwork(url):
+    return load_artwork(url, opener=FixtureCover())
+
+
 if __name__ == "__main__":
-    serve(FixturePandora(), sys.stdin, sys.stdout, render=render)
+    serve(FixturePandora(), sys.stdin, sys.stdout, render=render, artwork=artwork)

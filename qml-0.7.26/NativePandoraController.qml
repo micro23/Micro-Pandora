@@ -11,6 +11,7 @@ Item {
   readonly property alias ready: backend.readyForCommands
   property var snapshot: ({})
   property var stationLibrary: []
+  property var cover: ({ artUrl: "", backdropUrl: "", artPalette: ({}) })
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
@@ -49,7 +50,14 @@ Item {
         if (!message) return
         if (message.type === "state") {
           if (Array.isArray(message.stations)) root.stationLibrary = message.stations
-          root.snapshot = message
+          if (message.artwork !== undefined) {
+            root.cover = {
+              artUrl: String(message.artwork.artUrl || ""),
+              backdropUrl: String(message.artwork.backdropUrl || ""),
+              artPalette: message.artwork.artPalette || ({})
+            }
+          }
+          root.snapshot = Object.assign(message, root.cover)
           if (message.connected) root.clearPairing()
         } else if (message.type === "pairing") {
           root.activationUrl = String(message.url || "")
@@ -66,7 +74,8 @@ Item {
     onExited: function(code) {
       readyForCommands = false
       root.stationLibrary = []
-      root.snapshot = ({ connected: false, stations: [] })
+      root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
+      root.snapshot = Object.assign({ connected: false, stations: [] }, root.cover)
       root.clearPairing()
       if (code !== 0) root.error = "The native Pandora backend stopped."
     }

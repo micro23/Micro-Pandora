@@ -1,19 +1,24 @@
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 import native_pandora as native
+from native_pandora_art import CoverRedirects, load_artwork
+from native_pandora_bridge import PlaybackBridge
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
+COVER = "https://dyn-images.p-cdn.com/fixture.png?test-only=1"
 
 
 def device_response():
@@ -38,6 +43,50 @@ def fixture_audio(duration):
         "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"sine=f=440:d={duration}",
         "-c:a", "libmp3lame", "-f", "mp3", "pipe:1",
     ], timeout=5)
+
+
+class NativeArtworkTests(unittest.TestCase):
+    def test_cover_is_cached_as_a_local_raster_with_palette_and_backdrop(self):
+        opener = Mock()
+        opener.open.return_value = (ROOT / "helpers/micro-pandora.png").open("rb")
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {"XDG_RUNTIME_DIR": cache}):
+            artwork = load_artwork(COVER, opener=opener)
+            self.assertEqual(load_artwork(COVER, opener=opener), artwork)
+            self.assertTrue(artwork["artPalette"]["foreground"].startswith("#"))
+            for key in ("artUrl", "backdropUrl"):
+                location = urlsplit(artwork[key])
+                file = Path(unquote(location.path))
+                self.assertEqual(location.scheme, "file")
+                self.assertTrue(file.is_relative_to(cache) and file.is_file())
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn("test-only", str(file))
+        opener.open.assert_called_once_with(COVER, timeout=5)
+
+    def test_invalid_oversized_and_foreign_covers_are_discarded(self):
+        opener = Mock()
+        opener.open.side_effect = [io.BytesIO(b"<svg/>"), io.BytesIO(b"x" * 33)]
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {"XDG_RUNTIME_DIR": cache}):
+            self.assertEqual(load_artwork("https://invalid.example/file.png", opener=opener), {})
+            opener.open.assert_not_called()
+            self.assertEqual(load_artwork(COVER, opener=opener), {})
+            with patch("native_pandora_art.MAX_COVER_BYTES", 32):
+                self.assertEqual(load_artwork(COVER, opener=opener), {})
+            self.assertEqual(list(Path(cache).rglob("*.png")), [])
+        with self.assertRaises(ValueError):
+            CoverRedirects().redirect_request(None, None, 302, "", {}, "https://invalid.example/cover.png")
+
+    def test_cover_result_from_a_previous_track_is_ignored(self):
+        emit = Mock()
+        bridge = PlaybackBridge(Mock(), emit)
+        bridge.item = native.read_item(playback_item())
+        bridge.generation = 2
+        cover = {"artUrl": "file:///fixture.png", "artPalette": {"foreground": "#ffffff"}}
+        bridge.audio_event("cover", 1, cover)
+        emit.assert_not_called()
+        bridge.audio_event("cover", 2, cover)
+        self.assertEqual(emit.call_args.args[1]["artwork"], cover)
+        bridge.snapshot()
+        self.assertNotIn("artwork", emit.call_args.args[1])
 
 
 class DevicePairingTests(unittest.TestCase):

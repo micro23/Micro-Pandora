@@ -34,7 +34,7 @@ ITEM_FIELDS = """
       __typename
       ... on TrackItem {
         index audioUrl progressFrequency trackToken interactions feedbackValue
-        track { id name duration artist { name } }
+        track { id name duration artist { name } album { name } art { url(size: WIDTH_640) } }
       }
       ... on AudioAdItem { index audioUrl }
 """
@@ -117,6 +117,8 @@ class Item:
     catalog_id: str = ""
     can_rate: bool = False
     rating: str = ""
+    album: str = ""
+    cover_url: str = field(default="", repr=False)
 
     @property
     def identity(self):
@@ -153,11 +155,17 @@ def read_item(reply):
     if kind != "TrackItem" or not isinstance(catalog_id, str) or not TRACK_ID.fullmatch(catalog_id):
         catalog_id = ""
     rating = current.get("feedbackValue")
+    album = track.get("album")
+    album_name = album.get("name") if isinstance(album, dict) else None
+    art = track.get("art")
+    cover_url = art.get("url") if isinstance(art, dict) else None
     return Item(source, index, media_url(current.get("audioUrl")), str(name)[:512], frequency,
                 kind, token if kind == "TrackItem" else "",
                 str(artist.get("name") or "")[:512] if isinstance(artist, dict) else "",
                 length_ms, "SKIP" in interactions, catalog_id, bool(catalog_id and "THUMB" in interactions),
-                rating if catalog_id and rating in ("UP", "DOWN") else "")
+                rating if catalog_id and rating in ("UP", "DOWN") else "",
+                album_name[:512] if isinstance(album_name, str) else "",
+                cover_url if isinstance(cover_url, str) and len(cover_url) <= 8192 else "")
 
 
 class Pandora:
