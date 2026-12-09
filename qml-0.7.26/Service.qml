@@ -111,7 +111,8 @@ Item {
   readonly property bool canTire: !nativeBackend
   readonly property real volume: Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
-  readonly property bool volumeSupported: !nativeBackend && (pithosPlayer ? pithosPlayer.volumeSupported : connected)
+  readonly property bool volumeSupported: nativeBackend ? !!status.volumeSupported
+    : pithosPlayer ? pithosPlayer.volumeSupported : connected
   readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     var value = pithosPlayer && pithosPlayer.positionSupported
@@ -544,7 +545,9 @@ Item {
 
   function setVolume(value) {
     var target = Api.clampUnit(value)
-    if (pithosPlayer && pithosPlayer.volumeSupported) pithosPlayer.volume = target
+    if (nativeBackend) {
+      if (volumeSupported) nativeBackend.setVolume(target)
+    } else if (pithosPlayer && pithosPlayer.volumeSupported) pithosPlayer.volume = target
     else if (connected) runHelper(["volume", String(target)])
   }
 

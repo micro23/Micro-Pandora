@@ -9,17 +9,19 @@ from threading import Thread
 
 from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
 from native_pandora_art import load_artwork
+from native_pandora_volume import pulse_volume
 
 
 MAX_COMMAND = 16384
 
 
 class PlaybackBridge:
-    def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork):
+    def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork, volume=pulse_volume):
         self.client = client
         self.emit = emit
         self.render = render
         self.load_artwork = artwork
+        self.update_volume = volume
         self.inbox = Queue(maxsize=64)
         self.cover_requests = Queue(maxsize=1)
         self.cover_worker = None
@@ -38,6 +40,10 @@ class PlaybackBridge:
         self.paused = False
         self.retried = False
         self.refresh_collection = False
+        self.requested_volume = None
+        self.track_volume = None
+        self.volume_pending = False
+        self.volume_failures = 0
 
     def station_row(self, key, name):
         return {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
@@ -63,6 +69,8 @@ class PlaybackBridge:
             "canRate": bool(self.started and item and item.can_rate),
             "loved": bool(item and item.rating == "UP"),
             "thumbedDown": bool(item and item.rating == "DOWN"),
+            "volume": self.track_volume,
+            "volumeSupported": self.track_volume is not None,
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
@@ -93,6 +101,26 @@ class PlaybackBridge:
             generation, url = self.cover_requests.get()
             self.inbox.put(("cover", generation, self.load_artwork(url)))
 
+    def _volume_job(self):
+        if not self.audio or self.volume_pending or self.volume_failures >= 3:
+            return
+        self.volume_pending = True
+        generation, name, target = self.generation, self.audio.stream_name, self.requested_volume
+
+        def set_level():
+            self.inbox.put(("volume", generation, (target, self.update_volume(name, target))))
+
+        Thread(target=set_level, daemon=True).start()
+
+    def _set_volume(self, target):
+        if type(target) not in (int, float) or not 0 <= target <= 1:
+            raise PandoraError("Invalid native volume level.")
+        if self.audio is None or target == self.requested_volume:
+            return
+        self.requested_volume = target
+        self.volume_failures = 0
+        self._volume_job()
+
     def close(self):
         if self.audio is not None:
             self.audio.stop()
@@ -101,6 +129,9 @@ class PlaybackBridge:
         self.started = self.paused = False
         self.position = 0
         self.refresh_collection = False
+        self.track_volume = None
+        self.volume_pending = False
+        self.volume_failures = 0
         with suppress(Empty):
             self.cover_requests.get_nowait()
         self.cover = {}
@@ -217,6 +248,8 @@ class PlaybackBridge:
             self._toggle()
         elif name == "rate":
             self._rate(value)
+        elif name == "volume":
+            self._set_volume(value)
         elif name == "next":
             if self.item is not None and self.item.can_skip:
                 self._start(self.client.event("skip", self.item, self.position))
@@ -237,7 +270,18 @@ class PlaybackBridge:
                 self.cover = payload
                 self.cover_changed = True
                 self.snapshot()
+        elif event == "volume":
+            self.volume_pending = False
+            target, level = payload
+            if target != self.requested_volume:
+                self._volume_job()
+                return
+            self.volume_failures = self.volume_failures + 1 if level is None else 0
+            self.track_volume = level
+            self.snapshot()
         elif event == "progress":
+            if self.track_volume is None:
+                self._volume_job()
             if self.paused:
                 return
             self.position = max(self.position, payload)
@@ -267,7 +311,7 @@ class PlaybackBridge:
             raise PandoraError("The native audio stream stopped.")
 
 
-def serve(client, source, output, *, render=render_audio, artwork=load_artwork):
+def serve(client, source, output, *, render=render_audio, artwork=load_artwork, volume=pulse_volume):
     def emit(kind, payload):
         print(json.dumps({"type": kind, **payload}), file=output, flush=True)
 
@@ -285,7 +329,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork):
     def interrupt(_signal, _frame):
         raise KeyboardInterrupt
 
-    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork)
+    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume)
     signal.signal(signal.SIGTERM, interrupt)
     Thread(target=receive, daemon=True).start()
     try:

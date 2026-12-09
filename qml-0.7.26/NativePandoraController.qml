@@ -29,6 +29,10 @@ Item {
   function toggle() { return send("toggle") }
   function next() { return send("next") }
   function rate(track, rating) { return send("rate", { track: track, rating: rating }) }
+  function setVolume(value) {
+    volumeUpdate.value = value
+    if (!volumeUpdate.running) volumeUpdate.start()
+  }
   function stop() { return send("stop") }
   function search(request, query) { return send("search", { request: request, query: query }) }
   function createStation(request, factory) { return send("create", { request: request, factory: factory }) }
@@ -36,6 +40,13 @@ Item {
   function clearPairing() {
     activationUrl = ""
     activationCode = ""
+  }
+
+  Timer {
+    id: volumeUpdate
+    property real value: 0
+    interval: 70
+    onTriggered: root.send("volume", value)
   }
 
   Process {
@@ -73,6 +84,7 @@ Item {
     onStarted: readyForCommands = true
     onExited: function(code) {
       readyForCommands = false
+      volumeUpdate.stop()
       root.stationLibrary = []
       root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
       root.snapshot = Object.assign({ connected: false, stations: [] }, root.cover)

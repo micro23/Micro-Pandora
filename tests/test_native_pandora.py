@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "helpers"))
 import native_pandora as native
 from native_pandora_art import CoverRedirects, load_artwork
 from native_pandora_bridge import PlaybackBridge
+from native_pandora_volume import APPLICATION_NAME, pulse_volume
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
 COVER = "https://dyn-images.p-cdn.com/fixture.png?test-only=1"
@@ -87,6 +88,48 @@ class NativeArtworkTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[1]["artwork"], cover)
         bridge.snapshot()
         self.assertNotIn("artwork", emit.call_args.args[1])
+
+
+class NativeVolumeTests(unittest.TestCase):
+    def test_ffmpeg_labels_its_pulse_stream_with_the_playback_instance(self):
+        control = native.AudioControl()
+        opener = Mock()
+        opener.open.return_value = io.BytesIO()
+        with patch.object(native.subprocess, "Popen", side_effect=OSError("fixture output stopped")) as spawn:
+            with self.assertRaisesRegex(OSError, "fixture output stopped"):
+                native.render_audio(AUDIO, Mock(), opener=opener, control=control)
+        self.assertEqual(spawn.call_args.args[0][-7:],
+                         ["-f", "pulse", "-name", APPLICATION_NAME, "-stream_name", control.stream_name, "default"])
+
+    def test_only_the_matching_player_stream_receives_volume_and_unmute(self):
+        own = {"index": 41, "properties": {"media.name": "fixture-stream", "application.name": APPLICATION_NAME},
+               "volume": {"left": {"value": 32768}, "right": {"value": 32768}}, "mute": True}
+        other = {**own, "index": 35, "properties": {"media.name": "fixture-stream", "application.name": "Other app"}}
+        before = {**own, "index": 37, "properties": {**own["properties"], "media.name": "previous-stream"}}
+        run = Mock(return_value=Mock(stdout=json.dumps([other, before, own]).encode()))
+        self.assertEqual(pulse_volume("fixture-stream", None, run=run), 0)
+        run.assert_called_once()
+        run.reset_mock()
+        self.assertEqual(pulse_volume("fixture-stream", 0.55, run=run), 0.55)
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["pactl", "--format=json", "list", "sink-inputs"],
+            ["pactl", "set-sink-input-volume", "41", "55%"],
+            ["pactl", "set-sink-input-mute", "41", "0"],
+        ])
+
+    def test_ambiguous_or_missing_streams_are_never_adjusted(self):
+        own = {"index": 41, "properties": {"media.name": "fixture-stream", "application.name": APPLICATION_NAME},
+               "volume": {"mono": {"value": 32768}}}
+        run = Mock(return_value=Mock(stdout=json.dumps([own, {**own, "index": 42}]).encode()))
+        self.assertIsNone(pulse_volume("fixture-stream", 0.8, run=run))
+        run.assert_called_once()
+        run.reset_mock()
+        self.assertIsNone(pulse_volume("unknown-stream", 0.8, run=run))
+        run.assert_called_once()
+        run.reset_mock()
+        run.return_value.stdout = json.dumps([own]).encode()
+        self.assertEqual(pulse_volume("fixture-stream", None, run=run), 0.5)
+        run.assert_called_once()
 
 
 class DevicePairingTests(unittest.TestCase):

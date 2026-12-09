@@ -99,7 +99,7 @@ BarWidget {
   }
 
   function toggleMute() {
-    if (!pandora) return
+    if (!pandora || !pandora.volumeSupported) return
     if (pandora.volume > 0.001) {
       volumeBeforeMute = pandora.volume
       pandora.setVolume(0)
@@ -682,7 +682,7 @@ BarWidget {
               glyphSize: Style.font.icon
               foreground: popup.volumeAccent
               accent: popup.volumeAccent
-              enabled: popup.connected
+              enabled: root.pandora && root.pandora.volumeSupported
               tooltipText: miniVolume.value <= 0.001 ? "Unmute" : "Mute"
               onClicked: root.toggleMute()
             }

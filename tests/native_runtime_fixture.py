@@ -1,12 +1,16 @@
 """Drive the real native player pipe against local station and audio fixtures."""
 
+from dataclasses import replace
+import json
+import re
 import sys
 import time
-from dataclasses import replace
+from types import SimpleNamespace
 
 from test_native_pandora import AUDIO, COVER, ROOT, STATION, native, playback_item
 from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
+from native_pandora_volume import APPLICATION_NAME, pulse_volume
 
 
 FACTORY = "SF:0:451"
@@ -93,5 +97,26 @@ def artwork(url):
     return load_artwork(url, opener=FixtureCover())
 
 
+class FixturePulse:
+    def __init__(self):
+        self.levels = {}
+
+    def update(self, stream_name, target):
+        assert re.fullmatch(fr"{APPLICATION_NAME} [a-f0-9]{{32}}", stream_name)
+        index, level = self.levels.setdefault(stream_name, (len(self.levels) + 100, 70))
+
+        def run(command, **_):
+            if command == ["pactl", "--format=json", "list", "sink-inputs"]:
+                stream = {"index": index, "properties": {"application.name": APPLICATION_NAME, "media.name": stream_name},
+                          "volume": {"mono": {"value": round(level * 65536 / 100)}}}
+                unrelated = {**stream, "index": 42, "properties": {**stream["properties"], "application.name": "Other player"}}
+                return SimpleNamespace(stdout=json.dumps([unrelated, stream]).encode())
+            assert command[:3] == ["pactl", "set-sink-input-volume", str(index)], command
+            self.levels[stream_name] = index, int(command[3].rstrip("%"))
+            return SimpleNamespace(stdout=b"")
+
+        return pulse_volume(stream_name, target, run=run)
+
+
 if __name__ == "__main__":
-    serve(FixturePandora(), sys.stdin, sys.stdout, render=render, artwork=artwork)
+    serve(FixturePandora(), sys.stdin, sys.stdout, render=render, artwork=artwork, volume=FixturePulse().update)

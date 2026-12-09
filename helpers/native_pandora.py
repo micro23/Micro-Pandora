@@ -19,6 +19,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from native_pandora_volume import APPLICATION_NAME
+
 
 DEVICE_URL = "https://www.pandora.com/oauth/v1/device"
 TOKEN_URL = "https://www.pandora.com/oauth/v1/token"
@@ -390,6 +392,7 @@ class AudioControl:
 
     def __init__(self):
         self.lock = Lock()
+        self.stream_name = f"{APPLICATION_NAME} {uuid4().hex}"
         self.process = None
         self.paused = False
         self.cancelled = False
@@ -428,6 +431,9 @@ class AudioControl:
 
 def render_audio(url, progress, *, opener=None, output=("pulse", "default"), control=None):
     opener = opener or build_opener(MediaRedirects())
+    if output[0] == "pulse":
+        stream = control.stream_name if control is not None else APPLICATION_NAME
+        output = ("pulse", "-name", APPLICATION_NAME, "-stream_name", stream, *output[1:])
     command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-filter_threads", "1",
                "-re", "-protocol_whitelist", "pipe",
                "-format_whitelist", "aac,mp3,mov", "-i", "pipe:0", "-map", "0:a:0",

@@ -366,7 +366,7 @@ Item {
   }
 
   function toggleMute() {
-    if (!service) return
+    if (!service || !service.volumeSupported) return
     if (service.volume > 0.001) {
       volumeBeforeMute = service.volume
       service.setVolume(0)
@@ -2300,17 +2300,19 @@ Item {
               spacing: Style.space(6)
 
               TransportButton {
+                objectName: "playerMuteButton"
                 controlSize: Style.space(29)
                 glyphText: volumeSlider.value <= 0.001 ? "󰝟" : "󰕾"
                 foreground: root.volumeAccent
                 accent: root.volumeAccent
                 tooltipText: volumeSlider.value <= 0.001 ? "Unmute" : "Mute"
-                enabled: root.connected
+                enabled: root.service && root.service.volumeSupported
                 onClicked: root.toggleMute()
               }
 
               PlaybackSlider {
                 id: volumeSlider
+                objectName: "playerVolumeSlider"
                 Layout.fillWidth: true
                 Accessible.name: "Volume"
                 trackHeight: Style.space(4)

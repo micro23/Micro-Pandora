@@ -656,7 +656,7 @@ ShellRoot {
           panel.playStation(player.stations[0].path)
           break
         case 2:
-          if (!player.playing) return
+          if (!player.playing || !player.volumeSupported) return
           root.check(player.title === "Fixture track" && player.artist === "Fixture artist" && player.stationName === "Fixture radio"
                      && player.positionSeconds === 1.25 && player.lengthSeconds === 2, "station metadata and playback progress")
           root.check(controller.snapshot.stations === undefined && player.stations.length === 1,
@@ -665,25 +665,42 @@ ShellRoot {
           root.check(serialized.indexOf("fixture-session") < 0 && serialized.indexOf("p-cdn.us") < 0,
                      "snapshot excludes session and stream details")
           root.check(playPause && next && next.enabled, "native track controls available")
-          playPause.clicked()
+          var slider = root.findVisualChild(root.nativeContent, "playerVolumeSlider")
+          root.check(slider.enabled && Math.abs(player.volume - 0.7) < 0.001, "the native slider reads its output stream")
+          slider.committed(0.35, true)
+          slider.committed(0.45, false)
           break
         case 3:
+          if (player.volume !== 0.45) return
+          root.findVisualChild(root.nativeContent, "playerMuteButton").clicked()
+          break
+        case 4:
+          if (player.volume !== 0) return
+          root.check(player.playing, "muting does not pause playback")
+          root.findVisualChild(root.nativeContent, "playerMuteButton").clicked()
+          break
+        case 5:
+          if (player.volume !== 0.45) return
+          playPause.clicked()
+          break
+        case 6:
           if (player.status.status !== "Paused") return
           root.check(!player.playing && player.positionSeconds === 1.25, "pause retains playback position")
           playPause.clicked()
           break
-        case 4:
+        case 7:
           if (!player.playing) return
           next.clicked()
           break
-        case 5:
-          if (!player.playing || player.title !== "Pandora ad") return
+        case 8:
+          if (!player.playing || player.title !== "Pandora ad" || !player.volumeSupported) return
+          root.check(player.volume === 0.45, "the chosen volume follows the next playback stream")
           root.check(!next.enabled && !thumbUp.enabled && !thumbDown.enabled, "ads cannot be skipped or rated")
           panel.focusAddStation("discard this search")
           player.clearMusicSearch()
           panel.focusAddStation("expected failure")
           break
-        case 6:
+        case 9:
           if (player.musicSearching) return
           root.check(player.musicSearchResults.length === 0 && player.musicSearchError === "Pandora rejected this fixture search.",
                      "the newest search reports its own error and drops discarded results")
@@ -691,7 +708,7 @@ ShellRoot {
                      "searching leaves the station collection and playback alone")
           panel.focusAddStation("fixture jazz")
           break
-        case 7:
+        case 10:
           if (player.musicSearching) return
           root.check(player.musicSearchError === "" && player.musicSearchResults.length === 2,
                      "a successful retry populates both station results")
@@ -704,7 +721,7 @@ ShellRoot {
           add.clicked()
           root.check(player.creatingStation, "the Add station button requests native station creation")
           break
-        case 8:
+        case 11:
           if (player.creatingStation || !player.playing || player.title === "Pandora ad") return
           var backdrop = root.findVisualChild(root.nativeContent, "windowAlbumBackdrop")
           if (!player.artUrl || !backdrop.silhouetteReady) return
@@ -727,17 +744,17 @@ ShellRoot {
           root.ratedTrackKey = player.status.trackId
           thumbUp.clicked()
           break
-        case 9:
+        case 12:
           if (!player.loved) return
           root.check(player.playing && player.status.trackId === root.ratedTrackKey,
                      "a thumbs-up updates the rating without restarting the song")
           thumbUp.clicked()
           break
-        case 10:
+        case 13:
           if (player.loved) return
           thumbDown.clicked()
           break
-        case 11:
+        case 14:
           if (!player.playing || player.title !== "Follow-on fixture track") return
           root.check(!player.artUrl && !player.backdropUrl && !player.artPalette.background,
                      "a track without artwork clears the previous native cover metadata")
@@ -746,37 +763,38 @@ ShellRoot {
           controller.rate(root.ratedTrackKey, "UP")
           thumbDown.clicked()
           break
-        case 12:
+        case 15:
           if (!player.thumbedDown) return
           root.check(player.playing && !player.loved && player.title === "Follow-on fixture track",
                      "a stale click leaves the next track alone and a current rating can succeed")
           thumbDown.clicked()
           break
-        case 13:
+        case 16:
           if (player.thumbedDown) return
           root.check(player.pinsState === "ok" && player.pinnedStations.length === 0 && player.pinnedRaw.length === 1,
                      "legacy pins are retained without appearing in the native library")
           player.togglePin(player.stations[1])
           root.check(player.isPinned("ST:0:451"), "pinning updates the native library immediately")
           break
-        case 14:
+        case 17:
           if (player.pinnedRaw.length !== 2) return
           player.stopAndQuit()
           break
-        case 15:
+        case 18:
           if (player.playing || player.hasMedia) return
           root.check(player.connected && player.stations.length === 2, "stop preserves the paired station collection")
+          root.check(!player.volumeSupported, "volume controls require an active native stream")
           panel.close()
           root.nativePanel.destroy()
           root.nativeService.destroy()
           root.nativeContent = null
           break
-        case 16:
+        case 19:
           root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
             nativeBackend: controller, manifest: { id: "micro-pandora.native-reload-fixture" }
           })
           break
-        case 17:
+        case 20:
           if (player.pinsState !== "ok") return
           root.check(player.stations.length === 2 && player.connected,
                      "a service reload restores the cached station library between progress updates")
@@ -784,7 +802,7 @@ ShellRoot {
                      "the native service reloads its pin from disk")
           player.togglePin(player.stations[1])
           break
-        case 18:
+        case 21:
           if (player.pinnedRaw.length !== 1) return
           root.check(player.pinnedStations.length === 0 && player.pinnedRaw[0] === "/io/github/Pithos/PlaylistId/5",
                      "unpinning a native station leaves a legacy pin untouched")
