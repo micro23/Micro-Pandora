@@ -2,19 +2,24 @@
 
 This service handles the Pandora OAuth requests that require the application secret. Micro-Pandora opens Pandora’s sign-in page and plays audio from Pandora directly. Listeners install the Omarchy plugin separately. [Native player draft](https://github.com/micro23/Micro-Pandora/pull/11)
 
-## Run the service
+## Run with HTTPS on a Docker host
 
 An approved Pandora application supplies the application ID and secret. Set `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET` as runtime secrets on the host. The service exits at startup if either is missing or malformed. [Pandora application setup](https://developer.pandora.com/docs/key-concepts/applications/)
 
-Build the container from this directory:
+Point a public hostname at the Docker host and allow inbound ports 80 and 443. Export `MICRO_PANDORA_HOST` as the hostname without a scheme or path, and set `MICRO_PANDORA_ACME_EMAIL` to the contact address for certificate renewal. With the four variables set, run from this directory:
+
+```bash
+docker compose up --build -d
+```
+
+Traefik obtains and renews the certificate, redirects HTTP to HTTPS, and rate-limits device-code requests by connecting IP. The gateway container stays on the Compose network.
+
+## Run behind an existing HTTPS ingress
+
+For a Docker host with a local HTTPS proxy, forward requests to `127.0.0.1:8080`. Export the application ID and secret before running:
 
 ```bash
 docker build -t micro-pandora-sign-in .
-```
-
-For a Docker host with a local HTTPS proxy, forward requests to `127.0.0.1:8080`. Export the two runtime variables in the shell before starting the container:
-
-```bash
 docker run --rm --name micro-pandora-sign-in \
   --read-only --tmpfs /tmp \
   --publish 127.0.0.1:8080:8080 \

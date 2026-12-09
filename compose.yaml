@@ -1,0 +1,34 @@
+services:
+  gateway:
+    image: micro-pandora-sign-in
+    build: .
+    environment:
+      MICRO_PANDORA_APP_ID: "${MICRO_PANDORA_APP_ID:?Set the approved Pandora application ID}"
+      MICRO_PANDORA_APP_SECRET: "${MICRO_PANDORA_APP_SECRET:?Set the approved Pandora application secret}"
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  edge:
+    image: traefik:v3.7.21
+    environment:
+      MICRO_PANDORA_HOST: "${MICRO_PANDORA_HOST:?Set the public sign-in hostname}"
+    command:
+      - --providers.file.filename=/etc/traefik/gateway.yml
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --certificatesresolvers.pandora.acme.email=${MICRO_PANDORA_ACME_EMAIL:?Set the certificate contact email}
+      - --certificatesresolvers.pandora.acme.storage=/certificates/acme.json
+      - --certificatesresolvers.pandora.acme.httpchallenge.entrypoint=web
+    ports:
+      - "${MICRO_PANDORA_HTTP_BIND:-80}:80"
+      - "${MICRO_PANDORA_HTTPS_BIND:-443}:443"
+    volumes:
+      - ./traefik.yml:/etc/traefik/gateway.yml:ro
+      - certificates:/certificates
+    restart: unless-stopped
+
+volumes:
+  certificates:
