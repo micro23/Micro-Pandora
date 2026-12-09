@@ -5,7 +5,7 @@ and playback, plus FFmpeg and ImageMagick from Omarchy's base install.
 
 For a fresh installation, use [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste it into an Omarchy terminal. Each click checks for the latest stable GitHub release and confirms the release’s exact commit. The command checks that commit and the manifest version before running setup and keeps the normal package prompts.
 
-Marketplace verification applies to the exact commit listed there. Use the steps below if you want that snapshot or another specific release.
+The Marketplace listing uses manual setup because Pithos is an AUR package. Marketplace verification applies to the exact commit shown on the listing. Use the steps below to install that snapshot or another specific release.
 
 ## 1. Omarchy
 
