@@ -1,10 +1,10 @@
 # Dependencies
 
-Declared in `manifest.json` as well.
+On a stock Omarchy installation, **Pithos** is the extra package required for Pandora login and playback. Omarchy supplies the visualizer, artwork, and keyring tools. The manifest lists the package dependencies used by the plugin.
 
 | Name | Package | Required | Why |
 | --- | --- | --- | --- |
-| [**Pithos**](https://github.com/pithos/pithos) | `pithos` | Yes | Pandora has no public hobby OAuth like Spotify. Pithos logs in, holds the station list, and plays audio. Micro-Pandora talks to it over MPRIS. |
+| [**Pithos**](https://github.com/pithos/pithos) | `pithos` from the AUR | Yes | Signs in to Pandora and plays the station. Micro-Pandora controls Pithos over MPRIS. |
 | **FFmpeg** | Already on Omarchy (`ffmpeg`) | For the visualizer | Samples the PipeWire playback monitor. |
 | **ImageMagick** | Already on Omarchy (`imagemagick`) | For album theming | Samples the artwork and renders the blurred backdrop. |
 | **PyGObject** | `python-gobject` | Yes | Reads Pithos settings and communicates with the desktop keyring. |
@@ -29,8 +29,6 @@ Install `gnome-keyring` if the session has no existing Secret Service provider.
 
 - `pactl` (libpulse) and `jq` find Pithos’s playback monitor or the default output.
 
-## What Micro-Pandora does **not** use
+## Native playback preview
 
-- Spotify / OmaSpotify AuthManager
-- A Pandora developer client id
-- Chromium or a webview
+The direct Pandora backend is being developed in a separate draft. It uses stock Omarchy packages and requires an approved Pandora application and HTTPS sign-in service for live playback. The stable installation uses Pithos. [Native Pandora draft](https://github.com/micro23/Micro-Pandora/pull/11)

@@ -18,9 +18,15 @@ Micro-Pandora is a Pandora radio player for the Omarchy desktop. Open a mini pla
 
 ## Install
 
-Open [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste the command into an Omarchy 4.5 or newer terminal. The button checks GitHub for the latest stable release and copies a command pinned to that version’s exact commit. Setup installs missing dependencies, enables the bar widget, and adds Micro-Pandora to the launcher. Omarchy may ask you to approve the Pithos AUR package.
+Open [Copy install command](https://micro23.github.io/Micro-Pandora/#install) on the project site and paste the command into an Omarchy 4.5 or newer terminal. Each click checks for the latest stable GitHub release and pins its exact commit. Setup handles missing packages, enables the bar widget, and adds Micro-Pandora to the launcher.
+
+**Playback requires Pithos**, which Omarchy may prompt you to install from the AUR. The visualizers and album-cover effects use FFmpeg and ImageMagick from the standard Omarchy install. The Marketplace listing uses manual setup while Pithos is required. [Dependency details](docs/dependencies.md)
 
 Open **Micro-Pandora** from the launcher and sign in. The [installation guide](docs/install.md#2-check-out-the-reviewed-commit) also covers installing the exact snapshot verified by the Marketplace. For an existing installation, see the [update instructions](docs/install.md#app-updates).
+
+## Performance
+
+Visualizers process smaller audio frames while preserving their spectrum levels. Large album covers use a smaller working image for the blur and retain their full display dimensions. [Changelog](CHANGELOG.md)
 
 ## Screenshots
 

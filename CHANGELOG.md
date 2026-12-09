@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.27] - 2026-12-09
+
+- Reduce visualizer CPU use and the amount of audio data passed between processes. Spectrum levels and all five visualizer modes stay the same.
+- Speed up large album-cover backdrops while keeping the displayed dimensions and palette.
+- Clarify the Pithos requirement and the difference between the project’s pinned install command and Marketplace setup.
+
 ## [0.7.26] - 2026-12-09
 
 - Feed all five visualizers from FFmpeg on the Omarchy playback monitor. The separate Cava package is no longer required.
