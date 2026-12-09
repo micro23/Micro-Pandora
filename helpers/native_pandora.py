@@ -376,7 +376,8 @@ class AudioControl:
 
 def render_audio(url, progress, *, opener=None, output=("pulse", "default"), control=None):
     opener = opener or build_opener(MediaRedirects())
-    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-re", "-protocol_whitelist", "pipe",
+    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-filter_threads", "1",
+               "-re", "-protocol_whitelist", "pipe",
                "-format_whitelist", "aac,mp3,mov", "-i", "pipe:0", "-map", "0:a:0",
                "-vn", "-progress", "pipe:1", "-nostats", "-f", *output]
     errors = []

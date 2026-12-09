@@ -460,10 +460,10 @@ Item {
   }
 
   function applyStatus(parsed) {
-    var incomingStations = Array.isArray(parsed.stations) ? parsed.stations : stationRows
-    var incomingPalette = parsed.artPalette === undefined ? paletteColors : (parsed.artPalette || ({}))
-    var stationKey = JSON.stringify(incomingStations)
-    var paletteKey = JSON.stringify(incomingPalette)
+    var incomingStations = parsed.stations
+    var incomingPalette = parsed.artPalette || ({})
+    var stationKey = Array.isArray(incomingStations) ? JSON.stringify(incomingStations) : stationSnapshot
+    var paletteKey = parsed.artPalette === undefined ? paletteSnapshot : JSON.stringify(incomingPalette)
     if (stationKey !== stationSnapshot) {
       stationSnapshot = stationKey
       stationRows = incomingStations
@@ -1014,7 +1014,9 @@ Item {
     }
   }
 
-  onNativeBackendChanged: if (nativeBackend) applyStatus(nativeBackend.snapshot)
+  onNativeBackendChanged: {
+    if (nativeBackend) applyStatus(Object.assign({}, nativeBackend.snapshot, { stations: nativeBackend.stationLibrary }))
+  }
 
   Connections {
     target: root.nativeBackend

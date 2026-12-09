@@ -20,6 +20,7 @@ class PlaybackBridge:
         self.render = render
         self.inbox = Queue(maxsize=64)
         self.stations = {}
+        self.library_changed = True
         self.factories = {}
         self.station_origins = {}
         self.item = None
@@ -37,7 +38,7 @@ class PlaybackBridge:
 
     def snapshot(self):
         item = self.item
-        self.emit("state", {
+        snapshot = {
             "connected": self.client.session is not None,
             "status": "Paused" if self.paused else "Playing" if self.started else "Stopped",
             "trackId": f"native-{self.generation}" if item else "",
@@ -48,8 +49,11 @@ class PlaybackBridge:
             "stationPath": item.source if item else "",
             "stationName": self.stations.get(item.source, "") if item else "",
             "canGoNext": bool(item and item.can_skip),
-            "stations": [self.station_row(key, name) for key, name in self.stations.items()],
-        })
+        }
+        if self.library_changed:
+            snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
+            self.library_changed = False
+        self.emit("state", snapshot)
 
     def _render(self, item, audio, generation):
         def report(position):
@@ -94,6 +98,7 @@ class PlaybackBridge:
         if not isinstance(secret, str) or not 0 < len(secret) <= 4096:
             raise PandoraError("Provide an approved Pandora application secret.")
         self.stations.clear()
+        self.library_changed = True
         self.factories.clear()
         self.station_origins.clear()
         self.client.pair(secret, lambda url, code: self.emit("pairing", {"url": url, "code": code}))
@@ -122,6 +127,7 @@ class PlaybackBridge:
         item = self.client.select(factory, create=True)
         name = self.stations.setdefault(item.source, self.factories[factory])
         self.station_origins[item.source] = factory
+        self.library_changed = True
         self._start(item, refresh_collection=True)
         return {"station": self.station_row(item.source, name)}
 
@@ -190,7 +196,9 @@ class PlaybackBridge:
                     with suppress(PandoraError, OSError, ValueError, HTTPException):
                         collection = dict(self.client.stations())
                         collection.setdefault(self.item.source, self.stations[self.item.source])
-                        self.stations = collection
+                        if list(collection.items()) != list(self.stations.items()):
+                            self.stations = collection
+                            self.library_changed = True
             if self.started and self.position >= self.report_at:
                 self.client.event("progress", self.item, self.position)
                 self.report_at = self.position + self.item.progress_every * 1000

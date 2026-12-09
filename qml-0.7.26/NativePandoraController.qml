@@ -10,6 +10,7 @@ Item {
     clientId, "--bridge"] : []
   readonly property alias ready: backend.readyForCommands
   property var snapshot: ({})
+  property var stationLibrary: []
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
@@ -46,6 +47,7 @@ Item {
         var message = Api.parseStatus(line)
         if (!message) return
         if (message.type === "state") {
+          if (Array.isArray(message.stations)) root.stationLibrary = message.stations
           root.snapshot = message
           if (message.connected) root.clearPairing()
         } else if (message.type === "pairing") {
@@ -62,6 +64,7 @@ Item {
     onStarted: readyForCommands = true
     onExited: function(code) {
       readyForCommands = false
+      root.stationLibrary = []
       root.snapshot = ({ connected: false, stations: [] })
       root.clearPairing()
       if (code !== 0) root.error = "The native Pandora backend stopped."

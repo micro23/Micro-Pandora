@@ -655,6 +655,8 @@ ShellRoot {
           if (!player.playing) return
           root.check(player.title === "Fixture track" && player.artist === "Fixture artist" && player.stationName === "Fixture radio"
                      && player.positionSeconds === 1.25 && player.lengthSeconds === 2, "station metadata and playback progress")
+          root.check(controller.snapshot.stations === undefined && player.stations.length === 1,
+                     "progress updates retain the station library without retransmitting it")
           var serialized = JSON.stringify(controller.snapshot)
           root.check(serialized.indexOf("fixture-session") < 0 && serialized.indexOf("p-cdn.us") < 0,
                      "snapshot excludes session and stream details")
@@ -732,6 +734,8 @@ ShellRoot {
           break
         case 12:
           if (player.pinsState !== "ok") return
+          root.check(player.stations.length === 2 && player.connected,
+                     "a service reload restores the cached station library between progress updates")
           root.check(player.pinnedStations.length === 1 && player.isPinned("ST:0:451"),
                      "the native service reloads its pin from disk")
           player.togglePin(player.stations[1])
