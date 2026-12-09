@@ -347,13 +347,20 @@ Item {
   }
   readonly property bool fixedBarWidth: false
   readonly property var pinnedStations: {
-    var saved = Api.parsePinnedStations(pinnedRaw)
+    var saved = Api.parsePinnedStations(pinnedRaw).slice()
+    for (var change of pinSaver.changes) {
+      if (change.pinned) {
+        if (!saved.some(item => Api.stationPath(item) === change.path)) saved.push(change)
+      } else {
+        saved = saved.filter(item => Api.stationPath(item) !== change.path)
+      }
+    }
     var live = stations
     var out = []
     for (var i = 0; i < saved.length; i++) {
       var item = saved[i] || {}
       var path = Api.stationPath(item)
-      if (!path) continue
+      if (!path || Api.isNativeStationPath(path) !== !!nativeBackend) continue
       var name = String(item.name || "")
       var id = String(item.id || "")
       for (var j = 0; j < live.length; j++) {
@@ -669,37 +676,15 @@ Item {
   }
 
   function togglePin(station) {
-    if (!station) return
-    if (pinsState !== "ok") {
-      return
-    }
+    if (!station || pinsState !== "ok") return
     var path = Api.stationPath(station)
-    if (!path) return
-    var saved = Api.parsePinnedStations(pinnedRaw)
-    var next = []
-    var found = false
-    for (var i = 0; i < saved.length; i++) {
-      var item = saved[i] || {}
-      var itemPath = Api.stationPath(item)
-      if (itemPath === path) {
-        found = true
-        continue
-      }
-      if (itemPath)
-        next.push({
-          path: itemPath,
-          name: String(item.name || ""),
-          id: String(item.id || "")
-        })
-    }
-    if (!found)
-      next.push({
-        path: path,
-        name: String(station.name || ""),
-        id: String(station.id || "")
-      })
-    pinnedRaw = next
-    pinSaver.input = JSON.stringify(next)
+    if (!path || Api.isNativeStationPath(path) !== !!nativeBackend) return
+    pinSaver.changes = pinSaver.changes.concat([{
+      path: path,
+      name: String(station.name || ""),
+      id: String(station.id || ""),
+      pinned: !isPinned(path)
+    }])
     if (!pinSaver.running) pinSaver.running = true
   }
 
@@ -1112,27 +1097,26 @@ Item {
     onTriggered: root.applyBackendVisibility()
   }
 
-  // Pins are written by the helper as a private (0600) file, sent on stdin.
+  // Send one change at a time so other pins on disk are preserved.
   Process {
     id: pinSaver
-    property string input: ""
-    property string written: ""
-    command: root.helperCommand(10, ["pins-save"])
+    property var changes: []
+    command: ["timeout", "-k", "5", "10", Api.helperPath(Qt.resolvedUrl("../helpers/pins_store.py"))]
     stdinEnabled: true
+    stdout: StdioCollector { id: pinSaverOut; waitForEnd: true }
     stderr: StdioCollector { id: pinSaverErr; waitForEnd: true }
     onStarted: {
-      written = input
-      write(input)
+      write(JSON.stringify(changes[0]))
       stdinEnabled = false
     }
     onExited: function(code) {
       stdinEnabled = true
-      if (code !== 0) {
-        root.reportCommandError(pinSaverErr.text || "Could not save pins.")
-        return
-      }
-      // Pinned again while this save was running: save the newest list too.
-      if (input !== written) running = true
+      var result = code === 0 ? Api.parseStatus(pinSaverOut.text) : null
+      if (result && Array.isArray(result.pins)) root.pinnedRaw = result.pins
+      else root.reportCommandError(pinSaverErr.text || "Could not save pins.")
+      changes = changes.slice(1)
+      if (changes.length) running = true
+      else pinFile.reload()
     }
   }
 
@@ -1143,7 +1127,6 @@ Item {
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      if (pinSaver.running && root.pinsState === "ok") return
       var saved = Api.readPinnedStations(text())
       root.pinnedRaw = saved || []
       root.pinsState = saved ? "ok" : "unreadable"

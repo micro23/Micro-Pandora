@@ -15,8 +15,8 @@ ShellRoot {
   property int nativeStep: 0
   property bool sawPairingCode: false
 
-  function component(name) {
-    var url = "file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/" + name + ".qml"
+  function component(name, source) {
+    var url = "file://" + Quickshell.env(source || "MICRO_PANDORA_TEST_UI") + "/" + name + ".qml"
     var result = Qt.createComponent(url)
     check(result.status === Component.Ready, name + ": " + result.errorString())
     return result
@@ -601,16 +601,16 @@ ShellRoot {
         root.testedService.destroy()
         var fixture = Quickshell.env("MICRO_PANDORA_NATIVE_FIXTURE")
         root.check(fixture, "no native playback fixture configured")
-        root.nativeController = root.component("NativePandoraController").createObject(null, {
+        root.nativeController = root.component("NativePandoraController", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
           backendCommand: ["python3", "-B", fixture]
         })
         root.nativeController.activationCodeChanged.connect(function() {
           if (root.nativeController.activationCode === "FIXTURE1") root.sawPairingCode = true
         })
-        root.nativeService = root.component("Service").createObject(null, {
+        root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
           nativeBackend: root.nativeController, manifest: { id: "micro-pandora.native-fixture" }
         })
-        root.nativePanel = root.component("Panel").createObject(null, {
+        root.nativePanel = root.component("Panel", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
           service: root.nativeService
         })
         root.nativeService.lyricsOn = false
@@ -708,13 +708,39 @@ ShellRoot {
           root.check(panel.existingStationByName("<b>Fixture station</b>", "SF:0:451").path === "ST:0:451"
                      && panel.existingStationByName("<b>Fixture station</b>", "SF:0:452") === null,
                      "an unrelated factory with the same name remains addable")
-          player.stopAndQuit()
+          root.check(player.pinsState === "ok" && player.pinnedStations.length === 0 && player.pinnedRaw.length === 1,
+                     "legacy pins are retained without appearing in the native library")
+          player.togglePin(player.stations[1])
+          root.check(player.isPinned("ST:0:451"), "pinning updates the native library immediately")
           break
         case 9:
+          if (player.pinnedRaw.length !== 2) return
+          player.stopAndQuit()
+          break
+        case 10:
           if (player.playing || player.hasMedia) return
           root.check(player.connected && player.stations.length === 2, "stop preserves the paired station collection")
-          stop()
+          panel.close()
           root.nativePanel.destroy()
+          root.nativeService.destroy()
+          root.nativeContent = null
+          break
+        case 11:
+          root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
+            nativeBackend: controller, manifest: { id: "micro-pandora.native-reload-fixture" }
+          })
+          break
+        case 12:
+          if (player.pinsState !== "ok") return
+          root.check(player.pinnedStations.length === 1 && player.isPinned("ST:0:451"),
+                     "the native service reloads its pin from disk")
+          player.togglePin(player.stations[1])
+          break
+        case 13:
+          if (player.pinnedRaw.length !== 1) return
+          root.check(player.pinnedStations.length === 0 && player.pinnedRaw[0] === "/io/github/Pithos/PlaylistId/5",
+                     "unpinning a native station leaves a legacy pin untouched")
+          stop()
           root.nativeService.destroy()
           root.nativeController.destroy()
           console.log("MICRO_PANDORA_RUNTIME_OK")

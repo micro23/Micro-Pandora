@@ -76,6 +76,10 @@ function stationPath(item) {
   return String(item.path || "")
 }
 
+function isNativeStationPath(path) {
+  return /^ST(?::[A-Za-z0-9_-]{1,64}){1,4}$/.test(path)
+}
+
 function playbackSliderFeedbackComplete(sourceValue, pendingValue, sourcePending,
     elapsed, tolerance, minimumMs, timeoutMs) {
   if (elapsed >= timeoutMs) return true

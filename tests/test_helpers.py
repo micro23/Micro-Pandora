@@ -1,4 +1,5 @@
 import colorsys
+from concurrent.futures import ThreadPoolExecutor
 import importlib.machinery
 import importlib.util
 import io
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "helpers"))
 loader = importlib.machinery.SourceFileLoader("pithosctl", str(ROOT / "helpers/pithosctl"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 pithosctl = importlib.util.module_from_spec(spec)
@@ -236,6 +238,33 @@ class PlayerCommandTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "was not replaced"):
                         pithosctl.save_pins()
                 self.assertEqual(path.read_text(), "unreadable")
+
+    def test_standalone_pin_updates_preserve_other_writers_and_legacy_entries(self):
+        helper = ROOT / "helpers/pins_store.py"
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / ".config/omarchy/omapandora-pins.json"
+            path.parent.mkdir(parents=True)
+            legacy = "/io/github/Pithos/PlaylistId/5"
+            path.write_text(json.dumps([legacy]))
+
+            def update(station, pinned=True):
+                return subprocess.run(
+                    [sys.executable, "-IS", str(helper)], check=True, timeout=5,
+                    input=json.dumps({"path": station, "id": station, "name": "Fixture pin", "pinned": pinned}),
+                    text=True, capture_output=True, env={**os.environ, "HOME": home},
+                )
+
+            stations = [f"ST:0:{value}" for value in range(6, 12)]
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                list(executor.map(update, stations))
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved[0], legacy)
+            self.assertCountEqual([pin["path"] for pin in saved[1:]], stations)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            update(stations[0])
+            self.assertEqual(json.loads(path.read_text()), saved)
+            update(legacy, pinned=False)
+            self.assertEqual(json.loads(path.read_text()), saved[1:])
 
 
 class AccountSetupTests(unittest.TestCase):
