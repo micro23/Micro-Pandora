@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="See Micro-Pandora's mini player, full player, visualizer modes, and playlist manager for the Omarchy desktop.">
+  <meta name="description" content="Explore Micro-Pandora's Omarchy player, synced lyrics, visualizers, station browser, and theme controls.">
   <meta name="color-scheme" content="dark">
   <title>Micro-Pandora · Pandora for Omarchy</title>
   <link rel="stylesheet" href="gallery.css">
@@ -14,16 +14,16 @@
     <nav aria-label="Main">
       <a href="#players">Players</a>
       <a href="#visualizers">Visualizers</a>
-      <a href="#features">Features</a>
+      <a href="#features">Menus</a>
       <a href="https://github.com/micro23/Micro-Pandora/tree/main/docs">Docs</a>
-      <a href="#contact">Contact</a>
+      <a href="https://github.com/micro23/Micro-Pandora/issues">Feedback</a>
     </nav>
   </header>
 
   <main class="wrap">
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Pandora for Omarchy</h1>
-      <p>Play your stations from the bar or open the full player for album-colored controls and live audio visualizers.</p>
+      <p>Play your stations from the bar or open the full player for synced lyrics, audio visualizers, and album-cover or Omarchy theme colors.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/micro23/Micro-Pandora/releases/latest">Latest release</a>
         <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
@@ -43,16 +43,16 @@
       </figure>
       <figure class="full-player">
         <a href="screenshots/lyrics.webp">
-          <img src="screenshots/lyrics.webp" width="1440" height="900" alt="Full player displaying live synced lyrics and orbit visualizer">
+          <img src="screenshots/lyrics.webp" width="1440" height="900" alt="The active lyric word centered above playback with a Mirror waveform">
         </a>
         <figcaption>
           <strong>Live synced lyrics</strong>
-          <span>Press <kbd>L</kbd> or click the lyrics button for line-by-line synchronized lyrics that scroll with the song.</span>
+          <span>Press <kbd>L</kbd> or click the lyrics button for a timed lyric ticker. The active word or line stays centered above play.</span>
         </figcaption>
       </figure>
       <figure class="mini-player">
         <a href="screenshots/mini-player.webp">
-          <img src="screenshots/mini-player.webp" width="686" height="556" alt="Mini player with album art, centered track details, station pill badge, and transport controls">
+          <img src="screenshots/mini-player.webp" width="412" height="343" alt="Mini player with demo album art, station information, and playback controls">
         </a>
         <figcaption>
           <strong>Mini player</strong>
@@ -67,49 +67,85 @@
       <div class="modes">
         <figure>
           <a href="screenshots/spectrum.webp">
-            <img src="screenshots/spectrum.webp" width="1440" height="900" alt="Spectrum peaks beside a violet neon street cover">
+            <img src="screenshots/spectrum.webp" width="1440" height="900" alt="Spectrum frequency bars and peak indicators below the album cover">
           </a>
           <figcaption><strong>Spectrum</strong> <span>A frequency trace with peak markers.</span></figcaption>
         </figure>
         <figure>
           <a href="screenshots/mirror.webp">
-            <img src="screenshots/mirror.webp" width="1440" height="900" alt="Layered Mirror waveforms surrounding green ocean cover art">
+            <img src="screenshots/mirror.webp" width="1440" height="900" alt="Layered Mirror waveforms below the album cover">
           </a>
           <figcaption><strong>Mirror</strong> <span>Layered waveforms reflected across the stage.</span></figcaption>
         </figure>
         <figure>
           <a href="screenshots/orbit.webp">
-            <img src="screenshots/orbit.webp" width="1440" height="900" alt="Orbit rings below a lavender planet cover">
+            <img src="screenshots/orbit.webp" width="1440" height="900" alt="Orbit's rings centered above the playback controls">
           </a>
-          <figcaption><strong>Orbit</strong> <span>Projected rings that respond to bass hits.</span></figcaption>
+          <figcaption><strong>Orbit</strong> <span>Projected rings, spectrum pillars, and ripples that respond to bass hits.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/reactor.webp">
+            <img src="screenshots/reactor.webp" width="1440" height="900" alt="Reactor filaments and central pulse beneath the track details">
+          </a>
+          <figcaption><strong>Reactor</strong> <span>Filaments and bursts that respond to bass, mids, and treble.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/echo.webp">
+            <img src="screenshots/echo.webp" width="1440" height="900" alt="Echo frequency bands fading into a perspective trail">
+          </a>
+          <figcaption><strong>Echo</strong> <span>Recent frequency bands leave a trail behind the live row.</span></figcaption>
         </figure>
         <figure>
           <a href="screenshots/off.webp">
-            <img src="screenshots/off.webp" width="1440" height="900" alt="Full player with a terracotta desert cover and the visualizer set to Off">
+            <img src="screenshots/off.webp" width="1440" height="900" alt="Full player with album artwork and the visualizer set to Off">
           </a>
           <figcaption><strong>Off</strong> <span>Album artwork and playback controls without the visualizer.</span></figcaption>
         </figure>
       </div>
-      <p class="section-note">Screenshots show fictional tracks and stations with original demo artwork.</p>
+      <p class="section-note">Screenshots show fictional tracks and stations with demo artwork.</p>
     </section>
 
 
     <section id="features" aria-labelledby="features-title">
-      <h2 id="features-title">Features</h2>
-      <figure class="playlist-manager">
-        <a href="screenshots/playlist-manager.webp">
-          <img src="screenshots/playlist-manager.webp" width="465" height="734" alt="Playlist manager in Settings showing a checkbox list of Pandora stations with a search box and Delete selected button">
-        </a>
-        <figcaption>
-          <strong>Playlist manager</strong>
-          <span>Open Settings and choose <strong>Edit playlists</strong> to browse all your stations, check the ones cluttering your list, and delete them in one step. Pandora's website and apps make this painfully slow — Micro-Pandora does it in seconds. QuickMix is protected and can't be removed. The list refreshes automatically after deletion.</span>
-        </figcaption>
-      </figure>
-    </section>
-
-    <section id="contact" aria-labelledby="contact-title">
-      <h2 id="contact-title">Contact</h2>
-      <p class="section-note">For problems, feedback, or questions about Micro-Pandora, email <a href="mailto:micro23@gmail.com">micro23@gmail.com</a>.</p>
+      <h2 id="features-title">Menus and settings</h2>
+      <div class="modes">
+        <figure>
+          <a href="screenshots/stations.webp">
+            <img src="screenshots/stations.webp" width="1440" height="900" alt="Searchable station library with pin controls">
+          </a>
+          <figcaption><strong>Your stations</strong> <span>Filter the library and pin stations to My list.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/add-station.webp">
+            <img src="screenshots/add-station.webp" width="1440" height="900" alt="Artist, song, and genre results in Pandora catalog search">
+          </a>
+          <figcaption><strong>Add station</strong> <span>Search by artist, song, or genre and add a result to the library.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/settings.webp">
+            <img src="screenshots/settings.webp" width="1440" height="900" alt="Settings with Omarchy theme selected and a blank account form">
+          </a>
+          <figcaption><strong>Player theme</strong> <span>Choose Album cover or follow the active Omarchy theme in both players.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/omarchy-theme.webp">
+            <img src="screenshots/omarchy-theme.webp" width="1440" height="900" alt="Full player matched to a violet Omarchy palette">
+          </a>
+          <figcaption><strong>Omarchy theme in use</strong> <span>The desktop colors extend to the controls and visualizer while the album cover remains visible.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/playlist-manager.webp">
+            <img src="screenshots/playlist-manager.webp" width="1440" height="900" alt="Playlist manager with two selected stations and the QuickMix checkbox disabled">
+          </a>
+          <figcaption><strong>Playlist manager</strong> <span>Select unwanted stations for removal. QuickMix is protected.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/shortcuts.webp">
+            <img src="screenshots/shortcuts.webp" width="1440" height="900" alt="Keyboard shortcuts overlay in the full player">
+          </a>
+          <figcaption><strong>Keyboard shortcuts</strong> <span>Press <kbd>Ctrl+/</kbd> or click the help button to see controls for playback, stations, lyrics, and visualizers.</span></figcaption>
+        </figure>
+      </div>
     </section>
   </main>
 
