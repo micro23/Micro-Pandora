@@ -5,7 +5,7 @@
 | Path | Contents |
 | --- | --- |
 | [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
-| [qml-0.7.25/](qml-0.7.25/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
+| [qml-0.7.26/](qml-0.7.26/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
 | [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
 | [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
 | [tests/](tests/) | Python helper tests and the offscreen QML smoke test. |

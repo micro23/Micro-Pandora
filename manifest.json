@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.7.25",
+  "version": "0.7.26",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
   "description": "Pandora radio for Omarchy with a bar mini player and full player, word-synced lyrics, five audio visualizers, and live Omarchy or album-art colors. Search, add, pin, and manage stations. Pithos powers playback.",
   "dependencies": [
     {
-      "name": "python-pillow",
-      "package": "python-pillow",
-      "why": "Extract album cover colors for player backgrounds"
+      "name": "imagemagick",
+      "package": "imagemagick",
+      "why": "Generate album artwork palettes and backdrops using the stock Omarchy toolkit"
     },
     {
       "name": "pithos",
@@ -18,9 +18,9 @@
       "why": "Pandora playback backend"
     },
     {
-      "name": "cava",
-      "package": "cava",
-      "why": "Now playing audio visualizer"
+      "name": "ffmpeg",
+      "package": "ffmpeg",
+      "why": "Sample the playback monitor for the audio visualizers using stock Omarchy tools"
     },
     {
       "name": "libsecret",
@@ -40,9 +40,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.7.25/Service.qml",
-    "barWidget": "qml-0.7.25/BarWidget.qml",
-    "panel": "qml-0.7.25/Panel.qml"
+    "service": "qml-0.7.26/Service.qml",
+    "barWidget": "qml-0.7.26/BarWidget.qml",
+    "panel": "qml-0.7.26/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

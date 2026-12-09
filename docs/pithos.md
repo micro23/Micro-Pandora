@@ -24,7 +24,7 @@ Pithos is **not** in Hyprland autostart. It should not run 24/7.
 ## Helpers
 
 - `pithosctl` — JSON status, station switch, ratings, launch, quit
-- `cava-run` — cava pointed at `$(pactl get-default-sink).monitor`
+- `cava-run` starts the FFmpeg spectrum reader on Pithos’s playback monitor.
 
 ## First login
 

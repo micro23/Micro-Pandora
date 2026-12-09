@@ -268,7 +268,7 @@ Item {
         Qt.callLater(root.startCapture)
         return
       }
-      root.captureError = String(cavaErrors.text || "Cava stopped reading audio.").trim().slice(0, 180)
+      root.captureError = String(cavaErrors.text || "The visualizer stopped reading audio.").trim().slice(0, 180)
       root.captureFailures = Math.min(5, root.captureFailures + 1)
       captureRetry.interval = Math.min(15000, 1000 * Math.pow(2, root.captureFailures - 1))
       captureRetry.restart()

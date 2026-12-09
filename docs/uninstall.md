@@ -1,7 +1,7 @@
 # Uninstall Micro-Pandora
 
-This removes the plugin from Omarchy. Pithos and cava are separate packages;
-remove those only if you do not want them for anything else.
+This removes the plugin from Omarchy. Remove Pithos separately if you no
+longer need it.
 
 ## 1. Disable the bar widget
 
@@ -49,7 +49,7 @@ those `o.window(...)` blocks and run `hyprctl reload`.
 ## 6. Optional: packages
 
 ```bash
-omarchy pkg drop pithos cava
+omarchy pkg drop pithos
 ```
 
 Only do this if nothing else on the machine needs them.

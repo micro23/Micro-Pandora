@@ -26,7 +26,7 @@ install_launcher() {
 
 missing_packages() {
   local package
-  for package in pithos cava python-pillow python-gobject libsecret; do
+  for package in pithos ffmpeg imagemagick python-gobject libsecret; do
     if ! pacman -Q -- "$package" >/dev/null 2>&1; then printf '%s\n' "$package"; fi
   done
   if ! command -v gnome-keyring-daemon >/dev/null &&
