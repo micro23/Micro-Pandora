@@ -13,6 +13,7 @@ Item {
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
+  signal stationResponse(var message)
 
   function send(action, value) {
     if (!ready) return false
@@ -26,6 +27,8 @@ Item {
   function toggle() { return send("toggle") }
   function next() { return send("next") }
   function stop() { return send("stop") }
+  function search(request, query) { return send("search", { request: request, query: query }) }
+  function createStation(request, factory) { return send("create", { request: request, factory: factory }) }
 
   function clearPairing() {
     activationUrl = ""
@@ -48,6 +51,8 @@ Item {
         } else if (message.type === "pairing") {
           root.activationUrl = String(message.url || "")
           root.activationCode = String(message.code || "")
+        } else if (message.type === "search" || message.type === "create") {
+          root.stationResponse(message)
         } else if (message.type === "error") {
           root.clearPairing()
           root.error = String(message.message || "The native player could not complete that action.")

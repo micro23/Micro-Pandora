@@ -20,6 +20,8 @@ class PlaybackBridge:
         self.render = render
         self.inbox = Queue(maxsize=64)
         self.stations = {}
+        self.factories = {}
+        self.station_origins = {}
         self.item = None
         self.audio = None
         self.generation = 0
@@ -28,6 +30,10 @@ class PlaybackBridge:
         self.started = False
         self.paused = False
         self.retried = False
+        self.refresh_collection = False
+
+    def station_row(self, key, name):
+        return {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
 
     def snapshot(self):
         item = self.item
@@ -42,7 +48,7 @@ class PlaybackBridge:
             "stationPath": item.source if item else "",
             "stationName": self.stations.get(item.source, "") if item else "",
             "canGoNext": bool(item and item.can_skip),
-            "stations": [{"id": key, "path": key, "name": name} for key, name in self.stations.items()],
+            "stations": [self.station_row(key, name) for key, name in self.stations.items()],
         })
 
     def _render(self, item, audio, generation):
@@ -68,13 +74,15 @@ class PlaybackBridge:
         self.item = self.audio = None
         self.started = self.paused = False
         self.position = 0
+        self.refresh_collection = False
 
-    def _start(self, item, *, retry=False):
+    def _start(self, item, *, retry=False, refresh_collection=False):
         self.close()
         if item is not None:
             self.item = item
             self.audio = AudioControl()
             self.retried = retry
+            self.refresh_collection = refresh_collection
             self.report_at = item.progress_every * 1000
             Thread(target=self._render, daemon=True,
                    args=(item, self.audio, self.generation)).start()
@@ -86,9 +94,51 @@ class PlaybackBridge:
         if not isinstance(secret, str) or not 0 < len(secret) <= 4096:
             raise PandoraError("Provide an approved Pandora application secret.")
         self.stations.clear()
+        self.factories.clear()
+        self.station_origins.clear()
         self.client.pair(secret, lambda url, code: self.emit("pairing", {"url": url, "code": code}))
         self.stations = dict(self.client.stations())
         self.snapshot()
+
+    def _search(self, value):
+        self.factories.clear()
+        query = value.get("query")
+        if not isinstance(query, str) or not query.strip() or len(query) > 128:
+            raise PandoraError("Enter a Pandora search of up to 128 characters.")
+        self.factories = dict(self.client.search_factories(query))
+        return {"results": [{"musicId": key, "title": name, "subtitle": "", "type": "station"}
+                            for key, name in self.factories.items()]}
+
+    def _create(self, value):
+        factory = value.get("factory")
+        if not isinstance(factory, str) or factory not in self.factories:
+            raise PandoraError("Choose a station from the current search results.")
+        for station, origin in self.station_origins.items():
+            if factory == origin and station in self.stations:
+                if self.item is None or self.item.source != station:
+                    self._start(self.client.select(station))
+                return {"station": self.station_row(station, self.stations[station])}
+
+        item = self.client.select(factory, create=True)
+        name = self.stations.setdefault(item.source, self.factories[factory])
+        self.station_origins[item.source] = factory
+        self._start(item, refresh_collection=True)
+        return {"station": self.station_row(item.source, name)}
+
+    def _station_command(self, name, value):
+        request = value.get("request") if isinstance(value, dict) else None
+        if type(request) is not int or not 0 < request < 2**53:
+            raise PandoraError("Malformed native station command.")
+        try:
+            result = self._search(value) if name == "search" else self._create(value)
+        except PandoraError as error:
+            result = {"error": str(error)}
+        except (OSError, ValueError, HTTPException):
+            result = {"error": "The native player could not complete that station request."}
+        if self.client.session is None:
+            self.close()
+            self.snapshot()
+        self.emit(name, {"request": request, **result})
 
     def _toggle(self):
         if self.item is None:
@@ -103,6 +153,8 @@ class PlaybackBridge:
     def command(self, name, value):
         if name == "pair":
             self._pair(value)
+        elif name in ("search", "create"):
+            self._station_command(name, value)
         elif name == "play":
             if not isinstance(value, str) or value not in self.stations:
                 raise PandoraError("Choose a station in the Pandora collection.")
@@ -132,6 +184,13 @@ class PlaybackBridge:
             if self.position and not self.started:
                 self.client.event("started", self.item, self.position)
                 self.started = True
+                if self.refresh_collection:
+                    self.refresh_collection = False
+                    # Keep the confirmed station even if it has yet to reach the first collection pages.
+                    with suppress(PandoraError, OSError, ValueError, HTTPException):
+                        collection = dict(self.client.stations())
+                        collection.setdefault(self.item.source, self.stations[self.item.source])
+                        self.stations = collection
             if self.started and self.position >= self.report_at:
                 self.client.event("progress", self.item, self.position)
                 self.report_at = self.position + self.item.progress_every * 1000
@@ -139,7 +198,7 @@ class PlaybackBridge:
         elif event == "finished" and self.started:
             self._start(self.client.event("ended", self.item, self.position))
         elif event == "expired" and not self.started and not self.retried and not self.paused:
-            self._start(self.client.renew_audio(self.item), retry=True)
+            self._start(self.client.renew_audio(self.item), retry=True, refresh_collection=self.refresh_collection)
         else:
             self.close()
             self.snapshot()

@@ -320,12 +320,16 @@ Item {
     service.searchPandoraMusic(discoverQuery)
   }
 
-  function existingStationByName(name) {
+  function existingStationByName(name, factoryId) {
     var needle = String(name || "").trim().toLowerCase()
     if (!needle || !service || !(service.stations instanceof Array)) return null
     var radioNeedle = needle + " radio"
     for (var i = 0; i < service.stations.length; i++) {
       var st = service.stations[i]
+      if (factoryId) {
+        if (st && st.factoryId === factoryId) return st
+        continue
+      }
       var sname = String(st && st.name || "").trim().toLowerCase()
       if (sname === needle || sname === radioNeedle) return st
     }
@@ -1182,6 +1186,7 @@ Item {
                 font.family: root.displayFamily
                 font.pixelSize: Style.font.subtitle
                 rightPadding: clearSearchButton.visible ? clearSearchButton.width + Style.space(10) : horizontalPadding
+                maximumLength: root.stationMode === "discover" && root.service && root.service.nativeBackend ? 128 : 32767
                 placeholderText: root.stationMode === "discover"
                   ? "Search artists, songs, or genres on Pandora…"
                   : "Filter your stations…"
@@ -1840,7 +1845,8 @@ Item {
                           readonly property string kind: String(modelData.type || "artist")
                           readonly property color kindColor: kind === "song" ? root.accentAlt
                             : kind === "genre" ? root.detailAccent : root.accent
-                          readonly property var existingStation: root.existingStationByName(modelData.title)
+                          readonly property var existingStation: root.existingStationByName(modelData.title,
+                            kind === "station" ? modelData.musicId : "")
                           readonly property bool isCreatingThis: !!(root.service
                             && root.service.creatingStation
                             && root.service.creatingMusicId === modelData.musicId)
@@ -1873,7 +1879,8 @@ Item {
                                 width: Style.space(18)
                                 height: width
                                 text: resultCard.kind === "song" ? "󰎈"
-                                  : resultCard.kind === "genre" ? "󰀥" : "󰠃"
+                                  : resultCard.kind === "genre" ? "󰀥"
+                                  : resultCard.kind === "station" ? "󰐹" : "󰠃"
                                 color: resultCard.kindColor
                                 fontFamily: root.fontFamily
                                 fontSize: Style.font.iconLarge
@@ -1919,7 +1926,8 @@ Item {
                                 anchors.centerIn: parent
                                 textFormat: Text.PlainText
                                 text: resultCard.kind === "song" ? "Song"
-                                  : resultCard.kind === "genre" ? "Genre" : "Artist"
+                                  : resultCard.kind === "genre" ? "Genre"
+                                  : resultCard.kind === "station" ? "Station" : "Artist"
                                 color: resultCard.kindColor
                                 font.family: root.displayFamily
                                 font.pixelSize: Style.font.caption
@@ -1941,6 +1949,7 @@ Item {
                             }
 
                             Button {
+                              objectName: "discoverAddStationButton"
                               visible: resultCard.existingStation === null
                               text: resultCard.isCreatingThis ? "Adding…" : "Add station"
                               iconText: "󰐕"

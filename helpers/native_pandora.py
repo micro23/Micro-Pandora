@@ -277,9 +277,10 @@ class Pandora:
 
     @staticmethod
     def _station_names(rows, expected_id):
-        return [(row["id"], row["name"]) for row in rows
+        return [(row["id"], row["name"].strip()[:256]) for row in rows
                 if isinstance(row, dict) and isinstance(row.get("id"), str)
-                and expected_id.fullmatch(row["id"]) and isinstance(row.get("name"), str)]
+                and expected_id.fullmatch(row["id"]) and isinstance(row.get("name"), str)
+                and row["name"].strip()]
 
     def playback(self, method, arguments, fields):
         args = ",".join(f"{key}:{json.dumps(value)}" for key, value in arguments.items())

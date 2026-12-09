@@ -673,11 +673,46 @@ ShellRoot {
         case 5:
           if (!player.playing || player.title !== "Pandora ad") return
           root.check(!next.enabled, "skip is unavailable for an ad")
-          player.stopAndQuit()
+          panel.focusAddStation("discard this search")
+          player.clearMusicSearch()
+          panel.focusAddStation("expected failure")
           break
         case 6:
+          if (player.musicSearching) return
+          root.check(player.musicSearchResults.length === 0 && player.musicSearchError === "Pandora rejected this fixture search.",
+                     "the newest search reports its own error and drops discarded results")
+          root.check(player.stations.length === 1 && player.playing && player.title === "Pandora ad",
+                     "searching leaves the station collection and playback alone")
+          panel.focusAddStation("fixture jazz")
+          break
+        case 7:
+          if (player.musicSearching) return
+          root.check(player.musicSearchError === "" && player.musicSearchResults.length === 2,
+                     "a successful retry populates both station results")
+          root.check(player.musicSearchResults[0].title === "<b>Fixture station</b>", "station titles survive as plain text")
+          var results = root.findVisualChild(root.nativeContent, "discoverResultsList")
+          var firstRow = results.itemAtIndex(0)
+          if (!firstRow) return
+          var add = root.findVisualChild(firstRow, "discoverAddStationButton")
+          root.check(add && add.visible && add.enabled, "the search row offers Add station")
+          add.clicked()
+          root.check(player.creatingStation, "the Add station button requests native station creation")
+          break
+        case 8:
+          if (player.creatingStation || !player.playing || player.title === "Pandora ad") return
+          root.check(player.createStationError === "" && player.stationPath === "ST:0:451"
+                     && player.title === "New fixture track" && player.stationName === "New fixture radio",
+                     "the new station starts and refreshes its library name")
+          root.check(player.stations.length === 2 && player.stations[1].factoryId === "SF:0:451",
+                     "the new station reaches the library with its own factory ID")
+          root.check(panel.existingStationByName("<b>Fixture station</b>", "SF:0:451").path === "ST:0:451"
+                     && panel.existingStationByName("<b>Fixture station</b>", "SF:0:452") === null,
+                     "an unrelated factory with the same name remains addable")
+          player.stopAndQuit()
+          break
+        case 9:
           if (player.playing || player.hasMedia) return
-          root.check(player.connected && player.stations.length === 1, "stop preserves the paired station collection")
+          root.check(player.connected && player.stations.length === 2, "stop preserves the paired station collection")
           stop()
           root.nativePanel.destroy()
           root.nativeService.destroy()

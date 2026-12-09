@@ -33,6 +33,9 @@ Item {
   property bool creatingStation: false
   property string creatingMusicId: ""
   property string createStationError: ""
+  property int nativeSearchRevision: 0
+  property int nativeSearchInFlight: 0
+  property int nativeCreationRevision: 0
   property string pendingActivateStationPath: ""
   signal stationCreated(string stationPath, string stationName)
   readonly property bool deletingPlaylists: deleteStationsProc.running
@@ -542,6 +545,7 @@ Item {
   }
 
   function clearMusicSearch() {
+    if (nativeBackend) nativeSearchRevision++
     musicSearchQuery = ""
     musicSearchResults = []
     musicSearchError = ""
@@ -554,7 +558,6 @@ Item {
   }
 
   function searchPandoraMusic(query) {
-    if (nativeBackend) return
     var needle = String(query || "").trim()
     if (!needle) {
       clearMusicSearch()
@@ -564,6 +567,12 @@ Item {
     musicSearchError = ""
     musicSearchMessage = ""
     musicSearching = true
+    if (nativeBackend) {
+      nativeSearchRevision++
+      musicSearchResults = []
+      startNativeSearch()
+      return
+    }
     if (musicSearchProc.running) {
       musicSearchProc.restartPending = true
       musicSearchProc.running = false
@@ -574,17 +583,55 @@ Item {
     musicSearchProc.running = true
   }
 
+  function startNativeSearch() {
+    if (nativeSearchInFlight || musicSearchQuery === "") return
+    if (nativeBackend.search(nativeSearchRevision, musicSearchQuery.slice(0, 128))) {
+      nativeSearchInFlight = nativeSearchRevision
+    } else {
+      musicSearching = false
+      musicSearchError = "Pandora is not connected."
+    }
+  }
+
   function createPandoraStation(musicId, playAfter) {
-    if (nativeBackend) return
     var token = String(musicId || "").trim()
     if (!token || creatingStation) return
     creatingStation = true
     creatingMusicId = token
     createStationError = ""
     musicSearchMessage = ""
+    if (nativeBackend) {
+      if (!playAfter) {
+        finishStationCreation(null, "Pandora adds a station when you start playing it.", false)
+      } else if (!nativeBackend.createStation(++nativeCreationRevision, token)) {
+        finishStationCreation(null, "Pandora is not connected.", false)
+      }
+      return
+    }
     createStationProc.playAfter = !!playAfter
     createStationProc.command = helperCommand(30, ["create-station", token])
     createStationProc.running = true
+  }
+
+  function finishStationCreation(station, error, playAfter) {
+    creatingStation = false
+    creatingMusicId = ""
+    if (error) {
+      createStationError = error
+      return
+    }
+    if (!station || !station.id) {
+      createStationError = "Station was created, but its details were unavailable."
+      refresh(true)
+      return
+    }
+    createStationError = ""
+    var name = String(station.name || "")
+    var path = String(station.path || "")
+    musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
+    if (playAfter && path) pendingActivateStationPath = path
+    stationCreated(path, name)
+    refresh(true)
   }
 
   function deletePlaylists(ids) {
@@ -925,24 +972,9 @@ Item {
     stdout: StdioCollector { id: createStationOut; waitForEnd: true }
     stderr: StdioCollector { id: createStationErr; waitForEnd: true }
     onExited: function(code) {
-      root.creatingStation = false
-      root.creatingMusicId = ""
-      if (code !== 0) {
-        root.createStationError = String(createStationErr.text || "Could not add station.").trim()
-        return
-      }
-      var parsed = Api.parseStatus(createStationOut.text)
-      var st = parsed && parsed.station ? parsed.station : null
-      if (!st || !st.id) {
-        root.createStationError = "Station was created, but its details were unavailable."
-        root.refresh(true)
-        return
-      }
-      root.createStationError = ""
-      root.musicSearchMessage = "Added \"" + String(st.name || "station") + "\" to your stations."
-      if (playAfter && st.path) root.pendingActivateStationPath = String(st.path)
-      root.stationCreated(String(st.path || ""), String(st.name || ""))
-      root.refresh(true)
+      var parsed = code === 0 ? Api.parseStatus(createStationOut.text) : null
+      var error = code === 0 ? "" : String(createStationErr.text || "Could not add station.").trim()
+      root.finishStationCreation(parsed && parsed.station, error, playAfter)
     }
   }
 
@@ -1003,6 +1035,29 @@ Item {
     target: root.nativeBackend
     function onSnapshotChanged() { root.applyStatus(root.nativeBackend.snapshot) }
     function onErrorChanged() { root.statusError = root.nativeBackend.error }
+    function onReadyChanged() {
+      if (root.nativeBackend.ready) return
+      root.nativeSearchInFlight = 0
+      if (root.musicSearching) {
+        root.musicSearching = false
+        root.musicSearchError = "Pandora is not connected."
+      }
+      if (root.creatingStation) root.finishStationCreation(null, "Pandora is not connected.", false)
+    }
+    function onStationResponse(message) {
+      if (message.type === "search" && message.request === root.nativeSearchInFlight) {
+        root.nativeSearchInFlight = 0
+        if (message.request !== root.nativeSearchRevision) {
+          root.startNativeSearch()
+          return
+        }
+        root.musicSearching = false
+        root.musicSearchError = String(message.error || "")
+        root.musicSearchResults = Array.isArray(message.results) ? message.results : []
+      } else if (message.type === "create" && root.creatingStation && message.request === root.nativeCreationRevision) {
+        root.finishStationCreation(message.station, String(message.error || ""), false)
+      }
+    }
   }
 
   Timer {
