@@ -966,6 +966,8 @@ def create_station(music_id):
     if not token or len(token) > 256 or any(ord(ch) < 32 for ch in token):
         raise SystemExit("Invalid station selection.")
     p = pandora_client()
+    # Pithos uses this list to track the station returned by Pandora.
+    p.get_stations()
     station = p.add_station_by_music_id(token)
     station_id = clip(getattr(station, "id", ""), 128)
     station_name = clip(getattr(station, "name", ""))

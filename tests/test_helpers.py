@@ -11,7 +11,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
@@ -543,7 +543,7 @@ class StationSearchAndCreateTests(unittest.TestCase):
             patch.object(pithosctl, "reconnect_pithos") as reconnect,
         ):
             res = pithosctl.create_station("R1")
-        client.add_station_by_music_id.assert_called_once_with("R1")
+        self.assertEqual(client.mock_calls, [call.get_stations(), call.add_station_by_music_id("R1")])
         reconnect.assert_called_once()
         self.assertEqual(res["station"], {
             "id": "12345",

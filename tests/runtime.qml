@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 
 ShellRoot {
   id: root
@@ -304,6 +305,34 @@ ShellRoot {
         root.check(root.findVisualChild(settings, "appUpdates").visible, "Settings includes app updates")
         root.check(root.findVisualChild(settings, "lyricsPrivacyCard").visible,
                    "Settings includes synced lyrics privacy control")
+        var albumTheme = root.findVisualChild(settings, "albumThemeOption")
+        var omarchyTheme = root.findVisualChild(settings, "omarchyThemeOption")
+        root.check(albumTheme.selected && root.testedBackdrop.showArtwork
+                   && Qt.colorEqual(panel.background, "#24313b"), "album colors and backdrops are the default")
+        omarchyTheme.clicked()
+        root.check(service.useOmarchyTheme && omarchyTheme.selected && !albumTheme.selected
+                   && !root.testedBackdrop.showArtwork
+                   && Qt.colorEqual(panel.background, Commons.Color.background),
+                   "the settings option switches to the Omarchy palette")
+        var omarchyBackground = Commons.Color.background
+        var omarchyForeground = Commons.Color.foreground
+        var omarchyAccent = Commons.Color.accent
+        Commons.Color.background = "#f2eee5"
+        Commons.Color.foreground = "#232323"
+        Commons.Color.accent = "#275a76"
+        service.applyStatus({ artPalette: { background: "#804030", accent: "#fa972a" } })
+        root.check(Qt.colorEqual(panel.background, "#f2eee5")
+                   && Qt.colorEqual(panel.foreground, "#232323")
+                   && Qt.colorEqual(panel.accent, "#275a76"),
+                   "the player follows live light Omarchy colors across track changes")
+        albumTheme.clicked()
+        root.check(!service.useOmarchyTheme && root.testedBackdrop.showArtwork
+                   && Qt.colorEqual(panel.background, "#804030") && Qt.colorEqual(panel.accent, "#fa972a"),
+                   "switching back uses the current album palette")
+        Commons.Color.background = omarchyBackground
+        Commons.Color.foreground = omarchyForeground
+        Commons.Color.accent = omarchyAccent
+        service.applyStatus(snapshot())
         root.check(service.updater.isNewer("0.10.0", "0.9.12")
                    && !service.updater.isNewer("0.9.4", "0.9.12")
                    && !service.updater.isNewer("0.10.0-beta", "0.9.12"),
@@ -531,9 +560,15 @@ ShellRoot {
                    "the active word stays centered as the lyrics tape advances left to the next cue")
         root.testedService.lyricsOn = false
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
+        var originalArtUrl = root.testedService.artUrl
         root.testedService.applyStatus({ connected: true, artUrl: "" })
         root.check(root.testedBackdrop.silhouetteReady && art.blend === 1,
                    "missing metadata between tracks leaves the backdrop visible")
+        root.testedService.applyStatus({ connected: true, artUrl: originalArtUrl })
+        root.testedService.useOmarchyTheme = true
+        var frontCover = root.findVisualChild(root.testedBackdrop.parent, "nowPlayingCover")
+        root.check(!root.testedBackdrop.silhouetteReady && frontCover.requestedSource === originalArtUrl,
+                   "Omarchy mode removes the cover backdrop and keeps the track cover")
         root.testedPanel.close()
         root.check(!root.testedBackdrop.silhouetteReady, "closing releases the backdrop")
         root.testedPanel.destroy()
