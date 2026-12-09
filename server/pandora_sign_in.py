@@ -10,7 +10,7 @@ import sys
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
-from native_pandora import (CLIENT_ID, DEVICE_URL, FORM_HEADERS, TOKEN, TOKEN_URL,
+from native_pandora import (CLIENT_ID, DEVICE_URL, FORM_HEADERS, REVOKE_URL, TOKEN, TOKEN_URL,
                             PandoraError, basic_auth, pairing_details, post, token_details)
 
 
@@ -52,7 +52,7 @@ def create_application(client_id, client_secret, *, request=post):
 
     def application(environ, start_response):
         path = environ.get("PATH_INFO")
-        if path not in ("/v1/device", "/v1/refresh"):
+        if path not in ("/v1/device", "/v1/refresh", "/v1/revoke"):
             return reply(start_response, 404, {"error": "not_found"})
         if environ.get("REQUEST_METHOD") != "POST":
             return reply(start_response, 405, {"error": "method_not_allowed"}, (("Allow", "POST"),))
@@ -76,6 +76,11 @@ def create_application(client_id, client_secret, *, request=post):
             refresh = body.get("refresh_token")
             if set(body) != {"refresh_token"} or not isinstance(refresh, str) or not TOKEN.fullmatch(refresh):
                 return reply(start_response, 400, {"error": "invalid_request"})
+            if path == "/v1/revoke":
+                status, _ = request(REVOKE_URL, urlencode({"token": refresh}).encode(), headers)
+                if status == 200:
+                    return reply(start_response, 200, {"signed_out": True})
+                return reply(start_response, 503, {"error": "sign_out_unavailable"})
             payload = urlencode({"grant_type": "refresh_token", "refresh_token": refresh}).encode()
             status, upstream = request(TOKEN_URL, payload, headers)
             if status in (400, 401, 403):

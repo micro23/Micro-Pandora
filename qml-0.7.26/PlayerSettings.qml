@@ -402,6 +402,7 @@ Flickable {
           visible: text !== ""
           textFormat: Text.PlainText
           text: !root.nativeBackend ? "" : root.service.connected ? "Connected to Pandora"
+            : root.nativeBackend.restoring ? "Restoring Pandora session…"
             : root.nativeBackend.signInUrl ? "" : "Pandora sign-in is unavailable."
           color: root.muted
           font.family: root.displayFamily
@@ -413,7 +414,8 @@ Flickable {
           objectName: "nativeSignInButton"
           visible: !!(root.nativeBackend && root.nativeBackend.signInUrl && !root.service.connected
             && !root.nativeBackend.activationCode)
-          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.pairing)
+          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.pairing
+            && !root.nativeBackend.restoring && !root.nativeBackend.signingOut)
           text: root.nativeBackend && root.nativeBackend.pairing ? "Starting sign-in…" : "Sign in with Pandora"
           foreground: root.foreground
           accent: root.accent
@@ -422,6 +424,21 @@ Flickable {
           bordered: true
           focusable: true
           onClicked: root.nativeBackend.pair()
+        }
+
+        Button {
+          objectName: "nativeSignOutButton"
+          visible: !!(root.nativeBackend && (root.service.connected || root.nativeBackend.snapshot.savedSession
+            || root.nativeBackend.signingOut))
+          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.signingOut)
+          text: root.nativeBackend && root.nativeBackend.signingOut ? "Signing out…" : "Sign out"
+          foreground: root.foreground
+          accent: root.accentAlt
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.nativeBackend.signOut()
         }
 
         Text {
@@ -454,8 +471,8 @@ Flickable {
           Layout.fillWidth: true
           visible: text !== ""
           textFormat: Text.PlainText
-          text: root.nativeBackend ? root.nativeBackend.error : ""
-          color: Commons.Color.urgent
+          text: root.nativeBackend ? root.nativeBackend.error || root.nativeBackend.sessionNotice : ""
+          color: root.nativeBackend && root.nativeBackend.error ? Commons.Color.urgent : root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap

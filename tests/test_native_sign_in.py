@@ -1,14 +1,18 @@
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from test_native_pandora import ROOT, device_response, native, token_response
 
 sys.path.insert(0, str(ROOT))
 from server.pandora_sign_in import MAX_REQUEST, create_application
+from native_pandora_session import KeyringError, KeyringSessionStore
 
 
 ORIGIN = "https://sign-in.example.invalid"
@@ -92,7 +96,108 @@ class SignInServiceTests(unittest.TestCase):
         for url in ("http://sign-in.example.invalid", ORIGIN + "/v1/device", "https://x@y.example.invalid"):
             with self.subTest(url=url), self.assertRaises(native.PandoraError):
                 native.Pandora(sign_in_url=url)
+        self.assertEqual(native.Pandora(sign_in_url="https://SIGN-IN.example.invalid:443/").sign_in_url, ORIGIN)
         upstream = Mock(return_value=(403, {"message": "fixture confidential detail"}))
         app = create_application("owned-app", "fixture-server-secret", request=upstream)
         code, body, _ = call_app(app, "/v1/refresh", b'{"refresh_token":"denied.token"}')
         self.assertEqual((code, body), (401, {"error": "renewal_declined"}))
+
+    def test_sign_out_reaches_only_pandoras_revocation_endpoint(self):
+        upstream = Mock(return_value=(200, {}))
+        app = create_application("owned-app", "fixture-server-secret", request=upstream)
+        status, body, _ = call_app(app, "/v1/revoke", b'{"refresh_token":"fixture.refresh"}')
+        self.assertEqual((status, body), (200, {"signed_out": True}))
+        upstream.assert_called_once_with(native.REVOKE_URL, b"token=fixture.refresh", {
+            **native.FORM_HEADERS, "Authorization": native.basic_auth("owned-app", "fixture-server-secret"),
+        })
+
+
+class FixtureKeyring:
+    def __init__(self):
+        self.items = {}
+        self.commands = []
+
+    def run(self, argv, *, input, **options):
+        command = argv[1]
+        self.commands.append(argv)
+        attributes = tuple(argv[3:] if command == "store" else argv[2:])
+        if command == "lookup":
+            stored = self.items.get(attributes)
+            return subprocess.CompletedProcess(argv, 0 if stored else 1, stored or b"", b"")
+        if command == "store":
+            self.items[attributes] = input
+        elif command == "clear":
+            self.items.pop(attributes, None)
+        else:
+            raise AssertionError("Unexpected keyring operation.")
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+
+class SavedSignInTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}))
+        self.keyring = FixtureKeyring()
+        self.store = KeyringSessionStore(ORIGIN, run=self.keyring.run)
+
+    def pair(self):
+        request = Mock(side_effect=[(200, {**device_response(), "client_id": "owned-app"}), (200, token_response())])
+        client = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store, clock=lambda: 0)
+        client.pair(None, Mock(), sleep=Mock())
+        return client
+
+    def test_restart_preserves_the_device_and_rotates_only_the_refresh_credential(self):
+        original = self.pair()
+        self.assertTrue(original.saved_session)
+        saved = json.loads(next(iter(self.keyring.items.values())))
+        self.assertEqual(saved, {"device": original.device, "refresh_token": "demo.refresh"})
+        self.assertEqual(KeyringSessionStore("https://different.example.invalid", run=self.keyring.run).load(), None)
+        request = Mock(return_value=(200, token_response("restarted.access", "rotated.refresh")))
+        replacement = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store)
+        self.assertTrue(replacement.restore())
+        self.assertEqual(replacement.device, original.device)
+        self.assertEqual(replacement.session, "restarted.access")
+        self.assertEqual(self.store.load().refresh_token, "rotated.refresh")
+        self.assertNotIn("demo.refresh", repr(self.keyring.commands))
+        request.assert_called_once_with(ORIGIN + "/v1/refresh", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
+
+    def test_sign_out_erases_the_local_credential_even_if_revocation_is_unavailable(self):
+        client = self.pair()
+        request = Mock(return_value=(503, {}))
+        client.request = request
+        client.sign_out()
+        request.assert_called_once_with(ORIGIN + "/v1/revoke", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
+        self.assertIsNone(client.session)
+        self.assertIsNone(self.store.load())
+        self.assertIn("did not confirm", client.session_notice)
+        later = native.Pandora(request=Mock(), sign_in_url=ORIGIN, session_store=self.store)
+        self.assertFalse(later.restore())
+        later.request.assert_not_called()
+
+    def test_denied_refresh_discards_a_stale_credential_but_transient_errors_retain_it(self):
+        self.pair()
+        request = Mock(side_effect=[(503, {}), (401, {})])
+        client = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store)
+        with self.assertRaisesRegex(native.PandoraError, "could not renew"):
+            client.restore()
+        self.assertEqual(self.store.load().refresh_token, "demo.refresh")
+        with self.assertRaisesRegex(native.PandoraError, "declined the renewal"):
+            client.restore()
+        self.assertIsNone(self.store.load())
+
+    def test_large_secret_is_rejected_before_the_keyring_tool_can_truncate_it(self):
+        client = self.pair()
+        before = len(self.keyring.commands)
+        with self.assertRaisesRegex(KeyringError, "exceeds"):
+            self.store.save(client.device, "a" * 8192)
+        self.assertEqual(len(self.keyring.commands), before)
+        self.assertEqual(self.store.load().refresh_token, "demo.refresh")
+
+    def test_unavailable_keyring_makes_local_removal_unconfirmed_but_revocation_still_runs(self):
+        client = self.pair()
+        self.store.run = Mock(return_value=subprocess.CompletedProcess([], 1, b"", b""))
+        client.request = Mock(return_value=(200, {"signed_out": True}))
+        client.sign_out()
+        self.assertIsNone(client.session)
+        self.assertIn("could not remove", client.session_notice)
+        client.request.assert_called_once_with(ORIGIN + "/v1/revoke", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)

@@ -642,7 +642,7 @@ ShellRoot {
         if (controller) root.check(!controller.error, controller.error)
         switch (root.nativeStep) {
         case 0:
-          if (!controller.ready) return
+          if (!controller.ready || controller.restoring) return
           root.check(!player.account.active && player.pithosPlayer === null, "native mode uses no Pithos account or player")
           panel.open("{}")
           for (var window of panel.data) {
@@ -839,9 +839,38 @@ ShellRoot {
           break
         case 23:
           if (player.nativeBackend) root.check(!player.nativeBackend.error, player.nativeBackend.error)
-          if (!player.nativeBackend || !player.nativeBackend.ready) return
+          if (!player.nativeBackend || !player.nativeBackend.ready || !player.connected) return
           root.check(!player.account.active && player.nativeBackend.signInUrl === "https://sign-in.example.invalid",
                      "the configured service starts the native helper with Pithos setup disabled")
+          root.check(player.nativeBackend.resumeAllowed && player.stations.length === 1,
+                     "the restarted native helper restores the saved session and loads stations")
+          root.nativePanel = root.component("Panel", "MICRO_PANDORA_NATIVE_UI").createObject(null, { service: player })
+          root.nativePanel.open(JSON.stringify({ page: "setup" }))
+          for (var setupWindow of root.nativePanel.data) {
+            if (setupWindow.contentItem && setupWindow.title === "Micro-Pandora") root.nativeContent = setupWindow.contentItem
+          }
+          var signOut = root.findVisualChild(root.nativeContent, "nativeSignOutButton")
+          root.check(signOut && signOut.visible && signOut.enabled, "a restored session offers Sign out in Settings")
+          signOut.clicked()
+          break
+        case 24:
+          if (player.connected || player.nativeBackend.signingOut) return
+          root.check(player.stations.length === 0 && !player.nativeBackend.resumeAllowed,
+                     "sign-out clears the current account and disables automatic restoration")
+          root.nativePanel.close()
+          root.nativePanel.destroy()
+          root.nativeService.destroy()
+          root.nativeContent = null
+          break
+        case 25:
+          root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
+            nativeSignInUrl: "https://sign-in.example.invalid", manifest: { id: "micro-pandora.native-signout-fixture" }
+          })
+          break
+        case 26:
+          if (!player.nativeBackend || !player.nativeBackend.ready) return
+          root.check(!player.connected && !player.nativeBackend.resumeAllowed && !player.nativeBackend.restoring,
+                     "the player stays signed out after restarting the configured backend")
           stop()
           root.nativeService.destroy()
           console.log("MICRO_PANDORA_RUNTIME_OK")

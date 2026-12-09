@@ -20,10 +20,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 from native_pandora_pulse import APPLICATION_NAME
+from native_pandora_session import KeyringError, KeyringSessionStore, TOKEN
 
 
 DEVICE_URL = "https://www.pandora.com/oauth/v1/device"
 TOKEN_URL = "https://www.pandora.com/oauth/v1/token"
+REVOKE_URL = "https://www.pandora.com/oauth/v1/revoke"
 GRAPHQL_URL = "https://ce.pandora.com/api/v1/graphql/graphql"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -34,7 +36,6 @@ STATION_ID = re.compile(r"ST(?::[A-Za-z0-9_-]{1,64}){1,4}")
 FACTORY_ID = re.compile(r"SF(?::[A-Za-z0-9_-]{1,64}){1,4}")
 TRACK_ID = re.compile(r"TR(?::[A-Za-z0-9_-]{1,64}){1,4}")
 PAGE_SIZE = 50
-TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,16384}")
 ITEM_FIELDS = """
       __typename
       ... on TrackItem {
@@ -68,12 +69,13 @@ def allowed_host(url):
 
 
 def sign_in_origin(url):
-    if not allowed_host(url):
+    host = allowed_host(url)
+    if not host:
         raise PandoraError("The Pandora sign-in service must use HTTPS.")
     address = urlsplit(url)
     if address.path not in ("", "/") or address.query or address.fragment:
         raise PandoraError("Specify the HTTPS origin of the Pandora sign-in service.")
-    return f"https://{address.netloc}"
+    return f"https://[{host}]" if ":" in host else f"https://{host}"
 
 
 def basic_auth(client_id, secret):
@@ -132,6 +134,8 @@ def post(url, data, headers):
         response = error
     with response:
         status = response.code
+        if url == REVOKE_URL and status == 200:
+            return status, {}
         raw = response.read(MAX_JSON + 1)
     if len(raw) > MAX_JSON:
         raise PandoraError("Pandora’s response exceeded the size limit.")
@@ -213,11 +217,14 @@ def read_item(reply):
 
 
 class Pandora:
-    def __init__(self, client_id=None, request=post, *, clock=time.monotonic, sign_in_url=None):
+    def __init__(self, client_id=None, request=post, *, clock=time.monotonic, sign_in_url=None, session_store=None):
         self.client_id = client_id
         self.sign_in_url = sign_in_origin(sign_in_url) if sign_in_url is not None else None
         self.request = request
         self.clock = clock
+        self.session_store = session_store
+        self.saved_session = False
+        self.session_notice = ""
         self.session = None
         self.refresh_token = None
         self.refresh_auth = None
@@ -226,6 +233,7 @@ class Pandora:
 
     def _clear_session(self):
         self.session = self.refresh_token = self.refresh_auth = self.expires_at = None
+        self.saved_session = False
 
     def _accept_tokens(self, result, *, renewing=False):
         token, refresh, lifetime = token_details(result, previous_refresh=self.refresh_token if renewing else None)
@@ -235,6 +243,7 @@ class Pandora:
 
     def pair(self, secret, show, *, sleep=time.sleep):
         self._clear_session()
+        self.session_notice = ""
         authorization = None
         client_id = self.client_id
         if self.sign_in_url:
@@ -268,6 +277,12 @@ class Pandora:
             if status == 200:
                 self._accept_tokens(result)
                 self.refresh_auth = authorization
+                if self.session_store:
+                    try:
+                        with self.session_store.transaction():
+                            self._save_session()
+                    except KeyringError:
+                        self.session_notice = "Signed in for this session. The desktop keyring could not save it."
                 return
             issue = result.get("error")
             if issue == "authorization_pending":
@@ -280,9 +295,49 @@ class Pandora:
             raise PandoraError("Pandora did not approve this pairing request.")
         raise PandoraError("The Pandora pairing code expired.")
 
+    def _save_session(self):
+        try:
+            self.session_store.save(self.device, self.refresh_token)
+            self.saved_session = True
+        except KeyringError:
+            self.saved_session = False
+            self.session_notice = "Signed in for this session. The desktop keyring could not save it."
+
+    def restore(self):
+        if not self.sign_in_url or not self.session_store or self.session is not None:
+            return False
+        self.session_notice = ""
+        try:
+            with self.session_store.transaction():
+                saved = self.session_store.load()
+                if saved is None:
+                    return False
+                self.device, self.refresh_token = saved.device, saved.refresh_token
+                self.saved_session = True
+                self._renew()
+        except KeyringError as error:
+            raise PandoraError(str(error)) from None
+        return True
+
     def refresh_session(self):
+        if not self.saved_session:
+            self._renew()
+            return
+        try:
+            with self.session_store.transaction():
+                saved = self.session_store.load()
+                if saved is None or saved.device != self.device:
+                    self._clear_session()
+                    raise PandoraError("The saved Pandora session changed. Sign in again.")
+                self.refresh_token = saved.refresh_token
+                self._renew()
+        except KeyringError as error:
+            raise PandoraError(str(error)) from None
+
+    def _renew(self):
         if not self.refresh_token or not (self.refresh_auth or self.sign_in_url):
             raise PandoraError("The Pandora session expired. Pair the account again.")
+        previous_refresh = self.refresh_token
         if self.sign_in_url:
             payload = json.dumps({"refresh_token": self.refresh_token}).encode()
             status, reply = self.request(self.sign_in_url + "/v1/refresh", payload, JSON_HEADERS)
@@ -291,10 +346,47 @@ class Pandora:
             status, reply = self.request(TOKEN_URL, payload, {**FORM_HEADERS, "Authorization": self.refresh_auth})
         if status != 200:
             if status in (400, 401, 403):
+                if self.saved_session:
+                    try:
+                        self.session_store.clear(expect_saved=True)
+                    except KeyringError:
+                        self.session_notice = "The desktop keyring could not remove the expired session."
                 self._clear_session()
                 raise PandoraError("Pandora declined the renewal. Pair the account again.")
             raise PandoraError("Pandora could not renew the session.")
         self._accept_tokens(reply, renewing=True)
+        if self.saved_session and self.refresh_token != previous_refresh:
+            self._save_session()
+
+    def sign_out(self):
+        token, authorization = self.refresh_token, self.refresh_auth
+        expect_saved = self.saved_session
+        self._clear_session()
+        self.device = str(uuid4())
+        problems = []
+        if self.session_store:
+            try:
+                with self.session_store.transaction():
+                    with suppress(KeyringError):
+                        saved = self.session_store.load()
+                        if saved:
+                            token = saved.refresh_token
+                    self.session_store.clear(expect_saved=expect_saved)
+            except KeyringError:
+                problems.append("The desktop keyring could not remove the saved session.")
+        if token and (self.sign_in_url or authorization):
+            try:
+                if self.sign_in_url:
+                    data = json.dumps({"refresh_token": token}).encode()
+                    status, _ = self.request(self.sign_in_url + "/v1/revoke", data, JSON_HEADERS)
+                else:
+                    data = urlencode({"token": token}).encode()
+                    status, _ = self.request(REVOKE_URL, data, {**FORM_HEADERS, "Authorization": authorization})
+                if status != 200:
+                    raise PandoraError("Pandora did not confirm sign-out.")
+            except (PandoraError, OSError, ValueError, HTTPException):
+                problems.append("Pandora did not confirm remote sign-out.")
+        self.session_notice = " ".join(problems)
 
     def query(self, query):
         if self.session is None:
@@ -591,6 +683,8 @@ def main():
     client = Pandora(args.client_id, sign_in_url=args.sign_in_url)
     if args.bridge:
         from native_pandora_bridge import serve
+        if client.sign_in_url:
+            client.session_store = KeyringSessionStore(client.sign_in_url)
         serve(client, sys.stdin, sys.stdout)
         return
     if not sys.stdin.isatty():

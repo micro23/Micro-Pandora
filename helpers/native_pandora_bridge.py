@@ -56,6 +56,8 @@ class PlaybackBridge:
         item = self.item
         snapshot = {
             "connected": self.client.session is not None,
+            "sessionNotice": getattr(self.client, "session_notice", ""),
+            "savedSession": bool(getattr(self.client, "saved_session", False)),
             "status": "Paused" if self.paused else "Playing" if self.started else "Stopped",
             "trackId": self.track_key,
             "title": item.name if item else "",
@@ -168,6 +170,27 @@ class PlaybackBridge:
         self.stations = dict(self.client.stations())
         self.snapshot()
 
+    def _restore(self):
+        try:
+            if self.client.restore():
+                self.stations = dict(self.client.stations())
+                self.library_changed = True
+            self.snapshot()
+        finally:
+            self.emit("authFinished", {"action": "restore"})
+
+    def _sign_out(self):
+        self.close()
+        self.stations.clear()
+        self.factories.clear()
+        self.station_origins.clear()
+        self.library_changed = True
+        try:
+            self.client.sign_out()
+            self.snapshot()
+        finally:
+            self.emit("authFinished", {"action": "sign-out"})
+
     def _search(self, value):
         self.factories.clear()
         query = value.get("query")
@@ -238,6 +261,10 @@ class PlaybackBridge:
     def command(self, name, value):
         if name == "pair":
             self._pair(value)
+        elif name == "restore":
+            self._restore()
+        elif name == "sign-out":
+            self._sign_out()
         elif name in ("search", "create"):
             self._station_command(name, value)
         elif name == "play":

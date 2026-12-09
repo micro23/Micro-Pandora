@@ -1,4 +1,6 @@
 import QtQuick
+import QtCore as Core
+import Quickshell
 import Quickshell.Io
 import "Api.js" as Api
 
@@ -20,7 +22,32 @@ Item {
   property string activationUrl: ""
   property string activationCode: ""
   property bool pairing: false
+  property bool restoring: false
+  property bool signingOut: false
+  readonly property string sessionNotice: String(snapshot.sessionNotice || "")
+  readonly property string sessionOrigin: signInUrl.toLowerCase().replace(/:443\/?$/, "").replace(/\/$/, "")
+  readonly property bool resumeAllowed: sessionOrigin !== "" && !signedOutOrigins().includes(sessionOrigin)
   signal stationResponse(var message)
+
+  Core.Settings {
+    id: sessionPreferences
+    location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-native-session.ini")
+    category: "Session"
+    property string signedOutOrigins: "[]"
+  }
+
+  function signedOutOrigins() {
+    var value = Api.parseStatus(sessionPreferences.signedOutOrigins)
+    return Array.isArray(value) ? value : []
+  }
+
+  function updateResumeAllowed(allow) {
+    if (!sessionOrigin) return
+    var origins = signedOutOrigins().filter(origin => origin !== sessionOrigin)
+    if (!allow) origins.push(sessionOrigin)
+    sessionPreferences.signedOutOrigins = JSON.stringify(origins)
+    sessionPreferences.sync()
+  }
 
   function send(action, value) {
     if (!ready) return false
@@ -30,9 +57,16 @@ Item {
   }
 
   function pair(secret) {
-    if (pairing || !send("pair", secret)) return false
+    if (pairing || restoring || signingOut || !send("pair", secret)) return false
     pairing = true
     return true
+  }
+
+  function signOut() {
+    if (!ready || pairing || restoring || signingOut) return false
+    updateResumeAllowed(false)
+    signingOut = send("sign-out")
+    return signingOut
   }
 
   function openActivationPage() {
@@ -84,21 +118,32 @@ Item {
             }
           }
           root.snapshot = Object.assign(message, root.cover)
-          if (message.connected) root.clearPairing()
+          if (message.connected && root.pairing) {
+            root.updateResumeAllowed(true)
+            root.clearPairing()
+          }
         } else if (message.type === "pairing") {
           root.activationUrl = String(message.url || "")
           root.activationCode = String(message.code || "")
         } else if (message.type === "search" || message.type === "create") {
           root.stationResponse(message)
+        } else if (message.type === "authFinished") {
+          if (message.action === "restore") root.restoring = false
+          else if (message.action === "sign-out") root.signingOut = false
         } else if (message.type === "error") {
           root.clearPairing()
           root.error = String(message.message || "The native player could not complete that action.")
         }
       }
     }
-    onStarted: readyForCommands = true
+    onStarted: {
+      readyForCommands = true
+      if (root.resumeAllowed) root.restoring = root.send("restore")
+    }
     onExited: function(code) {
       readyForCommands = false
+      root.restoring = false
+      root.signingOut = false
       volumeUpdate.stop()
       root.stationLibrary = []
       root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }

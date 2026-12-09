@@ -25,12 +25,26 @@ class FixturePandora:
     session = None
     collection_updated = False
 
+    def __init__(self):
+        self.saved = Path(os.environ["MICRO_PANDORA_AUDIO_STATE"]).with_name("fixture-signed-in")
+
     def pair(self, secret, show):
         if secret is not None:
             raise native.PandoraError("The sign-in screen provided an application secret.")
         show("https://www.pandora.com/activate", "FIXTURE1")
         time.sleep(0.18)
+        self.saved.touch()
         self.session = "fixture-session"
+
+    def restore(self):
+        if not self.saved.is_file():
+            return False
+        self.session = "fixture-session"
+        return True
+
+    def sign_out(self):
+        self.saved.unlink(missing_ok=True)
+        self.session = None
 
     def stations(self):
         stations = [(STATION, "Fixture radio")]
