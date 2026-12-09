@@ -614,10 +614,10 @@ BarWidget {
             TransportButton {
               anchors.verticalCenter: parent.verticalCenter
               glyphText: "󰔒"
-              foreground: popup.muted
+              foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
-              tooltipText: "Thumbs down (Ban this song)"
-              enabled: root.pandora && root.pandora.hasMedia
+              tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
+              enabled: root.pandora && root.pandora.canRate
               onClicked: if (root.pandora) root.pandora.ban()
             }
 
@@ -627,6 +627,7 @@ BarWidget {
               foreground: popup.muted
               accent: popup.accentAlt
               tooltipText: "Tired of this song (take a break)"
+              visible: !root.pandora || root.pandora.canTire
               enabled: root.pandora && root.pandora.hasMedia
               onClicked: if (root.pandora) root.pandora.tired()
             }
@@ -660,7 +661,7 @@ BarWidget {
               foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
               tooltipText: root.pandora && root.pandora.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-              enabled: root.pandora && root.pandora.hasMedia
+              enabled: root.pandora && root.pandora.canRate
               onClicked: if (root.pandora) root.pandora.toggleLove()
             }
           }

@@ -14,6 +14,7 @@ ShellRoot {
   property var nativeContent
   property int nativeStep: 0
   property bool sawPairingCode: false
+  property string ratedTrackKey: ""
 
   function component(name, source) {
     var url = "file://" + Quickshell.env(source || "MICRO_PANDORA_TEST_UI") + "/" + name + ".qml"
@@ -633,6 +634,8 @@ ShellRoot {
         var panel = root.nativePanel
         var next = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerNextButton") : null
         var playPause = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerPlayButton") : null
+        var thumbUp = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbUpButton") : null
+        var thumbDown = root.nativeContent ? root.findVisualChild(root.nativeContent, "playerThumbDownButton") : null
         root.check(!controller.error, controller.error)
         switch (root.nativeStep) {
         case 0:
@@ -674,7 +677,7 @@ ShellRoot {
           break
         case 5:
           if (!player.playing || player.title !== "Pandora ad") return
-          root.check(!next.enabled, "skip is unavailable for an ad")
+          root.check(!next.enabled && !thumbUp.enabled && !thumbDown.enabled, "ads cannot be skipped or rated")
           panel.focusAddStation("discard this search")
           player.clearMusicSearch()
           panel.focusAddStation("expected failure")
@@ -710,16 +713,45 @@ ShellRoot {
           root.check(panel.existingStationByName("<b>Fixture station</b>", "SF:0:451").path === "ST:0:451"
                      && panel.existingStationByName("<b>Fixture station</b>", "SF:0:452") === null,
                      "an unrelated factory with the same name remains addable")
+          root.check(thumbUp.enabled && thumbDown.enabled, "rateable tracks offer both buttons")
+          root.ratedTrackKey = player.status.trackId
+          thumbUp.clicked()
+          break
+        case 9:
+          if (!player.loved) return
+          root.check(player.playing && player.status.trackId === root.ratedTrackKey,
+                     "a thumbs-up updates the rating without restarting the song")
+          thumbUp.clicked()
+          break
+        case 10:
+          if (player.loved) return
+          thumbDown.clicked()
+          break
+        case 11:
+          if (!player.playing || player.title !== "Follow-on fixture track") return
+          root.check(player.canRate && player.status.trackId !== root.ratedTrackKey,
+                     "thumbs-down follows the next track from the provider")
+          controller.rate(root.ratedTrackKey, "UP")
+          thumbDown.clicked()
+          break
+        case 12:
+          if (!player.thumbedDown) return
+          root.check(player.playing && !player.loved && player.title === "Follow-on fixture track",
+                     "a stale click leaves the next track alone and a current rating can succeed")
+          thumbDown.clicked()
+          break
+        case 13:
+          if (player.thumbedDown) return
           root.check(player.pinsState === "ok" && player.pinnedStations.length === 0 && player.pinnedRaw.length === 1,
                      "legacy pins are retained without appearing in the native library")
           player.togglePin(player.stations[1])
           root.check(player.isPinned("ST:0:451"), "pinning updates the native library immediately")
           break
-        case 9:
+        case 14:
           if (player.pinnedRaw.length !== 2) return
           player.stopAndQuit()
           break
-        case 10:
+        case 15:
           if (player.playing || player.hasMedia) return
           root.check(player.connected && player.stations.length === 2, "stop preserves the paired station collection")
           panel.close()
@@ -727,12 +759,12 @@ ShellRoot {
           root.nativeService.destroy()
           root.nativeContent = null
           break
-        case 11:
+        case 16:
           root.nativeService = root.component("Service", "MICRO_PANDORA_NATIVE_UI").createObject(null, {
             nativeBackend: controller, manifest: { id: "micro-pandora.native-reload-fixture" }
           })
           break
-        case 12:
+        case 17:
           if (player.pinsState !== "ok") return
           root.check(player.stations.length === 2 && player.connected,
                      "a service reload restores the cached station library between progress updates")
@@ -740,7 +772,7 @@ ShellRoot {
                      "the native service reloads its pin from disk")
           player.togglePin(player.stations[1])
           break
-        case 13:
+        case 18:
           if (player.pinnedRaw.length !== 1) return
           root.check(player.pinnedStations.length === 0 && player.pinnedRaw[0] === "/io/github/Pithos/PlaylistId/5",
                      "unpinning a native station leaves a legacy pin untouched")

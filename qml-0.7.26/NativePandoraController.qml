@@ -27,6 +27,7 @@ Item {
   function play(station) { return send("play", station) }
   function toggle() { return send("toggle") }
   function next() { return send("next") }
+  function rate(track, rating) { return send("rate", { track: track, rating: rating }) }
   function stop() { return send("stop") }
   function search(request, query) { return send("search", { request: request, query: query }) }
   function createStation(request, factory) { return send("create", { request: request, factory: factory }) }

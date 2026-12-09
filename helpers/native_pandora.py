@@ -4,7 +4,7 @@
 import argparse
 from base64 import b64encode
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from getpass import getpass
 from http.client import HTTPException
 import json
@@ -27,13 +27,14 @@ DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 MAX_JSON = 512 * 1024
 STATION_ID = re.compile(r"ST(?::[A-Za-z0-9_-]{1,64}){1,4}")
 FACTORY_ID = re.compile(r"SF(?::[A-Za-z0-9_-]{1,64}){1,4}")
+TRACK_ID = re.compile(r"TR(?::[A-Za-z0-9_-]{1,64}){1,4}")
 PAGE_SIZE = 50
 TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,16384}")
 ITEM_FIELDS = """
       __typename
       ... on TrackItem {
-        index audioUrl progressFrequency trackToken interactions
-        track { name duration artist { name } }
+        index audioUrl progressFrequency trackToken interactions feedbackValue
+        track { id name duration artist { name } }
       }
       ... on AudioAdItem { index audioUrl }
 """
@@ -113,6 +114,9 @@ class Item:
     artist: str
     length_ms: int
     can_skip: bool
+    catalog_id: str = ""
+    can_rate: bool = False
+    rating: str = ""
 
     @property
     def identity(self):
@@ -143,10 +147,17 @@ def read_item(reply):
                                 or any(ord(char) < 32 for char in token)):
         raise PandoraError("Pandora returned an invalid track identifier.")
     interactions = current.get("interactions")
+    if kind != "TrackItem" or not isinstance(interactions, list):
+        interactions = []
+    catalog_id = track.get("id")
+    if kind != "TrackItem" or not isinstance(catalog_id, str) or not TRACK_ID.fullmatch(catalog_id):
+        catalog_id = ""
+    rating = current.get("feedbackValue")
     return Item(source, index, media_url(current.get("audioUrl")), str(name)[:512], frequency,
                 kind, token if kind == "TrackItem" else "",
                 str(artist.get("name") or "")[:512] if isinstance(artist, dict) else "",
-                length_ms, kind == "TrackItem" and isinstance(interactions, list) and "SKIP" in interactions)
+                length_ms, "SKIP" in interactions, catalog_id, bool(catalog_id and "THUMB" in interactions),
+                rating if catalog_id and rating in ("UP", "DOWN") else "")
 
 
 class Pandora:
@@ -244,7 +255,11 @@ class Pandora:
             self.refresh_session()
             retry_headers = {**headers, "Authorization": "Bearer " + self.session}
             status, reply = self.request(GRAPHQL_URL, payload, retry_headers)
-        if status != 200 or reply.get("errors") or not isinstance(reply.get("data"), dict):
+        errors = reply.get("errors")
+        if isinstance(errors, list) and any(isinstance(error, dict) and isinstance(error.get("message"), str)
+                and "(SKIP_LIMIT_REACHED)" in error["message"] for error in errors):
+            raise PandoraError("Pandora’s skip limit has been reached.")
+        if status != 200 or errors or not isinstance(reply.get("data"), dict):
             raise PandoraError("Pandora rejected the requested operation.")
         return reply["data"]
 
@@ -317,7 +332,7 @@ class Pandora:
         if event == "skip" and not item.can_skip:
             raise PandoraError("Pandora is not allowing this item to be skipped.")
         args = {"deviceUuid": self.device, "sourceId": item.source,
-                "index": item.index, "elapsedTime": milliseconds}
+                "index": item.index, "elapsedTime": milliseconds // 1000}
         method = {"started": "setStarted", "progress": "setProgress",
                   "paused": "pause", "ended": "setEnded", "skip": "skip"}[event]
         advance = event in ("ended", "skip")
@@ -331,6 +346,35 @@ class Pandora:
                 raise PandoraError("Pandora did not advance the station queue.")
             return following
         return None
+
+    def rate(self, item, rating, milliseconds):
+        if not item.can_rate or rating not in ("UP", "DOWN", ""):
+            raise PandoraError("Pandora is not allowing feedback on this track.")
+        args = {"targetId": item.catalog_id, "sourceContextId": item.source,
+                "trackToken": item.track_token, "deviceUuid": self.device, "elapsedTime": milliseconds // 1000}
+        arguments = ",".join(f"{key}:{json.dumps(value)}" for key, value in args.items())
+        if rating:
+            method, fields = "setFeedback", f"status current {{ sourceId {ITEM_FIELDS} }}"
+            arguments += f",value:{rating}"
+        else:
+            method, fields = "removeFeedback", "status"
+        result = self.query(f"mutation NativeFeedback {{ feedback {{ {method}({arguments}) {{ {fields} }} }} }}")
+        feedback = result.get("feedback")
+        reply = feedback.get(method) if isinstance(feedback, dict) else None
+        if not isinstance(reply, dict) or reply.get("status") != "OK":
+            raise PandoraError("Pandora did not accept the rating.")
+        current = reply.get("current")
+        if current is not None:
+            if not isinstance(current, dict) or current.get("sourceId", item.source) != item.source:
+                raise PandoraError("Pandora returned a different station after rating.")
+            following = read_item({"id": item.source, "current": current})
+            if following.index > item.index:
+                return following
+            if following.index != item.index or following.catalog_id != item.catalog_id:
+                raise PandoraError("Pandora returned an unexpected track after rating.")
+            return replace(item, rating=rating, track_token=following.track_token,
+                           can_rate=following.can_rate, can_skip=following.can_skip)
+        return replace(item, rating=rating)
 
 
 class AudioControl:

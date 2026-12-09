@@ -2,6 +2,7 @@
 
 import sys
 import time
+from dataclasses import replace
 
 from test_native_pandora import AUDIO, STATION, native, playback_item
 from native_pandora_bridge import serve
@@ -59,6 +60,18 @@ class FixturePandora:
             return native.read_item(ad)
         if name not in ("started", "paused", "progress"):
             raise native.PandoraError("Unexpected fixture playback event.")
+
+    def rate(self, item, rating, position):
+        if item.source != NEW_STATION or not item.can_rate or position != 1250:
+            raise native.PandoraError("Unexpected fixture rating.")
+        if item.index == 1 and rating == "DOWN":
+            reply = playback_item(index=3)
+            reply["id"] = NEW_STATION
+            reply["current"]["track"]["name"] = "Follow-on fixture track"
+            return native.read_item(reply)
+        if item.index == 3 and rating == "UP":
+            raise native.PandoraError("A stale rating reached the next track.")
+        return replace(item, rating=rating)
 
 
 def render(url, progress, *, control):

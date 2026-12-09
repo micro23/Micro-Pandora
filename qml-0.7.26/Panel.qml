@@ -2213,14 +2213,15 @@ Item {
                 spacing: Style.space(10)
 
                 TransportButton {
+                  objectName: "playerThumbDownButton"
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
                   glyphText: "󰔒"
-                  foreground: root.muted
+                  foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
-                  tooltipText: "Thumbs down (Ban this song)"
-                  enabled: root.connected && root.service && root.service.hasMedia
+                  tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
+                  enabled: root.connected && root.service && root.service.canRate
                   onClicked: if (root.service) root.service.ban()
                 }
 
@@ -2232,6 +2233,7 @@ Item {
                   foreground: root.muted
                   accent: root.accentAlt
                   tooltipText: "Tired of this song (take a break)"
+                  visible: !root.service || root.service.canTire
                   enabled: root.connected && root.service && root.service.hasMedia
                   onClicked: if (root.service) root.service.tired()
                 }
@@ -2265,6 +2267,7 @@ Item {
                 }
 
                 TransportButton {
+                  objectName: "playerThumbUpButton"
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
@@ -2272,7 +2275,7 @@ Item {
                   foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
                   tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-                  enabled: root.connected && root.service && root.service.hasMedia
+                  enabled: root.connected && root.service && root.service.canRate
                   onClicked: if (root.service) root.service.toggleLove()
                 }
               }

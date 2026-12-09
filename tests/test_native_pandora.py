@@ -27,9 +27,9 @@ def token_response(token="demo.token", refresh="demo.refresh"):
 
 def playback_item(kind="TrackItem", index=1, url=AUDIO):
     return {"id": STATION, "current": {"__typename": kind, "index": index, "audioUrl": url,
-                                       "track": {"name": "Fixture track", "artist": {"name": "Fixture artist"},
+                                       "track": {"id": f"TR:{index}", "name": "Fixture track", "artist": {"name": "Fixture artist"},
                                                  "duration": 2}, "progressFrequency": 1,
-                                       "interactions": ["SKIP"],
+                                       "interactions": ["SKIP", "THUMB"],
                                        "trackToken": f"fixture-{index}"}}
 
 
@@ -198,6 +198,50 @@ class NativePlaybackTests(unittest.TestCase):
                     "file:///tmp/other.mp3"):
             with self.subTest(url=url), self.assertRaises(native.PandoraError):
                 native.media_url(url)
+
+    def test_track_feedback_preserves_playback_or_uses_pandoras_next_item(self):
+        first = playback_item()
+        first["current"]["feedbackValue"] = "DOWN"
+        item = native.read_item(first)
+        self.assertEqual(item.rating, "DOWN")
+        refreshed_current = playback_item(url="https://audio.p-cdn.us/renewed.mp3")["current"]
+        refreshed_current["trackToken"] = "updated-track-token"
+        next_item = playback_item("AudioAdItem", index=2)["current"]
+        responses = [
+            (200, {"data": {"feedback": {"setFeedback": {"status": "OK", "current": refreshed_current}}}}),
+            (200, {"data": {"feedback": {"removeFeedback": {"status": "OK"}}}}),
+            (200, {"data": {"feedback": {"setFeedback": {"status": "OK", "current": next_item}}}}),
+        ]
+        request = Mock(side_effect=responses)
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
+        up = client.rate(item, "UP", 1899)
+        self.assertEqual((up.rating, up.url, up.index), ("UP", AUDIO, item.index))
+        cleared = client.rate(up, "", 1999)
+        self.assertEqual(cleared.rating, "")
+        following = client.rate(cleared, "DOWN", 2000)
+        self.assertEqual((following.kind, following.index, following.can_rate), ("AudioAdItem", 2, False))
+        up_query, clear_query, down_query = [json.loads(call.args[1])["query"] for call in request.call_args_list]
+        self.assertIn('setFeedback(targetId:"TR:1",sourceContextId:"ST:0:123",trackToken:"fixture-1"', up_query)
+        self.assertIn("elapsedTime:1,value:UP", up_query)
+        self.assertIn('removeFeedback(targetId:"TR:1",sourceContextId:"ST:0:123",trackToken:"updated-track-token"', clear_query)
+        self.assertIn("elapsedTime:2,value:DOWN", down_query)
+
+    def test_feedback_and_skip_respect_provider_limits(self):
+        request = Mock(side_effect=[
+            (200, {"errors": [{"message": "Example private detail (SKIP_LIMIT_REACHED)"}]}),
+            (200, {"data": {"playback": {"setProgress": {"status": "OK"}}}}),
+        ])
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
+        with self.assertRaises(native.PandoraError):
+            client.rate(native.read_item(playback_item("AudioAdItem")), "UP", 3500)
+        request.assert_not_called()
+        item = native.read_item(playback_item())
+        with self.assertRaisesRegex(native.PandoraError, "skip limit has been reached"):
+            client.rate(item, "DOWN", 3500)
+        client.event("progress", item, 3500)
+        self.assertIn("elapsedTime:3", json.loads(request.call_args.args[1])["query"])
 
     def test_interrupted_stream_reports_pause_only_after_playback_starts(self):
         client = Mock()

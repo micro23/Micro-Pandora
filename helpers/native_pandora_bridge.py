@@ -36,12 +36,16 @@ class PlaybackBridge:
     def station_row(self, key, name):
         return {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
 
+    @property
+    def track_key(self):
+        return f"native-{self.generation}" if self.item else ""
+
     def snapshot(self):
         item = self.item
         snapshot = {
             "connected": self.client.session is not None,
             "status": "Paused" if self.paused else "Playing" if self.started else "Stopped",
-            "trackId": f"native-{self.generation}" if item else "",
+            "trackId": self.track_key,
             "title": item.name if item else "",
             "artist": item.artist if item else "",
             "positionMs": self.position,
@@ -49,6 +53,9 @@ class PlaybackBridge:
             "stationPath": item.source if item else "",
             "stationName": self.stations.get(item.source, "") if item else "",
             "canGoNext": bool(item and item.can_skip),
+            "canRate": bool(self.started and item and item.can_rate),
+            "loved": bool(item and item.rating == "UP"),
+            "thumbedDown": bool(item and item.rating == "DOWN"),
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
@@ -156,6 +163,22 @@ class PlaybackBridge:
         if self.started:
             self.client.event("paused" if paused else "started", self.item, self.position)
 
+    def _rate(self, value):
+        if not isinstance(value, dict):
+            raise PandoraError("Malformed native rating command.")
+        item = self.item
+        if not self.started or not item or value.get("track") != self.track_key or not item.can_rate:
+            return
+        rating = value.get("rating")
+        if rating == item.rating:
+            return
+        updated = self.client.rate(item, rating, self.position)
+        if updated.index != item.index:
+            self._start(updated)
+        else:
+            self.item = updated
+            self.snapshot()
+
     def command(self, name, value):
         if name == "pair":
             self._pair(value)
@@ -168,6 +191,8 @@ class PlaybackBridge:
                 self._start(self.client.select(value))
         elif name == "toggle":
             self._toggle()
+        elif name == "rate":
+            self._rate(value)
         elif name == "next":
             if self.item is not None and self.item.can_skip:
                 self._start(self.client.event("skip", self.item, self.position))

@@ -106,6 +106,9 @@ Item {
   readonly property string stationPath: String(status.stationPath || "")
   readonly property var stations: stationRows
   readonly property bool loved: !!status.loved
+  readonly property bool thumbedDown: !!status.thumbedDown
+  readonly property bool canRate: nativeBackend ? !!status.canRate : hasMedia
+  readonly property bool canTire: !nativeBackend
   readonly property real volume: Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
   readonly property bool volumeSupported: !nativeBackend && (pithosPlayer ? pithosPlayer.volumeSupported : connected)
@@ -522,13 +525,20 @@ Item {
   }
 
   function rate(action) {
-    if (status.trackId) runHelper([action, String(status.trackId)])
+    if (!status.trackId) return
+    if (nativeBackend) {
+      if (!canRate || action === "tired") return
+      var values = { love: "UP", unrate: "", ban: "DOWN" }
+      nativeBackend.rate(String(status.trackId), values[action])
+    } else {
+      runHelper([action, String(status.trackId)])
+    }
   }
 
   function love() { rate("love") }
   function unrate() { rate("unrate") }
   function toggleLove() { loved ? unrate() : love() }
-  function ban() { rate("ban") }
+  function ban() { thumbedDown ? unrate() : rate("ban") }
   function tired() { rate("tired") }
 
   function setVolume(value) {
