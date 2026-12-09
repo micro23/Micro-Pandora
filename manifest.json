@@ -8,9 +8,9 @@
   "description": "Pandora radio for Omarchy with a bar mini player and full player, word-synced lyrics, five audio visualizers, and live Omarchy or album-art colors. Search, add, pin, and manage stations. Pithos powers playback.",
   "dependencies": [
     {
-      "name": "python-pillow",
-      "package": "python-pillow",
-      "why": "Extract album cover colors for player backgrounds"
+      "name": "imagemagick",
+      "package": "imagemagick",
+      "why": "Generate album artwork palettes and backdrops using the stock Omarchy toolkit"
     },
     {
       "name": "pithos",
@@ -18,9 +18,9 @@
       "why": "Pandora playback backend"
     },
     {
-      "name": "cava",
-      "package": "cava",
-      "why": "Now playing audio visualizer"
+      "name": "ffmpeg",
+      "package": "ffmpeg",
+      "why": "Sample the playback monitor for the audio visualizers using stock Omarchy tools"
     },
     {
       "name": "libsecret",

@@ -6,7 +6,7 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | --- | --- |
 | [Install](install.md) | Dependencies and adding the plugin |
 | [Uninstall](uninstall.md) | Remove the plugin |
-| [Dependencies](dependencies.md) | Pithos and cava |
+| [Dependencies](dependencies.md) | Pithos and stock Omarchy tools |
 | [First run](first-run.md) | Sign in, play, pin stations |
 | [Keyboard](keyboard.md) | Shortcuts |
 | [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |

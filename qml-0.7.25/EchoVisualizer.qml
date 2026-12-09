@@ -12,7 +12,7 @@ Item {
 
   readonly property int bands: 10
   readonly property int depth: 7
-  // Cava emits 60 frames/s. Sample every fourth frame for the history.
+  // Sample every fourth spectrum frame for the history.
   readonly property int framesPerSlice: 4
   property int framesToSlice: 0
   property real progress: 1

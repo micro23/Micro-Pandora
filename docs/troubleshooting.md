@@ -22,13 +22,13 @@ is **not** zero bytes (that happened during development).
 
 ## Visualizer is still / not bouncing
 
-Cava samples the output Pithos is playing through. If the Pithos stream
+The visualizer samples the output Pithos is playing through. If the Pithos stream
 cannot be identified, the visualizer uses your default output. Start playback
 and check the selected monitor:
 
 ```bash
 ~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/cava-run --monitor
-pgrep -a cava
+pgrep -af spectrum-feed
 ```
 
 ## Pithos window keeps popping up

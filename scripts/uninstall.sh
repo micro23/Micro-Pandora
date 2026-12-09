@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove the live Omarchy plugin. Does not delete pithos, cava, or pins.
+# Remove the live Omarchy plugin. Keep the playback package and station pins.
 set -euo pipefail
 omarchy plugin remove io.github.micro23.micro-pandora --yes
 echo "Plugin removed."

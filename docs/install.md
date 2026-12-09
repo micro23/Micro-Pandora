@@ -1,7 +1,7 @@
 # Install Micro-Pandora
 
-Micro-Pandora is an Omarchy shell plugin. It needs **Pithos** (Pandora login and
-audio) and **cava** (the Now Playing visualizer).
+Micro-Pandora is an Omarchy shell plugin. It uses **Pithos** for Pandora login
+and playback, plus FFmpeg and ImageMagick from Omarchy's base install.
 
 For a fresh installation, use [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste it into an Omarchy terminal. Each click checks for the latest stable GitHub release and confirms the release’s exact commit. The command checks that commit and the manifest version before running setup and keeps the normal package prompts.
 
@@ -37,7 +37,7 @@ Review `scripts/setup.sh` and `helpers/setup-deps` in that checkout. When you ar
 For manual package installation:
 
 ```bash
-omarchy pkg add cava python-pillow python-gobject libsecret
+omarchy pkg add ffmpeg imagemagick python-gobject libsecret
 omarchy pkg aur add pithos
 ```
 
@@ -49,7 +49,7 @@ Confirm:
 
 ```bash
 command -v pithos
-command -v cava
+command -v ffmpeg
 ```
 
 Details: [dependencies.md](dependencies.md)

@@ -14,14 +14,18 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
-from PIL import Image
-
-
 ROOT = Path(__file__).resolve().parents[1]
 loader = importlib.machinery.SourceFileLoader("pithosctl", str(ROOT / "helpers/pithosctl"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 pithosctl = importlib.util.module_from_spec(spec)
 loader.exec_module(pithosctl)
+
+
+def write_cover(path, width, height, background, patches=()):
+    command = ["magick", "-size", f"{width}x{height}", "xc:" + background]
+    for color, (left, top, right, bottom) in patches:
+        command += ["-fill", color, "-draw", f"rectangle {left},{top} {right - 1},{bottom - 1}"]
+    subprocess.run([*command, str(path)], check=True)
 
 
 class PlaybackPollingTests(unittest.TestCase):
@@ -54,12 +58,12 @@ class AlbumPaletteTests(unittest.TestCase):
     def test_colorful_album_uses_seven_source_swatches_and_keeps_labels_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "seven.png"
-            image = Image.new("RGB", (84, 84))
             source = ["#dc3348", "#f6b329", "#64b83f", "#2396d0",
                       "#7948b0", "#31414c", "#efe6d4"]
-            for index, value in enumerate(source):
-                image.paste(value, (index * 12, 0, (index + 1) * 12, 84))
-            image.save(cover)
+            write_cover(cover, 84, 84, source[0], [
+                (value, (index * 12, 0, (index + 1) * 12, 84))
+                for index, value in enumerate(source)
+            ])
             palette = pithosctl.extract_art_palette(cover.as_uri())
 
         raw = [(1008, tuple(bytes.fromhex(value[1:]))) for value in source]
@@ -81,7 +85,7 @@ class AlbumPaletteTests(unittest.TestCase):
     def test_monochrome_art_keeps_its_neutral_palette(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "gray.png"
-            Image.new("L", (20, 20), 235).save(cover)
+            write_cover(cover, 20, 20, "#ebebeb")
             palette = pithosctl.extract_art_palette(cover.as_uri())
 
         self.assertTrue(all(len(set(bytes.fromhex(value[1:]))) == 1
@@ -90,12 +94,10 @@ class AlbumPaletteTests(unittest.TestCase):
     def test_the_most_prevalent_hue_leads_the_palette(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "prominent.png"
-            image = Image.new("RGB", (96, 96), "#527f9a")
-            image.paste("#f01e54", (75, 0, 96, 96))
-            image.paste("#f2a21c", (60, 0, 75, 96))
-            image.paste("#53a633", (51, 0, 60, 96))
-            image.paste("#8d52aa", (45, 0, 51, 96))
-            image.save(cover)
+            write_cover(cover, 96, 96, "#527f9a", [
+                ("#f01e54", (75, 0, 96, 96)), ("#f2a21c", (60, 0, 75, 96)),
+                ("#53a633", (51, 0, 60, 96)), ("#8d52aa", (45, 0, 51, 96)),
+            ])
             palette = pithosctl.extract_art_palette(cover.as_uri())
 
         for role in ("background", "accent"):
@@ -108,10 +110,9 @@ class AlbumPaletteTests(unittest.TestCase):
     def test_sparse_accent_colors_survive_a_white_cover(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "cover with spaces.png"
-            image = Image.new("RGB", (96, 96), "white")
-            image.paste("#eb459c", (16, 16, 28, 35))
-            image.paste("#29d8f0", (48, 16, 64, 35))
-            image.save(cover)
+            write_cover(cover, 96, 96, "white", [
+                ("#eb459c", (16, 16, 28, 35)), ("#29d8f0", (48, 16, 64, 35)),
+            ])
 
             palette = pithosctl.extract_art_palette(cover.as_uri())
 
@@ -129,25 +130,35 @@ class AlbumPaletteTests(unittest.TestCase):
         self.assertEqual(pithosctl.extract_art_palette("https://example.invalid/cover.png"), {})
         self.assertEqual(pithosctl.extract_art_palette("file://elsewhere/cover.png"), {})
 
+    def test_cover_processing_rejects_non_raster_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cover = Path(tmp) / "cover.png"
+            cover.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+            with patch.object(pithosctl, "magick", side_effect=AssertionError("unexpected decoder")):
+                self.assertEqual(pithosctl.extract_art_palette(cover.as_uri()), {})
+                self.assertEqual(pithosctl.cover_backdrop_url(cover.as_uri()), "")
+
     def test_backdrop_preserves_detail_in_the_source_at_display_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "album with spaces.png"
-            image = Image.new("RGB", (1500, 1000), "#101d4b")
-            image.paste("#f09449", (600, 0, 1500, 1000))
-            image.save(source)
+            write_cover(source, 1500, 1000, "#101d4b", [("#f09449", (600, 0, 1500, 1000))])
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
                 url = pithosctl.cover_backdrop_url(source.as_uri())
                 self.assertTrue(url.startswith(Path(tmp).as_uri()))
                 self.assertEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
-                with Image.open(pithosctl.unquote(pithosctl.urlsplit(url).path)) as blurred:
-                    self.assertEqual(blurred.size, (960, 640))
-                    self.assertLess(blurred.getpixel((250, 320))[0], 30)
-                    self.assertGreater(blurred.getpixel((600, 320))[0], 220)
-                    transition = [blurred.getpixel((x, 320))[0] for x in (375, 380, 387, 392)]
-                    self.assertEqual(transition, sorted(set(transition)))
-                    self.assertLess(blurred.getpixel((375, 320))[0], 35)
-                    self.assertGreater(blurred.getpixel((392, 320))[0], 225)
-                image.rotate(180).save(source)
+                image_path = pithosctl.unquote(pithosctl.urlsplit(url).path)
+                sample = " ".join(f"%[fx:round(255*p{{{x},320}}.r)]" for x in (250, 375, 380, 387, 392, 600))
+                size, *samples = subprocess.check_output(
+                    ["magick", image_path, "-format", "%wx%h " + sample, "info:"], text=True,
+                ).split()
+                left, *transition, right = map(int, samples)
+                self.assertEqual(size, "960x640")
+                self.assertLess(left, 30)
+                self.assertGreater(right, 220)
+                self.assertEqual(transition, sorted(set(transition)))
+                self.assertLess(transition[0], 35)
+                self.assertGreater(transition[-1], 225)
+                write_cover(source, 1500, 1000, "#f09449", [("#101d4b", (900, 0, 1500, 1000))])
                 self.assertNotEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
                 self.assertEqual(pithosctl.cover_backdrop_url("https://example.invalid/art"), "")
 
@@ -390,7 +401,7 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
             self.assertEqual(setup.returncode, 0, setup.stderr)
             self.assertEqual((root / "events").read_text().splitlines(), [
                 "plugin validate " + str(ROOT),
-                "pkg add cava python-pillow python-gobject libsecret",
+                "pkg add ffmpeg imagemagick python-gobject libsecret",
                 "pkg aur add pithos",
                 "shell rescanPlugins",
                 "plugin enable io.github.micro23.micro-pandora",
@@ -401,10 +412,34 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
             manifest = json.loads((plugin / "manifest.json").read_text())
             ui = Path(manifest["entryPoints"]["panel"]).parent
             self.assertTrue((plugin / ui / "PlayerSettings.qml").exists())
+            self.assertTrue(os.access(plugin / "helpers/spectrum-feed", os.X_OK))
             self.assertTrue((root / "data/applications/io.github.micro23.MicroPandora.desktop").exists())
 
 
 class VisualizerRouteTests(unittest.TestCase):
+    def test_stock_ffmpeg_spectrum_separates_tones_and_ignores_silence(self):
+        loader = importlib.machinery.SourceFileLoader("spectrum_feed", str(ROOT / "helpers/spectrum-feed"))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        spectrum = importlib.util.module_from_spec(spec)
+        loader.exec_module(spectrum)
+
+        def capture(source):
+            frames = subprocess.check_output([
+                "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", source,
+                "-filter_complex", spectrum.FILTER, "-threads", "1", "-f", "rawvideo", "pipe:1",
+            ], timeout=10)
+            self.assertGreaterEqual(len(frames), spectrum.FRAME_BYTES)
+            return spectrum.levels(frames[-spectrum.FRAME_BYTES:])
+
+        low = capture(f"sine=f=100:r={spectrum.RATE}:d=0.25")
+        high = capture(f"sine=f=1200:r={spectrum.RATE}:d=0.25")
+        silence = capture(f"anullsrc=r={spectrum.RATE}:cl=mono:d=0.25")
+        self.assertEqual(len(low), 56)
+        self.assertGreater(max(low), 0)
+        self.assertGreater(max(high), 0)
+        self.assertLess(low.index(max(low)), high.index(max(high)))
+        self.assertEqual(silence, [0] * 56)
+
     def test_prefers_the_playing_pithos_stream_to_the_default_sink(self):
         with tempfile.TemporaryDirectory() as tmp:
             pactl = Path(tmp) / "pactl"
@@ -551,7 +586,7 @@ class PaletteCacheTests(unittest.TestCase):
     def test_palette_cache_hits_and_invalidates_when_cover_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "cover.png"
-            Image.new("RGB", (64, 64), "#cc3344").save(cover)
+            write_cover(cover, 64, 64, "#cc3344")
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
                 first = pithosctl.extract_art_palette(cover.as_uri())
                 self.assertTrue(first)
@@ -560,7 +595,7 @@ class PaletteCacheTests(unittest.TestCase):
                 with patch.object(pithosctl, "ranked_swatches", side_effect=AssertionError("should hit cache")):
                     second = pithosctl.extract_art_palette(cover.as_uri())
                 self.assertEqual(first, second)
-                Image.new("RGB", (64, 64), "#2277cc").save(cover)
+                write_cover(cover, 64, 64, "#2277cc")
                 third = pithosctl.extract_art_palette(cover.as_uri())
                 self.assertNotEqual(first["accent"], third["accent"])
 

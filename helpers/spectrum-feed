@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Convert a PipeWire playback monitor to the player's 56 spectrum levels."""
+
+import math
+import re
+import signal
+import subprocess
+import sys
+
+
+RATE = 32000
+WINDOW = 4096
+WIDTH = WINDOW // 2
+HEIGHT = 64
+BAR_COUNT = 56
+FRAME_BYTES = WIDTH * HEIGHT
+FILTER = (f"showfreqs=s={WIDTH}x{HEIGHT}:rate=60:mode=dot:ascale=cbrt:"
+          f"fscale=lin:win_size={WINDOW}:overlap=0.875:averaging=1:colors=white,format=gray")
+
+# Each column in FFmpeg's grayscale frame is one FFT bin. Space the
+# display bands logarithmically so bass and treble both use the stage.
+EDGES = [30 * (14000 / 30) ** (index / BAR_COUNT) for index in range(BAR_COUNT + 1)]
+BANDS = [(math.floor(low * WINDOW / RATE), math.ceil(high * WINDOW / RATE) + 1)
+         for low, high in zip(EDGES, EDGES[1:])]
+
+
+def levels(frame):
+    if len(frame) != FRAME_BYTES:
+        raise ValueError("Incomplete audio spectrum frame.")
+    peaks = []
+    for first, last in BANDS:
+        level = 0
+        # Ignore the silence line along the bottom of showfreqs.
+        for row in range(HEIGHT - 1):
+            start = row * WIDTH
+            if frame.find(b"\xff", start + first, start + last) >= 0:
+                level = round(100 * (HEIGHT - 1 - row) / (HEIGHT - 1))
+                break
+        peaks.append(level)
+    return peaks
+
+
+def interrupt(_signal, _frame):
+    raise KeyboardInterrupt
+
+
+def main(monitor):
+    if monitor != "@DEFAULT_MONITOR@" and not re.fullmatch(r"[A-Za-z0-9_.:-]+\.monitor", monitor):
+        raise SystemExit("A playback monitor is required.")
+    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "pulse",
+               "-sample_rate", str(RATE), "-channels", "1", "-fragment_size", "2048",
+               "-i", monitor, "-filter_complex", FILTER, "-threads", "1",
+               "-an", "-f", "rawvideo", "pipe:1"]
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as renderer:
+            try:
+                while frame := renderer.stdout.read(FRAME_BYTES):
+                    if len(frame) != FRAME_BYTES:
+                        break
+                    print(";".join(map(str, levels(frame))), flush=True)
+                return renderer.wait()
+            finally:
+                if renderer.poll() is None:
+                    renderer.terminate()
+                    try:
+                        renderer.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        renderer.kill()
+                        renderer.wait()
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: spectrum-feed PLAYBACK_MONITOR")
+    sys.exit(main(sys.argv[1]))
