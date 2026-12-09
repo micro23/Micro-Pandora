@@ -31,6 +31,8 @@ like this one. Please keep Pithos as the backend rather than swapping it out.
 
 Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
 
+Publish stable releases with a `vMAJOR.MINOR.PATCH` tag and the matching version in `manifest.json`. Set the GitHub release target to the full commit SHA (for example, `gh release create "$tag" --target "$commit" --notes-file notes.md`) or use an immutable GitHub release. The Copy Install button checks that the tag resolves to that exact commit and follows new stable releases without a site edit.
+
 For Orbit and Reactor shader changes, regenerate the matching `.frag.qsb`
 from its `.frag` source in the active QML directory:
 

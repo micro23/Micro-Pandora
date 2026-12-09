@@ -18,21 +18,9 @@ Micro-Pandora is a Pandora radio player for the Omarchy desktop. Open a mini pla
 
 ## Install
 
-Copy this command into a terminal on Omarchy 4.5 or 4.6+. It fetches the pinned [v0.7.25 release](https://github.com/micro23/Micro-Pandora/releases/tag/v0.7.25), installs missing dependencies, enables the bar widget, and adds Micro-Pandora to the launcher. Omarchy may ask you to approve the Pithos AUR package.
+Open [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste the command into an Omarchy 4.5 or newer terminal. The button checks GitHub for the latest stable release and copies a command pinned to that version’s exact commit. Setup installs missing dependencies, enables the bar widget, and adds Micro-Pandora to the launcher. Omarchy may ask you to approve the Pithos AUR package.
 
-```bash
-bash -c 'set -eu
-  commit=b9503aa2ecca422db3ff3bef4a959aed5470bc86
-  setup_dir=$(mktemp -d)
-  trap "rm -rf -- \"\$setup_dir\"" EXIT
-  git -C "$setup_dir" init -q
-  git -C "$setup_dir" fetch --quiet --depth=1 --no-tags https://github.com/micro23/Micro-Pandora.git "$commit"
-  test "$(git -C "$setup_dir" rev-parse --verify "FETCH_HEAD^{commit}")" = "$commit"
-  git -C "$setup_dir" checkout --quiet --detach "$commit"
-  "$setup_dir/scripts/setup.sh"'
-```
-
-Open **Micro-Pandora** from the launcher and sign in. For an existing installation, see the [update instructions](docs/install.md#app-updates).
+Open **Micro-Pandora** from the launcher and sign in. The [installation guide](docs/install.md#2-check-out-the-reviewed-commit) also covers installing the exact snapshot verified by the Marketplace. For an existing installation, see the [update instructions](docs/install.md#app-updates).
 
 ## Screenshots
 

@@ -27,23 +27,15 @@
       <h1 id="title">Pandora for Omarchy</h1>
       <p>Play your stations from the bar or open the full player for synced lyrics, audio visualizers, and album-cover or Omarchy theme colors.</p>
       <div class="install-panel" id="install">
-        <p>Paste the command into an Omarchy terminal. Approve any package prompts, then open Micro-Pandora from the launcher.</p>
+        <p>Copy the latest stable release’s command and paste it into an Omarchy terminal. Approve any package prompts, then open Micro-Pandora from the launcher.</p>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
           <span id="install-status" role="status"></span>
         </div>
-        <details>
-          <summary>View command · v0.7.25</summary>
-          <pre tabindex="0" aria-label="Install command"><code id="install-command">bash -c 'set -eu
-  commit=b9503aa2ecca422db3ff3bef4a959aed5470bc86
-  setup_dir=$(mktemp -d)
-  trap "rm -rf -- \"\$setup_dir\"" EXIT
-  git -C "$setup_dir" init -q
-  git -C "$setup_dir" fetch --quiet --depth=1 --no-tags https://github.com/micro23/Micro-Pandora.git "$commit"
-  test "$(git -C "$setup_dir" rev-parse --verify "FETCH_HEAD^{commit}")" = "$commit"
-  git -C "$setup_dir" checkout --quiet --detach "$commit"
-  "$setup_dir/scripts/setup.sh"'</code></pre>
+        <details hidden>
+          <summary>View command</summary>
+          <pre tabindex="0" aria-label="Install command"><code id="install-command"></code></pre>
         </details>
       </div>
     </section>
