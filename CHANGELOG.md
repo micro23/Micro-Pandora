@@ -3,7 +3,7 @@
 ## [0.7.24] - 2026-12-09
 
 - Refresh the README, gallery, and Marketplace preview with current visualizers, station menus, lyrics, and both player themes.
-- Move support to GitHub Issues and remove the personal contact address from public project metadata and documentation.
+- Link to GitHub Issues from the gallery and keep the maintainer’s contact address in the README.
 
 ## [0.7.23] - 2026-12-09
 

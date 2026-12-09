@@ -86,7 +86,7 @@ See [installation](docs/install.md), [keyboard shortcuts](docs/keyboard.md), and
 
 ## Contact
 
-Report bugs and share feedback through [GitHub Issues](https://github.com/micro23/Micro-Pandora/issues).
+For problems, feedback, or questions about Micro-Pandora, email [micro23@gmail.com](mailto:micro23@gmail.com). You can also open an issue on [GitHub](https://github.com/micro23/Micro-Pandora/issues).
 
 ## Credits
 
