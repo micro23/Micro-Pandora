@@ -8,7 +8,7 @@ The sign-in service in `server/pandora_sign_in.py` requests device codes, exchan
 
 ## Test with an approved application
 
-Use `server.pandora_sign_in:application` as the WSGI application. Set `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET` in the server’s environment. Keep request bodies and authorization data out of logs. The service needs its own HTTPS origin and request rate limits for a public deployment.
+The [sign-in service deployment](https://github.com/micro23/Micro-Pandora/tree/pandora-sign-in-service) includes a container and hosting instructions. Set `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET` as runtime secrets on the host, and give the service a public HTTPS origin. `GET /healthz` verifies that the service loaded its configuration. Pairing and playing a station verify access to Pandora.
 
 Run `scripts/native-pandora --sign-in-url HTTPS_ORIGIN` to pair and list stations. To try the same flow in an isolated Omarchy shell session, set `MICRO_PANDORA_SIGN_IN_URL` to that origin in the shell’s environment before loading the plugin. Settings opens to Pandora sign-in when the native backend starts without a session.
 

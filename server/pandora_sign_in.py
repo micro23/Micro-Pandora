@@ -52,9 +52,14 @@ def create_application(client_id, client_secret, *, request=post):
 
     def application(environ, start_response):
         path = environ.get("PATH_INFO")
+        method = environ.get("REQUEST_METHOD")
+        if path == "/healthz":
+            if method != "GET":
+                return reply(start_response, 405, {"error": "method_not_allowed"}, (("Allow", "GET"),))
+            return reply(start_response, 200, {"status": "ready"})
         if path not in ("/v1/device", "/v1/refresh", "/v1/revoke"):
             return reply(start_response, 404, {"error": "not_found"})
-        if environ.get("REQUEST_METHOD") != "POST":
+        if method != "POST":
             return reply(start_response, 405, {"error": "method_not_allowed"}, (("Allow", "POST"),))
         body = read_body(environ) if not environ.get("QUERY_STRING") else None
         if body is None:

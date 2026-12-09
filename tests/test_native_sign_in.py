@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from test_native_pandora import ROOT, device_response, native, token_response
 
 sys.path.insert(0, str(ROOT))
-from server.pandora_sign_in import MAX_REQUEST, create_application
+from server.pandora_sign_in import MAX_REQUEST, application, configured_application, create_application
 from native_pandora_session import KeyringError, KeyringSessionStore
 
 
@@ -30,6 +30,23 @@ def call_app(app, path, data, *, method="POST", query="", content_type="applicat
 
 
 class SignInServiceTests(unittest.TestCase):
+    def test_health_checks_local_configuration_without_contacting_pandora(self):
+        upstream = Mock()
+        with patch.dict(os.environ, {"MICRO_PANDORA_APP_ID": "", "MICRO_PANDORA_APP_SECRET": ""}):
+            configured_application.cache_clear()
+            with self.assertRaises(ValueError):
+                configured_application()
+            status, body, _ = call_app(application, "/healthz", b"", method="GET")
+            self.assertEqual((status, body), (503, {"error": "sign_in_unavailable"}))
+
+        app = create_application("owned-app", "fixture-server-secret", request=upstream)
+        status, body, headers = call_app(app, "/healthz", b"", method="GET")
+        self.assertEqual((status, body), (200, {"status": "ready"}))
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        status, _, headers = call_app(app, "/healthz", b"{}")
+        self.assertEqual((status, headers["Allow"]), (405, "GET"))
+        upstream.assert_not_called()
+
     def test_client_pairs_and_refreshes_with_application_secret_only_at_the_service(self):
         rotated = token_response("updated.access", "updated.refresh")
         rotated["authToken"] = rotated.pop("access_token")
