@@ -5,7 +5,7 @@
   "version": "0.7.25",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Pandora radio for Omarchy. Play from the bar mini player or the full player with synced lyrics, five visualizers, station search and pinning, and album-cover or live Omarchy theme colors.",
+  "description": "Pandora radio for Omarchy with a bar mini player and full player, word-synced lyrics, five audio visualizers, and live Omarchy or album-art colors. Search, add, pin, and manage stations. Pithos powers playback.",
   "dependencies": [
     {
       "name": "python-pillow",

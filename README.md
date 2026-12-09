@@ -1,6 +1,20 @@
 # Micro-Pandora
 
-Micro-Pandora brings Pandora radio to the Omarchy desktop. Use the bar mini player for quick controls, or open the full player for timed lyrics, audio visualizers, and station management. Both players can take their colors from the album cover or follow the current Omarchy theme. Pithos handles playback.
+Micro-Pandora is a Pandora radio player for the Omarchy desktop. Open a mini player from the bar or bring up the full player for lyrics, visualizers, and stations. Pithos handles playback in the background.
+
+[Install Micro-Pandora](#install) · [Browse all 15 screenshots](https://micro23.github.io/Micro-Pandora/) · [Keyboard shortcuts](docs/keyboard.md)
+
+## Features
+
+| Feature | What you can do |
+| --- | --- |
+| Bar mini player and full player | See album art and track details, pause, skip, rate tracks, adjust volume, and mark a track as tired. |
+| Word-synced lyrics | Follow the active word as you listen, adjust the timing for an individual track, or turn lyrics off. |
+| Five audio visualizers | Choose Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo trails, or Off. |
+| Two theme modes | Follow the current Omarchy theme live in both players, or derive the player colors from each album cover. |
+| Station library and catalog search | Pin favorites to **My list**, filter your library, and add Pandora stations by artist, song, or genre. |
+| Playlist management | Select and remove unwanted stations in bulk. QuickMix stays protected. |
+| Keyboard controls and release checks | Switch visualizers, toggle the station sidebar, pin stations, and view available release notes without leaving the player. |
 
 ## Install
 
@@ -22,19 +36,27 @@ Open **Micro-Pandora** from the launcher and sign in. For an existing installati
 
 ## Screenshots
 
-[![Full player with a pinned station sidebar, album artwork, and Spectrum underneath](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
+[![Six views of Micro-Pandora showing the full player with lyrics, the bar mini player, station search, Spectrum, Orbit, and the live Omarchy theme with Echo](preview.webp)](https://micro23.github.io/Micro-Pandora/)
 
-| Mini player | Synced lyrics |
-| --- | --- |
-| [![Mini player with track artwork and playback controls](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp) | [![Timed lyric ticker with the active word highlighted](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp) |
+Open the [full-size gallery](https://micro23.github.io/Micro-Pandora/) or choose a view below. The screenshots use demo playback and station data.
 
-| Spectrum | Mirror |
+| Full player | Mini player |
 | --- | --- |
-| [![Spectrum frequency bars and peak markers](docs/screenshots/spectrum.webp)](docs/screenshots/spectrum.webp) | [![Mirror’s layered waveforms](docs/screenshots/mirror.webp)](docs/screenshots/mirror.webp) |
-| **Orbit** | **Reactor** |
-| [![Orbit’s bass-reactive rings](docs/screenshots/orbit.webp)](docs/screenshots/orbit.webp) | [![Reactor’s luminous filaments](docs/screenshots/reactor.webp)](docs/screenshots/reactor.webp) |
-| **Echo** | **Off** |
-| [![Echo’s perspective trail of frequency bands](docs/screenshots/echo.webp)](docs/screenshots/echo.webp) | [![Full player with visualizers off](docs/screenshots/off.webp)](docs/screenshots/off.webp) |
+| [![Full player with a pinned station sidebar, album artwork, and Spectrum underneath](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp) | [![Mini player with track artwork and playback controls](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp) |
+
+### Lyrics and visualizers
+
+| Synced lyrics | Spectrum |
+| --- | --- |
+| [![Timed lyric ticker with the active word highlighted](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp) | [![Spectrum frequency bars and peak markers](docs/screenshots/spectrum.webp)](docs/screenshots/spectrum.webp) |
+| **Mirror** | **Orbit** |
+| [![Mirror’s layered waveforms](docs/screenshots/mirror.webp)](docs/screenshots/mirror.webp) | [![Orbit’s bass-reactive rings](docs/screenshots/orbit.webp)](docs/screenshots/orbit.webp) |
+| **Reactor** | **Echo** |
+| [![Reactor’s luminous filaments](docs/screenshots/reactor.webp)](docs/screenshots/reactor.webp) | [![Echo’s perspective trail of frequency bands](docs/screenshots/echo.webp)](docs/screenshots/echo.webp) |
+
+See the [player with visualizers off](docs/screenshots/off.webp).
+
+### Stations, settings, and themes
 
 | Station library | Add station |
 | --- | --- |
@@ -43,8 +65,6 @@ Open **Micro-Pandora** from the launcher and sign in. For an existing installati
 | [![Settings with Omarchy theme selected and the Pandora account field blank](docs/screenshots/settings.webp)](docs/screenshots/settings.webp) | [![Playlist manager with station checkboxes and a delete button](docs/screenshots/playlist-manager.webp)](docs/screenshots/playlist-manager.webp) |
 | **Omarchy theme** | **Keyboard shortcuts** |
 | [![Full player matching a violet Omarchy palette](docs/screenshots/omarchy-theme.webp)](docs/screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay](docs/screenshots/shortcuts.webp)](docs/screenshots/shortcuts.webp) |
-
-Screenshots use fictional playback and station data. See the [full screenshot gallery](https://micro23.github.io/Micro-Pandora/) and [layout guide](docs/layout.md).
 
 ## Remove
 
@@ -55,17 +75,13 @@ Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin
 - Left-click the music note in the bar for the mini player. Right-click for the full player.
 - On first use, enter your Pandora email and password in **Settings**, then choose **Save and connect**. The password stays in the desktop keyring on that computer.
 - Pithos runs on a hidden workspace by default. **Settings → Show Pithos window** opens the native interface when you need it.
-- Browse or filter **Your stations**. Use the pin next to a station (or press **P**) to keep it in **My list**. Open **Stations → Add station** to search the Pandora catalog by artist, song, or genre and add a result. Press **Ctrl+B** to show or hide the station sidebar.
-- The full player has play, pause, skip, thumbs up/down, "tired of song", volume, and mute controls, all centered symmetrically under the artwork. Progress is read-only because Pandora doesn’t offer seeking here.
-- **♪ Lyrics** follows the current line or word and keeps the active cue centered over the play button. Use `[` and `]` for per-track timing adjustments, or `\` to reset. Lookups run while the full player is open and lyrics are enabled. They send the track’s artist, title, album, and duration over HTTPS to [LRCLIB](https://lrclib.net). Press **L** or use **Settings → Synced lyrics** to turn off lookups.
-- The mini player on the Omarchy bar gives you a quick centered popup card with track details, album art, station badge, volume, and thumbs/tired controls.
-- In **Settings → Player theme**, choose **Omarchy theme** to match the desktop in both players and follow theme changes live. **Album cover** is the default and colors the player from each track's artwork.
-- Track and album titles automatically hide `(Explicit)` tags for a cleaner look.
-- Choose **Spectrum** for frequency bars and peak markers, **Mirror** for reflecting waveforms, **Orbit** for bass-driven rings, **Reactor** for filaments that respond to bass, mids, and treble, or **Echo** for recent audio trails. **Off** stops the visualizer while Pandora keeps playing. Press **V** to cycle through the choices.
+- Use **Stations → Add station** to search the Pandora catalog. Press **Ctrl+B** to show or hide the station sidebar, and **P** to pin a station.
+- In **Settings → Player theme**, choose **Omarchy theme** or **Album cover**. Press **V** to cycle through the visualizer choices.
+- Press **L** to toggle lyrics, `[` or `]` to adjust timing, and `\` to reset. When enabled in the full player, lyrics lookups send the track’s artist, title, album, and duration over HTTPS to [LRCLIB](https://lrclib.net).
 - Open **Settings → App updates** to check for new releases and view their notes. Use the [pinned update instructions](docs/install.md#app-updates) when you’re ready to install.
 - Open **Settings → Edit playlists** to select and remove unwanted stations. QuickMix is protected, and the station list refreshes after deletion.
 
-See [installation](docs/install.md), [keyboard shortcuts](docs/keyboard.md), and [troubleshooting](docs/troubleshooting.md) for more.
+See [installation](docs/install.md), [keyboard shortcuts](docs/keyboard.md), the [layout guide](docs/layout.md), and [troubleshooting](docs/troubleshooting.md) for more.
 
 ## Contact
 
