@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 import native_pandora as native
 from native_pandora_art import CoverRedirects, load_artwork
-from native_pandora_bridge import PlaybackBridge
+from native_pandora_bridge import PlaybackBridge, serve
 from native_pandora_pulse import APPLICATION_NAME, pulse_volume, stream_monitor
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
@@ -226,6 +226,41 @@ class DevicePairingTests(unittest.TestCase):
 
 
 class NativePlaybackTests(unittest.TestCase):
+    def test_inactive_stream_stops_playback_and_reports_the_service_message(self):
+        for kind, description, expected in (
+            ("IdleTimeoutItem", "  Are you still listening?\nChoose a station to continue.  ",
+             "Are you still listening? Choose a station to continue."),
+            ("SimStreamViolationItem", "", "Pandora is already playing on another device."),
+        ):
+            with self.subTest(kind=kind):
+                current = {"__typename": kind, "errorDescription": description, "audioUrl": AUDIO}
+                request = Mock(side_effect=[
+                    (200, {"data": {"collection": {"items": [{"id": STATION, "name": "Fixture"}]}}}),
+                    (200, {"data": {"playback": {"setSource": playback_item()}}}),
+                    (200, {"data": {"playback": {"skip": {"status": "OK", "current": current}}}}),
+                ])
+                client = native.Pandora("app-fixture", request=request)
+                client.session = "demo.token"
+                commands = ({"action": "restore"}, {"action": "play", "value": STATION}, {"action": "next"})
+                source = io.StringIO("".join(json.dumps(command) + "\n" for command in commands))
+                output = io.StringIO()
+                with (patch.object(client, "restore", return_value=True),
+                      patch("native_pandora_bridge.signal.signal"),
+                      patch("native_pandora_bridge.AudioControl") as control,
+                      patch.object(PlaybackBridge, "_render")):
+                    control.return_value.stream_name = "fixture-stream"
+                    serve(client, source, output)
+                control.return_value.stop.assert_called_once()
+                messages = [json.loads(line) for line in output.getvalue().splitlines()]
+                self.assertEqual(messages[-1], {"type": "error", "message": expected})
+                self.assertEqual(messages[-2]["status"], "Stopped")
+                self.assertEqual(messages[-2]["trackId"], "")
+                self.assertTrue(messages[-2]["connected"])
+                queries = [json.loads(call.args[1])["query"] for call in request.call_args_list]
+                self.assertEqual(len(queries), 3)
+                self.assertIn(f"... on {kind} {{ errorDescription }}", queries[-1])
+                self.assertNotIn(AUDIO, output.getvalue())
+
     def test_station_collection_uses_two_supported_pages_without_reordering(self):
         first = [{"id": f"ST:0:{i}", "name": f"Station {i}"} for i in range(50)]
         second = [{"id": "ST:0:50", "name": "Next page"}, {"id": "ST:0:0", "name": "Repeated"}]

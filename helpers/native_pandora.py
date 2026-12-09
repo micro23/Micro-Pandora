@@ -43,7 +43,13 @@ ITEM_FIELDS = """
         track { id name duration artist { name } album { name } art { url(size: WIDTH_640) } }
       }
       ... on AudioAdItem { index audioUrl }
+      ... on IdleTimeoutItem { errorDescription }
+      ... on SimStreamViolationItem { errorDescription }
 """
+PLAYBACK_INTERRUPTION_MESSAGES = {
+    "IdleTimeoutItem": "Pandora stopped playback after a period of inactivity.",
+    "SimStreamViolationItem": "Pandora is already playing on another device.",
+}
 
 
 class PandoraError(Exception):
@@ -52,6 +58,10 @@ class PandoraError(Exception):
 
 class AudioUrlExpired(PandoraError):
     """The media server rejected the short-lived URL before decoding began."""
+
+
+class PlaybackInterrupted(PandoraError):
+    """Pandora has marked the stream inactive pending listener interaction."""
 
 
 def allowed_host(url):
@@ -175,9 +185,15 @@ class Item:
 
 def read_item(reply):
     source, current = reply.get("id"), reply.get("current")
-    if not isinstance(source, str) or not STATION_ID.fullmatch(source) or not isinstance(current, dict):
+    if not isinstance(current, dict):
         raise PandoraError("Pandora did not return a playable station.")
     kind = current.get("__typename")
+    if isinstance(kind, str) and kind in PLAYBACK_INTERRUPTION_MESSAGES:
+        description = current.get("errorDescription")
+        message = " ".join(description.split())[:512] if isinstance(description, str) else ""
+        raise PlaybackInterrupted(message or PLAYBACK_INTERRUPTION_MESSAGES[kind])
+    if not isinstance(source, str) or not STATION_ID.fullmatch(source):
+        raise PandoraError("Pandora did not return a playable station.")
     if kind not in ("TrackItem", "AudioAdItem"):
         raise PandoraError("This playback item is unavailable in the native test player.")
     index = current.get("index")

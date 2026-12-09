@@ -7,7 +7,7 @@ from queue import Empty, Queue
 import signal
 from threading import Thread
 
-from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
+from native_pandora import AudioControl, AudioUrlExpired, PandoraError, PlaybackInterrupted, render_audio
 from native_pandora_art import load_artwork
 from native_pandora_pulse import pulse_volume
 
@@ -224,6 +224,9 @@ class PlaybackBridge:
         try:
             result = self._search(value) if name == "search" else self._create(value)
         except PandoraError as error:
+            if isinstance(error, PlaybackInterrupted):
+                self.close()
+                self.snapshot()
             result = {"error": str(error)}
         except (OSError, ValueError, HTTPException):
             result = {"error": "The native player could not complete that station request."}
@@ -375,7 +378,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                 else:
                     bridge.audio_event(kind, generation, value)
             except PandoraError as error:
-                if kind != "input":
+                if kind != "input" or isinstance(error, PlaybackInterrupted):
                     bridge.close()
                 bridge.snapshot()
                 emit("error", {"message": str(error)})
