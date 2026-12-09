@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   container:
     runs-on: ubuntu-latest
@@ -22,12 +26,24 @@ jobs:
         run: docker build --tag micro-pandora-sign-in .
       - name: Start the container and check readiness
         run: |
-          docker run --detach --rm --name gateway-test \
+          docker run --detach --name gateway-test --read-only --tmpfs /tmp \
             --publish 127.0.0.1:8080:8080 \
             --env MICRO_PANDORA_APP_ID=fixture-app \
             --env MICRO_PANDORA_APP_SECRET=fixture-only \
             micro-pandora-sign-in
           trap 'docker rm -f gateway-test >/dev/null 2>&1 || true' EXIT
-          curl --fail --silent --show-error --retry 12 --retry-connrefused \
+          if ! curl --fail --silent --show-error --retry 12 --retry-all-errors \
             --retry-delay 1 --max-time 2 http://127.0.0.1:8080/healthz |
-            jq -e '.status == "ready"'
+            jq -e '.status == "ready"'; then
+            docker logs gateway-test
+            exit 1
+          fi
+      - name: Export the tested Linux amd64 image
+        run: docker save micro-pandora-sign-in | gzip -n > micro-pandora-sign-in-linux-amd64.tar.gz
+      - name: Upload the image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: micro-pandora-sign-in-linux-amd64
+          path: micro-pandora-sign-in-linux-amd64.tar.gz
+          compression-level: 0
+          retention-days: 14
