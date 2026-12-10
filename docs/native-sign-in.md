@@ -11,6 +11,8 @@ Micro-Pandora 0.9.0 includes the native playback code. A live publisher sign-in 
 3. After the player connects, close the authorization tab. Choose a station in Micro-Pandora. Press **Esc** from Now Playing to hide the panel and keep listening from the Omarchy bar.
 4. The desktop keyring saves the refresh token so you can return to your stations after restarting. If the keyring is unavailable, the player tells you it can remember this sign-in only for the current session. To disconnect the account, use **Settings → Sign out**.
 
+If an update enables native playback, **Automatic** and a saved **Pandora web** selection both open the built-in player. Approve Micro-Pandora once, even if you already signed in to the dedicated web player. An explicit **Pithos** selection still uses Pithos.
+
 The browser keeps its own cookies. The project’s sign-in service receives the refresh token when it renews or revokes the session. Pandora issues a separate OAuth token for Micro-Pandora to read the listener’s stations and request audio. The player sends playback and feedback events to Pandora and respects the actions available for each item.
 
 ## Publishing an OAuth-enabled build

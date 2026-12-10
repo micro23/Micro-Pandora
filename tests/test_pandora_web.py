@@ -5,12 +5,14 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 
 HELPER = Path(__file__).resolve().parents[1] / "helpers/pandora-web"
+sys.path.insert(0, str(HELPER.parent))
 loader = importlib.machinery.SourceFileLoader("pandora_web", str(HELPER))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 web = importlib.util.module_from_spec(spec)
@@ -106,10 +108,51 @@ class PandoraWebTests(unittest.TestCase):
         focus.assert_called_once_with(45)
         launch.assert_not_called()
 
+    def test_cold_browser_gets_time_to_map_its_first_window(self):
+        with (patch.object(web, "browser_pid", side_effect=[0, 128, 128]),
+              patch.object(web, "browser_launcher", return_value="/usr/bin/chromium"),
+              patch.object(web, "mapped_window", side_effect=[None, "0xBC"]),
+              patch.object(web.subprocess, "Popen") as launch,
+              patch.object(web.time, "monotonic", side_effect=[100, 101, 115]),
+              patch.object(web.time, "sleep")):
+            launch.return_value.poll.return_value = None
+            self.assertEqual(web.open_player(), 128)
+        launch.assert_called_once()
+
+    def test_second_open_waits_for_a_starting_process_and_reopens_an_idle_one(self):
+        proc = self.make_process()
+        ticks = os.sysconf("SC_CLK_TCK")
+        (proc / "stat").write_text("435 (chrome (browser)) S " + "0 " * 18 + str(100 * ticks))
+        with patch.object(web.time, "clock_gettime", return_value=102):
+            remaining = web.remaining_startup_time(435, proc.parent)
+        self.assertEqual(remaining, web.STARTUP_TIMEOUT - 2)
+        with (patch.object(web, "browser_pid", return_value=435),
+              patch.object(web, "remaining_startup_time", return_value=remaining),
+              patch.object(web, "focus_existing", side_effect=[False, False, True]),
+              patch.object(web.time, "monotonic", side_effect=[100, 101, 115]),
+              patch.object(web.time, "sleep"),
+              patch.object(web.subprocess, "Popen") as launch):
+            self.assertEqual(web.open_player(), 435)
+            launch.assert_not_called()
+        with patch.object(web.time, "clock_gettime", return_value=200):
+            self.assertEqual(web.remaining_startup_time(435, proc.parent), 0)
+        with (patch.object(web, "browser_pid", return_value=435),
+              patch.object(web, "remaining_startup_time", return_value=0),
+              patch.object(web, "focus_existing", return_value=False),
+              patch.object(web, "mapped_window", return_value="0xBC"),
+              patch.object(web, "browser_launcher", return_value="/usr/bin/chromium"),
+              patch.object(web.time, "sleep") as sleep,
+              patch.object(web.subprocess, "Popen") as launch):
+            self.assertEqual(web.open_player(), 435)
+            launch.assert_called_once()
+            sleep.assert_not_called()
+
     def test_launch_uses_dedicated_profile_and_waits_for_its_window(self):
         with patch.object(web, "browser_pid", side_effect=[0, 128]), \
                 patch.object(web, "browser_launcher", return_value="/usr/bin/chromium"), \
-                patch.object(web, "focus_existing", return_value=True) as focus, \
+                patch.object(web, "hyprctl", return_value=Mock(returncode=0, stdout=json.dumps([
+                    {"pid": 128, "mapped": True, "address": "0xBC"}
+                ]).encode())) as compositor, \
                 patch.object(web.subprocess, "Popen") as launch:
             self.assertEqual(web.open_player(), 128)
         args = launch.call_args.args[0]
@@ -121,7 +164,27 @@ class PandoraWebTests(unittest.TestCase):
         self.assertEqual(launch.call_args.kwargs["env"]["TMPDIR"], str(temp_dir))
         self.assertEqual(temp_dir.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.profile.stat().st_mode & 0o777, 0o700)
-        focus.assert_called_once_with(128)
+        compositor.assert_called_once_with("-j", "clients")
+
+    def test_long_cache_path_launches_with_private_readable_artwork(self):
+        from web_media import web_cover
+        long_cache = self.root / ("long-" * 13)
+        with (patch.dict(os.environ, XDG_CACHE_HOME=str(long_cache), XDG_RUNTIME_DIR=str(self.root)),
+              patch.object(web, "browser_pid", side_effect=[0, 128]),
+              patch.object(web, "browser_launcher", return_value="/usr/bin/chromium"),
+              patch.object(web, "mapped_window", return_value="0xBC"),
+              patch.object(web.subprocess, "Popen") as launch):
+            self.assertEqual(web.open_player(), 128)
+            temp_dir = Path(launch.call_args.kwargs["env"]["TMPDIR"])
+        self.assertEqual(temp_dir.parent, self.root)
+        self.assertLessEqual(len(os.fsencode(temp_dir)), 55)
+        self.assertEqual(temp_dir.stat().st_mode & 0o777, 0o700)
+        thumbnail = temp_dir / ".org.chromium.Chromium.Abc123"
+        thumbnail.write_bytes((HELPER.parent / "micro-pandora.png").read_bytes())
+        with patch.dict(os.environ, XDG_CACHE_HOME=str(long_cache), XDG_RUNTIME_DIR=str(self.root)):
+            result = web_cover(thumbnail.as_uri())
+            self.assertTrue(result["artUrl"].startswith(self.root.as_uri() + "/"))
+            self.assertTrue(result["artPalette"]["accent"])
 
     def test_foreign_lock_blocks_launch_without_mutating_profile(self):
         self.profile.mkdir(mode=0o700)

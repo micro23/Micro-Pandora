@@ -81,6 +81,8 @@ Item {
   Component.onDestruction: shutdown()
 
   function play(station) { return send("play", station) }
+  function resume() { return send("resume") }
+  function pause() { return send("pause") }
   function toggle() { return send("toggle") }
   function next() { return send("next") }
   function rate(track, rating) { return send("rate", { track: track, rating: rating }) }

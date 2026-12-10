@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,7 @@ class WebMediaTests(unittest.TestCase):
             self.assertTrue(first["artUrl"].startswith((root / "micro-pandora-cover-backdrops").as_uri() + "/"))
             self.assertTrue(first["artPalette"]["accent"])
             self.assertEqual(media.web_cover(thumbnail.as_uri()), first)
+            self.assertEqual(media.web_cover("file://localhost" + str(thumbnail)), first)
             self.assertEqual(media.web_cover(sample.as_uri()), {})
             self.assertEqual(media.web_cover("https://example.invalid/a.png"), {})
             thumbnail.unlink()
@@ -53,6 +55,35 @@ class WebMediaTests(unittest.TestCase):
                 media.web_cover(thumbnail.as_uri())
             profile_tmp.chmod(0o755)
             self.assertEqual(media.web_cover(thumbnail.as_uri()), {})
+
+    def test_https_art_uses_public_pandora_raster_pipeline(self):
+        public = "https://content-images.p-cdn.com/images/fixture.jpg"
+        sample = (ROOT / "helpers/micro-pandora.png").read_bytes()
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_RUNTIME_DIR=tmp),
+              patch("native_pandora_art.build_opener") as build):
+            opener = build.return_value
+            opener.open.return_value = io.BytesIO(sample)
+            for wrong in ("https://attacker.invalid/p.png", "https://content-images.p-cdn.com.evil.invalid/p.png",
+                          "https://user@content-images.p-cdn.com/p.png", "http://content-images.p-cdn.com/p.png"):
+                self.assertEqual(media.web_cover(wrong), {})
+            build.assert_not_called()
+            cover = media.web_cover(public)
+            self.assertTrue(cover["artUrl"].startswith(Path(tmp).as_uri()))
+            self.assertTrue(cover["backdropUrl"])
+            self.assertTrue(cover["artPalette"])
+            self.assertEqual(cover, media.web_cover(public))
+            opener.open.assert_called_once_with(public, timeout=5)
+
+    def test_long_cache_and_runtime_use_a_profile_specific_short_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ("long" * 20)
+            with patch.dict(os.environ, XDG_CACHE_HOME=str(root), XDG_RUNTIME_DIR=str(root)):
+                first = media.browser_temp_directory()
+            with patch.dict(os.environ, XDG_CACHE_HOME=str(root / "other"), XDG_RUNTIME_DIR=str(root)):
+                second = media.browser_temp_directory()
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.parent, Path("/tmp"))
+            self.assertLessEqual(len(os.fsencode(first)), 55)
 
     def test_sink_monitor_and_volume_are_scoped_to_the_selected_stream(self):
         stream = {"index": 6, "sink": 4, "mute": True, "volume": {"mono": {"value": 32768}}}

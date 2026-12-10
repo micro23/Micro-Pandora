@@ -19,12 +19,36 @@ MONITOR_NAME = re.compile(r"[A-Za-z0-9_.:-]+\.monitor")
 MEDIA_ERRORS = (OSError, ValueError, RecursionError, subprocess.SubprocessError)
 
 
+def browser_temp_directory():
+    """Use one private directory for Chromium's exported artwork and short socket paths."""
+    cache = Path(os.environ.get("XDG_CACHE_HOME", ""))
+    if not cache.is_absolute():
+        cache = Path.home() / ".cache"
+    directory = cache / "micro-pandora/web-tmp"
+    if len(os.fsencode(directory)) <= 55:
+        return directory
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+    if runtime.is_absolute():
+        directory = runtime / "micro-pandora-web"
+        if len(os.fsencode(directory)) <= 55:
+            return directory
+    # Keep different long XDG profiles separate, including on hosts without a short runtime path.
+    key = hashlib.sha256(os.fsencode(cache)).hexdigest()[:16]
+    return Path("/tmp") / f"micro-pandora-{os.getuid()}-{key}"
+
+
 def web_cover(url):
+    if not isinstance(url, str) or len(url) > 8192:
+        return {}
     uri = urlsplit(url)
-    if uri.scheme != "file" or uri.netloc or uri.query or uri.fragment:
+    if uri.scheme == "https":
+        # A public Pandora CDN image follows the same allowlist, redirect and raster rules as native artwork.
+        from native_pandora_art import load_artwork
+        return load_artwork(url)
+    if uri.scheme != "file" or uri.netloc not in ("", "localhost") or uri.query or uri.fragment:
         return {}
     source = Path(unquote(uri.path))
-    directory = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "micro-pandora/web-tmp"
+    directory = browser_temp_directory()
     if source.parent != directory:
         return {}
     info = directory.lstat()

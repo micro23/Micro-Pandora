@@ -53,12 +53,14 @@ ShellRoot {
           // Omarchy injects the manifest after creating its service.
           root.service.manifest = {nativeSignInUrl: "http://bad.example.invalid"}
           root.check(!root.service.nativeAvailable, "An HTTP origin enabled sign-in")
+          root.service.backendPreference = "web"
+          root.check(root.service.preferredSource === "pandora" && root.service.webMode, "Saved web choice on stock installation")
           root.service.manifest = root.configuredManifest
           break
         case 1:
           if (!backend || !backend.ready || backend.restoring) return
-          root.check(service.nativeMode && !service.legacyActive && !service.webMode && !service.connected,
-                     "Automatic should select the configured native player")
+          root.check(service.resolveBackend("auto") === "native" && service.nativeMode && !service.legacyActive && !service.webMode && !service.connected,
+                     "Configured Pandora should use the native player for existing and automatic selections")
           backend.openBrowser = root.observeAuthorization
           root.panel = root.load("Panel").createObject(null, {service: service})
           root.panel.open("{}")
@@ -82,32 +84,80 @@ ShellRoot {
           root.panel.playStation(service.stations[0].path)
           break
         case 3:
-          if (!service.playing || service.positionSeconds !== 1.25) return
+          if (!service.playing || service.positionSeconds !== 1.25 || !service.artUrl || !service.backdropUrl) return
           const spectrum = root.find(root.content, "playerVisualizer")
           if (!spectrum || spectrum.monitor !== "headphones.monitor 100" || !spectrum.levels.some(level => level > 0.1)) return
           root.check(service.title === "Fixture track" && service.stationName === "Fixture radio"
                      && /^Micro-Pandora [a-f0-9]{32}$/.test(service.nativeAudioStream), "Native track and stream")
+          root.check(service.artist === "Fixture artist" && service.album === "Fixture album" &&
+                     service.artUrl.startsWith("file://") && service.backdropUrl.startsWith("file://") &&
+                     !!service.artPalette.background, "Native artist, album, artwork and album theme")
           root.check(!service.activePlayer && !service.webPid && !service.account.ready, "Playback source isolation")
-          root.panel.close()
+          root.check(service.canRate && service.canNext && !service.loved, "Native track capabilities")
+          root.button("playerThumbUpButton").clicked()
           break
         case 4:
-          root.check(!root.panel.opened && service.playing, "Closing the panel interrupted native audio")
-          service.togglePlayback()
+          if (!service.loved) return
+          root.button("playerThumbUpButton").clicked()
           break
         case 5:
-          if (service.playing) return
-          root.check(service.positionSeconds === 1.25 && service.connected, "Pause preserves the listener session")
-          service.togglePlayback()
+          if (service.loved) return
+          root.button("playerThumbDownButton").clicked()
           break
         case 6:
-          if (!service.playing) return
-          service.chooseBackend("web")
+          if (!service.thumbedDown || !service.volumeSupported) return
+          root.button("playerVolumeSlider").committed(0.4, false)
           break
         case 7:
-          root.check(service.webMode && !backend && !service.hasMedia, "Switching source releases native playback")
-          service.chooseBackend("native")
+          if (Math.abs(service.volume - 0.4) > 0.01) return
+          root.button("playerMuteButton").clicked()
           break
         case 8:
+          if (service.volume > 0.001) return
+          root.button("playerMuteButton").clicked()
+          break
+        case 9:
+          if (Math.abs(service.volume - 0.4) > 0.01) return
+          root.button("playerNextButton").clicked()
+          break
+        case 10:
+          if (service.title !== "Next fixture track" || service.positionSeconds !== 1.25) return
+          root.check(!service.thumbedDown && service.stationName === "Fixture radio", "Skip displays the next track")
+          root.check(root.button("playerPlayButton").tooltipText === "Pause", "Native player offers Pause")
+          root.button("playerPlayButton").clicked()
+          break
+        case 11:
+          if (service.playing) return
+          root.check(service.positionSeconds === 1.25 && service.connected, "Pause preserves the listener session")
+          root.check(root.button("playerPlayButton").tooltipText === "Play", "Native player offers Resume")
+          root.button("playerPlayButton").clicked()
+          break
+        case 12:
+          if (!service.playing) return
+          root.button("playerStopButton").clicked()
+          break
+        case 13:
+          if (service.hasMedia || service.playing) return
+          root.check(service.connected && service.stationName === "Fixture radio" && !service.artUrl &&
+                     service.positionSeconds === 0 && !root.find(root.content, "playerStopButton").enabled,
+                     "Stop releases the native stream while keeping the station and account")
+          root.button("playerPlayButton").clicked()
+          break
+        case 14:
+          if (!service.playing) return
+          root.panel.close()
+          root.check(!root.panel.opened && service.playing && root.approvals === 1,
+                     "Playing the stopped station requires no second sign-in or browser")
+          service.chooseBackend("pandora")
+          root.check(service.nativeBackend === backend && service.playing, "Selecting Pandora should preserve the same stream")
+          service.manifest = Object.assign({}, root.configuredManifest, {nativeSignInUrl: ""})
+          break
+        case 15:
+          root.check(service.webMode && !backend && !service.hasMedia, "Switching source releases native playback")
+          root.check(service.preferredSource === "pandora", "Keep the listener's Pandora preference")
+          service.manifest = root.configuredManifest
+          break
+        case 16:
           if (!backend || !backend.ready || !service.connected || !service.stations.length) return
           backend.openBrowser = root.observeAuthorization
           root.check(root.approvals === 1 && !backend.pairing, "Restore should skip consent")
@@ -115,13 +165,13 @@ ShellRoot {
           root.check(root.panel.currentTab === "stations", "Station route after restoring")
           root.panel.playStation(service.stations[0].path)
           break
-        case 9:
+        case 17:
           if (!service.playing) return
           service.manifest = Object.assign({}, root.configuredManifest)
           root.check(service.nativeBackend === backend && service.playing, "An unchanged origin should preserve playback")
           service.manifest = Object.assign({}, root.configuredManifest, {nativeSignInUrl: "https://second.example.invalid"})
           break
-        case 10:
+        case 18:
           if (!backend || !backend.ready || backend.restoring) return
           root.check(service.nativeMode && !service.connected && !service.playing && !service.stations.length &&
                      !backend.activationCode && backend.signInUrl === "https://second.example.invalid",
@@ -131,13 +181,13 @@ ShellRoot {
           root.check(root.approvals === 1, "Changing publisher automatically opened the browser")
           service.manifest = root.configuredManifest
           break
-        case 11:
+        case 19:
           if (!backend || !backend.ready || !service.connected || !service.stations.length) return
           root.check(backend.signInUrl === root.configuredManifest.nativeSignInUrl && !service.playing &&
                      root.approvals === 1, "Restoring the original publisher must reuse only its own session")
           root.button("nativeSignOutButton").clicked()
           break
-        case 12:
+        case 20:
           if (service.connected || backend.signingOut) return
           root.check(!service.playing && !service.stations.length && !backend.resumeAllowed, "Sign-out clears player")
           root.button("nativeSignInButton")

@@ -15,10 +15,13 @@ import sys
 import time
 
 
+sys.dont_write_bytecode = True
+
 PANDORA = "https://www.pandora.com/"
 BROWSERS = ("google-chrome-stable", "google-chrome", "chromium")
 EXECUTABLES = ("/opt/google/chrome/chrome", "/usr/lib/chromium/chromium")
 PROFILE_NAME = "io.github.micro23.micro-pandora.web"
+STARTUP_TIMEOUT = 30
 
 
 class WebError(Exception):
@@ -99,7 +102,7 @@ def hyprctl(*args):
         raise WebError("Could not contact Hyprland to focus the Pandora window.") from None
 
 
-def focus_existing(pid):
+def mapped_window(pid):
     reply = hyprctl("-j", "clients")
     try:
         clients = json.loads(reply.stdout) if not reply.returncode else None
@@ -111,16 +114,36 @@ def focus_existing(pid):
                and item.get("mapped") is not False
                and re.fullmatch(r"0x[0-9a-fA-F]+", str(item.get("address", "")))]
     if not windows:
-        return False
+        return None
     # Prefer the actual app window to browser-owned popups in the same profile.
     app = next((win for win in windows if "pandora.com" in str(win.get("initialClass", "")).lower()),
                windows[0])
-    target = "address:" + app["address"]
+    return app["address"]
+
+
+def focus_existing(pid):
+    address = mapped_window(pid)
+    if not address:
+        return False
+    target = "address:" + address
     for args in [(f'hl.dsp.focus({{ window = "{target}" }})',), ("focuswindow", target)]:
         reply = hyprctl("dispatch", *args)
         if not reply.returncode and reply.stdout.strip() == b"ok":
             return True
     raise WebError("Hyprland could not focus the Pandora window.")
+
+
+def remaining_startup_time(pid, proc=Path("/proc")):
+    """Give an already-starting browser its original window-mapping grace period."""
+    try:
+        # /proc field 22 is the start time in clock ticks since boot. The process
+        # name (field 2) can contain spaces and parentheses.
+        fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        started = int(fields[19]) / os.sysconf("SC_CLK_TCK")
+        age = time.clock_gettime(time.CLOCK_BOOTTIME) - started
+        return max(0, STARTUP_TIMEOUT - max(0, age))
+    except (OSError, ValueError, IndexError):
+        return STARTUP_TIMEOUT
 
 
 def open_player():
@@ -133,31 +156,36 @@ def open_player():
         fcntl.flock(fd, fcntl.LOCK_EX)
         pid = browser_pid(profile)
         if pid:
-            # A second request can arrive between Chrome taking its lock and mapping its window.
-            for attempt in range(10):
+            # A cold process can own the profile long before its first window
+            # maps. An older, windowless process can reopen immediately.
+            deadline = time.monotonic() + remaining_startup_time(pid)
+            while True:
                 if focus_existing(pid):
                     return pid
-                if attempt < 9:
-                    time.sleep(0.15)
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.15)
+                if browser_pid(profile) != pid:
+                    break
             # An otherwise idle browser can outlive its final window.
         launcher = browser_launcher()
         if not launcher:
             raise WebError("Pandora Web needs Google Chrome or Chromium.")
         command = [launcher, "--user-data-dir=" + str(profile), "--app=" + PANDORA,
                    "--no-first-run", "--no-default-browser-check", "--disable-background-mode"]
-        temp_dir = xdg_directory("XDG_CACHE_HOME", ".cache") / "micro-pandora/web-tmp"
+        from web_media import browser_temp_directory
+        temp_dir = browser_temp_directory()
         temp_dir.mkdir(mode=0o700, exist_ok=True, parents=True)
         verify_private_directory(temp_dir)
-        # Chromium also uses TMPDIR for its Unix socket, whose path is limited to 107 bytes.
-        # For unusually long cache paths keep playback working with the standard temp folder.
-        browser_temp = str(temp_dir) if len(os.fsencode(temp_dir)) <= 55 else "/tmp"
-        child = subprocess.Popen(command, env={**os.environ, "TMPDIR": browser_temp},
+        child = subprocess.Popen(command, env={**os.environ, "TMPDIR": str(temp_dir)},
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + STARTUP_TIMEOUT
         while time.monotonic() < deadline:
             current = browser_pid(profile)
-            if current and focus_existing(current):
+            # Chrome activates its new app window. A compositor focus policy can decline
+            # an extra focus request even when the window and media session are ready.
+            if current and mapped_window(current):
                 return current
             if child.poll() not in (None, 0):
                 break

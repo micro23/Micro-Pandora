@@ -496,10 +496,11 @@ class Pandora:
 
     def renew_audio(self, item):
         device = json.dumps(self.device)
-        data = self.query(f"query NativeAudio {{ playback {{ current(deviceUuid:{device}) {{ {ITEM_FIELDS} }} }} }}")
+        data = self.query(f"query NativeAudio {{ playback {{ current(deviceUuid:{device}) {{ sourceId {ITEM_FIELDS} }} }} }}")
         playback = data.get("playback")
         current = playback.get("current") if isinstance(playback, dict) else None
-        renewed = read_item({"id": item.source, "current": current})
+        source = current.get("sourceId") if isinstance(current, dict) else None
+        renewed = read_item({"id": source, "current": current})
         if renewed.identity != item.identity or renewed.url == item.url:
             raise PandoraError("Pandora did not renew the current audio item.")
         return renewed

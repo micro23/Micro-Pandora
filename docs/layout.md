@@ -37,7 +37,9 @@ The stage centers the album cover, track details, and active station. Choose a v
 
 ### Footer
 
-In web mode, available transport actions follow the media controls published by Pandora. With Pithos you can also rate a track, mark it tired, or adjust playback volume from the panel. In configured native builds, you can play or pause, adjust volume, and use skip or thumbs when Pandora allows them for that track.
+Use the large **Play/Pause** button in the full or mini player. **Stop** sits beside it, followed by **Skip**. In native mode, Pause keeps your place. Stop releases the audio and clears the current track. Press Play again to start the selected station with a fresh stream.
+
+In web and Pithos mode, Stop silences playback and Play can resume the same track. For Chrome, Micro-Pandora keeps the dedicated media session paused so the Play button still works from either player. Controls dim when the source does not offer an action for the current track. Thumbs are available through Pithos and native playback. In web mode, use the Pandora window to rate a song.
 
 ## Theme
 

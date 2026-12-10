@@ -22,6 +22,16 @@ def pactl(arguments):
         stream = stream_info()
         other = {"index": 42, "sink": 12, "properties": {"application.name": "Other audio"}}
         print(json.dumps([other, stream] if stream else [other]))
+    elif len(arguments) == 3 and arguments[:2] == ["set-sink-input-volume", "100"]:
+        percent = arguments[2].removesuffix("%")
+        if not percent.isdigit() or not 0 <= int(percent) <= 100:
+            sys.exit(1)
+        stream = stream_info()
+        stream["volume"]["mono"]["value"] = round(65536 * int(percent) / 100)
+        path = Path(os.environ["MICRO_PANDORA_AUDIO_STATE"])
+        stage = path.with_suffix(".volume.tmp")
+        stage.write_text(json.dumps(stream))
+        stage.replace(path)
     elif arguments == ["--format=json", "list", "sinks"]:
         print(json.dumps([{"index": 12, "monitor_source": "speakers.monitor"},
                           {"index": 22, "monitor_source": "headphones.monitor"}]))

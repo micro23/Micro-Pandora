@@ -215,6 +215,16 @@ class PlaylistDeletionTests(unittest.TestCase):
 
 
 class PlayerCommandTests(unittest.TestCase):
+    def test_stop_targets_pithos_without_quitting(self):
+        bus = object()
+        name = "org.mpris.MediaPlayer2.io.github.Pithos"
+        with (patch.object(pithosctl, "session_bus", return_value=bus),
+              patch.object(pithosctl, "find_bus_name", return_value=name),
+              patch.object(pithosctl, "call") as invoke,
+              patch.object(pithosctl, "print_json")):
+            self.assertEqual(pithosctl.main(["pithosctl", "stop"]), 0)
+        invoke.assert_called_once_with(bus, name, pithosctl.PLAYER, "Stop")
+
     def test_rating_for_a_stale_track_never_reaches_pithos(self):
         with (
             patch.object(pithosctl, "session_bus", return_value=object()),

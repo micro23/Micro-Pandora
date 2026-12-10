@@ -312,6 +312,9 @@ BarWidget {
         if (event.key === Qt.Key_Escape) {
           root.close()
           event.accepted = true
+        } else if (event.key === Qt.Key_MediaStop) {
+          if (root.pandora && root.pandora.canStop) root.pandora.stopPlayback()
+          event.accepted = true
         } else if (event.key === Qt.Key_Space) {
           if (root.pandora) root.pandora.togglePlayback()
           event.accepted = true
@@ -637,7 +640,6 @@ BarWidget {
               foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
               tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-              visible: !root.webMode
               enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
               onClicked: if (root.pandora) root.pandora.ban()
             }
@@ -648,13 +650,13 @@ BarWidget {
               foreground: popup.muted
               accent: popup.accentAlt
               tooltipText: "Tired of this song (take a break)"
-              visible: !root.webMode && !root.nativeMode
               enabled: root.pandora && root.pandora.hasMedia && root.pandora.canTire !== false
               onClicked: if (root.pandora) root.pandora.tired()
             }
 
             TransportButton {
               anchors.verticalCenter: parent.verticalCenter
+              objectName: "miniPlayButton"
               glyphText: popup.playing ? "󰏤" : "󰐊"
               glyphSize: Style.font.iconLarge * 1.12
               controlSize: Style.space(43)
@@ -663,16 +665,28 @@ BarWidget {
               accentAlt: popup.accentAlt
               primary: true
               tooltipText: popup.playing ? "Pause" : "Play"
+              enabled: !!root.pandora && root.pandora.canTogglePlayback !== false
               onClicked: if (root.pandora) root.pandora.togglePlayback()
             }
 
             TransportButton {
+              objectName: "miniStopButton"
               anchors.verticalCenter: parent.verticalCenter
+              glyphText: "󰓛"
+              foreground: popup.foreground
+              accent: popup.accent
+              tooltipText: "Stop"
+              enabled: !!(root.pandora && root.pandora.canStop)
+              onClicked: if (enabled) root.pandora.stopPlayback()
+            }
+
+            TransportButton {
+              anchors.verticalCenter: parent.verticalCenter
+              objectName: "miniNextButton"
               glyphText: "󰒭"
               foreground: popup.foreground
               accent: popup.accent
               tooltipText: "Skip"
-              visible: !root.webMode || !!(root.pandora && root.pandora.canGoNext)
               enabled: root.pandora && root.pandora.canGoNext
               onClicked: if (root.pandora && root.pandora.canGoNext) root.pandora.next()
             }
@@ -683,21 +697,18 @@ BarWidget {
               foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
               tooltipText: root.pandora && root.pandora.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-              visible: !root.webMode
               enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
               onClicked: if (root.pandora) root.pandora.toggleLove()
             }
           }
 
           Rectangle {
-            visible: !root.webMode || !!(root.pandora && root.pandora.volumeSupported)
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             color: Util.alpha(popup.foreground, 0.10)
           }
 
           RowLayout {
-            visible: !root.webMode || !!(root.pandora && root.pandora.volumeSupported)
             Layout.fillWidth: true
             spacing: Style.space(6)
 
@@ -734,7 +745,7 @@ BarWidget {
             Text {
               Layout.preferredWidth: Style.space(33)
               textFormat: Text.PlainText
-              text: Math.round(Api.clampUnit(miniVolume.value) * 100) + "%"
+              text: root.webMode && !root.pandora.volumeSupported ? "—" : Math.round(Api.clampUnit(miniVolume.value) * 100) + "%"
               color: popup.muted
               font.family: Style.font.family
               font.pixelSize: Style.font.caption

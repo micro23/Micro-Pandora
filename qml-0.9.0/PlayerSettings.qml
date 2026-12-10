@@ -596,17 +596,16 @@ Flickable {
           Repeater {
             model: [
               { value: "auto", label: "Automatic" },
-              { value: "native", label: "Micro-Pandora" },
-              { value: "web", label: "Pandora web" },
+              { value: "pandora", label: root.service && root.service.nativeAvailable ? "Micro-Pandora" : "Pandora web" },
               { value: "pithos", label: "Pithos" }
-            ].filter(source => source.value !== "native" || !!(root.service && root.service.nativeAvailable))
+            ]
             Button {
               required property var modelData
               objectName: "playbackSource_" + modelData.value
               text: modelData.label
               enabled: modelData.value !== "pithos" || !!(root.service && root.service.pithosInstalled)
               opacity: enabled ? 1 : 0.5
-              selected: !!(root.service && root.service.backendPreference === modelData.value)
+              selected: !!(root.service && root.service.preferredSource === modelData.value)
               foreground: root.foreground
               accent: root.accentAlt
               fontFamily: root.displayFamily
@@ -624,11 +623,11 @@ Flickable {
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.nativeMode ? "Micro-Pandora plays your stations here after you authorize it with Pandora."
+          text: root.nativeMode ? "Authorize Micro-Pandora with Pandora once. You can close the authorization page and play your stations here."
             : root.service && root.service.backendPreference === "auto"
             ? (root.webMode ? "Using Pandora web. Automatic switches to Pithos when installed."
                             : "Using Pithos. Automatic uses Pandora web on systems without Pithos.")
-            : root.webMode ? "Using the Pandora web player."
+            : root.webMode ? "Pandora plays audio in its browser window. Keep it open while listening."
             : root.account && root.account.checked && root.account.missing.length
               ? "Pithos setup needs " + root.account.missing.join(", ") + "."
               : "Using Pithos for playback and station controls."

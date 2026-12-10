@@ -1,5 +1,6 @@
 """Drive the real native player pipe against local station and audio fixtures."""
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -7,12 +8,14 @@ import sys
 import time
 
 import native_pandora as native
+from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
 from native_pandora_pulse import APPLICATION_NAME
 
 
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/fixture.mp3"
+COVER = "https://dyn-images.p-cdn.com/runtime-fixture-cover.png"
 
 
 class FixturePandora:
@@ -47,12 +50,37 @@ class FixturePandora:
             raise native.PandoraError("Unexpected fixture station.")
         return native.read_item({"id": STATION, "current": {
             "__typename": "TrackItem", "index": 1, "audioUrl": AUDIO, "trackToken": "fixture-track",
-            "track": {"id": "TR:1", "name": "Fixture track", "duration": 2},
+            "interactions": ["THUMB", "SKIP"],
+            "track": {"id": "TR:1", "name": "Fixture track", "duration": 2,
+                      "artist": {"name": "Fixture artist"}, "album": {"name": "Fixture album"},
+                      "art": {"url": COVER}},
         }})
 
+    def rate(self, item, rating, position):
+        if (item.source != STATION or item.catalog_id != "TR:1" or position != 1250
+                or rating not in ("UP", "DOWN", "")):
+            raise native.PandoraError("Unexpected fixture track feedback.")
+        return replace(item, rating=rating)
+
     def event(self, name, item, position):
-        if name not in ("started", "paused", "progress") or item.source != STATION or position != 1250:
-            raise native.PandoraError("Unexpected fixture playback event.")
+        if item.source == STATION and position == 1250:
+            if name == "skip":
+                return replace(item, index=item.index + 1, name="Next fixture track", track_token="next-track",
+                               catalog_id="TR:2", rating="")
+            if name in ("started", "paused", "progress"):
+                return None
+        raise native.PandoraError("Unexpected fixture playback event.")
+
+
+class FixtureCoverOpener:
+    def open(self, url, timeout):
+        if url != COVER:
+            raise ValueError("Unexpected fixture artwork URL.")
+        return Path(native.__file__).with_name("micro-pandora.png").open("rb")
+
+
+def artwork(url):
+    return load_artwork(url, opener=FixtureCoverOpener())
 
 
 def render(url, progress, *, control):
@@ -70,4 +98,4 @@ def render(url, progress, *, control):
 
 
 if __name__ == "__main__":
-    serve(FixturePandora(), sys.stdin, sys.stdout, render=render)
+    serve(FixturePandora(), sys.stdin, sys.stdout, render=render, artwork=artwork)

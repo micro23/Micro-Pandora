@@ -44,9 +44,9 @@ unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 
 run_shell_test() {
-  local input="$1" marker="$2"
-  cp "$input" "$scratch/shell.qml"
-  if ! timeout 18 dbus-run-session -- quickshell -p "$scratch" --no-color >"$scratch/runtime.log" 2>&1 ||
+  local input="$1" marker="$2" config="${3:-$scratch}"
+  cp "$input" "$config/shell.qml"
+  if ! timeout 18 dbus-run-session -- quickshell -p "$config" --no-color >"$scratch/runtime.log" 2>&1 ||
       ! rg -q "$marker" "$scratch/runtime.log"; then
     cat "$scratch/runtime.log" >&2
     return 1
@@ -57,8 +57,40 @@ run_shell_test() {
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/pithos"
 chmod +x "$scratch/bin/pithos"
 run_shell_test "$root/tests/runtime.qml" MICRO_PANDORA_RUNTIME_OK
+# Qt's offscreen platform lacks a layer-shell backend. Keep the stock KeyboardPanel
+# content and input handling, giving it a screen-sized window for the click tests.
+mini_shell="$scratch/mini-shell"
+mkdir "$mini_shell"
+ln -s "$shell_root/Commons" "$shell_root/Services" "$mini_shell/"
+cp -R "$shell_root/Ui" "$mini_shell/"
+sed -E 's/^([[:space:]]*)PanelWindow \{/\1OffscreenPanelWindow {/; s/WlrLayershell\./layerSurface./g' \
+  "$shell_root/Ui/KeyboardPanel.qml" > "$mini_shell/Ui/KeyboardPanel.qml"
+printf '\nOffscreenPanelWindow 1.0 OffscreenPanelWindow.qml\n' >>"$mini_shell/Ui/qmldir"
+cat >"$mini_shell/Ui/OffscreenPanelWindow.qml" <<'QML'
+import QtQuick
+import Quickshell
+FloatingWindow {
+  implicitWidth: screen ? screen.width : 800
+  implicitHeight: screen ? screen.height : 600
+  property int exclusionMode
+  component PanelAnchors: QtObject {
+    property bool top; property bool bottom; property bool left; property bool right
+  }
+  property PanelAnchors anchors: PanelAnchors {}
+  component LayerSurface: QtObject {
+    property string namespace; property int layer; property int keyboardFocus
+  }
+  property LayerSurface layerSurface: LayerSurface {}
+}
+QML
+run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
 # Simulate the browser lifecycle and MPRIS metadata, with a trap for any legacy playback call.
+cover_dir=$(cd "$installed/helpers" && python3 -B -c 'from web_media import browser_temp_directory; print(browser_temp_directory())')
+install -d -m 700 "$cover_dir"
+export MICRO_PANDORA_WEB_COVER="$cover_dir/test cover.png"
+magick -size 48x48 gradient:red-blue "$scratch/runtime/first-cover.png"
+magick -size 48x48 gradient:green-yellow "$scratch/runtime/second-cover.png"
 cat >"$installed/helpers/pandora-web" <<'WEB'
 #!/bin/bash
 set -eu
@@ -68,7 +100,7 @@ case "$1" in
   *) exit 1 ;;
 esac
 pid=0
-if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" ]]; then pid=4567; fi
+if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" && -e "$XDG_RUNTIME_DIR/test-web-pid" ]]; then pid=4567; fi
 printf '{"available":true,"pithosInstalled":false,"pid":%s}\n' "$pid"
 WEB
 cat >"$installed/helpers/pithosctl" <<'LEGACY'

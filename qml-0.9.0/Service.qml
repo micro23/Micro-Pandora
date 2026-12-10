@@ -32,10 +32,13 @@ Item {
   }
 
   property alias backendPreference: viewPreferences.backendPreference
+  // Older releases saved web and native as separate choices for Pandora.
+  function sourcePreference(value) { return ["web", "native"].includes(value) ? "pandora" : value }
+  readonly property string preferredSource: sourcePreference(backendPreference)
   readonly property bool pithosInstalled: web.pithosInstalled
   readonly property bool browserAvailable: web.browserAvailable
   function resolveBackend(preference) {
-    if (preference === "web") return "web"
+    if (sourcePreference(preference) === "pandora") return nativeAvailable ? "native" : "web"
     if (preference === "pithos" && pithosInstalled) return "pithos"
     if (nativeAvailable) return "native"
     return pithosInstalled ? "pithos" : "web"
@@ -63,10 +66,10 @@ Item {
   function openWebPlayer() { if (webMode) web.open() }
 
   function chooseBackend(value) {
-    if (!["auto", "web", "pithos", "native"].includes(value)) return
-    if ((value === "native" && !nativeAvailable) || (value === "pithos" && !pithosInstalled)) return
-    if (resolveBackend(value) !== effectiveBackend && nativeBackend) nativeBackend.shutdown()
-    backendPreference = value
+    const source = sourcePreference(value)
+    if (!["auto", "pandora", "pithos"].includes(source) || (source === "pithos" && !pithosInstalled)) return
+    if (resolveBackend(source) !== effectiveBackend && nativeBackend) nativeBackend.shutdown()
+    backendPreference = source
   }
 
   property var status: ({})
@@ -402,6 +405,14 @@ Item {
   }
 
   readonly property bool canGoNext: activePlayer ? activePlayer.canGoNext : !webMode && !!status.canGoNext
+  readonly property bool canPlay: !playing && (webMode ? web.canPlay : activePlayer ? !!activePlayer.canPlay
+    : nativeMode || (connected ? !!status.canPlay : legacyActive))
+  readonly property bool canPause: playing && (activePlayer ? !!activePlayer.canPause
+    : nativeMode ? !!nativeBackend && hasMedia : !!status.canPause)
+  readonly property bool canTogglePlayback: playing ? canPause : canPlay
+  readonly property bool canStop: connected && (webMode ? web.canStop : activePlayer
+    ? !!activePlayer.canControl && activePlayer.playbackState !== MprisPlaybackState.Stopped
+    : nativeMode ? !!nativeBackend && !!status.trackId : !!status.canControl && status.status !== "Stopped")
   readonly property bool launching: webMode ? web.opening : launchDeadline.running
   readonly property bool canGoPrevious: false
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
@@ -576,20 +587,36 @@ Item {
     statusProc.start()
   }
 
+  function play() {
+    if (!canPlay) return
+    if (webMode) web.play()
+    else if (activePlayer) activePlayer.play()
+    else if (nativeMode) {
+      if (connected && nativeBackend && (hasMedia || stationPath)) nativeBackend.resume()
+      else openFullPlayer("", connected ? "stations" : "setup")
+    } else if (connected) runHelper(["play"])
+    else if (account.ready && account.email) launchPithos()
+    else openFullPlayer("", "setup")
+  }
+
+  function pause() {
+    if (!canPause) return
+    if (activePlayer) activePlayer.pause()
+    else if (nativeMode) nativeBackend.pause()
+    else runHelper(["pause"])
+  }
+
+  function stopPlayback() {
+    if (!canStop) return
+    if (webMode) web.stop()
+    else if (activePlayer) activePlayer.stop()
+    else if (nativeMode) nativeBackend.stop()
+    else runHelper(["stop"])
+  }
+
   function togglePlayback() {
-    if (nativeMode) {
-      if (!connected || !hasMedia) openFullPlayer("", connected ? "stations" : "setup")
-      else if (nativeBackend) nativeBackend.toggle()
-      return
-    }
-    if (webMode) {
-      if (webPlayer && webPlayer.canTogglePlaying) webPlayer.togglePlaying()
-      else openWebPlayer()
-      return
-    }
-    if (pithosPlayer && pithosPlayer.canTogglePlaying) pithosPlayer.togglePlaying()
-    else runHelper(["playpause"])
-    Qt.callLater(refresh)
+    if (playing) pause()
+    else play()
   }
 
   function next() {
@@ -961,6 +988,21 @@ Item {
       return "ok"
     }
     function playPause(): string { root.togglePlayback(); return "ok" }
+    function play(): string {
+      if (!root.canPlay) return "unavailable"
+      root.play()
+      return "ok"
+    }
+    function pause(): string {
+      if (!root.canPause) return "unavailable"
+      root.pause()
+      return "ok"
+    }
+    function stop(): string {
+      if (!root.canStop) return "unavailable"
+      root.stopPlayback()
+      return "ok"
+    }
     function next(): string { root.next(); return "ok" }
     function love(): string { root.toggleLove(); return "ok" }
   }

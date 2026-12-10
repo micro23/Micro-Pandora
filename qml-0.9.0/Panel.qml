@@ -608,6 +608,9 @@ Item {
           event.accepted = true
         } else if (typing) {
           return
+        } else if (event.key === Qt.Key_MediaStop) {
+          if (root.service && root.service.canStop) root.service.stopPlayback()
+          event.accepted = true
         } else if (event.key === Qt.Key_Space) {
           if (root.service) root.service.togglePlayback()
           event.accepted = true
@@ -2265,7 +2268,8 @@ Item {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: root.service && root.service.artist
-                      ? root.service.artist : root.webMode ? "Choose a station in Pandora" : "Choose a station to play"
+                      ? root.service.artist : root.service && root.service.hasMedia ? ""
+                      : root.webMode ? "Choose a station in Pandora" : "Choose a station to play"
                     color: root.muted
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.bodySmall
@@ -2304,7 +2308,6 @@ Item {
                   foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
                   tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-                  visible: !root.webMode
                   enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                   onClicked: if (root.service) root.service.ban()
                 }
@@ -2317,7 +2320,6 @@ Item {
                   foreground: root.muted
                   accent: root.accentAlt
                   tooltipText: "Tired of this song (take a break)"
-                  visible: !root.webMode && !root.nativeMode
                   enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
                   onClicked: if (root.service) root.service.tired()
                 }
@@ -2334,7 +2336,21 @@ Item {
                   accentAlt: root.accentAlt
                   primary: true
                   tooltipText: root.service && root.service.playing ? "Pause" : "Play"
+                  enabled: !!root.service && root.service.canTogglePlayback !== false
                   onClicked: if (root.service) root.service.togglePlayback()
+                }
+
+                TransportButton {
+                  objectName: "playerStopButton"
+                  anchors.verticalCenter: parent.verticalCenter
+                  glyphText: "󰓛"
+                  controlSize: Style.space(38)
+                  glyphSize: Style.font.icon * 1.20
+                  foreground: root.foreground
+                  accent: root.accent
+                  tooltipText: "Stop"
+                  enabled: !!(root.service && root.service.canStop)
+                  onClicked: if (enabled) root.service.stopPlayback()
                 }
 
                 TransportButton {
@@ -2346,7 +2362,6 @@ Item {
                   foreground: root.foreground
                   accent: root.accent
                   tooltipText: "Skip"
-                  visible: !root.webMode || !!(root.service && root.service.canGoNext)
                   enabled: root.connected && root.service && root.service.canGoNext
                   onClicked: if (root.service && root.service.canGoNext) root.service.next()
                 }
@@ -2360,7 +2375,6 @@ Item {
                   foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
                   tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-                  visible: !root.webMode
                   enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                   onClicked: if (root.service) root.service.toggleLove()
                 }
@@ -2380,7 +2394,6 @@ Item {
 
             // Right section: Volume slider & mute
             RowLayout {
-              visible: !root.webMode || !!(root.service && root.service.volumeSupported)
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               width: Math.min(Style.space(245), playerFooter.width * 0.25)
@@ -2419,7 +2432,7 @@ Item {
               Text {
                 Layout.preferredWidth: Style.space(33)
                 textFormat: Text.PlainText
-                text: Math.round(Api.clampUnit(volumeSlider.value) * 100) + "%"
+                text: root.webMode && !root.service.volumeSupported ? "—" : Math.round(Api.clampUnit(volumeSlider.value) * 100) + "%"
                 color: root.muted
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
@@ -2515,6 +2528,7 @@ Item {
                     ["P", "Pin or unpin the highlighted station"]
                   ]).concat([
                     ["Space", "Play or pause"],
+                    ["Media Stop", "Stop playback"],
                     ["Ctrl+→", "Skip to the next song"],
                     ["Ctrl+↑ / Ctrl+↓", "Adjust volume"],
                     ["M", "Mute or restore volume"],

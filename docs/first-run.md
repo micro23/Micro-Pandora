@@ -21,4 +21,4 @@ In the public 0.9.0 release, **Settings → Playback source → Automatic** choo
 
 ## Native sign-in in configured builds
 
-The 0.9.0 code includes an OAuth source called **Micro-Pandora**. It appears when the publisher configures a live sign-in service. In those builds, **Automatic** prefers native playback. Approve access in your browser, close the tab, and select a station in the player. Public releases currently offer the web and Pithos paths above. [Native sign-in guide](native-sign-in.md)
+The 0.9.0 code includes an OAuth source called **Micro-Pandora**. It appears when the publisher configures a live sign-in service. In a configured build, **Automatic** and a previously saved **Pandora web** preference select the built-in player. Approve access in your browser, close the tab, and select a station in the player. Public releases currently offer the web and Pithos paths above. [Native sign-in guide](native-sign-in.md)

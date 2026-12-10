@@ -1,0 +1,134 @@
+import QtQuick
+import QtTest
+import Quickshell
+
+ShellRoot {
+  id: root
+  property var widget
+  TestEvent { id: pointer }
+
+  QtObject {
+    id: service
+    property bool connected: true
+    property bool playing: true
+    property bool hasMedia: true
+    property bool canTogglePlayback: true
+    property bool canStop: hasMedia
+    property bool canGoNext: hasMedia
+    property bool volumeSupported: true
+    property real volume: 0.65
+    property string actions: ""
+    property string title: "Mini fixture"
+    property string artist: "Fixture artist"
+    property string album: "Fixture album"
+    property string stationName: "Fixture station"
+    property string artUrl: ""
+    property int maxBarTextWidth: 240
+    property bool scrollBarText: false
+    property real lengthSeconds: 120
+    property real positionSeconds: 25
+    function togglePlayback() { actions += "toggle "; playing = !playing; hasMedia = true }
+    function next() { actions += "next " }
+    function stopPlayback() { actions += "stop "; playing = false; hasMedia = false }
+    function setVolume(value) { volume = value }
+    function applySettings(settings) {}
+    function registerPlayerSurface(surface) {}
+    function unregisterPlayerSurface(surface) {}
+    function setUiVisible(surface, visible) {}
+  }
+
+  QtObject {
+    id: bar
+    property QtObject shell: QtObject { function serviceFor(name) { return service } }
+    property bool vertical: false
+    property int barSize: 32
+    property string position: "top"
+    property color foreground: "white"
+    property color barForeground: foreground
+    property color background: "#202020"
+    property bool foregroundAnimationEnabled: false
+    property string fontFamily: "Sans"
+    property var activePopout: null
+    function requestPopout(owner) { activePopout = owner }
+    function releasePopout(owner) { activePopout = null }
+    function showTooltip(owner, text) {}
+    function hideTooltip(owner) {}
+  }
+
+  FloatingWindow {
+    id: barWindow
+    implicitWidth: 640
+    implicitHeight: 32
+    visible: true
+  }
+
+  function check(ok, message) { if (!ok) throw new Error(message) }
+  function find(item, predicate) {
+    if (predicate(item)) return item
+    for (const child of item.children) {
+      const match = find(child, predicate)
+      if (match) return match
+    }
+    return null
+  }
+  function click(item) {
+    check(pointer.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, 0),
+          "Could not send pointer click to " + item.objectName)
+  }
+
+  Component.onCompleted: {
+    const component = Qt.createComponent("file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/BarWidget.qml")
+    check(component.status === Component.Ready, component.errorString())
+    widget = component.createObject(barWindow.contentItem, {bar: bar, width: 180, height: 32})
+    check(widget !== null, component.errorString())
+    widget.open()
+  }
+
+  Timer {
+    running: true
+    interval: 500
+    onTriggered: {
+      try {
+        const panel = Array.from(root.widget.data).find(child => child.owner === root.widget && child.focusTarget)
+        root.check(panel && panel.open && panel.visible, "The bar widget did not open its KeyboardPanel")
+        const content = panel.focusTarget
+        const [play, stop, next] = ["miniPlayButton", "miniStopButton", "miniNextButton"].map(
+          name => root.find(content, item => item.objectName === name))
+        const mute = root.find(content, item => item.tooltipText === "Mute")
+        const volume = root.find(content, item => item.Accessible.name === "Volume")
+        for (const button of [play, stop, next, mute, volume])
+          root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
+                     "Missing or hidden mini player control")
+        root.check(play.mapToItem(stop, play.width, 0).x <= 0 && stop.mapToItem(next, stop.width, 0).x <= 0,
+                   "Transport buttons overlap or have changed order")
+        root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
+        root.click(play)
+        root.check(play.tooltipText === "Play", "Paused track should offer Play")
+        root.click(next)
+        root.click(stop)
+        root.check(service.actions === "toggle next stop " && root.widget.opened, "Incorrect mini transport action")
+        root.check(play.enabled && !stop.enabled && !next.enabled, "Stopped transport capabilities")
+        root.click(stop)
+        root.click(next)
+        root.click(play)
+        service.canTogglePlayback = false
+        root.check(!play.enabled, "Play capability should disable its button")
+        root.click(play)
+        root.check(service.actions === "toggle next stop toggle ", "Disabled controls dispatched an action")
+        root.click(mute)
+        root.check(service.volume === 0 && mute.tooltipText === "Unmute", "Mute did not silence the stream")
+        root.click(mute)
+        root.check(service.volume === 0.65, "Unmute did not restore the previous level")
+        root.click(volume)
+        root.check(Math.abs(service.volume - 0.5) < 0.05, "Volume slider did not set the stream level")
+        service.volumeSupported = false
+        root.check(!mute.enabled && !volume.enabled, "Unsupported volume must disable both controls")
+        root.widget.close()
+        console.log("MICRO_PANDORA_MINI_TRANSPORT_OK")
+      } catch (error) {
+        console.error("MICRO_PANDORA_MINI_TRANSPORT_FAILURE", error, error.stack)
+      }
+      Qt.quit()
+    }
+  }
+}
