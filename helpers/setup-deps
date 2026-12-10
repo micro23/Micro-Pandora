@@ -25,13 +25,20 @@ install_launcher() {
 }
 
 missing_packages() {
-  local package
+  local package oauth=false
+  if jq -e '.nativeSignInUrl | type == "string" and length > 0' "$directory/../manifest.json" >/dev/null; then
+    oauth=true
+  fi
   local -a packages=(ffmpeg imagemagick python libpulse jq)
-  if [[ ${1:-} == pithos ]]; then packages+=(pithos python-gobject libsecret); fi
+  if [[ ${1:-} == pithos ]]; then
+    packages+=(pithos python-gobject libsecret)
+  elif [[ $oauth == true ]]; then
+    packages+=(libsecret)
+  fi
   for package in "${packages[@]}"; do
     if ! pacman -Q -- "$package" >/dev/null 2>&1; then printf '%s\n' "$package"; fi
   done
-  if [[ ${1:-} == pithos ]]; then
+  if [[ ${1:-} == pithos || $oauth == true ]]; then
     if ! command -v gnome-keyring-daemon >/dev/null &&
       ! busctl --user --timeout=1s get-property org.freedesktop.secrets /org/freedesktop/secrets \
         org.freedesktop.Secret.Service Collections >/dev/null 2>&1; then

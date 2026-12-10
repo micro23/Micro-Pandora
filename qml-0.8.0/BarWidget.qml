@@ -17,6 +17,7 @@ BarWidget {
 
   readonly property var pandora: bar && bar.shell
     ? bar.shell.serviceFor(moduleName) : null
+  readonly property bool nativeMode: !!(pandora && pandora.nativeMode)
   readonly property bool webMode: !!(pandora && pandora.webMode)
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
@@ -428,7 +429,8 @@ BarWidget {
           id: setupPrompt
           anchors.centerIn: parent
           objectName: "miniConnectButton"
-          text: root.webMode && root.pandora.browserAvailable
+          text: root.nativeMode ? "Pandora sign-in"
+            : root.webMode && root.pandora.browserAvailable
             ? (root.pandora.launching ? "Opening Pandora…" : "Open Pandora to sign in or play")
             : root.pandora && root.pandora.launching ? "Connecting…" : "Pandora settings"
           iconText: "󰍂"
@@ -446,7 +448,7 @@ BarWidget {
         width: parent.width
         visible: text !== ""
         textFormat: Text.PlainText
-        text: root.pandora ? (root.webMode ? root.pandora.lastError : root.pandora.commandError || root.pandora.statusError) || "" : ""
+        text: root.pandora ? ((root.webMode || root.nativeMode) ? root.pandora.lastError : root.pandora.commandError || root.pandora.statusError) || "" : ""
         font.family: root.displayFamily
         font.pixelSize: Style.font.body
         color: Commons.Color.urgent
@@ -632,9 +634,9 @@ BarWidget {
             TransportButton {
               anchors.verticalCenter: parent.verticalCenter
               glyphText: "󰔒"
-              foreground: popup.muted
+              foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
-              tooltipText: "Thumbs down (Ban this song)"
+              tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
               visible: !root.webMode
               enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
               onClicked: if (root.pandora) root.pandora.ban()
@@ -646,7 +648,7 @@ BarWidget {
               foreground: popup.muted
               accent: popup.accentAlt
               tooltipText: "Tired of this song (take a break)"
-              visible: !root.webMode
+              visible: !root.webMode && !root.nativeMode
               enabled: root.pandora && root.pandora.hasMedia && root.pandora.canTire !== false
               onClicked: if (root.pandora) root.pandora.tired()
             }

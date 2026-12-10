@@ -28,11 +28,17 @@ playback_monitor() {
 
 case "${1:-}" in
   --monitor) playback_monitor; exit ;;
-  --stream-monitor) exec python3 -B "$directory/web_media.py" "${2:-}" ;;
+  --stream-monitor)
+    stream=${2:-}
+    if [[ "$stream" =~ ^[0-9]+$ ]]; then
+      exec python3 -B "$directory/web_media.py" "$stream"
+    fi
+    exec python3 -B "$directory/native_pandora_pulse.py" "$stream"
+    ;;
   --stream-source) exec "$directory/spectrum-feed" "${2:-}" "${3:-}" ;;
   --source) monitor="${2:-}" ;;
   "") monitor=$(playback_monitor) ;;
-  *) printf 'Usage: %s [--monitor|--source MONITOR|--stream-monitor BROWSER_PID|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
+  *) printf 'Usage: %s [--monitor|--source MONITOR|--stream-monitor STREAM|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
 esac
 if [[ ! "$monitor" =~ ^[[:alnum:]_.:-]+\.monitor$ && "$monitor" != auto ]]; then
   printf 'Invalid audio monitor.\n' >&2

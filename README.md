@@ -27,6 +27,8 @@ For a specific **published release**, the project’s **Copy install command** c
 
 Open the music note in the bar. On a stock install, open Pandora, sign in on Pandora’s site, and start a station. Existing Pithos setups can keep their account and station controls. Choose **Settings → Playback source → Pandora web** to try the browser player. [First run](docs/first-run.md) · [Desktop requirements](docs/dependencies.md)
 
+Native playback with one-time browser sign-in is in development. In an OAuth-enabled build, you can close the authorization tab and play stations directly in Micro-Pandora. [Native sign-in guide and availability](docs/native-sign-in.md)
+
 ## Performance
 
 Visualizers process smaller audio frames while preserving their spectrum levels. Large album covers use a smaller working image for the blur and retain their full display dimensions. [Changelog](CHANGELOG.md)

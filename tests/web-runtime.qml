@@ -37,6 +37,8 @@ ShellRoot {
     property real position: 16
     property int toggles: 0
     property int skips: 0
+    property int pauses: 0
+    function pause() { pauses++; isPlaying = false }
     function togglePlaying() { toggles++; isPlaying = !isPlaying }
     function next() { skips++ }
   }
@@ -78,6 +80,11 @@ ShellRoot {
                      "No legacy helper on the stock install")
           root.service.players = [other]
           root.check(!root.service.connected && root.service.title === "", "Browser exit clears metadata")
+          root.service.players = [other, mine]
+          mine.isPlaying = true
+          root.service.manifest = {nativeSignInUrl: "https://publisher.example.invalid"}
+          root.check(root.service.nativeMode && mine.pauses === 1 && !mine.isPlaying && other.pauses === 0,
+                     "Auto pauses only its own playing browser when a native publisher is configured")
           root.panel.close()
           console.log("MICRO_PANDORA_WEB_RUNTIME_OK")
           stop()

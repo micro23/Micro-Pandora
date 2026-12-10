@@ -8,6 +8,7 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | [Uninstall](uninstall.md) | Remove the plugin |
 | [Dependencies](dependencies.md) | Stock browser, audio tools and optional Pithos support |
 | [First run](first-run.md) | Sign in to Pandora and play a station |
+| [Native sign-in](native-sign-in.md) | One-time browser authorization and playback in the main player in OAuth-enabled builds |
 | [Keyboard](keyboard.md) | Shortcuts |
 | [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |
 | [Pithos](pithos.md) | Using an existing Pithos account |
