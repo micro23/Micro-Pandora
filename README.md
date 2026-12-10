@@ -2,6 +2,8 @@
 
 This service handles the Pandora OAuth requests that require the application secret. Micro-Pandora opens Pandora’s sign-in page and plays audio from Pandora directly. Listeners install the Omarchy plugin separately. [Native player draft](https://github.com/micro23/Micro-Pandora/pull/11)
 
+The plugin will use one shared HTTPS origin. The project maintainer configures the sign-in service once. The [managed Worker](managed/worker.mjs) supports the same routes on a hosted Worker runtime. Its runtime secrets are `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET`. Run `node --test managed/worker.test.mjs` to verify its contract.
+
 ## Run with HTTPS on a Docker host
 
 An approved Pandora application supplies the application ID and secret. Set `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET` as runtime secrets on the host. The service exits at startup if either is missing or malformed. [Pandora application setup](https://developer.pandora.com/docs/key-concepts/applications/)
