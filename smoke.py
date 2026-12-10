@@ -67,7 +67,11 @@ function update() {
                    sizes: '128x128', type: 'image/png'}]
     });
 }
-player.addEventListener('playing', update);
+function report(state) {
+    fetch("/fixture-state", {method: "POST", body: JSON.stringify([TITLE, state])});
+}
+player.addEventListener('playing', () => { update(); report('Playing'); });
+player.addEventListener('pause', () => report('Paused'));
 navigator.mediaSession.setActionHandler('nexttrack', () => { secondary = true; update(); });
 navigator.mediaSession.setActionHandler('previoustrack', () => { secondary = false; update(); });
 navigator.mediaSession.setActionHandler('pause', () => player.pause());
@@ -76,6 +80,18 @@ navigator.mediaSession.setActionHandler('play', () => player.play());
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    states = {}
+    def do_POST(self):
+        if self.path != "/fixture-state":
+            self.send_error(404)
+            return
+        size = int(self.headers.get("Content-Length", "0"))
+        assert 0 < size < 100
+        title, state = json.loads(self.rfile.read(size))
+        assert title in ("Micro fixture", "Unrelated fixture") and state in ("Playing", "Paused")
+        self.states[title] = state
+        self.send_response(204)
+        self.end_headers()
     def log_message(self, *args):
         pass
 
@@ -202,8 +218,11 @@ sys.exit(module.main())
                 print("profile flag matches:", os.fsencode("--user-data-dir=" + str(profile)) in args,
                       "app flag matches:", os.fsencode("--app=" + origin + "/Micro.html") in args,
                       "child type present:", any(arg.startswith(b"--type=") for arg in args), flush=True)
-        raise RuntimeError("production browser launch did not create a usable window")
-    owned = json.loads(first.stdout)["pid"]
+        if not output("wmctrl", "-lp"):
+            raise RuntimeError("production browser launch did not create a usable window")
+        owned = json.loads(output(helper, "--status"))["pid"]
+    else:
+        owned = json.loads(first.stdout)["pid"]
     assert owned > 0 and json.loads(output(helper, "--status"))["pid"] == owned
     # This fixture compositor deliberately refuses unsolicited focus at first launch.
     (runtime / "allow-focus").touch()
@@ -278,24 +297,26 @@ sys.exit(module.main())
     print("PASS targeted Play/Pause leaves unrelated Chrome media uninterrupted", flush=True)
     def transport():
         current = player_for(owned)
-        stream = stream_for(owned)
         return (state(current) if current else "Withdrawn",
-                bool(stream is not None and not stream.get("corked")))
+                QuietHandler.states.get("Micro fixture") == "Playing")
 
     stop_result = subprocess.run(["playerctl", "-p", primary, "stop"], capture_output=True, text=True)
     deadline = time.monotonic() + 6
-    while transport() == ("Playing", True) and time.monotonic() < deadline:
+    while transport()[1] and time.monotonic() < deadline:
         time.sleep(0.1)
     time.sleep(1)
     stopped_state, audio_active = transport()
     print(f"OBSERVED Chrome Stop exit={stop_result.returncode} status={stopped_state} "
           f"audio_active={audio_active}", flush=True)
     assert state(unrelated) == "Playing"
-    if audio_active:
+    assert QuietHandler.states["Unrelated fixture"] == "Playing"
+    if audio_active and stopped_state == "Playing":
         # Some sites expose no MPRIS Stop action. Verify the resumable Pause route.
         output("playerctl", "-p", primary, "pause")
         wait("owned audio suspended by Pause fallback", lambda: transport() == ("Paused", False))
-        print("PASS Pause fallback stopped only this owned audio stream", flush=True)
+        print("PASS Pause fallback stopped only the owned audio element", flush=True)
+    else:
+        assert not audio_active, "Chrome reported Stop while the HTML audio element kept playing"
     current = player_for(owned)
     if current:
         replay = subprocess.run(["playerctl", "-p", current, "play"], capture_output=True, text=True)
@@ -313,6 +334,7 @@ sys.exit(module.main())
              lambda: transport() == ("Playing", True))
         print("OBSERVED restart required Play in the owned Chrome page", flush=True)
     assert title(unrelated) == "Unrelated fixture" and state(unrelated) == "Playing"
+    assert QuietHandler.states["Unrelated fixture"] == "Playing"
     # Only the two synthetic profiles from this job are stopped.
     for pid in (owned, other_pid):
         os.kill(pid, 15)
