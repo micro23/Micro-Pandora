@@ -47,20 +47,28 @@ def fixture(path):
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
     header = struct.pack(">2I5B", 128, 128, 8, 2, 0, 0, 0)
-    image = zlib.compress((b"\0" + b"\x33\xaa\x44" * 128) * 128)
-    (path / "cover.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
-                                     chunk(b"IDAT", image) + chunk(b"IEND", b""))
+    for name, color in (("cover.png", (51, 170, 68)), ("second.png", (180, 50, 70))):
+        image = zlib.compress((b"\0" + bytes(color) * 128) * 128)
+        (path / name).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
+                                  chunk(b"IDAT", image) + chunk(b"IEND", b""))
     for title in ("Micro fixture", "Unrelated fixture"):
         (path / (title.split()[0] + ".html")).write_text("""<!doctype html>
 <title>Browser smoke fixture</title><audio src="fixture.wav" controls loop autoplay></audio>
 <script>
 const player = document.querySelector('audio');
-player.addEventListener('playing', () => {
+let secondary = false;
+function update() {
     navigator.mediaSession.metadata = new MediaMetadata({
-        title: TITLE, artist: 'Generated audio', album: 'Browser isolation',
-        artwork: [{src: new URL('cover.png', location.href).href, sizes: '128x128', type: 'image/png'}]
+        title: secondary ? TITLE + ' 2' : TITLE,
+        artist: secondary ? 'Second artist' : 'Generated audio',
+        album: secondary ? 'Second album' : 'Browser isolation',
+        artwork: [{src: new URL(secondary ? 'second.png' : 'cover.png', location.href).href,
+                   sizes: '128x128', type: 'image/png'}]
     });
-});
+}
+player.addEventListener('playing', update);
+navigator.mediaSession.setActionHandler('nexttrack', () => { secondary = true; update(); });
+navigator.mediaSession.setActionHandler('previoustrack', () => { secondary = false; update(); });
 navigator.mediaSession.setActionHandler('pause', () => player.pause());
 navigator.mediaSession.setActionHandler('play', () => player.play());
 </script>""".replace("TITLE", json.dumps(title)))
@@ -107,18 +115,23 @@ def run(root):
     runtime.mkdir(mode=0o700)
     bin_dir = root / "bin"
     bin_dir.mkdir()
+    long_cache = os.environ["CACHE_LAYOUT"] == "long"
+    cache = root / ("long-" + "c" * 80 if long_cache else "cache")
     os.environ.update(XDG_RUNTIME_DIR=str(runtime), XDG_DATA_HOME=str(root / "data"),
-                      XDG_CACHE_HOME=str(root / "cache"))
+                      XDG_CACHE_HOME=str(cache))
     # The X11 runner has no Hyprland compositor. Translate the two commands the
     # production helper uses to operations on actual X11 window IDs and owners.
     hyprctl = bin_dir / "hyprctl"
     hyprctl.write_text("""#!/usr/bin/python3
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
+from pathlib import Path
 if sys.argv[1:] == ['-j', 'clients']:
     rows = subprocess.check_output(['wmctrl', '-lp'], text=True).splitlines()
     print(json.dumps([{'pid': int(c[2]), 'address': c[0], 'mapped': True}
                       for row in rows if len(c := row.split()) > 3]))
 else:
+    if not (Path(os.environ['XDG_RUNTIME_DIR']) / 'allow-focus').exists():
+        sys.exit(1)
     address = re.search('address:(0x[0-9a-fA-F]+)', ' '.join(sys.argv[1:])).group(1)
     subprocess.run(['wmctrl', '-ia', address], check=True)
     print('ok')
@@ -129,7 +142,7 @@ else:
     # Keep the provider and unrelated network traffic offline throughout. Only the
     # synthetic localhost fixture serves content; Chrome's OS sandbox stays on.
     launcher.write_text("#!/bin/sh\nexec " + shlex.quote(browser) +
-                        " --ozone-platform=x11 --disable-background-networking" +
+                        " --ozone-platform=x11 --no-proxy-server --disable-background-networking" +
                         " --host-resolver-rules='MAP * ~NOTFOUND,EXCLUDE 127.0.0.1'" +
                         ' --autoplay-policy=no-user-gesture-required "$@"\n')
     launcher.chmod(0o755)
@@ -158,6 +171,8 @@ else:
         raise RuntimeError("production browser launch did not create a usable window")
     owned = json.loads(first.stdout)["pid"]
     assert owned > 0 and json.loads(output(helper, "--status"))["pid"] == owned
+    # This fixture compositor deliberately refuses unsolicited focus at first launch.
+    (runtime / "allow-focus").touch()
     window_count = len(output("wmctrl", "-lp").splitlines())
     assert json.loads(output(helper, "--open"))["pid"] == owned
     assert len(output("wmctrl", "-lp").splitlines()) == window_count
@@ -191,13 +206,43 @@ else:
     assert all(v["value_percent"] == "37%" for v in changed["volume"].values()), changed["volume"]
     assert stream_for(other_pid)["volume"] == stranger["volume"]
     print("PASS production helper selects the real PulseAudio monitor and sets isolated per-player volume", flush=True)
-    art = wait("browser publishes cover artwork", lambda: output("playerctl", "-p", primary, "metadata", "mpris:artUrl"))
-    parsed = urllib.parse.urlsplit(art)
-    art_path = Path(urllib.parse.unquote(parsed.path))
-    private_temp = root / "cache/micro-pandora/web-tmp"
-    assert parsed.scheme == "file" and art_path.parent.resolve() == private_temp.resolve(), "unexpected artwork location"
-    assert art_path.read_bytes().startswith(b"\x89PNG\r\n"), "invalid exported PNG"
-    print("PASS Chrome writes real MPRIS PNG artwork into the private temporary directory", flush=True)
+    private_temp = runtime / "micro-pandora-web" if long_cache else cache / "micro-pandora/web-tmp"
+    assert private_temp.is_dir() and private_temp.stat().st_mode & 0o077 == 0
+
+    def verify_track(track_title, track_artist, track_album, color):
+        def confirm():
+            fields = output("playerctl", "-p", primary, "metadata", "--format",
+                            "{{title}}|{{artist}}|{{album}}|{{mpris:artUrl}}").split("|", 3)
+            if len(fields) != 4 or fields[:3] != [track_title, track_artist, track_album]:
+                return False
+            exported = urllib.parse.urlsplit(fields[3])
+            path = Path(urllib.parse.unquote(exported.path))
+            if exported.scheme != "file" or path.parent != private_temp or not path.is_file():
+                return False
+            assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+            cover = json.loads(output("python3", "-B", "helpers/web_media.py", "--cover", fields[3]))
+            if not cover.get("artUrl"):
+                return False
+            normalized = Path(urllib.parse.unquote(urllib.parse.urlsplit(cover["artUrl"]).path))
+            assert normalized.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+            assert normalized.parent == runtime / "micro-pandora-cover-backdrops"
+            pixel = subprocess.check_output(["magick", str(normalized), "-gravity", "center",
+                                             "-crop", "1x1+0+0", "+repage", "-depth", "8", "RGB:-"])
+            if len(pixel) != 3 or any(abs(a - b) > 2 for a, b in zip(pixel, color)):
+                return False
+            backdrop = Path(urllib.parse.unquote(urllib.parse.urlsplit(cover["backdropUrl"]).path))
+            assert backdrop.read_bytes().startswith(b"\xff\xd8") and cover["artPalette"]["accent"]
+            return True
+        wait("rendered album, artist and cover for " + track_title, confirm)
+
+    verify_track("Micro fixture", "Generated audio", "Browser isolation", (51, 170, 68))
+    output("playerctl", "-p", primary, "next")
+    verify_track("Micro fixture 2", "Second artist", "Second album", (180, 50, 70))
+    assert title(unrelated) == "Unrelated fixture"
+    output("playerctl", "-p", primary, "previous")
+    verify_track("Micro fixture", "Generated audio", "Browser isolation", (51, 170, 68))
+    print("PASS real MPRIS advancing and returning track, artist, album, PNG pixels, backdrop and palette in "
+          + os.environ["CACHE_LAYOUT"] + " cache layout", flush=True)
     output("playerctl", "-p", primary, "pause")
     wait("owned stream paused", lambda: state(primary) == "Paused")
     assert state(unrelated) == "Playing"

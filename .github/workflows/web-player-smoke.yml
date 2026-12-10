@@ -8,6 +8,12 @@ jobs:
   browsers:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [short, long]
+    env:
+      CACHE_LAYOUT: ${{ matrix.layout }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -17,7 +23,19 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb openbox wmctrl pulseaudio pulseaudio-utils playerctl dbus-x11 xauth
           google-chrome-stable --version
-      - name: Observe public Pandora landing page
-        run: python3 page_probe.py
-      - name: Verify dedicated web player and media isolation
-        run: dbus-run-session -- xvfb-run -a python3 smoke.py
+          if ! command -v magick; then
+            cd "$RUNNER_TEMP"
+            curl --retry 3 -fsSLo imagemagick.AppImage https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-37/ImageMagick-7.1.2-37-x86_64.AppImage
+            echo "361e5ebf6a6fa38d69d5ae8ce4f7b0b9f13a0ad5714ca058b9fda4ae8aabbf72  imagemagick.AppImage" | sha256sum --check
+            chmod +x imagemagick.AppImage
+            ./imagemagick.AppImage --appimage-extract > /dev/null
+            mkdir -p magick-bin
+            ln -s "$RUNNER_TEMP/squashfs-root/AppRun" "$RUNNER_TEMP/magick-bin/magick"
+            echo "$RUNNER_TEMP/magick-bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify desktop media playback and changing artwork with local tracks
+        run: |
+          git rev-parse HEAD
+          magick -version
+          git ls-files --stage helpers
+          dbus-run-session -- xvfb-run -a python3 smoke.py
