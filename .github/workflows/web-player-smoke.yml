@@ -18,6 +18,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Check out the exact player revision under test
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: da1d88114a864e154213b33c680907b93a3a5661
+          path: player
       - name: Prepare virtual Linux desktop
         run: |
           sudo apt-get update -qq
@@ -34,8 +40,9 @@ jobs:
             echo "$RUNNER_TEMP/magick-bin" >> "$GITHUB_PATH"
           fi
       - name: Verify desktop media playback and changing artwork with local tracks
+        working-directory: player
         run: |
           git rev-parse HEAD
+          git ls-files --stage helpers/pandora-web helpers/web_media.py helpers/cover_art.py
           magick -version
-          git ls-files --stage helpers
-          dbus-run-session -- xvfb-run -a python3 smoke.py
+          dbus-run-session -- xvfb-run -a python3 ../smoke.py

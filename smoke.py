@@ -6,7 +6,6 @@ import math
 import os
 from pathlib import Path
 import shlex
-import socketserver
 import struct
 import subprocess
 import tempfile
@@ -171,7 +170,7 @@ else:
     media = root / "media"
     media.mkdir()
     fixture(media)
-    server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(media)))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(media)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = "http://127.0.0.1:" + str(server.server_address[1])
 
@@ -218,12 +217,13 @@ sys.exit(module.main())
     assert json.loads(output(helper, "--open"))["pid"] == owned
     assert len(output("wmctrl", "-lp").splitlines()) == window_count
     print("PASS real Chrome profile adoption and window refocus with no duplicate", flush=True)
+    primary = wait("owned MPRIS player", lambda: player_for(owned))
+    wait("owned synthetic page is playing", lambda: QuietHandler.states.get("Micro fixture") == "Playing")
     other_dir = root / "other"
     other = launch(str(launcher), "--user-data-dir=" + str(other_dir), "--no-first-run",
                    "--no-default-browser-check", "--app=" + origin + "/Unrelated.html")
     other_pid = wait("unrelated browser's local process singleton",
                      lambda: int(os.readlink(other_dir / "SingletonLock").rsplit("-", 1)[1]))
-    primary = wait("owned MPRIS player", lambda: player_for(owned))
     unrelated = wait("unrelated MPRIS player", lambda: player_for(other_pid))
     assert primary != unrelated
     wait("owned metadata", lambda: title(primary) == "Micro fixture")
