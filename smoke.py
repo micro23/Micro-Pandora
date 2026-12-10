@@ -144,19 +144,43 @@ else:
     launcher.write_text("#!/bin/sh\nexec " + shlex.quote(browser) +
                         " --ozone-platform=x11 --no-proxy-server --disable-background-networking" +
                         " --host-resolver-rules='MAP * ~NOTFOUND,EXCLUDE 127.0.0.1'" +
-                        ' --autoplay-policy=no-user-gesture-required "$@"\n')
+                        ' --autoplay-policy=no-user-gesture-required "$@" 2>>' + shlex.quote(str(root / "browser.log")) + '\n')
     launcher.chmod(0o755)
     os.environ["PATH"] = str(bin_dir) + ":" + os.environ["PATH"]
     wm = launch("openbox")
     wait("virtual window manager startup", lambda: output("wmctrl", "-m"))
     output("pulseaudio", "--start", "--exit-idle-time=-1")
     wait("PulseAudio null sink", lambda: output("pactl", "get-default-sink"))
-    helper = str(Path("helpers/pandora-web").resolve())
+    media = root / "media"
+    media.mkdir()
+    fixture(media)
+    server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(media)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = "http://127.0.0.1:" + str(server.server_address[1])
+
+    # Import the checkout's unchanged launcher and supply the local site as its
+    # provider URL. The full CLI, ownership checks and real Chrome flags still run.
+    helper_path = Path("helpers/pandora-web").resolve()
+    helper = bin_dir / "fixture-pandora-web"
+    helper.write_text("""#!/usr/bin/python3
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+import sys
+sys.path.insert(0, %r)
+loader = SourceFileLoader("fixture_web", %r)
+module = module_from_spec(spec_from_loader(loader.name, loader))
+loader.exec_module(module)
+module.PANDORA = %r
+sys.exit(module.main())
+""" % (str(helper_path.parent), str(helper_path), origin + "/Micro.html"))
+    helper.chmod(0o755)
+
     before = json.loads(output(helper, "--status"))
     assert before["available"] and not before["pid"], before
     first = subprocess.run([helper, "--open"], text=True, capture_output=True, timeout=15)
     if first.returncode:
         print(first.stderr, flush=True)
+        print((root / "browser.log").read_text()[-4000:], flush=True)
         print("X11 client rows:", len(output("wmctrl", "-lp").splitlines()), flush=True)
         profile = root / "data/io.github.micro23.micro-pandora.web"
         lock = profile / "SingletonLock"
@@ -166,7 +190,7 @@ else:
                 print("Diagnostic disposable Chrome executable:", os.readlink(proc / "exe"), flush=True)
                 args = (proc / "cmdline").read_bytes().split(b"\0")
                 print("profile flag matches:", os.fsencode("--user-data-dir=" + str(profile)) in args,
-                      "app flag matches:", b"--app=https://www.pandora.com/" in args,
+                      "app flag matches:", os.fsencode("--app=" + origin + "/Micro.html") in args,
                       "child type present:", any(arg.startswith(b"--type=") for arg in args), flush=True)
         raise RuntimeError("production browser launch did not create a usable window")
     owned = json.loads(first.stdout)["pid"]
@@ -177,14 +201,6 @@ else:
     assert json.loads(output(helper, "--open"))["pid"] == owned
     assert len(output("wmctrl", "-lp").splitlines()) == window_count
     print("PASS real Chrome profile adoption and window refocus with no duplicate", flush=True)
-    media = root / "media"
-    media.mkdir()
-    fixture(media)
-    server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(media)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    origin = "http://127.0.0.1:" + str(server.server_address[1])
-    profile = root / "data/io.github.micro23.micro-pandora.web"
-    launch(str(launcher), "--user-data-dir=" + str(profile), "--app=" + origin + "/Micro.html")
     other_dir = root / "other"
     other = launch(str(launcher), "--user-data-dir=" + str(other_dir), "--no-first-run",
                    "--no-default-browser-check", "--app=" + origin + "/Unrelated.html")
