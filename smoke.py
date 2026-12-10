@@ -194,19 +194,10 @@ sys.exit(module.main())
 
     before = json.loads(output(helper, "--status"))
     assert before["available"] and not before["pid"], before
-    first = subprocess.run([helper, "--open"], text=True, capture_output=True, timeout=15)
+    first = subprocess.run([helper, "--open"], text=True, capture_output=True, timeout=45)
     if first.returncode:
         print(first.stderr, flush=True)
-        # A cold Chrome can spend longer in startup than a warmed CI machine.
-        # Observe without navigating or changing the temporary player's state.
-        for elapsed in range(1, 31):
-            time.sleep(1)
-            if output("wmctrl", "-lp"):
-                print("First real mapped window observed after launcher timeout +", elapsed, "seconds", flush=True)
-                break
         print((root / "browser.log").read_text()[-4000:], flush=True)
-        print(subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid,ppid,stat,wchan:28,comm", "--forest"],
-                             capture_output=True, text=True).stdout[-2500:], flush=True)
         print("X11 client rows:", len(output("wmctrl", "-lp").splitlines()), flush=True)
         profile = root / "data/io.github.micro23.micro-pandora.web"
         lock = profile / "SingletonLock"
@@ -218,11 +209,8 @@ sys.exit(module.main())
                 print("profile flag matches:", os.fsencode("--user-data-dir=" + str(profile)) in args,
                       "app flag matches:", os.fsencode("--app=" + origin + "/Micro.html") in args,
                       "child type present:", any(arg.startswith(b"--type=") for arg in args), flush=True)
-        if not output("wmctrl", "-lp"):
-            raise RuntimeError("production browser launch did not create a usable window")
-        owned = json.loads(output(helper, "--status"))["pid"]
-    else:
-        owned = json.loads(first.stdout)["pid"]
+        raise RuntimeError("production browser launch did not create a usable window")
+    owned = json.loads(first.stdout)["pid"]
     assert owned > 0 and json.loads(output(helper, "--status"))["pid"] == owned
     # This fixture compositor deliberately refuses unsolicited focus at first launch.
     (runtime / "allow-focus").touch()
@@ -289,11 +277,13 @@ sys.exit(module.main())
     print("PASS real MPRIS advancing and returning track, artist, album, PNG pixels, backdrop and palette in "
           + os.environ["CACHE_LAYOUT"] + " cache layout", flush=True)
     output("playerctl", "-p", primary, "pause")
-    wait("owned stream paused", lambda: state(primary) == "Paused")
+    wait("owned stream paused", lambda: state(primary) == "Paused" and QuietHandler.states.get("Micro fixture") == "Paused")
     assert state(unrelated) == "Playing"
     output("playerctl", "-p", primary, "play")
-    wait("owned stream resumed", lambda: state(primary) == "Playing")
+    wait("owned stream resumed", lambda: state(primary) == "Playing" and QuietHandler.states.get("Micro fixture") == "Playing")
     assert state(unrelated) == "Playing"
+    assert QuietHandler.states["Unrelated fixture"] == "Playing"
+    assert QuietHandler.states["Micro fixture"] == "Playing"
     print("PASS targeted Play/Pause leaves unrelated Chrome media uninterrupted", flush=True)
     def transport():
         current = player_for(owned)
