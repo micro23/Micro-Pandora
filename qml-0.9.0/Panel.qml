@@ -28,6 +28,8 @@ Item {
   property bool lyricsOn: service && service.lyricsOn !== undefined ? service.lyricsOn : localLyricsOn
   property bool localSidebarCollapsed: false
   Connections { target: root.service; function onVisualizerModeChanged() { if (root.service && root.service.visualizerMode !== undefined) visualizer.selectMode(root.service.visualizerMode) } }
+  property bool returnAfterNativeSignIn: false
+  readonly property bool nativeMode: !!(service && service.nativeMode)
   readonly property bool webMode: !!(service && service.webMode)
   readonly property bool sidebarCollapsed: webMode || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
@@ -73,7 +75,7 @@ Item {
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
-  readonly property string playbackError: service ? (webMode ? service.lastError : service.commandError || service.statusError) || "" : ""
+  readonly property string playbackError: service ? ((webMode || nativeMode) ? service.lastError : service.commandError || service.statusError) || "" : ""
   readonly property var filteredStations: {
     var all = service && service.stations instanceof Array ? service.stations : []
     var needle = String(stationFilter || "").trim().toLowerCase()
@@ -103,10 +105,16 @@ Item {
     closingFromHost = false
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
+    var showStations = !!(options && options.page === "stations" && !webMode)
     opened = true
     browseTarget = sidebarCollapsed ? "player" : "nowplaying"
     if (service && service.visualizerMode !== undefined) visualizer.selectMode(service.visualizerMode)
-    currentTab = options && options.page === "setup" ? "setup" : "nowplaying"
+    returnAfterNativeSignIn = false
+    currentTab = options && options.page === "setup" ? "setup" : showStations ? "stations" : "nowplaying"
+    if (showStations) {
+      browseTarget = "stations"
+      stationMode = "library"
+    }
     maybeOpenSetup()
     pinCursor = pinnedStations.length ? 0 : -1
     var list = keyboardStations
@@ -116,7 +124,8 @@ Item {
       root.applyPreferredScreen()
       if (root.service && typeof root.service.pinWindowToPreferredScreen === "function")
         root.service.pinWindowToPreferredScreen()
-      keyRoot.forceActiveFocus()
+      if (showStations && root.currentTab === "stations") stationSearch.forceActiveFocus()
+      else keyRoot.forceActiveFocus()
     })
   }
 
@@ -181,12 +190,17 @@ Item {
   }
 
   function maybeOpenSetup() {
-    if (webMode || !opened || connected || currentTab !== "nowplaying" || !account || !account.checked) return
-    if (account.missing.length || (account.ready && !account.email)) currentTab = "setup"
+    if (webMode || !opened || connected || currentTab !== "nowplaying") return
+    if (nativeMode) {
+      returnAfterNativeSignIn = true
+      currentTab = "setup"
+    } else if (account && account.checked && (account.missing.length || (account.ready && !account.email))) {
+      currentTab = "setup"
+    }
   }
 
   function updateAccountPage() {
-    if (account) account.settingsOpen = !webMode && opened && currentTab === "setup"
+    if (account) account.settingsOpen = !webMode && !nativeMode && opened && currentTab === "setup"
   }
 
   function copyStations(src) {
@@ -330,12 +344,16 @@ Item {
     service.searchPandoraMusic(discoverQuery)
   }
 
-  function existingStationByName(name) {
+  function existingStationByName(name, factoryId) {
     var needle = String(name || "").trim().toLowerCase()
     if (!needle || !service || !(service.stations instanceof Array)) return null
     var radioNeedle = needle + " radio"
     for (var i = 0; i < service.stations.length; i++) {
       var st = service.stations[i]
+      if (factoryId) {
+        if (st && st.factoryId === factoryId) return st
+        continue
+      }
       var sname = String(st && st.name || "").trim().toLowerCase()
       if (sname === needle || sname === radioNeedle) return st
     }
@@ -415,7 +433,19 @@ Item {
     }
     updateAccountPage()
   }
-  onCurrentTabChanged: updateAccountPage()
+  onCurrentTabChanged: {
+    if (currentTab !== "setup") returnAfterNativeSignIn = false
+    updateAccountPage()
+  }
+  onNativeModeChanged: {
+    if (!nativeMode) returnAfterNativeSignIn = false
+    updateAccountPage()
+    maybeOpenSetup()
+  }
+  onConnectedChanged: {
+    if (nativeMode && connected && opened && currentTab === "setup" && returnAfterNativeSignIn)
+      chooseTab("nowplaying")
+  }
   onWebModeChanged: {
     if (webMode && currentTab === "stations") closeSearch()
     if (webMode) browseTarget = "player"
@@ -1224,6 +1254,7 @@ Item {
                   borderSpec: Border.flat(Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt,
                     stationSearch.activeFocus ? 0.52 : 0.22), 1)
                 }
+                maximumLength: root.nativeMode && root.stationMode === "discover" ? 128 : 32767
                 text: root.stationMode === "discover" ? root.discoverQuery : root.stationFilter
                 onTextEdited: {
                   if (root.stationMode === "discover") root.discoverQuery = text
@@ -1430,7 +1461,8 @@ Item {
                         objectName: "connectPlayerButton"
                         visible: !root.connected && !!root.service
                         enabled: !!(root.service && !root.service.launching)
-                        text: root.webMode && root.service.browserAvailable
+                        text: root.nativeMode ? "Pandora sign-in"
+                          : root.webMode && root.service.browserAvailable
                           ? (root.service.launching ? "Opening Pandora…" : "Open Pandora")
                           : root.service && root.service.launching ? "Connecting…" : "Pandora settings"
                         iconText: root.webMode && root.service.browserAvailable ? "󰖟" : ""
@@ -1580,8 +1612,9 @@ Item {
                 Visualizer {
                   id: visualizer
                   objectName: "playerVisualizer"
-                  nativeCapture: root.webMode
-                  streamName: root.webMode ? String(root.service.webPid || "") : ""
+                  nativeCapture: root.webMode || root.nativeMode
+                  streamName: root.nativeMode ? String(root.service.nativeAudioStream || "")
+                    : root.webMode ? String(root.service.webPid || "") : ""
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
@@ -1894,7 +1927,8 @@ Item {
                           readonly property string kind: String(modelData.type || "artist")
                           readonly property color kindColor: kind === "song" ? root.accentAlt
                             : kind === "genre" ? root.detailAccent : root.accent
-                          readonly property var existingStation: root.existingStationByName(modelData.title)
+                          readonly property var existingStation: root.existingStationByName(modelData.title,
+                            root.nativeMode && kind === "station" ? modelData.musicId : "")
                           readonly property bool isCreatingThis: !!(root.service
                             && root.service.creatingStation
                             && root.service.creatingMusicId === modelData.musicId)
@@ -1927,7 +1961,8 @@ Item {
                                 width: Style.space(18)
                                 height: width
                                 text: resultCard.kind === "song" ? "󰎈"
-                                  : resultCard.kind === "genre" ? "󰀥" : "󰠃"
+                                  : resultCard.kind === "genre" ? "󰀥"
+                                  : resultCard.kind === "station" ? "󰐹" : "󰠃"
                                 color: resultCard.kindColor
                                 fontFamily: root.fontFamily
                                 fontSize: Style.font.iconLarge
@@ -1973,7 +2008,8 @@ Item {
                                 anchors.centerIn: parent
                                 textFormat: Text.PlainText
                                 text: resultCard.kind === "song" ? "Song"
-                                  : resultCard.kind === "genre" ? "Genre" : "Artist"
+                                  : resultCard.kind === "genre" ? "Genre"
+                                  : resultCard.kind === "station" ? "Station" : "Artist"
                                 color: resultCard.kindColor
                                 font.family: root.displayFamily
                                 font.pixelSize: Style.font.caption
@@ -1995,6 +2031,7 @@ Item {
                             }
 
                             Button {
+                              objectName: "discoverAddStationButton"
                               visible: resultCard.existingStation === null
                               text: resultCard.isCreatingThis ? "Adding…" : "Add station"
                               iconText: "󰐕"
@@ -2106,6 +2143,7 @@ Item {
                 active: root.opened && root.currentTab === "setup"
                 sourceComponent: PlayerSettings {
                   account: root.account
+                  onNativeSignInStarted: root.returnAfterNativeSignIn = true
                   updater: root.updater
                   service: root.service
                   foreground: root.foreground
@@ -2261,10 +2299,11 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
+                  objectName: "playerThumbDownButton"
                   glyphText: "󰔒"
-                  foreground: root.muted
+                  foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
-                  tooltipText: "Thumbs down (Ban this song)"
+                  tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
                   visible: !root.webMode
                   enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                   onClicked: if (root.service) root.service.ban()
@@ -2278,7 +2317,7 @@ Item {
                   foreground: root.muted
                   accent: root.accentAlt
                   tooltipText: "Tired of this song (take a break)"
-                  visible: !root.webMode
+                  visible: !root.webMode && !root.nativeMode
                   enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
                   onClicked: if (root.service) root.service.tired()
                 }
@@ -2302,6 +2341,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
+                  objectName: "playerNextButton"
                   glyphText: "󰒭"
                   foreground: root.foreground
                   accent: root.accent
@@ -2315,6 +2355,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   controlSize: Style.space(38)
                   glyphSize: Style.font.icon * 1.20
+                  objectName: "playerThumbUpButton"
                   glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
                   foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
@@ -2347,6 +2388,7 @@ Item {
 
               TransportButton {
                 controlSize: Style.space(29)
+                objectName: "playerMuteButton"
                 glyphText: volumeSlider.value <= 0.001 ? "󰝟" : "󰕾"
                 foreground: root.volumeAccent
                 accent: root.volumeAccent
@@ -2357,6 +2399,7 @@ Item {
 
               PlaybackSlider {
                 id: volumeSlider
+                objectName: "playerVolumeSlider"
                 Layout.fillWidth: true
                 Accessible.name: "Volume"
                 trackHeight: Style.space(4)

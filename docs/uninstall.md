@@ -1,6 +1,6 @@
 # Uninstall Micro-Pandora
 
-Close the Pandora window before removing the plugin. Sign out on Pandora first if you also want to end the listening session. Your browser profile, station pins, and optional Pithos account are stored outside the plugin directory.
+Close the Pandora window before removing the plugin. Sign out on Pandora first if you also want to end the web session. In a publisher-configured native build, use **Settings → Sign out** before removing the plugin to clear the saved OAuth session and request revocation from Pandora. The browser profile, pins, and optional Pithos account live outside the plugin directory.
 
 ## 1. Disable the bar widget
 
@@ -19,10 +19,10 @@ omarchy plugin remove io.github.micro23.micro-pandora
 omarchy restart shell
 ```
 
-Pinned stations live outside the plugin:
+If you want to erase the saved station pins for both sources as well, remove their files.
 
 ```bash
-rm -f ~/.config/omarchy/omapandora-pins.json
+rm -f -- ~/.config/omarchy/omapandora-pins.json ~/.config/omarchy/micro-pandora-native-pins.json
 ```
 
 ## 3. Remove the launcher entry and icon

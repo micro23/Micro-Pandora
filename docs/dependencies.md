@@ -1,6 +1,6 @@
 # Desktop requirements
 
-Micro-Pandora 0.8.0 can use the official Pandora web player with the tools shipped on a stock Omarchy desktop. Listeners sign in directly with Pandora. You do not need a developer account, an HTTPS host, or a separate Pandora app.
+The public 0.9.0 release plays Pandora on a stock Omarchy desktop using the browser and media tools below. Listeners sign in with their Pandora account. The standard install needs no listener-operated server or separate package installation on stock Omarchy.
 
 | Tool | What uses it |
 | --- | --- |
@@ -12,6 +12,10 @@ Micro-Pandora 0.8.0 can use the official Pandora web player with the tools shipp
 | `jq` and standard shell tools | Read plugin metadata, select audio outputs, and run setup and update scripts. |
 
 For a fresh installation, **Automatic** chooses an available backend. You can switch explicitly between **Pandora web** and **Pithos** in **Settings → Playback source**. The project installer checks the required desktop tools. On a customized system, `helpers/setup-deps --check` prints missing items. [Install and update guide](install.md)
+
+## Publisher-configured OAuth builds
+
+Native audio uses FFmpeg and PulseAudio or PipeWire’s PulseAudio service. The default browser opens Pandora for approval. The desktop keyring and `secret-tool` from `libsecret` save the refresh token so the player can reconnect after a restart. The publisher provides the sign-in service. [Native sign-in and availability](native-sign-in.md)
 
 ## Existing Pithos installations
 

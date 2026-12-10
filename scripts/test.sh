@@ -78,4 +78,67 @@ exit 2
 LEGACY
 run_shell_test "$root/tests/web-runtime.qml" MICRO_PANDORA_WEB_RUNTIME_OK
 test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
-echo "Omarchy install and both Quickshell playback modes passed."
+
+# Install the publisher-configured form into a second clean desktop profile.
+mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
+cp "$root/scripts/configure-native-release" "$scratch/plugin/scripts/"
+origin=https://sign-in.example.invalid
+for invalid in http://bad.example.invalid https://bad_host.invalid https://gateway.invalid/path; do
+  if "$scratch/plugin/scripts/configure-native-release" "$invalid" >/dev/null 2>&1; then
+    echo "Invalid sign-in URL accepted" >&2
+    exit 1
+  fi
+done
+git -C "$scratch/plugin" diff --exit-code -- manifest.json
+"$scratch/plugin/scripts/configure-native-release" "$origin"
+git -C "$scratch/plugin" add manifest.json scripts/configure-native-release
+git -C "$scratch/plugin" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false commit -qm 'Configure native candidate'
+"$scratch/plugin/scripts/configure-native-release" "$origin"
+git -C "$scratch/plugin" diff --exit-code -- manifest.json
+export HOME="$scratch/oauth-home" XDG_CONFIG_HOME="$scratch/oauth-home/.config" XDG_DATA_HOME="$scratch/oauth-data"
+export XDG_STATE_HOME="$scratch/oauth-state" XDG_CACHE_HOME="$scratch/oauth-cache"
+omarchy plugin add "$scratch/plugin" --enable --yes
+installed="$XDG_CONFIG_HOME/omarchy/plugins/$id"
+export MICRO_PANDORA_TEST_UI="$installed/$ui"
+MICRO_PANDORA_NATIVE_MANIFEST="$(jq -ce 'select(
+  .nativeSignInUrl == "https://sign-in.example.invalid" and
+  ([.dependencies[].package] | index("libsecret") != null and index("jq") != null)
+)' "$installed/manifest.json")"
+export MICRO_PANDORA_NATIVE_MANIFEST
+export MICRO_PANDORA_NATIVE_FIXTURE="$root/tests/native_runtime_fixture.py"
+export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"
+"$installed/helpers/native-pandora" --help >/dev/null
+cat >"$installed/helpers/native-pandora" <<'NATIVE'
+#!/bin/bash
+set -eu
+test "$#" = 3 && test "$1" = --sign-in-url && test "$3" = --bridge || exit 2
+case "$2" in
+  https://sign-in.example.invalid) ;;
+  https://second.example.invalid)
+    export MICRO_PANDORA_AUDIO_STATE="${MICRO_PANDORA_AUDIO_STATE%/*}/second/native-audio.json"
+    mkdir -p "${MICRO_PANDORA_AUDIO_STATE%/*}" ;;
+  *) exit 2 ;;
+esac
+export PYTHONPATH="$(dirname "$0")"
+exec python3 -B "$MICRO_PANDORA_NATIVE_FIXTURE"
+NATIVE
+cat >"$installed/helpers/pandora-web" <<'BROWSER'
+#!/bin/sh
+case "$1" in
+  --status) printf '{"available":true,"pithosInstalled":false,"pid":0}\n' ;;
+  *) touch "$XDG_RUNTIME_DIR/unexpected-browser"; exit 2 ;;
+esac
+BROWSER
+cat >"$installed/helpers/pithosctl" <<'LEGACY'
+#!/bin/sh
+touch "$XDG_RUNTIME_DIR/unexpected-pithos"
+exit 2
+LEGACY
+ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/pactl"
+ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/parec"
+run_shell_test "$root/tests/oauth-runtime.qml" MICRO_PANDORA_OAUTH_RUNTIME_OK
+test ! -e "$scratch/fixture-signed-in"
+test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
+test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
+echo "Omarchy install and all three Quickshell playback modes passed."

@@ -1,6 +1,6 @@
 # Install Micro-Pandora
 
-Version 0.8.0 adds web playback for stock Omarchy. You need a working Omarchy desktop, a Pandora listener account, and access to Pandora’s web player. The sign-in window opens on Pandora’s site.
+Install 0.9.0 on a stock Omarchy desktop and sign in to the official Pandora web player with your listener account. You can also use an existing Pithos installation for playback with the browser closed. [Playback sources and first run](first-run.md)
 
 ## 1. Add the plugin
 
@@ -12,7 +12,7 @@ omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
 
 Open the music note in the bar. Right-click for the full player. The optional app launcher entry can be added from Settings. [First run](first-run.md)
 
-The project site also offers a **Copy install command** for the latest stable GitHub release. Its button verifies the tag’s exact commit and displays the version before you paste. This path adds the app launcher entry during setup. Version 0.7.x requires Pithos. [Latest stable release installer](https://micro23.github.io/Micro-Pandora/#install)
+The project site also offers a **Copy install command** for the latest stable GitHub release. Its button verifies the tag’s exact commit and displays the version before you paste. This path adds the app launcher entry during setup. [Latest stable release installer](https://micro23.github.io/Micro-Pandora/#install)
 
 Marketplace verification applies to the individual commit shown on the plugin listing. The Marketplace handles the review and availability of its own install button. [Marketplace listing](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora)
 
@@ -31,7 +31,7 @@ reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'
   test "$(git rev-parse HEAD)" = "$reviewed_commit"
 ```
 
-When you are ready to install the checked-out version, run `./scripts/setup.sh`. In 0.8.0, setup checks the stock desktop tools, enables the plugin, and adds the launcher entry. If your desktop has been customized, the dependency guide lists the tools for each feature. [Desktop requirements](dependencies.md)
+When you are ready to install the checked-out version, run `./scripts/setup.sh`. Setup checks the stock desktop tools, enables the plugin, and adds the launcher entry. If your desktop has been customized, the dependency guide lists the tools for each feature. [Desktop requirements](dependencies.md)
 
 For development, `./scripts/install.sh` copies the plugin payload from a local checkout. It stops if a managed installation contains local edits or the destination is already a Git checkout. When replacing a managed copy it prints the backup directory.
 

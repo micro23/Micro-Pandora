@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Pandora radio on the Omarchy bar with synced lyrics, five audio visualizers, and album-cover or live desktop colors. Listen in the official Pandora web player with stock Chrome or Chromium. Existing Pithos installations support in-panel station controls.",
+  "description": "Listen to Pandora from the Omarchy bar with a mini player, synced lyrics, five visualizers, and album or desktop colors. Play via Pandora’s web app on stock Omarchy, or use an existing Pithos installation for in-player station search, pins, and ratings.",
   "dependencies": [
     {
       "name": "google-chrome or chromium",
@@ -44,9 +44,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.8.0/Service.qml",
-    "barWidget": "qml-0.8.0/BarWidget.qml",
-    "panel": "qml-0.8.0/Panel.qml"
+    "service": "qml-0.9.0/Service.qml",
+    "barWidget": "qml-0.9.0/BarWidget.qml",
+    "panel": "qml-0.9.0/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

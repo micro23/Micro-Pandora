@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Set the publisher-operated OAuth gateway for a native playback build."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import NamedTemporaryFile
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "helpers"))
+from native_pandora import PandoraError, sign_in_origin
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin", help="public HTTPS origin of the Pandora sign-in service")
+    args = parser.parse_args()
+    try:
+        origin = sign_in_origin(args.origin)
+    except PandoraError as error:
+        parser.error(str(error))
+
+    path = ROOT / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["nativeSignInUrl"] = origin
+    manifest["description"] = (
+        "Pandora radio in the Omarchy player with OAuth sign-in, synced lyrics, five visualizers, "
+        "and album-cover or desktop colors. Pair in a browser and play stations in Micro-Pandora."
+    )
+    manifest["dependencies"] = [
+        dep for dep in manifest["dependencies"]
+        if dep.get("name") != "google-chrome or chromium" and dep.get("package") != "libsecret"
+    ] + [{"name": "libsecret", "package": "libsecret", "why": "Keep the Pandora OAuth session in the desktop keyring"}]
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stage:
+        try:
+            os.fchmod(stage.fileno(), path.stat().st_mode & 0o777)
+            json.dump(manifest, stage, indent=2, ensure_ascii=False)
+            stage.write("\n")
+            stage.close()
+            os.replace(stage.name, path)
+        finally:
+            Path(stage.name).unlink(missing_ok=True)
+    print(f"Configured native Pandora sign-in at {origin}.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
 # Micro-Pandora
 
-Micro-Pandora puts Pandora on the Omarchy bar. Open the mini player for the current track, or the full player for synced lyrics and five audio visualizers. The **0.8.0** player opens Pandora’s official web app in its own Chrome or Chromium profile. Sign in with your listener account and play a station there. Omarchy supplies the browser and desktop tools. You don’t need to run a server or register a developer application.
+Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.9.0** release uses Pandora’s web player on a stock Omarchy desktop and supports existing Pithos installations for listening with the browser closed.
 
 [Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
 
@@ -23,19 +23,27 @@ The standard Omarchy command installs the current default branch and enables the
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
 ```
 
-For a specific **published release**, the project’s **Copy install command** checks GitHub for the latest stable tag and pins its commit. Check the displayed version. Releases in the 0.7 series use Pithos. The Marketplace shows its own reviewed snapshot and install status. [Release installer](https://micro23.github.io/Micro-Pandora/#install) · [Marketplace listing](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora) · [Install and update guide](docs/install.md)
+For a specific **published release**, the project’s **Copy install command** checks GitHub for the latest stable tag and pins its commit. Check the displayed version. The Marketplace shows its own reviewed snapshot and install status. [Release installer](https://micro23.github.io/Micro-Pandora/#install) · [Marketplace listing](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora) · [Install and update guide](docs/install.md)
 
-Open the music note in the bar. On a stock install, open Pandora, sign in on Pandora’s site, and start a station. Existing Pithos setups can keep their account and station controls. Choose **Settings → Playback source → Pandora web** to try the browser player. [First run](docs/first-run.md) · [Desktop requirements](docs/dependencies.md)
+## Choose how to listen
+
+| Playback source | How it works |
+| --- | --- |
+| **Pandora web** | Choose **Open Pandora**, sign in, and start a station in the dedicated Chrome or Chromium window. Keep that window open while listening. |
+| **Pithos** | On a desktop with Pithos installed, choose a station in Micro-Pandora and listen with the browser closed. Existing Pithos credentials and pins carry forward. |
+| **Micro-Pandora** in publisher-configured builds | Approve the player in your default browser, close the tab, and play stations directly. The public 0.9.0 build has no live OAuth service configured, so this choice is hidden. |
+
+Choose **Settings → Playback source** to switch. In the public release, **Automatic** uses Pithos when installed and Pandora web on stock Omarchy. Listeners need a Pandora account and the desktop tools for their chosen source. Hosting and developer credentials are publisher concerns. [First run](docs/first-run.md) · [Desktop requirements](docs/dependencies.md) · [Native sign-in](docs/native-sign-in.md)
 
 ## Performance
 
-Visualizers process smaller audio frames while preserving their spectrum levels. Large album covers use a smaller working image for the blur and retain their full display dimensions. [Changelog](CHANGELOG.md)
+The visualizer follows the active playback source. Switching sources pauses the previous player when it offers pause. The album backdrop uses a reduced working image for the blur while keeping the full-size cover visible. [Changelog](CHANGELOG.md)
 
 ## Screenshots
 
-[![Six views of Micro-Pandora showing the full player with lyrics, the bar mini player, station search, Spectrum, Orbit, and the live Omarchy theme with Echo](preview.webp)](https://micro23.github.io/Micro-Pandora/)
+[![Seven views of Micro-Pandora 0.9.0 showing synced lyrics, the bar mini player, playback and theme settings, station search, Spectrum, Orbit, and Echo with Omarchy colors](preview.webp)](https://micro23.github.io/Micro-Pandora/)
 
-The [full-size gallery](https://micro23.github.io/Micro-Pandora/) shows the web player’s first run and settings, all five visualizers, and the optional Pithos station menus. Playback examples use fictional track and station data. The [player guide](docs/layout.md#screenshots) includes a walkthrough of each view.
+The [full-size gallery](https://micro23.github.io/Micro-Pandora/) includes all five visualizers, stock web setup, Pithos station menus, and the sign-in screen available in publisher-configured builds. Playback examples use fictional track and station data. The [player guide](docs/layout.md#screenshots) includes a walkthrough of each view.
 
 | Listen with Pandora web | Choose a playback source |
 | --- | --- |

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0] - 2026-12-10
+
+- Switch playback sources in Settings. The player pauses the previous source it controls and clears its track, so the bar and visualizer follow the selected source.
+- Keep station pins when updating or changing sources. In-panel edits are atomic and preserve other station changes saved at the same time. Existing Pithos pins stay in their original file.
+- Include a native player for publisher-configured Pandora OAuth builds. After browser approval, it can play stations directly, apply feedback, and restore a listener’s session from the desktop keyring.
+- Stock installations use Pandora web or an existing Pithos installation. Native sign-in requires approved application credentials and a deployed publisher service. [Playback sources](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/first-run.md) · [Native sign-in](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/native-sign-in.md)
+
 ## 0.8.0
 
 - Fresh installations can play Pandora in a dedicated Chrome or Chromium window using the listener’s Pandora account. The plugin can be enabled with the standard Omarchy install command on a stock desktop.

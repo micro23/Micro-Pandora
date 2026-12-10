@@ -1,6 +1,6 @@
 # Optional Pithos integration
 
-Version 0.8.0 can play from Pandora’s website on a stock desktop. If Pithos is already installed, Micro-Pandora keeps its in-panel station browser, account settings, ratings, and playlist manager. Existing pins and keyring credentials continue to work.
+Choose **Settings → Playback source → Pithos** to listen in Micro-Pandora with the browser closed. If Pithos is already installed, Micro-Pandora keeps its in-panel station browser, account settings, ratings, and playlist manager. Existing pins and keyring credentials continue to work.
 
 ## Life cycle
 

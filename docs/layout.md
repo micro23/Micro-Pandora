@@ -4,7 +4,7 @@ Micro-Pandora is a Quickshell plugin with three entry points declared in [manife
 
 | Kind | File | Role |
 | --- | --- | --- |
-| Service | `Service.qml` | Browser or Pithos playback, lyrics, and saved preferences |
+| Service | `Service.qml` | Playback source, audio controls, lyrics, and saved preferences |
 | Bar widget | `BarWidget.qml` | Music-note icon and mini player on the Omarchy bar |
 | Panel | `Panel.qml` | Full player, station browser, and settings |
 
@@ -22,7 +22,7 @@ The header holds the sidebar toggle, visualizer picker, lyrics switch, mini play
 
 ### Stations and settings
 
-In web mode, use the dedicated Pandora window to search, create and switch stations or leave feedback. The in-panel station controls below are available with Pithos.
+In web mode, use the dedicated Pandora window to search, create and switch stations or leave feedback. The in-panel station browser is available with Pithos and in publisher-configured native builds. Pithos additionally supports playlist management. [Native account and availability](native-sign-in.md)
 
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)
@@ -37,7 +37,7 @@ The stage centers the album cover, track details, and active station. Choose a v
 
 ### Footer
 
-In web mode, available transport actions follow the media controls published by Pandora. With Pithos you can also rate a track, mark it tired, or adjust playback volume from the panel.
+In web mode, available transport actions follow the media controls published by Pandora. With Pithos you can also rate a track, mark it tired, or adjust playback volume from the panel. In configured native builds, you can play or pause, adjust volume, and use skip or thumbs when Pandora allows them for that track.
 
 ## Theme
 

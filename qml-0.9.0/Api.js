@@ -76,6 +76,23 @@ function stationPath(item) {
   return String(item.path || "")
 }
 
+// The release manifest can enable native playback with a publisher-operated HTTPS origin.
+function signInOrigin(value) {
+  if (typeof value !== "string" || value.length > 270) return ""
+  var match = /^https:\/\/(\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::443)?\/?$/i.exec(value)
+  if (!match) return ""
+  try {
+    var host = new URL(value).hostname
+    return host ? "https://" + match[1].toLowerCase() : ""
+  } catch (error) {
+    return ""
+  }
+}
+
+function isNativeStationPath(path) {
+  return /^ST(?::[A-Za-z0-9_-]{1,64}){1,4}$/.test(path)
+}
+
 function playbackSliderFeedbackComplete(sourceValue, pendingValue, sourcePending,
     elapsed, tolerance, minimumMs, timeoutMs) {
   if (elapsed >= timeoutMs) return true

@@ -24,7 +24,11 @@ Flickable {
     : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool webMode: !!(service && service.webMode)
-  readonly property bool formReady: !webMode && !!(account && account.ready)
+  readonly property bool nativeMode: !!(service && service.nativeMode)
+  readonly property var nativeBackend: nativeMode && service ? service.nativeBackend : null
+  readonly property bool legacyMode: !webMode && !nativeMode
+  signal nativeSignInStarted()
+  readonly property bool formReady: legacyMode && !!(account && account.ready)
   readonly property bool busy: !!(account && account.busy)
 
   property bool playlistEditorOpen: false
@@ -45,7 +49,7 @@ Flickable {
   boundsBehavior: Flickable.StopAtBounds
   Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
-  onWebModeChanged: if (webMode) {
+  onLegacyModeChanged: if (!legacyMode) {
     if (passwordField) passwordField.clear()
     playlistEditorOpen = false
     confirmDelete = false
@@ -293,8 +297,122 @@ Flickable {
     }
 
     DeckSurface {
+      objectName: "nativePandoraAccount"
+      visible: root.nativeMode
+      Layout.fillHeight: true
+      Layout.preferredWidth: Style.space(450)
+      Layout.fillWidth: true
+      Layout.preferredHeight: nativeSignIn.implicitHeight + Style.space(42)
+      baseColor: root.formSurface
+      accent: root.accent
+      themed: true
+      radius: Style.space(15)
+
+      ColumnLayout {
+        id: nativeSignIn
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(21)
+        spacing: Style.space(11)
+
+        CardHeading {
+          Layout.fillWidth: true
+          title: "Pandora account"
+          symbol: "󰍂"
+          tone: root.accent
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: !root.nativeBackend || !root.nativeBackend.ready ? "Starting the Pandora player…"
+            : root.nativeBackend.signingOut ? "Signing out of Pandora…"
+            : root.nativeBackend.restoring ? "Restoring your Pandora session…"
+            : root.service.connected ? "Signed in. Choose a station in Micro-Pandora."
+            : root.nativeBackend.pairing ? "Waiting for Pandora to authorize this player…"
+            : "Sign in with Pandora in your browser. Once connected, you can close the page and play your stations here."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          objectName: "nativeSignInButton"
+          visible: !!(root.nativeBackend && root.nativeBackend.signInUrl && !root.service.connected
+            && !root.nativeBackend.activationCode)
+          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.pairing
+            && !root.nativeBackend.restoring && !root.nativeBackend.signingOut)
+          text: root.nativeBackend && root.nativeBackend.pairing ? "Starting sign-in…" : "Sign in with Pandora"
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: if (root.nativeBackend.pair()) root.nativeSignInStarted()
+        }
+
+        Button {
+          objectName: "nativeSignOutButton"
+          visible: !!(root.nativeBackend && (root.service.connected || root.nativeBackend.snapshot.savedSession
+            || root.nativeBackend.signingOut))
+          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.signingOut
+            && !root.nativeBackend.restoring && !root.nativeBackend.pairing)
+          text: root.nativeBackend && root.nativeBackend.signingOut ? "Signing out…" : "Sign out"
+          foreground: root.foreground
+          accent: root.accentAlt
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.nativeBackend.signOut()
+        }
+
+        Text {
+          objectName: "pandoraActivationCode"
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.nativeBackend && root.nativeBackend.activationCode
+            ? "Finish signing in on Pandora. If asked for a code, enter %1.".arg(root.nativeBackend.activationCode) : ""
+          color: root.foreground
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          objectName: "openPandoraActivationButton"
+          visible: !!(root.nativeBackend && root.nativeBackend.activationCode)
+          text: "Open sign-in page"
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.nativeBackend.openActivationPage()
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.nativeBackend ? root.nativeBackend.error || root.nativeBackend.sessionNotice : ""
+          color: root.nativeBackend && root.nativeBackend.error ? Commons.Color.urgent : root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+      }
+    }
+
+    DeckSurface {
       objectName: "pithosAccount"
-      visible: !root.webMode
+      visible: root.legacyMode
       Layout.fillWidth: true
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
@@ -478,9 +596,10 @@ Flickable {
           Repeater {
             model: [
               { value: "auto", label: "Automatic" },
+              { value: "native", label: "Micro-Pandora" },
               { value: "web", label: "Pandora web" },
               { value: "pithos", label: "Pithos" }
-            ]
+            ].filter(source => source.value !== "native" || !!(root.service && root.service.nativeAvailable))
             Button {
               required property var modelData
               objectName: "playbackSource_" + modelData.value
@@ -505,7 +624,8 @@ Flickable {
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.service && root.service.backendPreference === "auto"
+          text: root.nativeMode ? "Micro-Pandora plays your stations here after you authorize it with Pandora."
+            : root.service && root.service.backendPreference === "auto"
             ? (root.webMode ? "Using Pandora web. Automatic switches to Pithos when installed."
                             : "Using Pithos. Automatic uses Pandora web on systems without Pithos.")
             : root.webMode ? "Using the Pandora web player."
@@ -536,7 +656,7 @@ Flickable {
           }
 
           Button {
-            visible: !root.webMode
+            visible: root.legacyMode
             text: "Check setup"
             enabled: !!root.account && !root.busy
             foreground: root.foreground
@@ -565,7 +685,7 @@ Flickable {
 
     DeckSurface {
       objectName: "playlistManager"
-      visible: !root.webMode
+      visible: root.legacyMode
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
       Layout.preferredHeight: playlistColumn.implicitHeight + Style.space(42)

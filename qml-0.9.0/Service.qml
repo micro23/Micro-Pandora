@@ -12,16 +12,45 @@ Item {
   property var shell: null
   property var manifest: null
   property var settings: ({})
+  readonly property string nativeSignInUrl: Api.signInOrigin(manifest && manifest.nativeSignInUrl)
+  readonly property bool nativeAvailable: nativeSignInUrl !== ""
+  readonly property NativePandoraController nativeBackend: nativeBackendLoader.item
+
+  Loader {
+    id: nativeBackendLoader
+    active: false
+    readonly property string origin: root.nativeMode ? root.nativeSignInUrl : ""
+    onOriginChanged: {
+      if (item) item.shutdown()
+      active = false
+      if (origin) {
+        // A rescan can change the publisher while the native source remains selected.
+        setSource(Qt.resolvedUrl("NativePandoraController.qml"), {signInUrl: origin})
+        active = true
+      }
+    }
+  }
 
   property alias backendPreference: viewPreferences.backendPreference
   readonly property bool pithosInstalled: web.pithosInstalled
   readonly property bool browserAvailable: web.browserAvailable
-  readonly property bool webMode: backendPreference === "web" || !pithosInstalled
-  readonly property bool legacyActive: web.probeComplete && !webMode
+  function resolveBackend(preference) {
+    if (preference === "web") return "web"
+    if (preference === "pithos" && pithosInstalled) return "pithos"
+    if (nativeAvailable) return "native"
+    return pithosInstalled ? "pithos" : "web"
+  }
+  readonly property string effectiveBackend: resolveBackend(backendPreference)
+  readonly property string backendInstanceKey: nativeMode ? nativeSignInUrl : effectiveBackend
+  readonly property bool webMode: effectiveBackend === "web"
+  readonly property bool nativeMode: effectiveBackend === "native"
+  readonly property bool legacyActive: web.probeComplete && effectiveBackend === "pithos"
   readonly property var webPlayer: web.player
   readonly property int webPid: web.pid
-  readonly property bool canRate: !webMode && hasMedia
-  readonly property bool canTire: canRate
+  readonly property bool canRate: nativeMode ? !!status.canRate : legacyActive && hasMedia
+  readonly property bool canTire: legacyActive && hasMedia
+  readonly property bool thumbedDown: nativeMode && !!status.thumbedDown
+  readonly property string nativeAudioStream: nativeMode ? String(status.audioStream || "") : ""
   readonly property bool canNext: canGoNext
 
   WebPlayerController {
@@ -31,13 +60,12 @@ Item {
     visible: root.uiVisible
   }
 
-  function openWebPlayer() { web.open() }
+  function openWebPlayer() { if (webMode) web.open() }
 
   function chooseBackend(value) {
-    if (!["auto", "web", "pithos"].includes(value) || (value === "pithos" && !pithosInstalled)) return
-    var willUseWeb = value === "web" || !pithosInstalled
-    if (willUseWeb !== webMode && activePlayer && activePlayer.isPlaying && activePlayer.canPause)
-      activePlayer.pause()
+    if (!["auto", "web", "pithos", "native"].includes(value)) return
+    if ((value === "native" && !nativeAvailable) || (value === "pithos" && !pithosInstalled)) return
+    if (resolveBackend(value) !== effectiveBackend && nativeBackend) nativeBackend.shutdown()
     backendPreference = value
   }
 
@@ -49,6 +77,7 @@ Item {
   readonly property bool uiVisible: visibleSurfaces.length > 0
   property var playerSurfaces: []
   property var pendingActions: []
+  property int backendGeneration: 0
   property var stationRows: []
   property real stationRefreshAt: 0
   property string stationSnapshot: "[]"
@@ -60,6 +89,9 @@ Item {
   property bool creatingStation: false
   property string creatingMusicId: ""
   property string createStationError: ""
+  property int nativeSearchRevision: 0
+  property int nativeSearchInFlight: 0
+  property int nativeCreationRevision: 0
   property string pendingActivateStationPath: ""
   signal stationCreated(string stationPath, string stationName)
   readonly property bool deletingPlaylists: deleteStationsProc.running
@@ -95,12 +127,9 @@ Item {
   }
 
   property string preferredScreenName: ""
-  property var pinnedRaw: []
-  // Pins are saved only after the pins file was read cleanly or found
-  // missing, so a file that fails to load is never overwritten.
-  property string pinsState: "loading" // "loading", "ok" or "unreadable"
-  readonly property string pinsError: pinsState === "unreadable"
-    ? "Pins are not being saved: ~/.config/omarchy/omapandora-pins.json could not be read. Fix or move that file."
+  readonly property var currentPins: nativeMode ? nativePinFile : pithosPinFile
+  readonly property string pinsError: currentPins && currentPins.state === "unreadable"
+    ? "Could not read the station pins at " + currentPins.path + "."
     : ""
 
   readonly property string pluginId: manifest && manifest.id
@@ -109,6 +138,15 @@ Item {
   property var players: Mpris.players ? Mpris.players.values : []
   readonly property var pithosPlayer: legacyActive ? findPithosPlayer() : null
   readonly property var activePlayer: webMode ? webPlayer : pithosPlayer
+  property string previousBackend: ""
+  property var previousPlayer: null
+  function rememberTransport() {
+    if (previousBackend !== effectiveBackend && previousPlayer && previousPlayer.canPause && previousPlayer.isPlaying)
+      previousPlayer.pause()
+    previousBackend = effectiveBackend
+    previousPlayer = activePlayer
+  }
+  onActivePlayerChanged: rememberTransport()
   readonly property bool connected: webMode ? !!webPlayer : !!(status && status.connected)
   onConnectedChanged: {
     if (connected) {
@@ -139,7 +177,7 @@ Item {
   readonly property bool loved: !webMode && !!status.loved
   readonly property real volume: webMode ? Math.max(0, web.volume) : Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
-  readonly property bool volumeSupported: webMode ? web.volume >= 0 : pithosPlayer ? pithosPlayer.volumeSupported : connected
+  readonly property bool volumeSupported: webMode ? web.volume >= 0 : nativeMode ? !!status.volumeSupported : pithosPlayer ? pithosPlayer.volumeSupported : connected
   readonly property real lengthSeconds: webMode ? (webPlayer && webPlayer.lengthSupported ? webPlayer.length : 0) : Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     var value = activePlayer && activePlayer.positionSupported
@@ -378,14 +416,22 @@ Item {
   }
   readonly property bool fixedBarWidth: false
   readonly property var pinnedStations: {
-    if (webMode) return []
-    var saved = Api.parsePinnedStations(pinnedRaw)
+    if (webMode || !currentPins || (nativeMode && !connected)) return []
+    var saved = currentPins.pins.slice()
+    for (var change of pinSaver.changes) {
+      if (change.native !== nativeMode) continue
+      if (change.pinned) {
+        if (!saved.some(item => Api.stationPath(item) === change.path)) saved.push(change)
+      } else {
+        saved = saved.filter(item => Api.stationPath(item) !== change.path)
+      }
+    }
     var live = stations
     var out = []
     for (var i = 0; i < saved.length; i++) {
       var item = saved[i] || {}
       var path = Api.stationPath(item)
-      if (!path) continue
+      if (!path || Api.isNativeStationPath(path) !== nativeMode) continue
       var name = String(item.name || "")
       var id = String(item.id || "")
       for (var j = 0; j < live.length; j++) {
@@ -395,7 +441,7 @@ Item {
           break
         }
       }
-      out.push({ path: path, name: name || "Station", id: id })
+      if (!nativeMode || j < live.length) out.push({ path: path, name: name || "Station", id: id })
     }
     return out
   }
@@ -476,7 +522,7 @@ Item {
     pendingActions = pendingActions.slice(1)
     helperProc.action = action[0]
     helperProc.command = helperCommand(action[0] === "reconnect" ? 24 : 12, action)
-    helperProc.running = true
+    helperProc.start()
   }
 
   function reportCommandError(message) {
@@ -485,10 +531,11 @@ Item {
   }
 
   function applyStatus(parsed) {
-    var incomingStations = Array.isArray(parsed.stations) ? parsed.stations : stationRows
-    var incomingPalette = parsed.artPalette === undefined ? paletteColors : (parsed.artPalette || ({}))
-    var stationKey = JSON.stringify(incomingStations)
-    var paletteKey = JSON.stringify(incomingPalette)
+    var incomingStations = parsed.stations
+    var incomingPalette = parsed.artPalette || ({})
+    var stationKey = Array.isArray(incomingStations) ? JSON.stringify(incomingStations) : stationSnapshot
+    var paletteKey = parsed.artPalette === undefined || incomingPalette === paletteColors
+      ? paletteSnapshot : JSON.stringify(incomingPalette)
     if (stationKey !== stationSnapshot) {
       stationSnapshot = stationKey
       stationRows = incomingStations
@@ -497,7 +544,10 @@ Item {
           if (String(incomingStations[k].path || "") === pendingActivateStationPath) {
             var targetPath = pendingActivateStationPath
             pendingActivateStationPath = ""
-            Qt.callLater(function() { root.activateStation(targetPath) })
+            var generation = backendGeneration
+            Qt.callLater(function() {
+              if (generation === root.backendGeneration) root.activateStation(targetPath)
+            })
             break
           }
         }
@@ -523,10 +573,15 @@ Item {
     // Retry artwork if Pithos was still writing the cover on the last poll.
     if (status.artUrl && Object.keys(paletteColors).length) args.push(status.artUrl)
     statusProc.command = helperCommand(15, args)
-    statusProc.running = true
+    statusProc.start()
   }
 
   function togglePlayback() {
+    if (nativeMode) {
+      if (!connected || !hasMedia) openFullPlayer("", connected ? "stations" : "setup")
+      else if (nativeBackend) nativeBackend.toggle()
+      return
+    }
     if (webMode) {
       if (webPlayer && webPlayer.canTogglePlaying) webPlayer.togglePlaying()
       else openWebPlayer()
@@ -538,6 +593,10 @@ Item {
   }
 
   function next() {
+    if (nativeMode) {
+      if (nativeBackend && canGoNext) nativeBackend.next()
+      return
+    }
     if (webMode) {
       if (webPlayer && webPlayer.canGoNext) webPlayer.next()
       return
@@ -548,19 +607,28 @@ Item {
   }
 
   function rate(action) {
-    if (status.trackId) runHelper([action, String(status.trackId)])
+    if (!status.trackId) return
+    if (nativeBackend) {
+      if (!canRate || action === "tired") return
+      var values = { love: "UP", unrate: "", ban: "DOWN" }
+      nativeBackend.rate(String(status.trackId), values[action])
+    } else {
+      runHelper([action, String(status.trackId)])
+    }
   }
 
   function love() { rate("love") }
   function unrate() { rate("unrate") }
   function toggleLove() { loved ? unrate() : love() }
-  function ban() { rate("ban") }
+  function ban() { thumbedDown ? unrate() : rate("ban") }
   function tired() { rate("tired") }
 
   function setVolume(value) {
     if (webMode) { web.setVolume(value); return }
     var target = Api.clampUnit(value)
-    if (pithosPlayer && pithosPlayer.volumeSupported) pithosPlayer.volume = target
+    if (nativeBackend) {
+      if (volumeSupported) nativeBackend.setVolume(target)
+    } else if (pithosPlayer && pithosPlayer.volumeSupported) pithosPlayer.volume = target
     else if (connected) runHelper(["volume", String(target)])
   }
 
@@ -569,13 +637,17 @@ Item {
   }
 
   function activateStation(path) {
-    if (!legacyActive) return
-    if (!path) return
+    if ((!nativeBackend && !legacyActive) || !path) return
+    if (nativeBackend) {
+      nativeBackend.play(String(path))
+      return
+    }
     runHelper(["station", String(path)])
     Qt.callLater(refresh)
   }
 
   function clearMusicSearch() {
+    if (nativeBackend) nativeSearchRevision++
     musicSearchQuery = ""
     musicSearchResults = []
     musicSearchError = ""
@@ -588,7 +660,7 @@ Item {
   }
 
   function searchPandoraMusic(query) {
-    if (!legacyActive) return
+    if (!nativeBackend && !legacyActive) return
     var needle = String(query || "").trim()
     if (!needle) {
       clearMusicSearch()
@@ -598,6 +670,12 @@ Item {
     musicSearchError = ""
     musicSearchMessage = ""
     musicSearching = true
+    if (nativeBackend) {
+      nativeSearchRevision++
+      musicSearchResults = []
+      startNativeSearch()
+      return
+    }
     if (musicSearchProc.running) {
       musicSearchProc.restartPending = true
       musicSearchProc.running = false
@@ -605,20 +683,59 @@ Item {
     }
     musicSearchProc.activeQuery = needle
     musicSearchProc.command = helperCommand(20, ["search-music", needle])
-    musicSearchProc.running = true
+    musicSearchProc.start()
+  }
+
+  function startNativeSearch() {
+    if (!nativeBackend || nativeSearchInFlight || musicSearchQuery === "") return
+    if (nativeBackend.search(nativeSearchRevision, musicSearchQuery.slice(0, 128))) {
+      nativeSearchInFlight = nativeSearchRevision
+    } else {
+      musicSearching = false
+      musicSearchError = "Pandora is not connected."
+    }
   }
 
   function createPandoraStation(musicId, playAfter) {
-    if (!legacyActive) return
+    if (!nativeBackend && !legacyActive) return
     var token = String(musicId || "").trim()
-    if (!token || creatingStation) return
+    if (!token || creatingStation || (legacyActive && createStationProc.running)) return
     creatingStation = true
     creatingMusicId = token
     createStationError = ""
     musicSearchMessage = ""
+    if (nativeBackend) {
+      if (!playAfter) {
+        finishStationCreation(null, "Pandora adds a station when you start playing it.", false)
+      } else if (!nativeBackend.createStation(++nativeCreationRevision, token)) {
+        finishStationCreation(null, "Pandora is not connected.", false)
+      }
+      return
+    }
     createStationProc.playAfter = !!playAfter
     createStationProc.command = helperCommand(30, ["create-station", token])
-    createStationProc.running = true
+    createStationProc.start()
+  }
+
+  function finishStationCreation(station, error, playAfter) {
+    creatingStation = false
+    creatingMusicId = ""
+    if (error) {
+      createStationError = error
+      return
+    }
+    if (!station || !station.id) {
+      createStationError = "Station was created, but its details were unavailable."
+      refresh(true)
+      return
+    }
+    createStationError = ""
+    var name = String(station.name || "")
+    var path = String(station.path || "")
+    musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
+    if (playAfter && path) pendingActivateStationPath = path
+    stationCreated(path, name)
+    refresh(true)
   }
 
   function deletePlaylists(ids) {
@@ -627,7 +744,7 @@ Item {
     playlistDeletion = null
     deleteStationsProc.requestedIds = ids.slice()
     deleteStationsProc.command = helperCommand(48, ["delete-stations"].concat(ids))
-    deleteStationsProc.running = true
+    deleteStationsProc.start()
   }
 
   function finishPlaylistDeletion(ids, result) {
@@ -657,38 +774,16 @@ Item {
   }
 
   function togglePin(station) {
-    if (!legacyActive) return
-    if (!station) return
-    if (pinsState !== "ok") {
-      return
-    }
+    if ((!nativeMode && !legacyActive) || !station || currentPins.state !== "ok") return
     var path = Api.stationPath(station)
-    if (!path) return
-    var saved = Api.parsePinnedStations(pinnedRaw)
-    var next = []
-    var found = false
-    for (var i = 0; i < saved.length; i++) {
-      var item = saved[i] || {}
-      var itemPath = Api.stationPath(item)
-      if (itemPath === path) {
-        found = true
-        continue
-      }
-      if (itemPath)
-        next.push({
-          path: itemPath,
-          name: String(item.name || ""),
-          id: String(item.id || "")
-        })
-    }
-    if (!found)
-      next.push({
-        path: path,
-        name: String(station.name || ""),
-        id: String(station.id || "")
-      })
-    pinnedRaw = next
-    pinSaver.input = JSON.stringify(next)
+    if (!path || Api.isNativeStationPath(path) !== nativeMode) return
+    pinSaver.changes = pinSaver.changes.concat([{
+      native: nativeMode,
+      path: path,
+      name: String(station.name || ""),
+      id: String(station.id || ""),
+      pinned: !isPinned(path)
+    }])
     if (!pinSaver.running) pinSaver.running = true
   }
 
@@ -730,6 +825,10 @@ Item {
     wanted = false
     daemonStartAttempted = true
     launchDeadline.stop()
+    if (nativeBackend) {
+      nativeBackend.stop()
+      return
+    }
     if (pithosPlayer) {
       if (pithosPlayer.canPause) pithosPlayer.pause()
       else if (pithosPlayer.canTogglePlaying && pithosPlayer.isPlaying)
@@ -866,13 +965,26 @@ Item {
     function love(): string { root.toggleLove(); return "ok" }
   }
 
-  Process {
+  component LegacyJob: Process {
+    property int generation: -1
+    readonly property bool current: root.legacyActive && generation === root.backendGeneration
+    function start() {
+      generation = root.backendGeneration
+      running = true
+    }
+  }
+
+  LegacyJob {
     id: statusProc
     property bool refreshStationsPending: false
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onExited: function(code) {
-      if (!root.legacyActive || root.accountRestarting) return
+      if (!current || root.accountRestarting) {
+        refreshStationsPending = false
+        if (!current && root.legacyActive) Qt.callLater(root.refresh, true)
+        return
+      }
       var parsed = Api.parseStatus(statusOut.text)
       if (parsed && code === 0) {
         root.statusError = ""
@@ -892,12 +1004,16 @@ Item {
     }
   }
 
-  Process {
+  LegacyJob {
     id: helperProc
     property string action: ""
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { id: helperErr; waitForEnd: true }
     onExited: function(code) {
+      if (!current) {
+        if (root.legacyActive) Qt.callLater(root.startHelper)
+        return
+      }
       if (action === "reconnect") {
         root.accountRestarting = false
         accountController.reconnectFinished(code === 0 ? ""
@@ -915,7 +1031,7 @@ Item {
     id: pinMonProc
   }
 
-  Process {
+  LegacyJob {
     id: musicSearchProc
     property string activeQuery: ""
     property bool restartPending: false
@@ -924,11 +1040,12 @@ Item {
     onExited: function(code) {
       var pending = restartPending
       restartPending = false
-      if (pending || (activeQuery !== root.musicSearchQuery && root.musicSearchQuery !== "")) {
+      if (!root.legacyActive) return
+      if (!current || pending || (activeQuery !== root.musicSearchQuery && root.musicSearchQuery !== "")) {
         if (root.musicSearchQuery !== "") {
           activeQuery = root.musicSearchQuery
           command = root.helperCommand(20, ["search-music", root.musicSearchQuery])
-          running = true
+          start()
         }
         return
       }
@@ -950,37 +1067,23 @@ Item {
     }
   }
 
-  Process {
+  LegacyJob {
     id: deleteStationsProc
     property var requestedIds: []
     stdout: StdioCollector { id: deleteStationsOut; waitForEnd: true }
-    onExited: root.finishPlaylistDeletion(requestedIds, Api.parseStatus(deleteStationsOut.text))
+    onExited: if (current) root.finishPlaylistDeletion(requestedIds, Api.parseStatus(deleteStationsOut.text))
   }
 
-  Process {
+  LegacyJob {
     id: createStationProc
     property bool playAfter: true
     stdout: StdioCollector { id: createStationOut; waitForEnd: true }
     stderr: StdioCollector { id: createStationErr; waitForEnd: true }
     onExited: function(code) {
-      root.creatingStation = false
-      root.creatingMusicId = ""
-      if (code !== 0) {
-        root.createStationError = String(createStationErr.text || "Could not add station.").trim()
-        return
-      }
-      var parsed = Api.parseStatus(createStationOut.text)
-      var st = parsed && parsed.station ? parsed.station : null
-      if (!st || !st.id) {
-        root.createStationError = "Station was created, but its details were unavailable."
-        root.refresh(true)
-        return
-      }
-      root.createStationError = ""
-      root.musicSearchMessage = "Added \"" + String(st.name || "station") + "\" to your stations."
-      if (playAfter && st.path) root.pendingActivateStationPath = String(st.path)
-      root.stationCreated(String(st.path || ""), String(st.name || ""))
-      root.refresh(true)
+      if (!current) return
+      var parsed = code === 0 ? Api.parseStatus(createStationOut.text) : null
+      var error = code === 0 ? "" : String(createStationErr.text || "Could not add station.").trim()
+      root.finishStationCreation(parsed && parsed.station, error, playAfter)
     }
   }
 
@@ -1028,10 +1131,45 @@ Item {
     hasStations: root.connected && root.stations.length > 0
     onReconnectRequested: root.reconnectAccount()
     onReadyChanged: {
-      if (!ready) return
+      if (!ready || !root.legacyActive) return
       root.applyBackendVisibility()
       root.refresh()
       root.ensureDaemon()
+    }
+  }
+
+  onNativeBackendChanged: {
+    if (nativeMode && nativeBackend) applyStatus(Object.assign({}, nativeBackend.snapshot, { stations: nativeBackend.stationLibrary }))
+  }
+
+  Connections {
+    target: root.nativeBackend
+    function onSnapshotChanged() {
+      if (root.nativeMode && root.nativeBackend) root.applyStatus(root.nativeBackend.snapshot)
+    }
+    function onErrorChanged() { root.statusError = root.nativeBackend.error }
+    function onReadyChanged() {
+      if (root.nativeBackend.ready) return
+      root.nativeSearchInFlight = 0
+      if (root.musicSearching) {
+        root.musicSearching = false
+        root.musicSearchError = "Pandora is not connected."
+      }
+      if (root.creatingStation) root.finishStationCreation(null, "Pandora is not connected.", false)
+    }
+    function onStationResponse(message) {
+      if (message.type === "search" && message.request === root.nativeSearchInFlight) {
+        root.nativeSearchInFlight = 0
+        if (message.request !== root.nativeSearchRevision) {
+          root.startNativeSearch()
+          return
+        }
+        root.musicSearching = false
+        root.musicSearchError = String(message.error || "")
+        root.musicSearchResults = Array.isArray(message.results) ? message.results : []
+      } else if (message.type === "create" && root.creatingStation && message.request === root.nativeCreationRevision) {
+        root.finishStationCreation(message.station, String(message.error || ""), false)
+      }
     }
   }
 
@@ -1087,51 +1225,61 @@ Item {
     onTriggered: root.applyBackendVisibility()
   }
 
-  // Pins are written by the helper as a private (0600) file, sent on stdin.
+  // Send one change at a time so other pins on disk are preserved.
   Process {
     id: pinSaver
-    property string input: ""
-    property string written: ""
-    command: root.helperCommand(10, ["pins-save"])
+    property var changes: []
+    command: ["timeout", "-k", "5", "10", Api.helperPath(Qt.resolvedUrl("../helpers/pins_store.py")),
+      changes.length && changes[0].native ? "--native" : "--pithos"]
     stdinEnabled: true
+    stdout: StdioCollector { id: pinSaverOut; waitForEnd: true }
     stderr: StdioCollector { id: pinSaverErr; waitForEnd: true }
     onStarted: {
-      written = input
-      write(input)
+      write(JSON.stringify(changes[0]))
       stdinEnabled = false
     }
     onExited: function(code) {
       stdinEnabled = true
-      if (code !== 0) {
-        root.reportCommandError(pinSaverErr.text || "Could not save pins.")
-        return
-      }
-      // Pinned again while this save was running: save the newest list too.
-      if (input !== written) running = true
+      var result = code === 0 ? Api.parseStatus(pinSaverOut.text) : null
+      var file = changes[0].native ? nativePinFile : pithosPinFile
+      if (result && Array.isArray(result.pins)) file.pins = result.pins
+      else root.reportCommandError(pinSaverErr.text || "Could not save pins.")
+      changes = changes.slice(1)
+      if (changes.length) running = true
+      file.reload()
     }
   }
 
-  FileView {
-    id: pinFile
-    path: Quickshell.env("HOME") + "/.config/omarchy/omapandora-pins.json"
+  component PinsFile: FileView {
+    property var pins: []
+    property string state: "loading"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      if (pinSaver.running && root.pinsState === "ok") return
       var saved = Api.readPinnedStations(text())
-      root.pinnedRaw = saved || []
-      root.pinsState = saved ? "ok" : "unreadable"
+      pins = saved || []
+      state = saved ? "ok" : "unreadable"
     }
     onLoadFailed: function(error) {
-      root.pinnedRaw = []
-      root.pinsState = error === FileViewError.FileNotFound ? "ok" : "unreadable"
+      pins = []
+      state = error === FileViewError.FileNotFound ? "ok" : "unreadable"
     }
+  }
+  PinsFile {
+    id: pithosPinFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/omapandora-pins.json"
+  }
+  PinsFile {
+    id: nativePinFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/micro-pandora-native-pins.json"
   }
 
   Component.onCompleted: refresh()
   onPithosPlayerChanged: refresh(true)
-  onWebModeChanged: {
+  onBackendInstanceKeyChanged: {
+    rememberTransport()
+    ++backendGeneration
     pendingActions = []
     pendingActivateStationPath = ""
     accountRestarting = false
@@ -1139,7 +1287,16 @@ Item {
     commandError = statusError = ""
     launchDeadline.stop()
     clearMusicSearch()
+    ++nativeCreationRevision
+    nativeSearchInFlight = 0
+    creatingStation = false
+    creatingMusicId = ""
+    createStationError = ""
+    playlistDeletion = null
+    stationRefreshAt = 0
     applyStatus({stations: [], artPalette: {}})
+    if (nativeMode && nativeBackend)
+      applyStatus(Object.assign({}, nativeBackend.snapshot, {stations: nativeBackend.stationLibrary}))
     if (legacyActive) refresh(true)
   }
 
