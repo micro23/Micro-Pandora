@@ -11,9 +11,13 @@ class LandingPage(HTMLParser):
         self.hidden_tag = None
         self.text = []
         self.login_link = False
+        self.in_title = False
+        self.title = ""
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "title":
+            self.in_title = True
         if tag in ("script", "style", "noscript"):
             self.hidden_tag = tag
         if tag == "a":
@@ -21,10 +25,14 @@ class LandingPage(HTMLParser):
             self.login_link |= href.split("?", 1)[0].rstrip("/").endswith(("/login", "/signin"))
 
     def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
         if self.hidden_tag == tag:
             self.hidden_tag = None
 
     def handle_data(self, data):
+        if self.in_title:
+            self.title += data
         if not self.hidden_tag:
             self.text.append(data.lower())
 
@@ -49,10 +57,13 @@ with tempfile.TemporaryDirectory() as profile:
         outcome = "Pandora displayed its geographic availability page to this runner."
     elif any(s in labels for s in ("captcha", "verify you are human", "checking your browser", "access denied")):
         outcome = "Pandora returned an access check to the CI browser."
+    elif any(s in labels for s in ("trouble loading pandora", "requires javascript to function")):
+        outcome = "Pandora served its public page but the player reported a loading problem on the CI browser."
     elif any(s in labels for s in ("this site can’t be reached", "this site can’t provide", "this site cannot be reached")):
         outcome = "The CI browser could not reach Pandora."
     else:
         outcome = f"Login controls could not be verified on the public landing page (browser exit {result.returncode})."
     print(outcome)
+    print("Public page title:", " ".join(parser.title.split())[:120])
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write("**Unauthenticated Pandora landing page**  \n" + outcome + "\n")

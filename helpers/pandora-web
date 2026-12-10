@@ -58,10 +58,20 @@ def browser_pid(profile, proc=Path("/proc")):
             raise WebError("The Pandora browser profile is locked by another process.")
         with (process / "cmdline").open("rb") as stream:
             args = stream.read(131073)
-        switches = args.split(b"\0")
-        if (len(args) > 131072 or os.fsencode("--user-data-dir=" + str(profile)) not in switches
-                or os.fsencode("--app=" + PANDORA) not in switches
-                or any(arg.startswith(b"--type=") for arg in switches)):
+        profile_arg = os.fsencode("--user-data-dir=" + str(profile))
+        app_arg = os.fsencode("--app=" + PANDORA)
+        argv = args.rstrip(b"\0").split(b"\0")
+        if len(argv) == 1:
+            # Chromium rewrites argv to one space-separated process title on Linux.
+            # Match whole switches and preserve spaces inside the profile path.
+            title = b" " + argv[0] + b" "
+            matches = (title.startswith(b" " + os.fsencode(executable) + b" ")
+                       and b" " + profile_arg + b" " in title and b" " + app_arg + b" " in title
+                       and b" --type=" not in title)
+        else:
+            matches = (profile_arg in argv and app_arg in argv
+                       and not any(arg.startswith(b"--type=") for arg in argv))
+        if len(args) > 131072 or not matches:
             raise WebError("The Pandora browser profile is locked by another process.")
         return int(number)
     except (FileNotFoundError, ProcessLookupError):
