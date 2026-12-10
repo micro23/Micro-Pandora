@@ -2,11 +2,11 @@
 
 ## A playback button brings up the Pandora website
 
-The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the 0.10.0 preview, ordinary controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
+The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the 0.10.0 release, ordinary controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
 
 ## The player asks me to set up a playback source
 
-The unconfigured development build needs the native Pithos package on the desktop. Check that `/usr/bin/pithos` exists and run `helpers/setup-deps --check` from the plugin directory for missing requirements. Then open **Settings → Pandora account** to connect. [Desktop requirements](dependencies.md)
+The standard release needs the native Pithos package on the desktop. Check that `/usr/bin/pithos` exists and run `helpers/setup-deps --check` from the plugin directory for missing requirements. Then open **Settings → Pandora account** to connect. [Desktop requirements](dependencies.md)
 
 ## There is no Sign in with Pandora button
 

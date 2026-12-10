@@ -1,6 +1,6 @@
 # Micro-Pandora
 
-Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.10.0 preview** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
+Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.10.0 release** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
 
 [Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
 
@@ -17,7 +17,7 @@ Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for t
 
 ## Install
 
-The Omarchy command below installs the current default branch and enables the bar widget. To play from this development build without publisher-configured OAuth, the desktop also needs the native Pithos package. [Desktop requirements](docs/dependencies.md)
+The Omarchy command below installs the current default branch and enables the bar widget. To play from this release without publisher-configured OAuth, the desktop also needs the native Pithos package. [Desktop requirements](docs/dependencies.md)
 
 ```bash
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable

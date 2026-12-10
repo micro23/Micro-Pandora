@@ -1,6 +1,6 @@
 # Listen in Micro-Pandora after signing in
 
-The built-in player requires a publisher sign-in service and Pandora-approved application credentials. When **Sign in with Pandora** appears in Settings, you can authorize the player once and close the browser. The unconfigured development build uses the installed Pithos client for playback. [First run](first-run.md)
+The built-in player requires a publisher sign-in service and Pandora-approved application credentials. When **Sign in with Pandora** appears in Settings, you can authorize the player once and close the browser. The standard release uses the installed Pithos client for playback. [First run](first-run.md)
 
 ## Sign in and play
 

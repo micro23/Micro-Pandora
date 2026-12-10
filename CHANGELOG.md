@@ -1,10 +1,11 @@
 # Changelog
 
-## [0.10.0] – Unreleased
+## [0.10.0] - 2026-12-10
 
 - Open Pandora’s website only for an explicit sign-in in an OAuth-enabled build. Play, Stop, station search, ratings and settings all stay in the player.
 - Use the installed Pithos account or configured native OAuth player for saved web playback preferences. A desktop that needs a playback backend shows the requirements inside Micro-Pandora.
 - Add Stop to the full and mini players. In native playback, Play after Stop starts the selected station again.
+- The standard package requires native Pithos. Direct OAuth playback requires a publisher-configured sign-in service and Pandora-approved application credentials. [Playback requirements](docs/dependencies.md)
 
 ## [0.9.0] - 2026-12-10
 

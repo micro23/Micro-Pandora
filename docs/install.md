@@ -1,10 +1,10 @@
 # Install Micro-Pandora
 
-For the 0.10.0 preview, install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
+For the 0.10.0 release, install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
 
 ## 1. Add the plugin
 
-The standard Omarchy installer clones the repository’s current default branch and enables the plugin. The preview becomes available through this command once its changes reach the default branch.
+The standard Omarchy installer clones the repository’s current default branch and enables the plugin.
 
 ```bash
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable

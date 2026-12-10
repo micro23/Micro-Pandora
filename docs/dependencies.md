@@ -1,6 +1,6 @@
 # Desktop requirements
 
-The 0.10.0 preview needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
+The 0.10.0 release needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
 
 | Tool | What uses it |
 | --- | --- |
