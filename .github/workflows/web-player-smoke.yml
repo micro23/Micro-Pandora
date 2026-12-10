@@ -21,7 +21,7 @@ jobs:
       - name: Prepare virtual Linux desktop
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb openbox wmctrl pulseaudio pulseaudio-utils playerctl dbus-x11 xauth
+          sudo apt-get install -y --no-install-recommends xvfb openbox wmctrl xdotool pulseaudio pulseaudio-utils playerctl dbus-x11 xauth
           google-chrome-stable --version
           if ! command -v magick; then
             cd "$RUNNER_TEMP"

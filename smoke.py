@@ -56,6 +56,7 @@ def fixture(path):
 <title>Browser smoke fixture</title><audio src="fixture.wav" controls loop autoplay></audio>
 <script>
 const player = document.querySelector('audio');
+document.addEventListener('keydown', event => { if (event.key === 'r') player.play(); });
 let secondary = false;
 function update() {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -142,7 +143,7 @@ else:
     # Keep the provider and unrelated network traffic offline throughout. Only the
     # synthetic localhost fixture serves content; Chrome's OS sandbox stays on.
     launcher.write_text("#!/bin/sh\nexec " + shlex.quote(browser) +
-                        " --ozone-platform=x11 --no-proxy-server --disable-background-networking" +
+                        " --ozone-platform=x11 --no-proxy-server --disable-background-networking --enable-logging=stderr" +
                         " --host-resolver-rules='MAP * ~NOTFOUND,EXCLUDE 127.0.0.1'" +
                         ' --autoplay-policy=no-user-gesture-required "$@" 2>>' + shlex.quote(str(root / "browser.log")) + '\n')
     launcher.chmod(0o755)
@@ -180,7 +181,16 @@ sys.exit(module.main())
     first = subprocess.run([helper, "--open"], text=True, capture_output=True, timeout=15)
     if first.returncode:
         print(first.stderr, flush=True)
+        # A cold Chrome can spend longer in startup than a warmed CI machine.
+        # Observe without navigating or changing the temporary player's state.
+        for elapsed in range(1, 31):
+            time.sleep(1)
+            if output("wmctrl", "-lp"):
+                print("First real mapped window observed after launcher timeout +", elapsed, "seconds", flush=True)
+                break
         print((root / "browser.log").read_text()[-4000:], flush=True)
+        print(subprocess.run(["ps", "-U", str(os.getuid()), "-o", "pid,ppid,stat,wchan:28,comm", "--forest"],
+                             capture_output=True, text=True).stdout[-2500:], flush=True)
         print("X11 client rows:", len(output("wmctrl", "-lp").splitlines()), flush=True)
         profile = root / "data/io.github.micro23.micro-pandora.web"
         lock = profile / "SingletonLock"
@@ -266,6 +276,43 @@ sys.exit(module.main())
     wait("owned stream resumed", lambda: state(primary) == "Playing")
     assert state(unrelated) == "Playing"
     print("PASS targeted Play/Pause leaves unrelated Chrome media uninterrupted", flush=True)
+    def transport():
+        current = player_for(owned)
+        stream = stream_for(owned)
+        return (state(current) if current else "Withdrawn",
+                bool(stream is not None and not stream.get("corked")))
+
+    stop_result = subprocess.run(["playerctl", "-p", primary, "stop"], capture_output=True, text=True)
+    deadline = time.monotonic() + 6
+    while transport() == ("Playing", True) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(1)
+    stopped_state, audio_active = transport()
+    print(f"OBSERVED Chrome Stop exit={stop_result.returncode} status={stopped_state} "
+          f"audio_active={audio_active}", flush=True)
+    assert state(unrelated) == "Playing"
+    if audio_active:
+        # Some sites expose no MPRIS Stop action. Verify the resumable Pause route.
+        output("playerctl", "-p", primary, "pause")
+        wait("owned audio suspended by Pause fallback", lambda: transport() == ("Paused", False))
+        print("PASS Pause fallback stopped only this owned audio stream", flush=True)
+    current = player_for(owned)
+    if current:
+        replay = subprocess.run(["playerctl", "-p", current, "play"], capture_output=True, text=True)
+        print(f"OBSERVED Chrome Play after Stop exit={replay.returncode}", flush=True)
+    deadline = time.monotonic() + 6
+    while transport() != ("Playing", True) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if transport() == ("Playing", True):
+        print("PASS MPRIS Play restarted the owned audio stream", flush=True)
+    else:
+        assert json.loads(output(helper, "--open"))["pid"] == owned
+        # Trigger only this local synthetic page's ordinary keyboard shortcut.
+        output("xdotool", "key", "--clearmodifiers", "r")
+        wait("owned page's normal play button can restart audio",
+             lambda: transport() == ("Playing", True))
+        print("OBSERVED restart required Play in the owned Chrome page", flush=True)
+    assert title(unrelated) == "Unrelated fixture" and state(unrelated) == "Playing"
     # Only the two synthetic profiles from this job are stopped.
     for pid in (owned, other_pid):
         os.kill(pid, 15)
