@@ -114,8 +114,12 @@ class ReleaseUpdateTests(unittest.TestCase):
             config = work / "config"
             plugin = config / "omarchy" / "plugins" / updater.PLUGIN_ID
             env = {**os.environ, "XDG_CONFIG_HOME": str(config)}
+            generated = helpers / "__pycache__"
+            generated.mkdir()
+            (generated / "browser_player.pyc").write_bytes(b"cached bytecode")
             install = [helpers / "install-copy", source]
             subprocess.run(install, check=True, capture_output=True, env=env)
+            self.assertFalse((plugin / "helpers/__pycache__").exists())
             manifest.write_text(json.dumps({**original, "version": "0.7.25"}))
 
             bin_dir = work / "bin"

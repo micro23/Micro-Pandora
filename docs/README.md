@@ -6,9 +6,9 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | --- | --- |
 | [Install](install.md) | Dependencies and adding the plugin |
 | [Uninstall](uninstall.md) | Remove the plugin |
-| [Dependencies](dependencies.md) | Pithos and stock Omarchy tools |
-| [First run](first-run.md) | Sign in, play, pin stations |
+| [Dependencies](dependencies.md) | Stock browser, audio tools and optional Pithos support |
+| [First run](first-run.md) | Sign in to Pandora and play a station |
 | [Keyboard](keyboard.md) | Shortcuts |
 | [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |
-| [Pithos](pithos.md) | Hidden playback process |
+| [Pithos](pithos.md) | Using an existing Pithos account |
 | [Troubleshooting](troubleshooting.md) | Common fixes |

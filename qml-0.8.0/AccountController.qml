@@ -6,6 +6,7 @@ import "Api.js" as Api
 Item {
   id: root
 
+  property bool active: false
   required property string helper
   readonly property string setupHelper: Api.helperPath(Qt.resolvedUrl("../helpers/setup-deps"))
   property bool settingsOpen: false
@@ -26,11 +27,18 @@ Item {
   signal reconnectRequested()
 
   function refresh() {
-    dependencyCheck.running = true
+    if (active) dependencyCheck.running = true
   }
 
-  function installDependencies() {
-    Quickshell.execDetached(["xdg-terminal-exec", "--", root.setupHelper, "--install"])
+  onActiveChanged: {
+    if (active) refresh()
+    else {
+      connectionTimeout.stop()
+      connecting = false
+      loaded = false
+      checked = false
+      message = ""
+    }
   }
 
   function report(text, error) {
@@ -39,7 +47,7 @@ Item {
   }
 
   function save(email, password) {
-    if (!ready || busy || changingWindow) return false
+    if (!active || !ready || busy || changingWindow) return false
     report("Saving in the desktop keyring…", false)
     credentialWriter.payload = JSON.stringify({email: email, password: password})
     credentialWriter.stdinEnabled = true
@@ -48,7 +56,7 @@ Item {
   }
 
   function connectAccount() {
-    if (!ready || connecting || !email) return
+    if (!active || !ready || connecting || !email) return
     connecting = true
     report("Connecting to Pandora…", false)
     reconnectRequested()
@@ -72,7 +80,7 @@ Item {
   }
 
   function setWindowVisible(show) {
-    if (!ready || busy || changingWindow) return
+    if (!active || !ready || busy || changingWindow) return
     windowCommand.command = ["timeout", "12", helper, "backend-window", show ? "show" : "hide"]
     windowCommand.running = true
   }
@@ -98,7 +106,7 @@ Item {
   Timer {
     interval: 2500
     repeat: true
-    running: root.settingsOpen && root.checked && root.missing.length > 0
+    running: root.active && root.settingsOpen && root.checked && root.missing.length > 0
     onTriggered: root.refresh()
   }
 
@@ -113,9 +121,10 @@ Item {
 
   Process {
     id: dependencyCheck
-    command: ["timeout", "6", root.setupHelper, "--check"]
+    command: ["timeout", "6", root.setupHelper, "--check-pithos"]
     stdout: StdioCollector { id: dependencyOutput; waitForEnd: true }
     onExited: function(code) {
+      if (!root.active) return
       var info = Api.parseStatus(dependencyOutput.text)
       if (code !== 0 || !info || !Array.isArray(info.missing)) {
         root.report("Could not check the installed packages.", true)
@@ -133,6 +142,7 @@ Item {
     command: ["timeout", "6", root.helper, "account-status"]
     stdout: StdioCollector { id: accountOutput; waitForEnd: true }
     onExited: function(code) {
+      if (!root.active) return
       var info = Api.parseStatus(accountOutput.text)
       if (code !== 0 || !info || !info.pithosInstalled) {
         root.report("Pithos could not load its account settings. Check setup and try again.", true)
@@ -158,6 +168,7 @@ Item {
     }
     onExited: function(code) {
       payload = ""
+      if (!root.active) return
       var info = Api.parseStatus(credentialOutput.text)
       if (code !== 0 || !info || !info.saved) {
         root.report(String(credentialError.text || "Sign-in could not be saved.").trim(), true)

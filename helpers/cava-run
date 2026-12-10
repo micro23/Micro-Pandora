@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Capture Pithos's output monitor, falling back to the default speaker.
+# Locate the playback monitor or capture a specific native audio stream.
 # Keep the old entry point name for updates from older plugin copies.
 set -euo pipefail
+directory=$(cd "$(dirname "$0")" && pwd)
 
 playback_monitor() {
   local output_index output_name
@@ -27,9 +28,11 @@ playback_monitor() {
 
 case "${1:-}" in
   --monitor) playback_monitor; exit ;;
+  --stream-monitor) exec python3 -B "$directory/web_media.py" "${2:-}" ;;
+  --stream-source) exec "$directory/spectrum-feed" "${2:-}" "${3:-}" ;;
   --source) monitor="${2:-}" ;;
   "") monitor=$(playback_monitor) ;;
-  *) printf 'Usage: %s [--monitor|--source MONITOR]\n' "$0" >&2; exit 2 ;;
+  *) printf 'Usage: %s [--monitor|--source MONITOR|--stream-monitor BROWSER_PID|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
 esac
 if [[ ! "$monitor" =~ ^[[:alnum:]_.:-]+\.monitor$ && "$monitor" != auto ]]; then
   printf 'Invalid audio monitor.\n' >&2
@@ -38,5 +41,4 @@ fi
 if [[ "$monitor" == auto ]]; then
   monitor='@DEFAULT_MONITOR@'
 fi
-directory=$(cd "$(dirname "$0")" && pwd)
 exec "$directory/spectrum-feed" "$monitor"

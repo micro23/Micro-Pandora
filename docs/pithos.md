@@ -1,12 +1,6 @@
-# Pithos as a playback daemon
+# Optional Pithos integration
 
-Pithos is the GTK backend Micro-Pandora controls over MPRIS. Micro-Pandora’s Settings accepts account credentials and stores them in the format Pithos reads.
-
-## Why
-
-Pandora’s official API is partner-only. Pithos already implements login,
-stations, thumbs, and skip. That is the same approach this plugin was built
-around: Pithos is a dependency, not a competing UI.
+Version 0.8.0 can play from Pandora’s website on a stock desktop. If Pithos is already installed, Micro-Pandora keeps its in-panel station browser, account settings, ratings, and playlist manager. Existing pins and keyring credentials continue to work.
 
 ## Life cycle
 

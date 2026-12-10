@@ -1,34 +1,18 @@
-# Dependencies
+# Desktop requirements
 
-On a stock Omarchy installation, **Pithos** is the extra package required for Pandora login and playback. Omarchy supplies the visualizer, artwork, and keyring tools. The manifest lists the package dependencies used by the plugin.
+Micro-Pandora 0.8.0 can use the official Pandora web player with the tools shipped on a stock Omarchy desktop. Listeners sign in directly with Pandora. You do not need a developer account, an HTTPS host, or a separate Pandora app.
 
-| Name | Package | Required | Why |
-| --- | --- | --- | --- |
-| [**Pithos**](https://github.com/pithos/pithos) | `pithos` from the AUR | Yes | Signs in to Pandora and plays the station. Micro-Pandora controls Pithos over MPRIS. |
-| **FFmpeg** | Already on Omarchy (`ffmpeg`) | For the visualizer | Samples the PipeWire playback monitor. |
-| **ImageMagick** | Already on Omarchy (`imagemagick`) | For album theming | Samples the artwork and renders the blurred backdrop. |
-| **PyGObject** | `python-gobject` | Yes | Reads Pithos settings and communicates with the desktop keyring. |
-| **Secret Service** | `libsecret` and a desktop keyring such as `gnome-keyring` | For sign-in | Stores the Pandora password where Pithos already looks for it. |
-| **Omarchy** | Omarchy desktop | Yes | Quickshell host (`omarchy-shell`), bar, theme colors. |
-| **PipeWire / Pulse** | already on Omarchy | Yes | Pithos playback and visualizer capture. |
+| Tool | What uses it |
+| --- | --- |
+| Google Chrome or Chromium | The dedicated Pandora web window handles login, station selection and playback. Omarchy includes Chrome. Chromium is also supported on desktops that use it instead. |
+| Quickshell and Omarchy shell | Bar widget, mini player, full player, menus, and desktop theme. |
+| Python | Launch the dedicated browser and run the artwork, audio and lyrics helpers. |
+| FFmpeg, PipeWire’s PulseAudio service and `pactl` (`libpulse`) | Capture playback output for the five visualizers. |
+| ImageMagick | Extract a palette and build a soft backdrop when compatible artwork is available. |
+| `jq` and standard shell tools | Read plugin metadata, select audio outputs, and run setup and update scripts. |
 
-## Install
+For a fresh installation, **Automatic** chooses an available backend. You can switch explicitly between **Pandora web** and **Pithos** in **Settings → Playback source**. The project installer checks the required desktop tools. On a customized system, `helpers/setup-deps --check` prints missing items. [Install and update guide](install.md)
 
-Run `./scripts/setup.sh` from a [pinned checkout](install.md#2-check-out-the-reviewed-commit) to install the missing packages and register Micro-Pandora in the launcher. To install packages manually:
+## Existing Pithos installations
 
-```bash
-omarchy pkg add ffmpeg imagemagick python-gobject libsecret
-omarchy pkg aur add pithos
-```
-
-Pithos is only in the AUR, not the official Arch repos, so it installs with
-`omarchy pkg aur add`. Both commands skip anything already installed.
-Install `gnome-keyring` if the session has no existing Secret Service provider.
-
-## Runtime extras (usually already installed)
-
-- `pactl` (libpulse) and `jq` find Pithos’s playback monitor or the default output.
-
-## Native playback preview
-
-The direct Pandora backend is being developed in a separate draft. It uses stock Omarchy packages and requires an approved Pandora application and HTTPS sign-in service for live playback. The stable installation uses Pithos. [Native Pandora draft](https://github.com/micro23/Micro-Pandora/pull/11)
+If you have Pithos, Micro-Pandora can continue using its MPRIS, station APIs and stored account. This path uses Pithos’s own dependencies, including PyGObject, libsecret and a desktop Secret Service for credentials. Releases before 0.8.0 require Pithos for all playback. [Pithos guide](pithos.md)

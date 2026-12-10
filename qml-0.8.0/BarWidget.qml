@@ -17,6 +17,7 @@ BarWidget {
 
   readonly property var pandora: bar && bar.shell
     ? bar.shell.serviceFor(moduleName) : null
+  readonly property bool webMode: !!(pandora && pandora.webMode)
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
   readonly property string displayFamily: "Adwaita Sans"
@@ -99,7 +100,7 @@ BarWidget {
   }
 
   function toggleMute() {
-    if (!pandora) return
+    if (!pandora || !pandora.volumeSupported) return
     if (pandora.volume > 0.001) {
       volumeBeforeMute = pandora.volume
       pandora.setVolume(0)
@@ -215,8 +216,7 @@ BarWidget {
   }
 
   function wheelNext(delta) {
-    if (!root.pandora) return
-    if (delta < 0) root.pandora.next()
+    if (delta < 0 && root.pandora && root.pandora.canGoNext) root.pandora.next()
   }
 
   KeyboardPanel {
@@ -318,7 +318,7 @@ BarWidget {
           root.toggleMute()
           event.accepted = true
         } else if (event.key === Qt.Key_Right && (event.modifiers & Qt.ControlModifier)) {
-          if (root.pandora) root.pandora.next()
+          if (root.pandora && root.pandora.canGoNext) root.pandora.next()
           event.accepted = true
         } else if (event.key === Qt.Key_Up) {
           if (root.pandora) root.pandora.adjustVolume(0.05)
@@ -326,7 +326,7 @@ BarWidget {
         } else if (event.key === Qt.Key_Down) {
           if (root.pandora) root.pandora.adjustVolume(-0.05)
           event.accepted = true
-        } else if (event.key === Qt.Key_L) {
+        } else if (event.key === Qt.Key_L && !root.webMode && root.pandora && root.pandora.canRate !== false) {
           if (root.pandora) root.pandora.toggleLove()
           event.accepted = true
         } else if (event.key === Qt.Key_F) {
@@ -376,6 +376,18 @@ BarWidget {
         }
 
         TransportButton {
+          objectName: "miniOpenPandora"
+          visible: root.webMode && popup.connected
+          enabled: !!(root.pandora && root.pandora.browserAvailable && !root.pandora.launching)
+          glyphText: "󰖟"
+          controlSize: Style.space(28)
+          foreground: popup.accentAlt
+          accent: popup.accentAlt
+          tooltipText: "Open Pandora for stations and thumbs"
+          onClicked: root.pandora.openWebPlayer()
+        }
+
+        TransportButton {
           glyphText: "󰒓"
           controlSize: Style.space(28)
           foreground: popup.muted
@@ -415,12 +427,18 @@ BarWidget {
         Button {
           id: setupPrompt
           anchors.centerIn: parent
-          text: root.pandora && root.pandora.launching ? "Connecting…" : "Pandora settings"
+          objectName: "miniConnectButton"
+          text: root.webMode && root.pandora.browserAvailable
+            ? (root.pandora.launching ? "Opening Pandora…" : "Open Pandora to sign in or play")
+            : root.pandora && root.pandora.launching ? "Connecting…" : "Pandora settings"
           iconText: "󰍂"
           foreground: popup.foreground
           accent: popup.accent
           enabled: root.pandora && !root.pandora.launching
-          onClicked: root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          onClicked: {
+            if (root.webMode && root.pandora.browserAvailable) root.pandora.openWebPlayer()
+            else root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          }
         }
       }
 
@@ -428,7 +446,7 @@ BarWidget {
         width: parent.width
         visible: text !== ""
         textFormat: Text.PlainText
-        text: root.pandora ? root.pandora.commandError || root.pandora.statusError : ""
+        text: root.pandora ? (root.webMode ? root.pandora.lastError : root.pandora.commandError || root.pandora.statusError) || "" : ""
         font.family: root.displayFamily
         font.pixelSize: Style.font.body
         color: Commons.Color.urgent
@@ -617,7 +635,8 @@ BarWidget {
               foreground: popup.muted
               accent: Commons.Color.urgent
               tooltipText: "Thumbs down (Ban this song)"
-              enabled: root.pandora && root.pandora.hasMedia
+              visible: !root.webMode
+              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
               onClicked: if (root.pandora) root.pandora.ban()
             }
 
@@ -627,7 +646,8 @@ BarWidget {
               foreground: popup.muted
               accent: popup.accentAlt
               tooltipText: "Tired of this song (take a break)"
-              enabled: root.pandora && root.pandora.hasMedia
+              visible: !root.webMode
+              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canTire !== false
               onClicked: if (root.pandora) root.pandora.tired()
             }
 
@@ -650,8 +670,9 @@ BarWidget {
               foreground: popup.foreground
               accent: popup.accent
               tooltipText: "Skip"
+              visible: !root.webMode || !!(root.pandora && root.pandora.canGoNext)
               enabled: root.pandora && root.pandora.canGoNext
-              onClicked: if (root.pandora) root.pandora.next()
+              onClicked: if (root.pandora && root.pandora.canGoNext) root.pandora.next()
             }
 
             TransportButton {
@@ -660,18 +681,21 @@ BarWidget {
               foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
               accent: Commons.Color.urgent
               tooltipText: root.pandora && root.pandora.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-              enabled: root.pandora && root.pandora.hasMedia
+              visible: !root.webMode
+              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
               onClicked: if (root.pandora) root.pandora.toggleLove()
             }
           }
 
           Rectangle {
+            visible: !root.webMode || !!(root.pandora && root.pandora.volumeSupported)
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             color: Util.alpha(popup.foreground, 0.10)
           }
 
           RowLayout {
+            visible: !root.webMode || !!(root.pandora && root.pandora.volumeSupported)
             Layout.fillWidth: true
             spacing: Style.space(6)
 
@@ -681,7 +705,7 @@ BarWidget {
               glyphSize: Style.font.icon
               foreground: popup.volumeAccent
               accent: popup.volumeAccent
-              enabled: popup.connected
+              enabled: popup.connected && !!(root.pandora && root.pandora.volumeSupported)
               tooltipText: miniVolume.value <= 0.001 ? "Unmute" : "Mute"
               onClicked: root.toggleMute()
             }
