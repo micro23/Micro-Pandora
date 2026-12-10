@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.0] – Unreleased
+
+- Open Pandora’s website only for an explicit sign-in in an OAuth-enabled build. Play, Stop, station search, ratings and settings all stay in the player.
+- Use the installed Pithos account or configured native OAuth player for saved web playback preferences. A desktop that needs a playback backend shows the requirements inside Micro-Pandora.
+- Add Stop to the full and mini players. In native playback, Play after Stop starts the selected station again.
+
 ## [0.9.0] - 2026-12-10
 
 - Switch playback sources in Settings. The player pauses the previous source it controls and clears its track, so the bar and visualizer follow the selected source.

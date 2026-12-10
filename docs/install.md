@@ -1,10 +1,10 @@
 # Install Micro-Pandora
 
-Install 0.9.0 on a stock Omarchy desktop and sign in to the official Pandora web player with your listener account. You can also use an existing Pithos installation for playback with the browser closed. [Playback sources and first run](first-run.md)
+For the 0.10.0 preview, install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
 
 ## 1. Add the plugin
 
-The standard Omarchy installer clones the repository’s current default branch and enables the plugin:
+The standard Omarchy installer clones the repository’s current default branch and enables the plugin. The preview becomes available through this command once its changes reach the default branch.
 
 ```bash
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
@@ -31,7 +31,7 @@ reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'
   test "$(git rev-parse HEAD)" = "$reviewed_commit"
 ```
 
-When you are ready to install the checked-out version, run `./scripts/setup.sh`. Setup checks the stock desktop tools, enables the plugin, and adds the launcher entry. If your desktop has been customized, the dependency guide lists the tools for each feature. [Desktop requirements](dependencies.md)
+When you are ready to install the checked-out version, run `./scripts/setup.sh`. Setup checks the required tools, enables the plugin, and adds the launcher entry. The dependency guide lists what you need for each playback source. [Desktop requirements](dependencies.md)
 
 For development, `./scripts/install.sh` copies the plugin payload from a local checkout. It stops if a managed installation contains local edits or the destination is already a Git checkout. When replacing a managed copy it prints the backup directory.
 

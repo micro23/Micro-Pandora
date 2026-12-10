@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-`Ctrl+/` or **?** in the header opens the list in the player. Station browsing and pinning apply to Pithos and publisher-configured native playback. Pithos also offers playlist management. In web mode, manage stations in the Pandora window. Play and skip depend on the actions Pandora exposes for the current media session.
+`Ctrl+/` or **?** in the header opens the list in the player. Station browsing and pinning work in the panel with Pithos and publisher-configured native playback. Pithos also offers playlist management. Pandora determines whether you can skip each track.
 
 | Shortcut | Action |
 | --- | --- |
@@ -10,6 +10,7 @@
 | `Enter` | Play the highlighted station (or play/pause on the big player) |
 | `P` | Pin or unpin the highlighted station |
 | `Space` | Play or pause |
+| Media Stop key | Stop playback |
 | `Ctrl+Right` | Next song |
 | `Ctrl+Up` / `Ctrl+Down` | Volume |
 | `M` | Mute or restore volume |

@@ -53,6 +53,18 @@ run_shell_test() {
   fi
 }
 
+# Only the explicit OAuth consent action may open a URL. Normal player actions
+# must work even when a browser is installed and an older web preference is saved.
+cat >"$scratch/bin/reject-browser" <<'BROWSER'
+#!/bin/sh
+touch "$XDG_RUNTIME_DIR/unexpected-browser"
+exit 1
+BROWSER
+chmod +x "$scratch/bin/reject-browser"
+for opener in xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+  ln -s reject-browser "$scratch/bin/$opener"
+done
+
 # The existing-player suite needs to exercise the Pithos controls even on machines without Pithos.
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/pithos"
 chmod +x "$scratch/bin/pithos"
@@ -85,31 +97,17 @@ FloatingWindow {
 QML
 run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
-# Simulate the browser lifecycle and MPRIS metadata, with a trap for any legacy playback call.
-cover_dir=$(cd "$installed/helpers" && python3 -B -c 'from web_media import browser_temp_directory; print(browser_temp_directory())')
-install -d -m 700 "$cover_dir"
-export MICRO_PANDORA_WEB_COVER="$cover_dir/test cover.png"
-magick -size 48x48 gradient:red-blue "$scratch/runtime/first-cover.png"
-magick -size 48x48 gradient:green-yellow "$scratch/runtime/second-cover.png"
-cat >"$installed/helpers/pandora-web" <<'WEB'
-#!/bin/bash
-set -eu
-case "$1" in
-  --status) ;;
-  --open) touch "$XDG_RUNTIME_DIR/test-web-opened" ;;
-  *) exit 1 ;;
-esac
-pid=0
-if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" && -e "$XDG_RUNTIME_DIR/test-web-pid" ]]; then pid=4567; fi
-printf '{"available":true,"pithosInstalled":false,"pid":%s}\n' "$pid"
-WEB
-cat >"$installed/helpers/pithosctl" <<'LEGACY'
-#!/bin/sh
-touch "$XDG_RUNTIME_DIR/unexpected-pithos"
-exit 2
-LEGACY
-run_shell_test "$root/tests/web-runtime.qml" MICRO_PANDORA_WEB_RUNTIME_OK
-test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
+# A fresh machine without native playback or Pithos must stay on the local
+# setup page. Include the browser traps in this deliberately Pithos-free PATH.
+no_player_bin="$scratch/no-player-bin"
+mkdir "$no_player_bin"
+for command in bash cat cp dbus-daemon dbus-run-session env quickshell rg sh timeout touch \
+    xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+  ln -s "$(command -v "$command")" "$no_player_bin/$command"
+done
+PATH="$no_player_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
 
 # Install the publisher-configured form into a second clean desktop profile.
 mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
@@ -155,13 +153,6 @@ esac
 export PYTHONPATH="$(dirname "$0")"
 exec python3 -B "$MICRO_PANDORA_NATIVE_FIXTURE"
 NATIVE
-cat >"$installed/helpers/pandora-web" <<'BROWSER'
-#!/bin/sh
-case "$1" in
-  --status) printf '{"available":true,"pithosInstalled":false,"pid":0}\n' ;;
-  *) touch "$XDG_RUNTIME_DIR/unexpected-browser"; exit 2 ;;
-esac
-BROWSER
 cat >"$installed/helpers/pithosctl" <<'LEGACY'
 #!/bin/sh
 touch "$XDG_RUNTIME_DIR/unexpected-pithos"
@@ -173,4 +164,4 @@ run_shell_test "$root/tests/oauth-runtime.qml" MICRO_PANDORA_OAUTH_RUNTIME_OK
 test ! -e "$scratch/fixture-signed-in"
 test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
 test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
-echo "Omarchy install and all three Quickshell playback modes passed."
+echo "Omarchy install and all player and sign-in checks passed."

@@ -27,7 +27,7 @@
       <h1 id="title">Pandora for Omarchy</h1>
       <p>Listen to Pandora from the Omarchy bar with synced lyrics, five audio visualizers, and album-cover or live desktop colors.</p>
       <div class="install-panel" id="install">
-        <p>Copy the latest stable release’s command and paste it into an Omarchy terminal. The button checks GitHub for the current version each time you copy.</p>
+        <p>This button installs the latest stable GitHub release. Version 0.9.0 includes the older web player. The 0.10.0 preview requires native Pithos or publisher-configured OAuth.</p>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
@@ -43,21 +43,7 @@
 
     <section id="players" aria-labelledby="players-title">
       <h2 id="players-title">Players</h2>
-      <p class="section-note">The standard 0.9.0 install plays through Pandora’s web app. If Pithos is already installed, Automatic selects it and you can listen with the browser closed.</p>
-      <div class="modes">
-        <figure>
-          <a href="screenshots/web-first-run.webp">
-            <img src="screenshots/web-first-run.webp" width="1440" height="900" alt="Micro-Pandora’s first-run screen with an Open Pandora button">
-          </a>
-          <figcaption><strong>First run</strong> <span>Select Open Pandora, sign in on its site, and start a station. Keep the Pandora window open while listening in web mode.</span></figcaption>
-        </figure>
-        <figure>
-          <a href="screenshots/web-settings.webp">
-            <img src="screenshots/web-settings.webp" width="1440" height="900" alt="Web player account settings and the Automatic, Pandora web and Pithos playback options">
-          </a>
-          <figcaption><strong>Playback source</strong> <span>Open Settings to switch between Pandora web and an installed Pithos player.</span></figcaption>
-        </figure>
-      </div>
+      <p class="section-note">In the 0.10.0 preview, sign in through the installed Pithos client in Settings and play a station from the library. Publisher-configured builds also support one-time approval on Pandora. Both players keep the playback controls inside Micro-Pandora.</p>
       <figure class="full-player">
         <a href="screenshots/full-player.webp">
           <img src="screenshots/full-player.webp" width="1440" height="900" alt="Full player with album art, live visualizer, station sidebar, and centered transport controls">
@@ -95,7 +81,7 @@
         </a>
         <figcaption>
           <strong>Publisher-configured builds</strong>
-          <span>Version 0.9.0 includes a native player that can keep playing after you close Pandora’s authorization tab. Public native sign-in is awaiting approved Pandora application credentials and a live publisher service. The standard release offers Pandora web and optional Pithos.</span>
+          <span>Select Sign in with Pandora to approve the player once. Close the authorization tab, then select stations and use the controls in Micro-Pandora. This option requires an approved Pandora application and a live publisher sign-in service.</span>
           <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/native-sign-in.md">Native sign-in guide</a>
         </figcaption>
       </figure>
@@ -148,7 +134,7 @@
 
     <section id="features" aria-labelledby="features-title">
       <h2 id="features-title">Menus and settings</h2>
-      <p class="section-note">In web mode, search stations and give feedback in the dedicated Pandora window. The station browser, playlist manager and account form pictured here are available with Pithos.</p>
+      <p class="section-note">Search for a station, pin it to My list, and rate songs inside the full player. Pithos also offers the playlist manager and account form pictured here.</p>
       <div class="modes">
         <figure>
           <a href="screenshots/stations.webp">

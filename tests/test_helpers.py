@@ -340,6 +340,31 @@ class AccountSetupTests(unittest.TestCase):
         self.assertEqual(events, ["Quit", "wait", "launch"])
 
 
+class DependencyTests(unittest.TestCase):
+    def test_playback_dependencies_follow_the_publisher_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            helpers = root / "helpers"
+            helpers.mkdir()
+            check = helpers / "setup-deps"
+            check.write_bytes((ROOT / "helpers/setup-deps").read_bytes())
+            check.chmod(0o755)
+            # All desktop packages except Pithos are available, including a browser.
+            for name, command in (("pacman", 'test "$3" != pithos'), ("gnome-keyring-daemon", "exit 0"),
+                                  ("chromium", "exit 0")):
+                stub = root / name
+                stub.write_text("#!/bin/sh\n" + command + "\n")
+                stub.chmod(0o755)
+            env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]}
+            for manifest, missing in (({}, ["pithos"]), ({"nativeSignInUrl": "https://example.invalid"}, [])):
+                with self.subTest(manifest=manifest):
+                    (root / "manifest.json").write_text(json.dumps(manifest))
+                    status = subprocess.check_output([check, "--check"], env=env)
+                    self.assertEqual(json.loads(status)["missing"], missing)
+                    required = subprocess.run([check, "--require"], env=env, capture_output=True)
+                    self.assertEqual(required.returncode, 1 if missing else 0)
+
+
 class LauncherTests(unittest.TestCase):
     def test_launcher_install_is_idempotent_and_uses_the_app_icon(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -374,13 +399,13 @@ class LauncherTests(unittest.TestCase):
             subprocess.run(arguments, env=env, check=True)
             self.assertEqual(entry.read_text(), stock)
 
-    def test_fresh_setup_enables_the_app_with_stock_packages(self):
+    def test_setup_enables_the_app_with_pithos_installed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / "bin"
             binary.mkdir()
             tools = {
-                "chromium": "#!/bin/sh\nexit 1\n",
+                "gnome-keyring-daemon": "#!/bin/sh\nexit 0\n",
                 "pacman": """#!/bin/sh
 for package do :; done
 grep -Fxq -- "$package" "$MICRO_SETUP_QA/packages" 2>/dev/null
@@ -397,7 +422,7 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
                 tool = binary / name
                 tool.write_text(source)
                 tool.chmod(0o755)
-            (root / "packages").write_text("ffmpeg\nimagemagick\npython\nlibpulse\njq\n")
+            (root / "packages").write_text("ffmpeg\nimagemagick\npython\nlibpulse\njq\npithos\npython-gobject\nlibsecret\n")
             legacy_file = root / "config/omarchy/plugins/io.github.dankestrick.omapandora/local.qml"
             legacy_file.parent.mkdir(parents=True)
             legacy_file.write_text("// user customization\n")

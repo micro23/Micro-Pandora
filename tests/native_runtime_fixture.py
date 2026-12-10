@@ -14,6 +14,8 @@ from native_pandora_pulse import APPLICATION_NAME
 
 
 STATION = "ST:0:123"
+NEW_STATION = "ST:0:456"
+FACTORY = "SF:fixture"
 AUDIO = "https://audio.p-cdn.us/fixture.mp3"
 COVER = "https://dyn-images.p-cdn.com/runtime-fixture-cover.png"
 
@@ -22,6 +24,7 @@ class FixturePandora:
     session = None
 
     def __init__(self):
+        self.created = False
         self.saved = Path(os.environ["MICRO_PANDORA_AUDIO_STATE"]).with_name("fixture-signed-in")
 
     def pair(self, secret, show):
@@ -43,12 +46,21 @@ class FixturePandora:
         self.session = None
 
     def stations(self):
-        return [(STATION, "Fixture radio")]
+        library = [(STATION, "Fixture radio")]
+        if self.created:
+            library.append((NEW_STATION, "New fixture radio"))
+        return library
 
-    def select(self, station):
-        if station != STATION:
+    def search_factories(self, query):
+        return [(FACTORY, "New fixture radio")] if query == "Fixture artist" else []
+
+    def select(self, station, *, create=False):
+        if create and station == FACTORY:
+            self.created = True
+            station = NEW_STATION
+        if station not in dict(self.stations()):
             raise native.PandoraError("Unexpected fixture station.")
-        return native.read_item({"id": STATION, "current": {
+        return native.read_item({"id": station, "current": {
             "__typename": "TrackItem", "index": 1, "audioUrl": AUDIO, "trackToken": "fixture-track",
             "interactions": ["THUMB", "SKIP"],
             "track": {"id": "TR:1", "name": "Fixture track", "duration": 2,
@@ -63,7 +75,7 @@ class FixturePandora:
         return replace(item, rating=rating)
 
     def event(self, name, item, position):
-        if item.source == STATION and position == 1250:
+        if item.source in dict(self.stations()) and position == 1250:
             if name == "skip":
                 return replace(item, index=item.index + 1, name="Next fixture track", track_token="next-track",
                                catalog_id="TR:2", rating="")

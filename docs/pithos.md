@@ -1,6 +1,6 @@
-# Optional Pithos integration
+# Pithos playback
 
-Choose **Settings → Playback source → Pithos** to listen in Micro-Pandora with the browser closed. If Pithos is already installed, Micro-Pandora keeps its in-panel station browser, account settings, ratings, and playlist manager. Existing pins and keyring credentials continue to work.
+Install the native Pithos package to use the unconfigured build with the browser closed. Open the full player for account settings, station search, ratings, and playlist management. Existing pins and keyring credentials continue to work.
 
 ## Life cycle
 

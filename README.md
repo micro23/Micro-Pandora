@@ -1,6 +1,6 @@
 # Micro-Pandora
 
-Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.9.0** release uses Pandora’s web player on a stock Omarchy desktop and supports existing Pithos installations for listening with the browser closed.
+Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.10.0 preview** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
 
 [Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
 
@@ -8,16 +8,16 @@ Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for t
 
 | Feature | How to use it |
 | --- | --- |
-| Mini player and full player | Left-click the music note for track information and playback controls. Right-click for the full player. Track details, play/pause and skip follow the controls Pandora exposes to the desktop. |
+| Mini player and full player | Left-click the music note for track information and playback controls. Right-click for the full player. Play or pause, stop, skip when available, mute, and adjust volume in either player. |
 | Five audio visualizers | Press **V** to switch between Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo trails, and Off. |
 | Album or Omarchy colors | In **Settings → Player theme**, choose colors from available artwork or follow your current Omarchy theme live. |
 | Synced lyrics | Press **L** for timed lyrics. When a matching recording has lyrics, follow the active words and adjust the timing for that track. |
-| Stations and feedback | Open the Pandora window to find music, manage stations, and give thumbs up or down. Your account and listening history stay with Pandora. |
+| Stations and feedback | Search the catalog, add a station, pin it to **My list**, and use the thumbs buttons for tracks that accept feedback. |
 | Existing Pithos integration | Installations with Pithos can continue using in-panel catalog search, **My list** pins, playlist management, ratings, and the desktop keyring. |
 
 ## Install
 
-The standard Omarchy command installs the current default branch and enables the bar widget:
+The Omarchy command below installs the current default branch and enables the bar widget. To play from this development build without publisher-configured OAuth, the desktop also needs the native Pithos package. [Desktop requirements](docs/dependencies.md)
 
 ```bash
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
@@ -29,11 +29,10 @@ For a specific **published release**, the project’s **Copy install command** c
 
 | Playback source | How it works |
 | --- | --- |
-| **Pandora web** | Choose **Open Pandora**, sign in, and start a station in the dedicated Chrome or Chromium window. Keep that window open while listening. |
-| **Pithos** | On a desktop with Pithos installed, choose a station in Micro-Pandora and listen with the browser closed. Existing Pithos credentials and pins carry forward. |
-| **Micro-Pandora** in publisher-configured builds | Approve the player in your default browser, close the tab, and play stations directly. The public 0.9.0 build has no live OAuth service configured, so this choice is hidden. |
+| **Pithos** | Open **Settings → Pandora account** to connect an existing Pithos account or save your Pandora email and password in the desktop keyring. Choose a station in Micro-Pandora. |
+| **Micro-Pandora** in publisher-configured builds | Select **Sign in with Pandora**, approve access, and close the authorization tab. The built-in player handles the audio, artwork, station list, and playback controls. |
 
-Choose **Settings → Playback source** to switch. In the public release, **Automatic** uses Pithos when installed and Pandora web on stock Omarchy. Listeners need a Pandora account and the desktop tools for their chosen source. Hosting and developer credentials are publisher concerns. [First run](docs/first-run.md) · [Desktop requirements](docs/dependencies.md) · [Native sign-in](docs/native-sign-in.md)
+**Automatic** selects a configured OAuth player or the installed Pithos client. A saved web-player selection follows the available player after upgrading. If no playback source is available, the panel shows setup information. [First run](docs/first-run.md) · [Native sign-in](docs/native-sign-in.md)
 
 ## Performance
 
@@ -43,11 +42,7 @@ The visualizer follows the active playback source. Switching sources pauses the 
 
 [![Seven views of Micro-Pandora 0.9.0 showing synced lyrics, the bar mini player, playback and theme settings, station search, Spectrum, Orbit, and Echo with Omarchy colors](preview.webp)](https://micro23.github.io/Micro-Pandora/)
 
-The [full-size gallery](https://micro23.github.io/Micro-Pandora/) includes all five visualizers, stock web setup, Pithos station menus, and the sign-in screen available in publisher-configured builds. Playback examples use fictional track and station data. The [player guide](docs/layout.md#screenshots) includes a walkthrough of each view.
-
-| Listen with Pandora web | Choose a playback source |
-| --- | --- |
-| [![First run in the full player with the Open Pandora button](docs/screenshots/web-first-run.webp)](docs/screenshots/web-first-run.webp) | [![Web settings with Pandora sign-in and the Automatic, Pandora web and Pithos playback choices](docs/screenshots/web-settings.webp)](docs/screenshots/web-settings.webp) |
+The gallery shows the mini and full players, all five visualizers, Pithos station menus, and the OAuth screen in a publisher-configured build. The screenshots use fictional stations and tracks. [Full-size gallery](https://micro23.github.io/Micro-Pandora/) · [Player guide](docs/layout.md#screenshots)
 
 | Full player | Mini player |
 | --- | --- |
@@ -65,7 +60,7 @@ Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin
 
 - In the full player, press **V** for the next visualizer, **L** for lyrics, or **Ctrl+/** to view shortcuts. Use `[` or `]` to adjust lyric timing and `\` to reset it.
 - When you enable lyrics, Micro-Pandora looks up the recording over HTTPS using its artist, title, album, and duration. [LRCLIB](https://lrclib.net)
-- Web player sign-in happens at Pandora. The plugin identifies its own browser profile when reading desktop media information and sending transport commands.
+- Pithos stores your account password in the desktop keyring. In an OAuth build, the browser opens only when you choose to authorize Micro-Pandora. Play, station changes, and ratings stay inside the app.
 - Open **Settings → App updates** to check for a new stable release and read its notes. [Pinned update instructions](docs/install.md#app-updates)
 
 See the [user guides](docs/README.md) for setup, keyboard shortcuts, and troubleshooting. For source layout and local testing, see [Contributing](CONTRIBUTING.md).

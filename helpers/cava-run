@@ -29,11 +29,7 @@ playback_monitor() {
 case "${1:-}" in
   --monitor) playback_monitor; exit ;;
   --stream-monitor)
-    stream=${2:-}
-    if [[ "$stream" =~ ^[0-9]+$ ]]; then
-      exec python3 -B "$directory/web_media.py" "$stream"
-    fi
-    exec python3 -B "$directory/native_pandora_pulse.py" "$stream"
+    exec python3 -B "$directory/native_pandora_pulse.py" "${2:-}"
     ;;
   --stream-source) exec "$directory/spectrum-feed" "${2:-}" "${3:-}" ;;
   --source) monitor="${2:-}" ;;

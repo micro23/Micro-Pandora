@@ -1,17 +1,17 @@
 # Desktop requirements
 
-The public 0.9.0 release plays Pandora on a stock Omarchy desktop using the browser and media tools below. Listeners sign in with their Pandora account. The standard install needs no listener-operated server or separate package installation on stock Omarchy.
+The 0.10.0 preview needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
 
 | Tool | What uses it |
 | --- | --- |
-| Google Chrome or Chromium | The dedicated Pandora web window handles login, station selection and playback. Omarchy includes Chrome. Chromium is also supported on desktops that use it instead. |
+| Native Pithos package (unconfigured build) | Provides the desktop player, its GSettings schema, and the Python modules for station management. |
 | Quickshell and Omarchy shell | Bar widget, mini player, full player, menus, and desktop theme. |
-| Python | Launch the dedicated browser and run the artwork, audio and lyrics helpers. |
+| Python | Run the playback, artwork, station, and lyrics helpers. |
 | FFmpeg, PipeWire’s PulseAudio service and `pactl` (`libpulse`) | Capture playback output for the five visualizers. |
 | ImageMagick | Extract a palette and build a soft backdrop when compatible artwork is available. |
 | `jq` and standard shell tools | Read plugin metadata, select audio outputs, and run setup and update scripts. |
 
-For a fresh installation, **Automatic** chooses an available backend. You can switch explicitly between **Pandora web** and **Pithos** in **Settings → Playback source**. The project installer checks the required desktop tools. On a customized system, `helpers/setup-deps --check` prints missing items. [Install and update guide](install.md)
+The Omarchy plugin installer adds and enables the plugin. Install the native Pithos package separately if your build requires it. The integration expects `/usr/bin/pithos`, its Python modules, and desktop settings schema. Run `helpers/setup-deps --check` from the checkout to see missing requirements. [Arch User Repository package](https://aur.archlinux.org/packages/pithos) [Install and update guide](install.md)
 
 ## Publisher-configured OAuth builds
 
