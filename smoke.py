@@ -145,6 +145,16 @@ else:
     if first.returncode:
         print(first.stderr, flush=True)
         print("X11 client rows:", len(output("wmctrl", "-lp").splitlines()), flush=True)
+        profile = root / "data/io.github.micro23.micro-pandora.web"
+        lock = profile / "SingletonLock"
+        if lock.is_symlink():
+            proc = Path("/proc") / os.readlink(lock).rsplit("-",1)[1]
+            if proc.is_dir():
+                print("Diagnostic disposable Chrome executable:", os.readlink(proc / "exe"), flush=True)
+                args = (proc / "cmdline").read_bytes().split(b"\0")
+                print("profile flag matches:", os.fsencode("--user-data-dir=" + str(profile)) in args,
+                      "app flag matches:", b"--app=https://www.pandora.com/" in args,
+                      "child type present:", any(arg.startswith(b"--type=") for arg in args), flush=True)
         raise RuntimeError("production browser launch did not create a usable window")
     owned = json.loads(first.stdout)["pid"]
     assert owned > 0 and json.loads(output(helper, "--status"))["pid"] == owned
