@@ -1,0 +1,21 @@
+name: Isolated Chrome web player smoke
+on:
+  push:
+    branches: [diagnostics/web-player-isolation]
+permissions:
+  contents: read
+jobs:
+  browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare virtual Linux desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb openbox wmctrl pulseaudio pulseaudio-utils playerctl dbus-x11 xauth
+          google-chrome-stable --version
+      - name: Verify dedicated web player and media isolation
+        run: dbus-run-session -- xvfb-run -a python3 smoke.py
