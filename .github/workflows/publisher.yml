@@ -1,0 +1,112 @@
+name: Build and check the sign-in container
+
+on:
+  push:
+    branches: [main]
+    paths: ['publisher/**', 'helpers/native_pandora*.py', '.github/workflows/publisher.yml']
+  pull_request:
+    paths: ['publisher/**', 'helpers/native_pandora*.py', '.github/workflows/publisher.yml']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact deployment revision
+        run: |
+          git init -q
+          git fetch --quiet --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check the managed HTTPS worker
+        run: node --test publisher/managed/worker.test.mjs publisher/tests/server.test.mjs
+      - name: Build the service image
+        run: docker build --file publisher/Dockerfile --tag micro-pandora-sign-in .
+      - name: Start the container and check readiness
+        run: |
+          docker run --detach --name gateway-test --read-only --tmpfs /tmp \
+            --publish 127.0.0.1:8080:8080 \
+            --env MICRO_PANDORA_APP_ID=fixture-app \
+            --env MICRO_PANDORA_APP_SECRET=fixture-only \
+            micro-pandora-sign-in
+          trap 'docker rm -f gateway-test >/dev/null 2>&1 || true' EXIT
+          if ! curl --fail --silent --show-error --retry 12 --retry-all-errors \
+            --retry-delay 1 --max-time 2 http://127.0.0.1:8080/healthz |
+            jq -e '.status == "ready"'; then
+            docker logs gateway-test
+            exit 1
+          fi
+      - name: Verify native sign-in and rate limits over HTTPS
+        env:
+          MICRO_PANDORA_HOST: sign-in.example.invalid
+          MICRO_PANDORA_ACME_EMAIL: fixture@example.invalid
+          MICRO_PANDORA_APP_ID: fixture-app
+          MICRO_PANDORA_APP_SECRET: fixture-only
+          MICRO_PANDORA_HTTP_BIND: 127.0.0.1:18080
+          MICRO_PANDORA_HTTPS_BIND: 127.0.0.1:18443
+        run: |
+          fixture="$(mktemp -d "$RUNNER_TEMP/pandora-tls.XXXXXX")"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj "/CN=$MICRO_PANDORA_HOST" -addext "subjectAltName=DNS:$MICRO_PANDORA_HOST" \
+            -keyout "$fixture/key.pem" -out "$fixture/cert.pem" >/dev/null 2>&1
+          cat >"$fixture/compose.fixture.yaml" <<EOF
+          services:
+            gateway:
+              command: [node, tests/fixture-upstream.mjs]
+              volumes:
+                - $GITHUB_WORKSPACE/publisher/tests/fixture-upstream.mjs:/app/tests/fixture-upstream.mjs:ro
+            client:
+              profiles: [test]
+              image: python:3.13-slim-bookworm
+              environment:
+                PYTHONPATH: /helpers
+              command: [python, -B, /checks/https_sign_in.py, "$MICRO_PANDORA_HOST", /checks/cert.pem]
+              volumes:
+                - $GITHUB_WORKSPACE/helpers:/helpers:ro
+                - $GITHUB_WORKSPACE/publisher/tests/https_sign_in.py:/checks/https_sign_in.py:ro
+                - $fixture/cert.pem:/checks/cert.pem:ro
+            edge:
+              networks:
+                default:
+                  aliases: [$MICRO_PANDORA_HOST]
+              environment:
+                MICRO_PANDORA_TLS_CERT_FILE: /fixture/cert.pem
+                MICRO_PANDORA_TLS_KEY_FILE: /fixture/key.pem
+              volumes:
+                - $fixture:/fixture:ro
+          EOF
+          compose=(docker compose -f publisher/compose.yaml -f "$fixture/compose.fixture.yaml")
+          trap '"${compose[@]}" down --volumes >/dev/null' EXIT
+          "${compose[@]}" up -d --no-build
+          origin="https://$MICRO_PANDORA_HOST:18443"
+          request=(curl --silent --show-error --noproxy '*'
+            --resolve "$MICRO_PANDORA_HOST:18443:127.0.0.1" --cacert "$fixture/cert.pem")
+          if ! "${request[@]}" --fail --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 \
+            "$origin/healthz" | jq -e '.status == "ready"'; then
+            "${compose[@]}" logs
+            exit 1
+          fi
+          for expected in 405 405 405 405 429; do
+            result=$("${request[@]}" --max-time 3 --output /dev/null --write-out '%{http_code}' "$origin/v1/device")
+            if [[ "$result" != "$expected" ]]; then
+              printf 'Expected %s from device routing, received %s\n' "$expected" "$result" >&2
+              exit 1
+            fi
+          done
+          "${compose[@]}" run --rm --no-deps client
+      - name: Export the tested Linux amd64 image
+        run: docker save micro-pandora-sign-in | gzip -n > micro-pandora-sign-in-linux-amd64.tar.gz
+      - name: Upload the image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: micro-pandora-sign-in-linux-amd64
+          path: micro-pandora-sign-in-linux-amd64.tar.gz
+          compression-level: 0
+          retention-days: 14

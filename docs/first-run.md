@@ -17,4 +17,8 @@ Keep the Pandora window open while listening. Use it to search or edit stations,
 
 ## If you already use Pithos
 
-With **Settings → Playback source** set to **Automatic**, Micro-Pandora uses your existing Pithos installation. In Pithos mode, **Settings → Save and connect** stores credentials in your desktop keyring. Use the station sidebar to pin stations to **My list** with **P**. Pins are stored in `~/.config/omarchy/omapandora-pins.json` outside the plugin directory. You can switch to the web player at any time in **Settings → Playback source → Pandora web**. [Pithos integration](pithos.md)
+In the public 0.9.0 release, **Settings → Playback source → Automatic** chooses Pithos when installed. Play a station directly in the panel and you can close the browser. In Pithos mode, **Settings → Save and connect** stores credentials in your desktop keyring. Use the station sidebar to pin stations to **My list** with **P**. Pins are stored in `~/.config/omarchy/omapandora-pins.json` outside the plugin directory. You can switch to the web player at any time in **Settings → Playback source → Pandora web**. [Pithos integration](pithos.md)
+
+## Native sign-in in configured builds
+
+The 0.9.0 code includes an OAuth source called **Micro-Pandora**. It appears when the publisher configures a live sign-in service. In those builds, **Automatic** prefers native playback. Approve access in your browser, close the tab, and select a station in the player. Public releases currently offer the web and Pithos paths above. [Native sign-in guide](native-sign-in.md)

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Explore Micro-Pandora's Omarchy player, synced lyrics, visualizers, station browser, and theme controls.">
+  <meta name="description" content="Install Micro-Pandora for Omarchy. Explore playback sources, synced lyrics, five visualizers, station menus, and album or desktop themes.">
   <meta name="color-scheme" content="dark">
   <title>Micro-Pandora · Pandora for Omarchy</title>
   <link rel="stylesheet" href="gallery.css">
@@ -17,7 +17,7 @@
       <a href="#players">Players</a>
       <a href="#visualizers">Visualizers</a>
       <a href="#features">Menus</a>
-      <a href="https://github.com/micro23/Micro-Pandora/tree/main/docs">Docs</a>
+      <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/README.md">Docs</a>
       <a href="https://github.com/micro23/Micro-Pandora/issues">Feedback</a>
     </nav>
   </header>
@@ -27,10 +27,11 @@
       <h1 id="title">Pandora for Omarchy</h1>
       <p>Listen to Pandora from the Omarchy bar with synced lyrics, five audio visualizers, and album-cover or live desktop colors.</p>
       <div class="install-panel" id="install">
-        <p>Copy the command for the latest stable release and paste it into an Omarchy terminal. Check the version shown below. Version 0.8.0 adds playback in Pandora’s official web app using Omarchy’s browser. Releases in the 0.7 series use Pithos.</p>
+        <p>Copy the latest stable release’s command and paste it into an Omarchy terminal. The button checks GitHub for the current version each time you copy.</p>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
+          <a class="button" href="https://github.com/micro23/Micro-Pandora/releases/latest">Release notes</a>
           <span id="install-status" role="status"></span>
         </div>
         <details hidden>
@@ -42,18 +43,19 @@
 
     <section id="players" aria-labelledby="players-title">
       <h2 id="players-title">Players</h2>
+      <p class="section-note">The standard 0.9.0 install plays through Pandora’s web app. If Pithos is already installed, Automatic selects it and you can listen with the browser closed.</p>
       <div class="modes">
         <figure>
           <a href="screenshots/web-first-run.webp">
             <img src="screenshots/web-first-run.webp" width="1440" height="900" alt="Micro-Pandora’s first-run screen with an Open Pandora button">
           </a>
-          <figcaption><strong>First run</strong> <span>Open Pandora, sign in on its site and start a station.</span></figcaption>
+          <figcaption><strong>First run</strong> <span>Select Open Pandora, sign in on its site, and start a station. Keep the Pandora window open while listening in web mode.</span></figcaption>
         </figure>
         <figure>
           <a href="screenshots/web-settings.webp">
             <img src="screenshots/web-settings.webp" width="1440" height="900" alt="Web player account settings and the Automatic, Pandora web and Pithos playback options">
           </a>
-          <figcaption><strong>Playback source</strong> <span>Choose Pandora web to listen in a dedicated browser window, or keep an existing Pithos setup.</span></figcaption>
+          <figcaption><strong>Playback source</strong> <span>Open Settings to switch between Pandora web and an installed Pithos player.</span></figcaption>
         </figure>
       </div>
       <figure class="full-player">
@@ -81,6 +83,20 @@
         <figcaption>
           <strong>Mini player</strong>
           <span>Left-click the music note in the Omarchy bar for track details, playback controls, and volume.</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="native-sign-in" aria-labelledby="native-title">
+      <h2 id="native-title">Native OAuth sign-in</h2>
+      <figure class="mini-player">
+        <a href="screenshots/native-sign-in.webp">
+          <img src="screenshots/native-sign-in.webp" loading="lazy" width="1440" height="900" alt="Configured Micro-Pandora settings showing the Sign in with Pandora button and Micro-Pandora playback source">
+        </a>
+        <figcaption>
+          <strong>Publisher-configured builds</strong>
+          <span>Version 0.9.0 includes a native player that can keep playing after you close Pandora’s authorization tab. Public native sign-in is awaiting approved Pandora application credentials and a live publisher service. The standard release offers Pandora web and optional Pithos.</span>
+          <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/native-sign-in.md">Native sign-in guide</a>
         </figcaption>
       </figure>
     </section>
@@ -175,8 +191,9 @@
   </main>
 
   <footer class="wrap site-footer">
+    <a href="https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora">Omarchy Marketplace listing</a>
     <a href="https://github.com/micro23/Micro-Pandora">GitHub repository</a>
-    <a href="https://github.com/micro23/Micro-Pandora/tree/main/docs">Documentation</a>
+    <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/README.md">Documentation</a>
   </footer>
 </body>
 </html>

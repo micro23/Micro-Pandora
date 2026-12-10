@@ -8,6 +8,10 @@ Start a station in the Pandora window opened by Micro-Pandora. Sign in there on 
 
 Use your normal Pandora listener account on Pandora’s site. On an existing Pithos installation, Micro-Pandora’s Settings instead uses the Pithos account in your desktop keyring. [First run](first-run.md)
 
+## There is no Micro-Pandora playback source in Settings
+
+This is expected in the public 0.9.0 release. Native OAuth appears in builds with a publisher-configured sign-in service. To listen with the browser closed on a desktop that already has Pithos, select **Settings → Playback source → Pithos**. [Native sign-in and availability](native-sign-in.md)
+
 ## Bar icon does nothing
 
 The panel must implement `open()`. Restart the shell:
@@ -53,8 +57,7 @@ gdbus call --session --dest org.mpris.MediaPlayer2.io.github.Pithos --object-pat
 
 ## Pins do not save
 
-Check `~/.config/omarchy/omapandora-pins.json`. In Pithos mode, **P** pins the **highlighted**
-row in My list or Your stations, not necessarily the song that is playing.
+Press **P** on the highlighted row in **My list** or **Your stations**. Pithos saves its pins in `~/.config/omarchy/omapandora-pins.json`. Native builds keep their pins in `~/.config/omarchy/micro-pandora-native-pins.json`. Both files live outside the plugin so upgrades preserve them.
 
 ## Plugin folder as a symlink
 

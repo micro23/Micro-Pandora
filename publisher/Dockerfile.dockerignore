@@ -1,0 +1,5 @@
+**
+!publisher/
+!publisher/managed/
+!publisher/managed/worker.mjs
+!publisher/server.mjs

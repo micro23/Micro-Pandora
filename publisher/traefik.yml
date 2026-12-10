@@ -1,0 +1,32 @@
+{{- $host := env "MICRO_PANDORA_HOST" -}}
+{{- $certificate := env "MICRO_PANDORA_TLS_CERT_FILE" -}}
+http:
+  routers:
+    device:
+      rule: {{ printf "Host(`%s`) && Path(`/v1/device`)" $host | quote }}
+      entryPoints: [websecure]
+      middlewares: [device-limit]
+      service: gateway
+      tls: &gatewayTLS {{ if $certificate }}{}{{ else }}{certResolver: pandora}{{ end }}
+    gateway:
+      rule: {{ printf "Host(`%s`) && (Path(`/healthz`) || Path(`/v1/refresh`) || Path(`/v1/revoke`))" $host | quote }}
+      entryPoints: [websecure]
+      service: gateway
+      tls: *gatewayTLS
+  middlewares:
+    device-limit:
+      rateLimit:
+        average: 6
+        period: 1m
+        burst: 4
+  services:
+    gateway:
+      loadBalancer:
+        servers:
+          - url: http://gateway:8080
+{{ if $certificate }}
+tls:
+  certificates:
+    - certFile: {{ $certificate | quote }}
+      keyFile: {{ env "MICRO_PANDORA_TLS_KEY_FILE" | quote }}
+{{ end }}
