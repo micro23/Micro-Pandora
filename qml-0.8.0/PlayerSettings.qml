@@ -23,7 +23,8 @@ Flickable {
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
     : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
   readonly property string displayFamily: "Adwaita Sans"
-  readonly property bool formReady: account && account.ready
+  readonly property bool webMode: !!(service && service.webMode)
+  readonly property bool formReady: !webMode && !!(account && account.ready)
   readonly property bool busy: !!(account && account.busy)
 
   property bool playlistEditorOpen: false
@@ -43,6 +44,13 @@ Flickable {
   contentHeight: layout.implicitHeight + Style.space(36)
   boundsBehavior: Flickable.StopAtBounds
   Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+  onWebModeChanged: if (webMode) {
+    if (passwordField) passwordField.clear()
+    playlistEditorOpen = false
+    confirmDelete = false
+    clearSelection()
+  }
 
   onPlaylistEditorOpenChanged: {
     if (!playlistEditorOpen) playlistFilter = ""
@@ -220,6 +228,73 @@ Flickable {
     }
 
     DeckSurface {
+      objectName: "pandoraWebAccount"
+      visible: root.webMode
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      Layout.preferredWidth: Style.space(450)
+      Layout.preferredHeight: webAccount.implicitHeight + Style.space(42)
+      baseColor: root.formSurface
+      accent: root.accent
+      themed: true
+      radius: Style.space(15)
+
+      ColumnLayout {
+        id: webAccount
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(21)
+        spacing: Style.space(11)
+
+        CardHeading {
+          Layout.fillWidth: true
+          title: "Pandora account"
+          symbol: "󰍂"
+          tone: root.accent
+        }
+
+        Text {
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: root.service && root.service.browserAvailable
+            ? "Sign in on pandora.com, choose a station, and press Play. Use the Pandora window to manage your account, stations, and thumbs."
+            : "The web player needs Chrome or Chromium. Select Pithos in Playback source if it is installed."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          objectName: "webAccountButton"
+          text: root.webMode && root.service.launching ? "Opening Pandora…" : "Open Pandora"
+          enabled: !!(root.service && root.service.browserAvailable && !root.service.launching)
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.displayFamily
+          radius: Style.space(8)
+          bordered: true
+          focusable: true
+          onClicked: root.service.openWebPlayer()
+        }
+
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.webMode ? String(root.service.lastError || "") : ""
+          color: Commons.Color.urgent
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+      }
+    }
+
+    DeckSurface {
+      objectName: "pithosAccount"
+      visible: !root.webMode
       Layout.fillWidth: true
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
@@ -390,17 +465,53 @@ Flickable {
 
         CardHeading {
           Layout.fillWidth: true
-          title: "Playback backend"
+          title: "Playback source"
           symbol: "󰎇"
           tone: root.accentAlt
+        }
+
+        Flow {
+          Layout.fillWidth: true
+          spacing: Style.space(6)
+          visible: !!(root.service && root.service.backendPreference !== undefined)
+
+          Repeater {
+            model: [
+              { value: "auto", label: "Automatic" },
+              { value: "web", label: "Pandora web" },
+              { value: "pithos", label: "Pithos" }
+            ]
+            Button {
+              required property var modelData
+              objectName: "playbackSource_" + modelData.value
+              text: modelData.label
+              enabled: modelData.value !== "pithos" || !!(root.service && root.service.pithosInstalled)
+              opacity: enabled ? 1 : 0.5
+              selected: !!(root.service && root.service.backendPreference === modelData.value)
+              foreground: root.foreground
+              accent: root.accentAlt
+              fontFamily: root.displayFamily
+              radius: Style.space(8)
+              bordered: true
+              focusable: true
+              Accessible.role: Accessible.RadioButton
+              Accessible.checkable: true
+              Accessible.checked: selected
+              onClicked: root.service.chooseBackend(modelData.value)
+            }
+          }
         }
 
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.account && root.account.checked && root.account.missing.length
-            ? "Setup needs " + root.account.missing.join(", ") + "."
-            : "Pithos handles playback in the background. Show its window if you need its native controls."
+          text: root.service && root.service.backendPreference === "auto"
+            ? (root.webMode ? "Using Pandora web. Automatic switches to Pithos when installed."
+                            : "Using Pithos. Automatic uses Pandora web on systems without Pithos.")
+            : root.webMode ? "Using the Pandora web player."
+            : root.account && root.account.checked && root.account.missing.length
+              ? "Pithos setup needs " + root.account.missing.join(", ") + "."
+              : "Using Pithos for playback and station controls."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
@@ -410,18 +521,6 @@ Flickable {
         Flow {
           Layout.fillWidth: true
           spacing: Style.space(8)
-
-          Button {
-            visible: !!(root.account && root.account.checked && root.account.missing.length)
-            text: "Install dependencies"
-            foreground: root.accentAlt
-            accent: root.accentAlt
-            fontFamily: root.displayFamily
-            radius: Style.space(8)
-            bordered: true
-            focusable: true
-            onClicked: root.account.installDependencies()
-          }
 
           Button {
             visible: root.formReady
@@ -437,6 +536,7 @@ Flickable {
           }
 
           Button {
+            visible: !root.webMode
             text: "Check setup"
             enabled: !!root.account && !root.busy
             foreground: root.foreground
@@ -465,6 +565,7 @@ Flickable {
 
     DeckSurface {
       objectName: "playlistManager"
+      visible: !root.webMode
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
       Layout.preferredHeight: playlistColumn.implicitHeight + Style.space(42)

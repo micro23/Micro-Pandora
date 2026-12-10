@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Convert a PipeWire playback monitor to the player's 56 spectrum levels."""
 
+from contextlib import ExitStack, contextmanager
 import math
 import re
 import signal
 import subprocess
 import sys
+
+sys.dont_write_bytecode = True
+from web_media import MAX_INDEX, MONITOR_NAME
 
 
 RATE = 32000
@@ -47,36 +51,56 @@ def interrupt(_signal, _frame):
     raise KeyboardInterrupt
 
 
-def main(monitor):
-    if monitor != "@DEFAULT_MONITOR@" and not re.fullmatch(r"[A-Za-z0-9_.:-]+\.monitor", monitor):
+@contextmanager
+def child_process(command, **kwargs):
+    with subprocess.Popen(command, **kwargs) as process:
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def main(monitor, stream=None):
+    if not MONITOR_NAME.fullmatch(monitor) and (monitor != "@DEFAULT_MONITOR@" or stream is not None):
         raise SystemExit("A playback monitor is required.")
-    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "pulse",
-               "-sample_rate", str(RATE), "-channels", "1", "-fragment_size", "2048",
-               "-i", monitor, "-filter_complex_threads", "1", "-filter_complex", FILTER,
-               "-threads", "1",
-               "-an", "-f", "rawvideo", "pipe:1"]
+    if stream is not None and (not re.fullmatch(r"[0-9]{1,10}", stream) or int(stream) > MAX_INDEX):
+        raise SystemExit("A playback stream index is required.")
     signal.signal(signal.SIGTERM, interrupt)
     try:
-        with subprocess.Popen(command, stdout=subprocess.PIPE) as renderer:
-            try:
-                while frame := renderer.stdout.read(FRAME_BYTES):
-                    if len(frame) != FRAME_BYTES:
-                        break
-                    print(";".join(map(str, levels(frame))), flush=True)
-                return renderer.wait()
-            finally:
-                if renderer.poll() is None:
-                    renderer.terminate()
-                    try:
-                        renderer.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        renderer.kill()
-                        renderer.wait()
+        with ExitStack() as children:
+            recorder = None
+            if stream is not None:
+                capture = ["parec", "--raw", f"--device={monitor}", f"--monitor-stream={stream}",
+                           "--property=node.dont-fallback=true", "--property=node.dont-reconnect=true",
+                           "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=40"]
+                recorder = children.enter_context(child_process(capture, stdout=subprocess.PIPE))
+                audio = ["-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "pipe:0"]
+            else:
+                audio = ["-f", "pulse", "-sample_rate", str(RATE), "-channels", "1",
+                         "-fragment_size", "2048", "-i", monitor]
+            command = ["ffmpeg", "-nostdin", "-loglevel", "error", *audio,
+                       "-filter_complex_threads", "1", "-filter_complex", FILTER,
+                       "-threads", "1", "-an", "-f", "rawvideo", "pipe:1"]
+            renderer = children.enter_context(child_process(command, stdin=recorder.stdout if recorder else None,
+                                                            stdout=subprocess.PIPE))
+            if recorder:
+                recorder.stdout.close()
+            while frame := renderer.stdout.read(FRAME_BYTES):
+                if len(frame) != FRAME_BYTES:
+                    break
+                print(";".join(map(str, levels(frame))), flush=True)
+            return renderer.wait() or (recorder.poll() if recorder else None) or 0
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: spectrum-feed PLAYBACK_MONITOR")
-    sys.exit(main(sys.argv[1]))
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("Usage: spectrum-feed PLAYBACK_MONITOR [STREAM_INDEX]")
+    sys.exit(main(*sys.argv[1:]))

@@ -4,7 +4,7 @@ Micro-Pandora is a Quickshell plugin with three entry points declared in [manife
 
 | Kind | File | Role |
 | --- | --- | --- |
-| Service | `Service.qml` | Pithos playback, station pins, lyric lookup, and saved preferences |
+| Service | `Service.qml` | Browser or Pithos playback, lyrics, and saved preferences |
 | Bar widget | `BarWidget.qml` | Music-note icon and mini player on the Omarchy bar |
 | Panel | `Panel.qml` | Full player, station browser, and settings |
 
@@ -20,7 +20,9 @@ Hyprland can float and center a window titled `Micro-Pandora`.
 
 The header holds the sidebar toggle, visualizer picker, lyrics switch, mini player button, and shortcuts.
 
-### Sidebar (left)
+### Stations and settings
+
+In web mode, use the dedicated Pandora window to search, create and switch stations or leave feedback. The in-panel station controls below are available with Pithos.
 
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)
@@ -35,8 +37,7 @@ The stage centers the album cover, track details, and active station. Choose a v
 
 ### Footer
 
-Transport, love / tired / ban, volume. Lights up with the big player when you
-Tab to group 3.
+In web mode, available transport actions follow the media controls published by Pandora. With Pithos you can also rate a track, mark it tired, or adjust playback volume from the panel.
 
 ## Theme
 
@@ -47,7 +48,15 @@ Tab to group 3.
 
 ## Screenshots
 
-The [screenshot gallery](https://micro23.github.io/Micro-Pandora/) shows the current players, all visualizer modes, and the station, settings, and keyboard menus with fictional playback data.
+The [screenshot gallery](https://micro23.github.io/Micro-Pandora/) shows the web player, both player sizes, all visualizer modes and the Pithos menus. Track and station examples use fictional data.
+
+### Web player on first run
+
+Choose **Open Pandora** to sign in on Pandora’s website and start a station. **Settings → Playback source** lets you select the web player even if Pithos is installed.
+
+| First run | Web player settings |
+| --- | --- |
+| [![Listen to Pandora with the Open Pandora action](screenshots/web-first-run.webp)](screenshots/web-first-run.webp) | [![Playback source, web account and theme settings](screenshots/web-settings.webp)](screenshots/web-settings.webp) |
 
 ### Mini player
 

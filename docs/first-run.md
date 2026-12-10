@@ -1,39 +1,20 @@
 # First run
 
-## Sign in
+## Listen with the official web player
 
-1. Click the bar music-note icon.
-2. If Pandora is not connected, enter your account email and password in **Settings** and select **Save and connect**.
-3. After login, Micro-Pandora should show the current station and track.
+1. Open the music note on the Omarchy bar. Right-click it to open the full player.
+2. Select **Open Pandora** in the full player. Chrome or Chromium opens Pandora’s site in a dedicated profile. Sign in there, even if your everyday browser already knows your account.
+3. Choose a station and press play in Pandora. Once the browser publishes its media session, the Omarchy player can display track details and offer the controls available for that track.
 
-You should only need the Pithos window for that first login.
+Keep the Pandora window open while listening. Use it to search or edit stations, give feedback, sign out, and use any controls the browser doesn’t expose. The session stays in the dedicated profile for your next visit.
 
-## Play
+## Make the player yours
 
-- **Space** — play / pause (Tab to the big player so the bright border shows
-  you are on that group)
-- **Ctrl+Right** — skip
-- **X** (window corner) — stop music and close Micro-Pandora; quits Pithos only
-  if Micro-Pandora started it, so a Pithos you opened yourself keeps running
-- Bar icon again — hide / show the player; music keeps going
+- Choose **Omarchy theme** in **Settings → Player theme** to keep the controls and visualizer in your desktop colors.
+- Press **V** in the full player to cycle through the five visualizers, or select **Off** to stop visualizer capture.
+- Press **L** to show lyrics for the current recording when available.
+- Left-click the bar icon for the mini player. Press **Ctrl+/** in the full player to see its shortcuts.
 
-Pithos is not started at login. It starts when you open Micro-Pandora and exits
-when you hit **X**.
+## If you already use Pithos
 
-## Stations
-
-- **Tab** — My list → Your stations → big player (art + sound bar)
-- **Up / Down** — highlight inside the current Tab group (wraps like a rolodex)
-- **Enter** — play the highlighted station
-- **C** — pin or unpin (pins go under **My list**)
-
-## Pins file
-
-Favorites are stored in:
-
-```
-~/.config/omarchy/omapandora-pins.json
-```
-
-That file is yours; it is not inside the plugin folder, so plugin updates will
-not wipe it.
+With **Settings → Playback source** set to **Automatic**, Micro-Pandora uses your existing Pithos installation. In Pithos mode, **Settings → Save and connect** stores credentials in your desktop keyring. Use the station sidebar to pin stations to **My list** with **P**. Pins are stored in `~/.config/omarchy/omapandora-pins.json` outside the plugin directory. You can switch to the web player at any time in **Settings → Playback source → Pandora web**. [Pithos integration](pithos.md)

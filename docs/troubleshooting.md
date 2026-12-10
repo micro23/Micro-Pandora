@@ -1,5 +1,13 @@
 # Troubleshooting
 
+## Pandora opens but the panel has no track
+
+Start a station in the Pandora window opened by Micro-Pandora. Sign in there on first use. It uses a separate browser profile, so a song playing in an ordinary browser tab belongs to a different session. Leave the Pandora window open while listening. If Pandora doesn’t publish a track title or offer a transport action, use the control in its window.
+
+## Pandora asks me to sign in
+
+Use your normal Pandora listener account on Pandora’s site. On an existing Pithos installation, Micro-Pandora’s Settings instead uses the Pithos account in your desktop keyring. [First run](first-run.md)
+
 ## Bar icon does nothing
 
 The panel must implement `open()`. Restart the shell:
@@ -22,9 +30,7 @@ is **not** zero bytes (that happened during development).
 
 ## Visualizer is still / not bouncing
 
-The visualizer samples the output Pithos is playing through. If the Pithos stream
-cannot be identified, the visualizer uses your default output. Start playback
-and check the selected monitor:
+Start playback, select a visualizer in the full player and check the selected output monitor:
 
 ```bash
 ~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/cava-run --monitor
@@ -35,7 +41,7 @@ pgrep -af spectrum-feed
 
 Choose **Settings → Hide Pithos window** in Micro-Pandora. The preference applies the next time Micro-Pandora starts the backend, too. Opening Pithos directly from the desktop can show its window.
 
-## X does not stop the music
+## X does not stop Pithos
 
 X calls `stopAndQuit`, which pauses and then quits Pithos only if Micro-Pandora
 started it. A Pithos you opened yourself is paused and left running. To close
@@ -47,7 +53,7 @@ gdbus call --session --dest org.mpris.MediaPlayer2.io.github.Pithos --object-pat
 
 ## Pins do not save
 
-Check `~/.config/omarchy/omapandora-pins.json`. **C** pins the **highlighted**
+Check `~/.config/omarchy/omapandora-pins.json`. In Pithos mode, **P** pins the **highlighted**
 row in My list or Your stations, not necessarily the song that is playing.
 
 ## Plugin folder as a symlink

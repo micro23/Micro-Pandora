@@ -25,9 +25,9 @@
   <main class="wrap">
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Pandora for Omarchy</h1>
-      <p>Play your stations from the bar or open the full player for synced lyrics, audio visualizers, and album-cover or Omarchy theme colors.</p>
+      <p>Listen to Pandora from the Omarchy bar with synced lyrics, five audio visualizers, and album-cover or live desktop colors.</p>
       <div class="install-panel" id="install">
-        <p>Copy the latest stable release’s command and paste it into an Omarchy terminal. Approve the Pithos package prompt if it appears, then open Micro-Pandora from the launcher.</p>
+        <p>Copy the command for the latest stable release and paste it into an Omarchy terminal. Check the version shown below. Version 0.8.0 adds playback in Pandora’s official web app using Omarchy’s browser. Releases in the 0.7 series use Pithos.</p>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
@@ -42,6 +42,20 @@
 
     <section id="players" aria-labelledby="players-title">
       <h2 id="players-title">Players</h2>
+      <div class="modes">
+        <figure>
+          <a href="screenshots/web-first-run.webp">
+            <img src="screenshots/web-first-run.webp" width="1440" height="900" alt="Micro-Pandora’s first-run screen with an Open Pandora button">
+          </a>
+          <figcaption><strong>First run</strong> <span>Open Pandora, sign in on its site and start a station.</span></figcaption>
+        </figure>
+        <figure>
+          <a href="screenshots/web-settings.webp">
+            <img src="screenshots/web-settings.webp" width="1440" height="900" alt="Web player account settings and the Automatic, Pandora web and Pithos playback options">
+          </a>
+          <figcaption><strong>Playback source</strong> <span>Choose Pandora web to listen in a dedicated browser window, or keep an existing Pithos setup.</span></figcaption>
+        </figure>
+      </div>
       <figure class="full-player">
         <a href="screenshots/full-player.webp">
           <img src="screenshots/full-player.webp" width="1440" height="900" alt="Full player with album art, live visualizer, station sidebar, and centered transport controls">
@@ -118,6 +132,7 @@
 
     <section id="features" aria-labelledby="features-title">
       <h2 id="features-title">Menus and settings</h2>
+      <p class="section-note">In web mode, search stations and give feedback in the dedicated Pandora window. The station browser, playlist manager and account form pictured here are available with Pithos.</p>
       <div class="modes">
         <figure>
           <a href="screenshots/stations.webp">

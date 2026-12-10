@@ -29,10 +29,15 @@ ShellRoot {
     return null
   }
 
+  Component.onCompleted: root.testedService = root.component("Service").createObject(null)
+
   Timer {
     interval: 80
+    repeat: true
     running: true
     onTriggered: {
+      if (!root.testedService || !root.testedService.legacyActive) return
+      stop()
       try {
         var visualizer = root.component("Visualizer").createObject(null, {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
@@ -165,7 +170,7 @@ ShellRoot {
                    "translucent covers keep the same total opacity during a crossfade")
         cover.destroy()
 
-        var service = root.component("Service").createObject(null)
+        var service = root.testedService
         function snapshot() {
           return { stations: [{ path: "/jazz", name: "Evening Jazz" },
                               { path: "/dance", name: "Dance" }],

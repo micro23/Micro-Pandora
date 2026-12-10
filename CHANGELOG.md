@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Fresh installations can play Pandora in a dedicated Chrome or Chromium window using the listener’s Pandora account. The plugin can be enabled with the standard Omarchy install command on a stock desktop.
+- Show the web player’s available media information and controls in the bar and full player. Use Pandora’s window for its station library and ratings.
+- Keep the Pithos integration for existing listeners, including in-panel station search, pins and playlist management.
+- Check for base desktop tools during project setup and avoid installing packages or starting keyring services.
+
 ## [0.7.27] - 2026-12-09
 
 - Reduce visualizer CPU use and the amount of audio data passed between processes. Spectrum levels and all five visualizer modes stay the same.

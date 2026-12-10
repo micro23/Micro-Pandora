@@ -12,9 +12,13 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from urllib.parse import unquote, urlsplit
 from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "helpers"))
+import cover_art
+
 loader = importlib.machinery.SourceFileLoader("pithosctl", str(ROOT / "helpers/pithosctl"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 pithosctl = importlib.util.module_from_spec(spec)
@@ -67,7 +71,7 @@ class AlbumPaletteTests(unittest.TestCase):
             palette = pithosctl.extract_art_palette(cover.as_uri())
 
         raw = [(1008, tuple(bytes.fromhex(value[1:]))) for value in source]
-        accents, base, surface, text = pithosctl.choose_art_swatches(raw, raw[:5])
+        accents, base, surface, text = cover_art.choose_art_swatches(raw, raw[:5])
         self.assertEqual(len(set([*accents, base, surface, text])), 7)
         roles = ("accent", "accentAlt", "volumeAccent", "detailAccent", "artAccent")
         self.assertEqual(len({palette[role] for role in roles}), len(roles))
@@ -76,10 +80,10 @@ class AlbumPaletteTests(unittest.TestCase):
         for index, hue in enumerate(hues):
             self.assertTrue(all(min(abs(hue - other), 1 - abs(hue - other)) >= 0.053
                                 for other in hues[:index]))
-        surface_luminance = max(pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+        surface_luminance = max(cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
                                 for role in ("background", "backgroundAlt"))
         for role in (*roles, "foreground", "muted"):
-            ink = pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+            ink = cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
             self.assertGreaterEqual((ink + 0.05) / (surface_luminance + 0.05), 5.5, role)
 
     def test_monochrome_art_keeps_its_neutral_palette(self):
@@ -119,10 +123,10 @@ class AlbumPaletteTests(unittest.TestCase):
         accents = [tuple(bytes.fromhex(palette[role][1:])) for role in ("accent", "accentAlt")]
         self.assertTrue(any(red > green and red > blue for red, green, blue in accents))
         self.assertTrue(any(red < green and red < blue for red, green, blue in accents))
-        lightest = max(pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+        lightest = max(cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
                        for role in ("background", "backgroundAlt"))
         for role, minimum in (("foreground", 7), ("muted", 5.5), ("accent", 5.5), ("accentAlt", 5.5)):
-            light = pithosctl.luminance(tuple(bytes.fromhex(palette[role][1:])))
+            light = cover_art.luminance(tuple(bytes.fromhex(palette[role][1:])))
             self.assertGreaterEqual((light + 0.05) / (lightest + 0.05), minimum)
 
     def test_covers_missing_or_outside_the_local_cache_fall_back(self):
@@ -134,7 +138,7 @@ class AlbumPaletteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "cover.png"
             cover.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
-            with patch.object(pithosctl, "magick", side_effect=AssertionError("unexpected decoder")):
+            with patch.object(cover_art, "magick", side_effect=AssertionError("unexpected decoder")):
                 self.assertEqual(pithosctl.extract_art_palette(cover.as_uri()), {})
                 self.assertEqual(pithosctl.cover_backdrop_url(cover.as_uri()), "")
 
@@ -146,7 +150,7 @@ class AlbumPaletteTests(unittest.TestCase):
                 url = pithosctl.cover_backdrop_url(source.as_uri())
                 self.assertTrue(url.startswith(Path(tmp).as_uri()))
                 self.assertEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
-                image_path = pithosctl.unquote(pithosctl.urlsplit(url).path)
+                image_path = unquote(urlsplit(url).path)
                 sample = " ".join(f"%[fx:round(255*p{{{x},320}}.r)]" for x in (250, 375, 380, 387, 392, 600))
                 size, *samples = subprocess.check_output(
                     ["magick", image_path, "-format", "%wx%h " + sample, "info:"], text=True,
@@ -360,34 +364,30 @@ class LauncherTests(unittest.TestCase):
             subprocess.run(arguments, env=env, check=True)
             self.assertEqual(entry.read_text(), stock)
 
-    def test_fresh_setup_installs_dependencies_before_enabling_the_app(self):
+    def test_fresh_setup_enables_the_app_with_stock_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / "bin"
             binary.mkdir()
             tools = {
+                "chromium": "#!/bin/sh\nexit 1\n",
                 "pacman": """#!/bin/sh
 for package do :; done
 grep -Fxq -- "$package" "$MICRO_SETUP_QA/packages" 2>/dev/null
 """,
                 "omarchy": """#!/bin/sh
 printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
-if [ "$1" = pkg ]; then
-    shift
-    [ "$1" != aur ] || shift
-    shift
-    printf '%s\n' "$@" >> "$MICRO_SETUP_QA/packages"
-fi
+[ "$1" != pkg ]
 """,
                 "omarchy-shell": """#!/bin/sh
 printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
 """,
-                "gnome-keyring-daemon": "#!/bin/sh\nexit 0\n",
             }
             for name, source in tools.items():
                 tool = binary / name
                 tool.write_text(source)
                 tool.chmod(0o755)
+            (root / "packages").write_text("ffmpeg\nimagemagick\npython\nlibpulse\njq\n")
             legacy_file = root / "config/omarchy/plugins/io.github.dankestrick.omapandora/local.qml"
             legacy_file.parent.mkdir(parents=True)
             legacy_file.write_text("// user customization\n")
@@ -401,8 +401,6 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
             self.assertEqual(setup.returncode, 0, setup.stderr)
             self.assertEqual((root / "events").read_text().splitlines(), [
                 "plugin validate " + str(ROOT),
-                "pkg add ffmpeg imagemagick python-gobject libsecret",
-                "pkg aur add pithos",
                 "shell rescanPlugins",
                 "plugin enable io.github.micro23.micro-pandora",
             ])
@@ -592,7 +590,7 @@ class PaletteCacheTests(unittest.TestCase):
                 self.assertTrue(first)
                 cached_files = list((Path(tmp) / "micro-pandora-cover-backdrops").glob("*.palette.json"))
                 self.assertEqual(len(cached_files), 1)
-                with patch.object(pithosctl, "ranked_swatches", side_effect=AssertionError("should hit cache")):
+                with patch.object(cover_art, "ranked_swatches", side_effect=AssertionError("should hit cache")):
                     second = pithosctl.extract_art_palette(cover.as_uri())
                 self.assertEqual(first, second)
                 write_cover(cover, 64, 64, "#2277cc")

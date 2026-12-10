@@ -5,7 +5,7 @@
 | Path | Contents |
 | --- | --- |
 | [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
-| [qml-0.7.26/](qml-0.7.26/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
+| [qml-0.8.0/](qml-0.8.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
 | [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
 | [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
 | [tests/](tests/) | Python helper tests and the offscreen QML smoke test. |
@@ -26,8 +26,7 @@ The QML path changes when a release needs a fresh Quickshell cache. Carry the ac
 3. `omarchy restart shell` if the keepLoaded service looks stale.
 4. Run `./scripts/test.sh` before you push. It checks the helper contracts and runs the QML smoke tests on an isolated D-Bus session.
 
-Playback goes through Pithos because Pandora has no public login for apps
-like this one. Please keep Pithos as the backend rather than swapping it out.
+Exercise a stock installation with the official Pandora web player and an existing Pithos setup. For the web player, check that unrelated browser sessions keep playing when you use Micro-Pandora controls. Sign in on Pandora’s site and never include account details or browser profile data in fixtures or screenshots.
 
 Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
 

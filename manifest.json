@@ -2,35 +2,39 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.7.27",
+  "version": "0.8.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Pandora radio for Omarchy with a bar mini player and full player, word-synced lyrics, five audio visualizers, and live Omarchy or album-art colors. Search, add, pin, and manage stations. Pithos powers playback.",
+  "description": "Pandora radio on the Omarchy bar with synced lyrics, five audio visualizers, and album-cover or live desktop colors. Listen in the official Pandora web player with stock Chrome or Chromium. Existing Pithos installations support in-panel station controls.",
   "dependencies": [
     {
-      "name": "imagemagick",
-      "package": "imagemagick",
-      "why": "Generate album artwork palettes and backdrops using the stock Omarchy toolkit"
+      "name": "google-chrome or chromium",
+      "why": "Open the official Pandora web player in its own browser profile (Omarchy includes Google Chrome). Pithos users can keep their existing player."
     },
     {
-      "name": "pithos",
-      "package": "pithos",
-      "why": "Pandora playback backend"
+      "name": "python",
+      "package": "python",
+      "why": "Launch the dedicated browser and process artwork, audio and lyrics"
     },
     {
       "name": "ffmpeg",
       "package": "ffmpeg",
-      "why": "Sample the playback monitor for the audio visualizers using stock Omarchy tools"
+      "why": "Read the playback monitor for the visualizers"
     },
     {
-      "name": "libsecret",
-      "package": "libsecret",
-      "why": "Store Pandora passwords in the desktop keyring"
+      "name": "libpulse",
+      "package": "libpulse",
+      "why": "Locate the PulseAudio-compatible output monitor"
     },
     {
-      "name": "python-gobject",
-      "package": "python-gobject",
-      "why": "Read Pithos settings and communicate with the desktop keyring"
+      "name": "imagemagick",
+      "package": "imagemagick",
+      "why": "Generate colors and blurred backdrops from available cover art"
+    },
+    {
+      "name": "jq",
+      "package": "jq",
+      "why": "Read plugin metadata and identify audio outputs"
     }
   ],
   "kinds": [
@@ -40,9 +44,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.7.26/Service.qml",
-    "barWidget": "qml-0.7.26/BarWidget.qml",
-    "panel": "qml-0.7.26/Panel.qml"
+    "service": "qml-0.8.0/Service.qml",
+    "barWidget": "qml-0.8.0/BarWidget.qml",
+    "panel": "qml-0.8.0/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

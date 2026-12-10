@@ -13,10 +13,38 @@ Item {
   property var manifest: null
   property var settings: ({})
 
+  property alias backendPreference: viewPreferences.backendPreference
+  readonly property bool pithosInstalled: web.pithosInstalled
+  readonly property bool browserAvailable: web.browserAvailable
+  readonly property bool webMode: backendPreference === "web" || !pithosInstalled
+  readonly property bool legacyActive: web.probeComplete && !webMode
+  readonly property var webPlayer: web.player
+  readonly property int webPid: web.pid
+  readonly property bool canRate: !webMode && hasMedia
+  readonly property bool canTire: canRate
+  readonly property bool canNext: canGoNext
+
+  WebPlayerController {
+    id: web
+    players: root.players
+    enabledForPlayback: root.webMode
+    visible: root.uiVisible
+  }
+
+  function openWebPlayer() { web.open() }
+
+  function chooseBackend(value) {
+    if (!["auto", "web", "pithos"].includes(value) || (value === "pithos" && !pithosInstalled)) return
+    var willUseWeb = value === "web" || !pithosInstalled
+    if (willUseWeb !== webMode && activePlayer && activePlayer.isPlaying && activePlayer.canPause)
+      activePlayer.pause()
+    backendPreference = value
+  }
+
   property var status: ({})
   property string commandError: ""
   property string statusError: ""
-  readonly property string lastError: commandError || statusError || pinsError
+  readonly property string lastError: webMode ? web.error : (commandError || statusError || pinsError)
   property var visibleSurfaces: []
   readonly property bool uiVisible: visibleSurfaces.length > 0
   property var playerSurfaces: []
@@ -58,6 +86,7 @@ Item {
     id: viewPreferences
     location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-view.ini")
     category: "Player"
+    property string backendPreference: "auto"
     property bool sidebarCollapsed: false
     property int visualizerMode: 0
     property bool lyricsOn: true
@@ -77,38 +106,44 @@ Item {
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/pithosctl"))
-  readonly property var players: Mpris.players ? Mpris.players.values : []
-  readonly property var pithosPlayer: findPithosPlayer()
-  readonly property bool connected: !!(status && status.connected)
+  property var players: Mpris.players ? Mpris.players.values : []
+  readonly property var pithosPlayer: legacyActive ? findPithosPlayer() : null
+  readonly property var activePlayer: webMode ? webPlayer : pithosPlayer
+  readonly property bool connected: webMode ? !!webPlayer : !!(status && status.connected)
   onConnectedChanged: {
     if (connected) {
       launchDeadline.stop()
       applyBackendVisibility()
     }
   }
-  readonly property bool playing: pithosPlayer ? pithosPlayer.isPlaying : status.status === "Playing"
+  readonly property bool playing: activePlayer ? activePlayer.isPlaying : !webMode && status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   function cleanTrackTitle(raw) {
     if (!raw) return ""
     return String(raw).replace(/\s*[\(\[\{]\s*explicit(\s+version|\s+content)?\s*[\)\]\}]\s*/gi, " ").trim()
   }
-  readonly property string title: cleanTrackTitle(status.title || (pithosPlayer ? pithosPlayer.trackTitle : "") || "")
-  readonly property string artist: String(status.artist || (pithosPlayer ? pithosPlayer.trackArtist : "") || "")
-  readonly property string album: cleanTrackTitle(status.album || (pithosPlayer ? pithosPlayer.trackAlbum : "") || "")
-  readonly property string artUrl: String(status.artUrl || (pithosPlayer ? pithosPlayer.trackArtUrl : "") || "")
-  readonly property string backdropUrl: String(status.backdropUrl || "")
-  readonly property var artPalette: paletteColors
-  readonly property string stationName: String(status.stationName || "")
-  readonly property string stationPath: String(status.stationPath || "")
-  readonly property var stations: stationRows
-  readonly property bool loved: !!status.loved
-  readonly property real volume: Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
+  function trackText(key, fallback) {
+    if (webMode) return webPlayer ? String(webPlayer[key] || "").slice(0, 1024) : ""
+    return String(fallback || (pithosPlayer ? pithosPlayer[key] : "") || "")
+  }
+  readonly property string title: cleanTrackTitle(trackText("trackTitle", status.title))
+  readonly property string artist: trackText("trackArtist", status.artist)
+  readonly property string album: cleanTrackTitle(trackText("trackAlbum", status.album))
+  readonly property string artUrl: webMode ? String(web.cover.artUrl || "")
+    : String(status.artUrl || (pithosPlayer ? pithosPlayer.trackArtUrl : "") || "")
+  readonly property string backdropUrl: String(webMode ? (web.cover.backdropUrl || "") : status.backdropUrl || "")
+  readonly property var artPalette: webMode ? (web.cover.artPalette || ({})) : paletteColors
+  readonly property string stationName: webMode ? "" : String(status.stationName || "")
+  readonly property string stationPath: webMode ? "" : String(status.stationPath || "")
+  readonly property var stations: webMode ? [] : stationRows
+  readonly property bool loved: !webMode && !!status.loved
+  readonly property real volume: webMode ? Math.max(0, web.volume) : Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
-  readonly property bool volumeSupported: pithosPlayer ? pithosPlayer.volumeSupported : connected
-  readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
+  readonly property bool volumeSupported: webMode ? web.volume >= 0 : pithosPlayer ? pithosPlayer.volumeSupported : connected
+  readonly property real lengthSeconds: webMode ? (webPlayer && webPlayer.lengthSupported ? webPlayer.length : 0) : Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
-    var value = pithosPlayer && pithosPlayer.positionSupported
-      ? pithosPlayer.position : Number(status.positionMs || 0) / 1000
+    var value = activePlayer && activePlayer.positionSupported
+      ? activePlayer.position : webMode ? 0 : Number(status.positionMs || 0) / 1000
     return Math.max(0, lengthSeconds > 0 ? Math.min(value, lengthSeconds) : value)
   }
 
@@ -328,8 +363,8 @@ Item {
     }
   }
 
-  readonly property bool canGoNext: pithosPlayer ? pithosPlayer.canGoNext : !!status.canGoNext
-  readonly property bool launching: launchDeadline.running
+  readonly property bool canGoNext: activePlayer ? activePlayer.canGoNext : !webMode && !!status.canGoNext
+  readonly property bool launching: webMode ? web.opening : launchDeadline.running
   readonly property bool canGoPrevious: false
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
   readonly property bool showArtistName: Api.settingOn(setting("showArtistName", "Off"), "Off")
@@ -343,6 +378,7 @@ Item {
   }
   readonly property bool fixedBarWidth: false
   readonly property var pinnedStations: {
+    if (webMode) return []
     var saved = Api.parsePinnedStations(pinnedRaw)
     var live = stations
     var out = []
@@ -425,6 +461,7 @@ Item {
   }
 
   function runHelper(args) {
+    if (!legacyActive) return
     var queue = pendingActions.slice()
     if (args[0] === "volume" && queue.length && queue[queue.length - 1][0] === "volume")
       queue[queue.length - 1] = args
@@ -434,7 +471,7 @@ Item {
   }
 
   function startHelper() {
-    if (helperProc.running || !pendingActions.length) return
+    if (!legacyActive || helperProc.running || !pendingActions.length) return
     var action = pendingActions[0]
     pendingActions = pendingActions.slice(1)
     helperProc.action = action[0]
@@ -476,7 +513,7 @@ Item {
   }
 
   function refresh(forceStations) {
-    if ((!account.ready && !pithosPlayer) || accountRestarting) return
+    if (!legacyActive || (!account.ready && !pithosPlayer) || accountRestarting) return
     if (statusProc.running) {
       statusProc.refreshStationsPending = statusProc.refreshStationsPending || forceStations === true
       return
@@ -490,12 +527,21 @@ Item {
   }
 
   function togglePlayback() {
+    if (webMode) {
+      if (webPlayer && webPlayer.canTogglePlaying) webPlayer.togglePlaying()
+      else openWebPlayer()
+      return
+    }
     if (pithosPlayer && pithosPlayer.canTogglePlaying) pithosPlayer.togglePlaying()
     else runHelper(["playpause"])
     Qt.callLater(refresh)
   }
 
   function next() {
+    if (webMode) {
+      if (webPlayer && webPlayer.canGoNext) webPlayer.next()
+      return
+    }
     if (pithosPlayer && pithosPlayer.canGoNext) pithosPlayer.next()
     else runHelper(["next"])
     Qt.callLater(refresh)
@@ -512,6 +558,7 @@ Item {
   function tired() { rate("tired") }
 
   function setVolume(value) {
+    if (webMode) { web.setVolume(value); return }
     var target = Api.clampUnit(value)
     if (pithosPlayer && pithosPlayer.volumeSupported) pithosPlayer.volume = target
     else if (connected) runHelper(["volume", String(target)])
@@ -522,6 +569,7 @@ Item {
   }
 
   function activateStation(path) {
+    if (!legacyActive) return
     if (!path) return
     runHelper(["station", String(path)])
     Qt.callLater(refresh)
@@ -540,6 +588,7 @@ Item {
   }
 
   function searchPandoraMusic(query) {
+    if (!legacyActive) return
     var needle = String(query || "").trim()
     if (!needle) {
       clearMusicSearch()
@@ -560,6 +609,7 @@ Item {
   }
 
   function createPandoraStation(musicId, playAfter) {
+    if (!legacyActive) return
     var token = String(musicId || "").trim()
     if (!token || creatingStation) return
     creatingStation = true
@@ -572,6 +622,7 @@ Item {
   }
 
   function deletePlaylists(ids) {
+    if (!legacyActive) return
     if (deletingPlaylists || !ids.length) return
     playlistDeletion = null
     deleteStationsProc.requestedIds = ids.slice()
@@ -606,6 +657,7 @@ Item {
   }
 
   function togglePin(station) {
+    if (!legacyActive) return
     if (!station) return
     if (pinsState !== "ok") {
       return
@@ -641,6 +693,7 @@ Item {
   }
 
   function launchPithos() {
+    if (!legacyActive) return
     if (launching || !account.ready || !account.email || account.busy) return
     commandError = ""
     daemonStartAttempted = true
@@ -655,6 +708,7 @@ Item {
   }
 
   function reconnectAccount() {
+    if (!legacyActive) return
     accountRestarting = true
     daemonStartAttempted = true
     commandError = ""
@@ -663,11 +717,16 @@ Item {
   }
 
   function applyBackendVisibility() {
+    if (!legacyActive) return
     if (account.ready && !account.showBackend && !account.changingWindow)
       runHelper(["hide"])
   }
 
   function stopAndQuit() {
+    if (webMode) {
+      if (webPlayer && webPlayer.canPause && webPlayer.isPlaying) webPlayer.pause()
+      return
+    }
     wanted = false
     daemonStartAttempted = true
     launchDeadline.stop()
@@ -813,7 +872,7 @@ Item {
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onExited: function(code) {
-      if (root.accountRestarting) return
+      if (!root.legacyActive || root.accountRestarting) return
       var parsed = Api.parseStatus(statusOut.text)
       if (parsed && code === 0) {
         root.statusError = ""
@@ -965,6 +1024,7 @@ Item {
   AccountController {
     id: accountController
     helper: root.helper
+    active: root.legacyActive
     hasStations: root.connected && root.stations.length > 0
     onReconnectRequested: root.reconnectAccount()
     onReadyChanged: {
@@ -979,7 +1039,7 @@ Item {
     id: poll
     interval: root.launching ? 700 : root.uiVisible ? 1200 : 4000
     repeat: true
-    running: root.uiVisible || root.connected || !!root.pithosPlayer || root.launching
+    running: root.legacyActive && (root.uiVisible || root.connected || !!root.pithosPlayer || root.launching)
     onTriggered: root.refresh()
   }
 
@@ -1001,8 +1061,8 @@ Item {
   Timer {
     interval: 100
     repeat: true
-    running: root.uiVisible && root.playing && !!root.pithosPlayer && root.pithosPlayer.positionSupported
-    onTriggered: root.pithosPlayer.positionChanged()
+    running: root.uiVisible && root.playing && !!root.activePlayer && root.activePlayer.positionSupported
+    onTriggered: root.activePlayer.positionChanged()
   }
 
   Connections {
@@ -1014,7 +1074,7 @@ Item {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event.name !== "openwindow" || !root.account.ready || root.account.showBackend ||
+      if (!root.legacyActive || event.name !== "openwindow" || !root.account.ready || root.account.showBackend ||
           root.account.changingWindow) return
       var windowClass = String(event.data || "").split(",")[2]
       if (/^(pithos|io\.github\.pithos)$/i.test(windowClass || "")) hideNewWindow.restart()
@@ -1071,6 +1131,17 @@ Item {
 
   Component.onCompleted: refresh()
   onPithosPlayerChanged: refresh(true)
+  onWebModeChanged: {
+    pendingActions = []
+    pendingActivateStationPath = ""
+    accountRestarting = false
+    daemonStartAttempted = false
+    commandError = statusError = ""
+    launchDeadline.stop()
+    clearMusicSearch()
+    applyStatus({stations: [], artPalette: {}})
+    if (legacyActive) refresh(true)
+  }
 
   FileView {
     id: windowFile

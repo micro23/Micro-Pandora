@@ -1,19 +1,20 @@
 # Install Micro-Pandora
 
-Micro-Pandora is an Omarchy shell plugin. It uses **Pithos** for Pandora login
-and playback, plus FFmpeg and ImageMagick from Omarchy's base install.
+Version 0.8.0 adds web playback for stock Omarchy. You need a working Omarchy desktop, a Pandora listener account, and access to Pandora’s web player. The sign-in window opens on Pandora’s site.
 
-For a fresh installation, use [Copy install command](https://micro23.github.io/Micro-Pandora/#install) and paste it into an Omarchy terminal. Each click checks for the latest stable GitHub release and confirms the release’s exact commit. The command checks that commit and the manifest version before running setup and keeps the normal package prompts.
+## 1. Add the plugin
 
-The Marketplace listing uses manual setup because Pithos is an AUR package. Marketplace verification applies to the exact commit shown on the listing. Use the steps below to install that snapshot or another specific release.
-
-## 1. Omarchy
-
-You need a working Omarchy desktop (Hyprland + `omarchy-shell`). Check:
+The standard Omarchy installer clones the repository’s current default branch and enables the plugin:
 
 ```bash
-omarchy plugin list
+omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
 ```
+
+Open the music note in the bar. Right-click for the full player. The optional app launcher entry can be added from Settings. [First run](first-run.md)
+
+The project site also offers a **Copy install command** for the latest stable GitHub release. Its button verifies the tag’s exact commit and displays the version before you paste. This path adds the app launcher entry during setup. Version 0.7.x requires Pithos. [Latest stable release installer](https://micro23.github.io/Micro-Pandora/#install)
+
+Marketplace verification applies to the individual commit shown on the plugin listing. The Marketplace handles the review and availability of its own install button. [Marketplace listing](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora)
 
 ## 2. Check out the reviewed commit
 
@@ -30,63 +31,9 @@ reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'
   test "$(git rev-parse HEAD)" = "$reviewed_commit"
 ```
 
-Review `scripts/setup.sh` and `helpers/setup-deps` in that checkout. When you are ready to install the checked-out version, run `./scripts/setup.sh`. It installs missing dependencies, copies and enables the plugin, and adds the app to the launcher.
+When you are ready to install the checked-out version, run `./scripts/setup.sh`. In 0.8.0, setup checks the stock desktop tools, enables the plugin, and adds the launcher entry. If your desktop has been customized, the dependency guide lists the tools for each feature. [Desktop requirements](dependencies.md)
 
-## 3. Dependencies
-
-For manual package installation:
-
-```bash
-omarchy pkg add ffmpeg imagemagick python-gobject libsecret
-omarchy pkg aur add pithos
-```
-
-Pithos is only in the AUR, not the official Arch repos, so it installs with
-`omarchy pkg aur add`. Both commands skip anything already installed.
-Install `gnome-keyring` if the session has no existing Secret Service provider.
-
-Confirm:
-
-```bash
-command -v pithos
-command -v ffmpeg
-```
-
-Details: [dependencies.md](dependencies.md)
-
-For a local development copy, `./scripts/install.sh` copies the manifest, active QML, and helpers from the checkout you are working in. It stops if the installed copy has edits, missing files, or an existing Git checkout. Copied installations use a same-filesystem exchange and keep the entire previous directory at the backup path printed by the installer.
-
-## 4. Optional window rules
-
-In `~/.config/hypr/hyprland.lua` you can park Pithos off-screen and float the
-player:
-
-```lua
-o.window("^(io\\.github\\.Pithos|[Pp]ithos)$", {
-  workspace = "special:pithos silent",
-  no_initial_focus = true,
-})
-
-o.window({ title = "^Micro-Pandora$" }, {
-  float = true,
-  center = true,
-})
-```
-
-Then:
-
-```bash
-hyprctl reload
-```
-
-## 5. Sign in
-
-1. Click the music-note icon on the bar (opens Micro-Pandora).
-2. Open **Settings** and enter the email and password for your Pandora account.
-3. Choose **Save and connect**. Your password is stored in the desktop keyring on this machine.
-4. **Show Pithos window** is available in Settings if you need Pithos’s native interface.
-
-Next: [first-run.md](first-run.md)
+For development, `./scripts/install.sh` copies the plugin payload from a local checkout. It stops if a managed installation contains local edits or the destination is already a Git checkout. When replacing a managed copy it prints the backup directory.
 
 ## Upgrade from v0.5.9 or earlier
 

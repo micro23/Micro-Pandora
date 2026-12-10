@@ -28,8 +28,9 @@ Item {
   property bool lyricsOn: service && service.lyricsOn !== undefined ? service.lyricsOn : localLyricsOn
   property bool localSidebarCollapsed: false
   Connections { target: root.service; function onVisualizerModeChanged() { if (root.service && root.service.visualizerMode !== undefined) visualizer.selectMode(root.service.visualizerMode) } }
-  readonly property bool sidebarCollapsed: service && service.stationSidebarCollapsed !== undefined
-    ? service.stationSidebarCollapsed : localSidebarCollapsed
+  readonly property bool webMode: !!(service && service.webMode)
+  readonly property bool sidebarCollapsed: webMode || (service && service.stationSidebarCollapsed !== undefined
+    ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
@@ -72,7 +73,7 @@ Item {
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
-  readonly property string playbackError: service ? service.commandError || service.statusError : ""
+  readonly property string playbackError: service ? (webMode ? service.lastError : service.commandError || service.statusError) || "" : ""
   readonly property var filteredStations: {
     var all = service && service.stations instanceof Array ? service.stations : []
     var needle = String(stationFilter || "").trim().toLowerCase()
@@ -160,6 +161,7 @@ Item {
   }
 
   function toggleSidebar() {
+    if (webMode) return
     var next = !sidebarCollapsed
     if (service && service.stationSidebarCollapsed !== undefined)
       service.stationSidebarCollapsed = next
@@ -179,12 +181,12 @@ Item {
   }
 
   function maybeOpenSetup() {
-    if (!opened || connected || currentTab !== "nowplaying" || !account || !account.checked) return
+    if (webMode || !opened || connected || currentTab !== "nowplaying" || !account || !account.checked) return
     if (account.missing.length || (account.ready && !account.email)) currentTab = "setup"
   }
 
   function updateAccountPage() {
-    if (account) account.settingsOpen = opened && currentTab === "setup"
+    if (account) account.settingsOpen = !webMode && opened && currentTab === "setup"
   }
 
   function copyStations(src) {
@@ -290,6 +292,10 @@ Item {
   }
 
   function focusSearch() {
+    if (webMode) {
+      if (service.browserAvailable) service.openWebPlayer()
+      return
+    }
     browseTarget = "stations"
     currentTab = "stations"
     stationMode = "library"
@@ -301,6 +307,10 @@ Item {
   }
 
   function focusAddStation(initialQuery) {
+    if (webMode) {
+      if (service.browserAvailable) service.openWebPlayer()
+      return
+    }
     browseTarget = "stations"
     currentTab = "stations"
     stationMode = "discover"
@@ -362,7 +372,7 @@ Item {
   }
 
   function toggleMute() {
-    if (!service) return
+    if (!service || !service.volumeSupported) return
     if (service.volume > 0.001) {
       volumeBeforeMute = service.volume
       service.setVolume(0)
@@ -406,6 +416,11 @@ Item {
     updateAccountPage()
   }
   onCurrentTabChanged: updateAccountPage()
+  onWebModeChanged: {
+    if (webMode && currentTab === "stations") closeSearch()
+    if (webMode) browseTarget = "player"
+    updateAccountPage()
+  }
   Component.onDestruction: {
     if (account) account.settingsOpen = false
     if (service) {
@@ -501,7 +516,7 @@ Item {
         sequence: "Ctrl+B"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.shortcutHelpOpen
+        enabled: root.opened && !root.shortcutHelpOpen && !root.webMode
         onActivated: root.toggleSidebar()
       }
 
@@ -536,7 +551,7 @@ Item {
         } else if (!typing && event.key === Qt.Key_Slash) {
           root.focusSearch()
           event.accepted = true
-        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_F6) {
+        } else if (!root.webMode && (event.key === Qt.Key_Tab || event.key === Qt.Key_F6)) {
           root.cycleRegion()
           event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
@@ -546,12 +561,12 @@ Item {
         } else if (!typing && ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
           if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
           event.accepted = true
-        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+        } else if (!root.webMode && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
           if (root.currentTab === "stations" && root.stationMode === "discover" && typing)
             return
           root.moveStation(event.key === Qt.Key_Down ? 1 : -1)
           event.accepted = true
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        } else if (!root.webMode && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
           if (root.currentTab === "stations" && root.stationMode === "discover") {
             root.submitDiscoverSearch()
           } else if (root.currentTab === "stations" && root.stationMode === "library"
@@ -567,12 +582,12 @@ Item {
           if (root.service) root.service.togglePlayback()
           event.accepted = true
         } else if (ctrl && event.key === Qt.Key_Right) {
-          if (root.service) root.service.next()
+          if (root.service && root.service.canGoNext) root.service.next()
           event.accepted = true
         } else if (event.key === Qt.Key_M) {
           root.toggleMute()
           event.accepted = true
-        } else if (!ctrl && event.key === Qt.Key_P) {
+        } else if (!ctrl && !root.webMode && event.key === Qt.Key_P) {
           root.pinCursorStation()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
@@ -890,6 +905,7 @@ Item {
               TransportButton {
                 id: sidebarToggle
                 objectName: "stationSidebarToggle"
+                visible: !root.webMode
                 Layout.preferredWidth: stationToggleContent.implicitWidth + Style.space(23)
                 Layout.preferredHeight: Style.space(36)
                 controlSize: Style.space(36)
@@ -937,6 +953,20 @@ Item {
                     font.weight: Font.DemiBold
                   }
                 }
+              }
+
+              Button {
+                objectName: "webPlayerHeaderButton"
+                visible: root.webMode && (root.connected || root.currentTab !== "nowplaying")
+                enabled: !!(root.service && root.service.browserAvailable && !root.service.launching)
+                Layout.preferredHeight: Style.space(36)
+                text: root.webMode && root.service.launching ? "Opening Pandora…" : "Open Pandora"
+                foreground: root.foreground
+                accent: root.accentAlt
+                bordered: true
+                focusable: true
+                radius: Style.space(9)
+                onClicked: root.service.openWebPlayer()
               }
 
               Button {
@@ -1085,7 +1115,7 @@ Item {
                   TransportButton {
                     glyphText: "󰍉"
                     controlSize: Style.space(30)
-                    visible: root.sidebarCollapsed
+                    visible: !root.webMode && root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "library"
                       ? root.accentAlt : root.foreground
                     accent: root.accentAlt
@@ -1096,7 +1126,7 @@ Item {
                   TransportButton {
                     glyphText: "󰐕"
                     controlSize: Style.space(30)
-                    visible: root.sidebarCollapsed
+                    visible: !root.webMode && root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "discover"
                       ? root.accent : root.foreground
                     accent: root.accent
@@ -1366,7 +1396,7 @@ Item {
                         width: parent.width
                         textFormat: Text.PlainText
                         text: root.service && root.service.title
-                          ? root.service.title : "Nothing playing"
+                          ? root.service.title : root.webMode && !root.connected ? "Listen to Pandora" : "Nothing playing"
                         onTextChanged: heroStage.contentY = 0
                         color: root.foreground
                         style: windowBackdrop.silhouetteReady ? Text.Outline : Text.Normal
@@ -1381,20 +1411,42 @@ Item {
                         wrapMode: Text.Wrap
                       }
 
+                      Text {
+                        width: parent.width
+                        visible: root.webMode && !root.connected && !!(root.service && root.service.browserAvailable)
+                        textFormat: Text.PlainText
+                        text: "Sign in and play a station in the Pandora window to control it here."
+                        color: root.muted
+                        font.family: root.displayFamily
+                        font.pixelSize: Style.font.subtitle
+                        horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                      }
+
                       Button {
                         x: heroStage.compact
                           ? (LayoutMirroring.enabled ? nowPlayingMeta.width - width : 0)
                           : (nowPlayingMeta.width - width) / 2
+                        objectName: "connectPlayerButton"
                         visible: !root.connected && !!root.service
-                        enabled: root.service && !root.service.launching
-                        text: root.service && root.service.launching ? "Connecting…" : "Pandora settings"
+                        enabled: !!(root.service && !root.service.launching)
+                        text: root.webMode && root.service.browserAvailable
+                          ? (root.service.launching ? "Opening Pandora…" : "Open Pandora")
+                          : root.service && root.service.launching ? "Connecting…" : "Pandora settings"
+                        iconText: root.webMode && root.service.browserAvailable ? "󰖟" : ""
+                        horizontalPadding: Style.space(14)
+                        verticalPadding: Style.space(8)
+                        focusable: true
                         foreground: root.foreground
                         accent: root.accent
                         fontFamily: root.displayFamily
                         radius: Style.space(8)
                         background: Util.alpha(root.accent, 0.18)
                         bordered: true
-                        onClicked: root.chooseTab("setup")
+                        onClicked: {
+                          if (root.webMode && root.service.browserAvailable) root.service.openWebPlayer()
+                          else root.chooseTab("setup")
+                        }
                       }
 
                       Text {
@@ -1437,7 +1489,7 @@ Item {
                           : (nowPlayingMeta.width - width) / 2
                         width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(18))
                         height: Style.space(31)
-                        visible: root.service && root.service.stationName !== ""
+                        visible: !root.webMode && root.service && root.service.stationName !== ""
                         radius: height / 2
                         color: Qt.tint(Util.alpha(root.controlSurface, 0.44), Util.alpha(root.accentAlt, 0.14))
                         borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.28), 1)
@@ -1528,6 +1580,8 @@ Item {
                 Visualizer {
                   id: visualizer
                   objectName: "playerVisualizer"
+                  nativeCapture: root.webMode
+                  streamName: root.webMode ? String(root.service.webPid || "") : ""
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
@@ -2173,7 +2227,7 @@ Item {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: root.service && root.service.artist
-                      ? root.service.artist : "Choose a station to play"
+                      ? root.service.artist : root.webMode ? "Choose a station in Pandora" : "Choose a station to play"
                     color: root.muted
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.bodySmall
@@ -2211,7 +2265,8 @@ Item {
                   foreground: root.muted
                   accent: Commons.Color.urgent
                   tooltipText: "Thumbs down (Ban this song)"
-                  enabled: root.connected && root.service && root.service.hasMedia
+                  visible: !root.webMode
+                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                   onClicked: if (root.service) root.service.ban()
                 }
 
@@ -2223,7 +2278,8 @@ Item {
                   foreground: root.muted
                   accent: root.accentAlt
                   tooltipText: "Tired of this song (take a break)"
-                  enabled: root.connected && root.service && root.service.hasMedia
+                  visible: !root.webMode
+                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
                   onClicked: if (root.service) root.service.tired()
                 }
 
@@ -2250,8 +2306,9 @@ Item {
                   foreground: root.foreground
                   accent: root.accent
                   tooltipText: "Skip"
+                  visible: !root.webMode || !!(root.service && root.service.canGoNext)
                   enabled: root.connected && root.service && root.service.canGoNext
-                  onClicked: if (root.service) root.service.next()
+                  onClicked: if (root.service && root.service.canGoNext) root.service.next()
                 }
 
                 TransportButton {
@@ -2262,7 +2319,8 @@ Item {
                   foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
                   accent: Commons.Color.urgent
                   tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-                  enabled: root.connected && root.service && root.service.hasMedia
+                  visible: !root.webMode
+                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                   onClicked: if (root.service) root.service.toggleLove()
                 }
               }
@@ -2281,6 +2339,7 @@ Item {
 
             // Right section: Volume slider & mute
             RowLayout {
+              visible: !root.webMode || !!(root.service && root.service.volumeSupported)
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               width: Math.min(Style.space(245), playerFooter.width * 0.25)
@@ -2292,7 +2351,7 @@ Item {
                 foreground: root.volumeAccent
                 accent: root.volumeAccent
                 tooltipText: volumeSlider.value <= 0.001 ? "Unmute" : "Mute"
-                enabled: root.connected
+                enabled: root.connected && !!(root.service && root.service.volumeSupported)
                 onClicked: root.toggleMute()
               }
 
@@ -2404,13 +2463,14 @@ Item {
                 spacing: Style.space(7)
 
                 Repeater {
-                  model: [
+                  model: (root.webMode ? [["Ctrl+F or /", "Open stations in Pandora"]] : [
                     ["Ctrl+F or /", "Search stations"],
                     ["Ctrl+B", "Hide or show the station sidebar"],
                     ["Tab / F6", "Cycle through My list, stations, and the player"],
                     ["↑ / ↓", "Move within the current section"],
                     ["Enter", "Play the highlighted station"],
-                    ["P", "Pin or unpin the highlighted station"],
+                    ["P", "Pin or unpin the highlighted station"]
+                  ]).concat([
                     ["Space", "Play or pause"],
                     ["Ctrl+→", "Skip to the next song"],
                     ["Ctrl+↑ / Ctrl+↓", "Adjust volume"],
@@ -2419,7 +2479,7 @@ Item {
                     ["L", "Toggle lyrics on or off"],
                     ["[ / ] / \\", "Nudge or reset lyric sync timing"],
                     ["Esc", "Close the active view"]
-                  ]
+                  ])
 
                   RowLayout {
                     required property var modelData
