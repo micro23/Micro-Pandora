@@ -226,6 +226,59 @@ class DevicePairingTests(unittest.TestCase):
 
 
 class NativePlaybackTests(unittest.TestCase):
+    def test_stopped_station_resumes_with_fresh_audio_and_idempotent_transport(self):
+        first = native.read_item(playback_item())
+        second = native.read_item(playback_item(index=2, url="https://audio.p-cdn.us/next.mp3"))
+        client, emit = Mock(), Mock()
+        client.select.side_effect = [first, second]
+        bridge = PlaybackBridge(client, emit)
+        bridge.stations = {STATION: "Fixture radio"}
+        with patch("native_pandora_bridge.Thread"):
+            bridge.command("play", STATION)
+            generation = bridge.generation
+            bridge.audio_event("progress", generation, 400)
+            bridge.command("pause", None)
+            bridge.command("pause", None)
+            bridge.command("resume", None)
+            bridge.command("resume", None)
+            bridge.command("stop", None)
+            bridge.command("stop", None)
+            bridge.command("pause", None)
+            self.assertEqual([call.args for call in client.event.call_args_list], [
+                ("started", first, 400), ("paused", first, 400),
+                ("started", first, 400), ("paused", first, 400)])
+            snapshot = emit.call_args.args[1]
+            self.assertTrue(snapshot["connected"])
+            self.assertEqual((snapshot["status"], snapshot["stationPath"], snapshot["stationName"]),
+                             ("Stopped", STATION, "Fixture radio"))
+            self.assertEqual((snapshot["trackId"], snapshot["title"], snapshot["artwork"], snapshot["positionMs"]),
+                             ("", "", {}, 0))
+            bridge.command("toggle", None)
+            bridge.command("resume", None)
+            self.assertEqual(bridge.item, second)
+            self.assertGreater(bridge.generation, generation)
+            self.assertEqual([call.args for call in client.select.call_args_list], [(STATION,), (STATION,)])
+
+    def test_stopped_station_is_forgotten_on_sign_out(self):
+        client, emit = Mock(), Mock()
+        bridge = PlaybackBridge(client, emit)
+        client.select.return_value = native.read_item(playback_item())
+        bridge.stations = {STATION: "Fixture radio"}
+        with patch("native_pandora_bridge.Thread"):
+            bridge.command("play", STATION)
+            bridge.command("stop", None)
+            bridge.command("resume", None)
+            bridge.command("resume", None)
+            self.assertEqual(client.select.call_count, 2)
+            bridge.command("stop", None)
+            bridge.command("sign-out", None)
+            bridge.snapshot()
+            self.assertEqual(emit.call_args.args[1]["stationPath"], "")
+            client.stations.return_value = [(STATION, "Fixture radio")]
+            bridge.command("restore", None)
+            bridge.command("resume", None)
+        self.assertEqual(client.select.call_count, 2)
+
     def test_inactive_stream_stops_playback_and_reports_the_service_message(self):
         for kind, description, expected in (
             ("IdleTimeoutItem", "  Are you still listening?\nChoose a station to continue.  ",
@@ -410,6 +463,8 @@ class NativePlaybackTests(unittest.TestCase):
             if "NativeAudio" in query:
                 operations.append("renew")
                 current = playback_item("AudioAdItem", 2, renewed_url)["current"]
+                self.assertRegex(query, r"current\(deviceUuid:[^)]+\)\s*\{\s*sourceId\b")
+                current["sourceId"] = STATION
                 return 200, {"data": {"playback": {"current": current}}}
             if "setSource" in query:
                 operations.append("select")
@@ -449,10 +504,21 @@ class NativePlaybackTests(unittest.TestCase):
 
     def test_refreshed_url_must_match_same_track(self):
         different = playback_item("TrackItem", 2, "https://audio.p-cdn.us/other.mp3")
+        different["current"]["sourceId"] = STATION
         request = Mock(return_value=(200, {"data": {"playback": {"current": different["current"]}}}))
         client = native.Pandora("app-fixture", request=request)
         client.session = "demo.token"
         item = native.read_item(playback_item())
+        with self.assertRaises(native.PandoraError):
+            client.renew_audio(item)
+
+    def test_refreshed_ad_must_still_belong_to_the_selected_station(self):
+        item = native.read_item(playback_item("AudioAdItem"))
+        current = playback_item("AudioAdItem", item.index, "https://audio.p-cdn.us/refreshed.mp3")["current"]
+        current["sourceId"] = "ST:0:different"
+        request = Mock(return_value=(200, {"data": {"playback": {"current": current}}}))
+        client = native.Pandora("app-fixture", request=request)
+        client.session = "demo.token"
         with self.assertRaises(native.PandoraError):
             client.renew_audio(item)
 

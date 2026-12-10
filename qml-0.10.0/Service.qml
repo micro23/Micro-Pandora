@@ -32,47 +32,50 @@ Item {
   }
 
   property alias backendPreference: viewPreferences.backendPreference
-  readonly property bool pithosInstalled: web.pithosInstalled
-  readonly property bool browserAvailable: web.browserAvailable
+  // Older releases saved web and native as separate choices for Pandora.
+  function sourcePreference(value) { return ["web", "native"].includes(value) ? "pandora" : value }
+  readonly property string preferredSource: sourcePreference(backendPreference)
+  readonly property bool pithosInstalled: pithosProbe.result === true
+  readonly property bool backendProbeComplete: pithosProbe.result !== null
   function resolveBackend(preference) {
-    if (preference === "web") return "web"
-    if (preference === "pithos" && pithosInstalled) return "pithos"
-    if (nativeAvailable) return "native"
-    return pithosInstalled ? "pithos" : "web"
+    if (nativeAvailable && preference !== "pithos") return "native"
+    const installed = pithosProbe.result
+    if (installed === null) return "checking"
+    if (installed) return "pithos"
+    return nativeAvailable ? "native" : "unavailable"
   }
   readonly property string effectiveBackend: resolveBackend(backendPreference)
   readonly property string backendInstanceKey: nativeMode ? nativeSignInUrl : effectiveBackend
-  readonly property bool webMode: effectiveBackend === "web"
+  readonly property bool unavailableMode: effectiveBackend === "unavailable"
   readonly property bool nativeMode: effectiveBackend === "native"
-  readonly property bool legacyActive: web.probeComplete && effectiveBackend === "pithos"
-  readonly property var webPlayer: web.player
-  readonly property int webPid: web.pid
+  readonly property bool legacyActive: effectiveBackend === "pithos"
   readonly property bool canRate: nativeMode ? !!status.canRate : legacyActive && hasMedia
   readonly property bool canTire: legacyActive && hasMedia
   readonly property bool thumbedDown: nativeMode && !!status.thumbedDown
   readonly property string nativeAudioStream: nativeMode ? String(status.audioStream || "") : ""
   readonly property bool canNext: canGoNext
 
-  WebPlayerController {
-    id: web
-    players: root.players
-    enabledForPlayback: root.webMode
-    visible: root.uiVisible
+  Process {
+    id: pithosProbe
+    property var result: null
+    command: ["sh", "-c", "command -v pithos >/dev/null"]
+    running: true
+    onExited: function(code) { result = code === 0 }
   }
 
-  function openWebPlayer() { if (webMode) web.open() }
+  function checkPlaybackSources() { if (!pithosProbe.running) pithosProbe.running = true }
 
   function chooseBackend(value) {
-    if (!["auto", "web", "pithos", "native"].includes(value)) return
-    if ((value === "native" && !nativeAvailable) || (value === "pithos" && !pithosInstalled)) return
-    if (resolveBackend(value) !== effectiveBackend && nativeBackend) nativeBackend.shutdown()
-    backendPreference = value
+    const source = sourcePreference(value)
+    if (!["auto", "pandora", "pithos"].includes(source) || (source === "pithos" && !pithosInstalled)) return
+    if (resolveBackend(source) !== effectiveBackend && nativeBackend) nativeBackend.shutdown()
+    backendPreference = source
   }
 
   property var status: ({})
   property string commandError: ""
   property string statusError: ""
-  readonly property string lastError: webMode ? web.error : (commandError || statusError || pinsError)
+  readonly property string lastError: commandError || statusError || pinsError
   property var visibleSurfaces: []
   readonly property bool uiVisible: visibleSurfaces.length > 0
   property var playerSurfaces: []
@@ -137,7 +140,7 @@ Item {
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/pithosctl"))
   property var players: Mpris.players ? Mpris.players.values : []
   readonly property var pithosPlayer: legacyActive ? findPithosPlayer() : null
-  readonly property var activePlayer: webMode ? webPlayer : pithosPlayer
+  readonly property var activePlayer: pithosPlayer
   property string previousBackend: ""
   property var previousPlayer: null
   function rememberTransport() {
@@ -147,41 +150,39 @@ Item {
     previousPlayer = activePlayer
   }
   onActivePlayerChanged: rememberTransport()
-  readonly property bool connected: webMode ? !!webPlayer : !!(status && status.connected)
+  readonly property bool connected: !unavailableMode && !!(status && status.connected)
   onConnectedChanged: {
     if (connected) {
       launchDeadline.stop()
       applyBackendVisibility()
     }
   }
-  readonly property bool playing: activePlayer ? activePlayer.isPlaying : !webMode && status.status === "Playing"
+  readonly property bool playing: activePlayer ? activePlayer.isPlaying : status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   function cleanTrackTitle(raw) {
     if (!raw) return ""
     return String(raw).replace(/\s*[\(\[\{]\s*explicit(\s+version|\s+content)?\s*[\)\]\}]\s*/gi, " ").trim()
   }
   function trackText(key, fallback) {
-    if (webMode) return webPlayer ? String(webPlayer[key] || "").slice(0, 1024) : ""
     return String(fallback || (pithosPlayer ? pithosPlayer[key] : "") || "")
   }
   readonly property string title: cleanTrackTitle(trackText("trackTitle", status.title))
   readonly property string artist: trackText("trackArtist", status.artist)
   readonly property string album: cleanTrackTitle(trackText("trackAlbum", status.album))
-  readonly property string artUrl: webMode ? String(web.cover.artUrl || "")
-    : String(status.artUrl || (pithosPlayer ? pithosPlayer.trackArtUrl : "") || "")
-  readonly property string backdropUrl: String(webMode ? (web.cover.backdropUrl || "") : status.backdropUrl || "")
-  readonly property var artPalette: webMode ? (web.cover.artPalette || ({})) : paletteColors
-  readonly property string stationName: webMode ? "" : String(status.stationName || "")
-  readonly property string stationPath: webMode ? "" : String(status.stationPath || "")
-  readonly property var stations: webMode ? [] : stationRows
-  readonly property bool loved: !webMode && !!status.loved
-  readonly property real volume: webMode ? Math.max(0, web.volume) : Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
+  readonly property string artUrl: String(status.artUrl || (pithosPlayer ? pithosPlayer.trackArtUrl : "") || "")
+  readonly property string backdropUrl: String(status.backdropUrl || "")
+  readonly property var artPalette: paletteColors
+  readonly property string stationName: String(status.stationName || "")
+  readonly property string stationPath: String(status.stationPath || "")
+  readonly property var stations: stationRows
+  readonly property bool loved: !!status.loved
+  readonly property real volume: Api.clampUnit(pithosPlayer && pithosPlayer.volumeSupported
     ? pithosPlayer.volume : status.volume)
-  readonly property bool volumeSupported: webMode ? web.volume >= 0 : nativeMode ? !!status.volumeSupported : pithosPlayer ? pithosPlayer.volumeSupported : connected
-  readonly property real lengthSeconds: webMode ? (webPlayer && webPlayer.lengthSupported ? webPlayer.length : 0) : Number(status.lengthMs || 0) / 1000
+  readonly property bool volumeSupported: nativeMode ? !!status.volumeSupported : pithosPlayer ? pithosPlayer.volumeSupported : connected
+  readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     var value = activePlayer && activePlayer.positionSupported
-      ? activePlayer.position : webMode ? 0 : Number(status.positionMs || 0) / 1000
+      ? activePlayer.position : Number(status.positionMs || 0) / 1000
     return Math.max(0, lengthSeconds > 0 ? Math.min(value, lengthSeconds) : value)
   }
 
@@ -401,8 +402,16 @@ Item {
     }
   }
 
-  readonly property bool canGoNext: activePlayer ? activePlayer.canGoNext : !webMode && !!status.canGoNext
-  readonly property bool launching: webMode ? web.opening : launchDeadline.running
+  readonly property bool canGoNext: activePlayer ? activePlayer.canGoNext : !!status.canGoNext
+  readonly property bool canPlay: !playing && (activePlayer ? !!activePlayer.canPlay
+    : nativeMode || (connected ? !!status.canPlay : legacyActive))
+  readonly property bool canPause: playing && (activePlayer ? !!activePlayer.canPause
+    : nativeMode ? !!nativeBackend && hasMedia : !!status.canPause)
+  readonly property bool canTogglePlayback: playing ? canPause : canPlay
+  readonly property bool canStop: connected && (activePlayer
+    ? !!activePlayer.canControl && activePlayer.playbackState !== MprisPlaybackState.Stopped
+    : nativeMode ? !!nativeBackend && !!status.trackId : !!status.canControl && status.status !== "Stopped")
+  readonly property bool launching: launchDeadline.running
   readonly property bool canGoPrevious: false
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
   readonly property bool showArtistName: Api.settingOn(setting("showArtistName", "Off"), "Off")
@@ -416,7 +425,7 @@ Item {
   }
   readonly property bool fixedBarWidth: false
   readonly property var pinnedStations: {
-    if (webMode || !currentPins || (nativeMode && !connected)) return []
+    if (unavailableMode || !currentPins || (nativeMode && !connected)) return []
     var saved = currentPins.pins.slice()
     for (var change of pinSaver.changes) {
       if (change.native !== nativeMode) continue
@@ -576,29 +585,39 @@ Item {
     statusProc.start()
   }
 
+  function play() {
+    if (!canPlay) return
+    if (activePlayer) activePlayer.play()
+    else if (nativeMode) {
+      if (connected && nativeBackend && (hasMedia || stationPath)) nativeBackend.resume()
+      else openFullPlayer("", connected ? "stations" : "setup")
+    } else if (connected) runHelper(["play"])
+    else if (account.ready && account.email) launchPithos()
+    else openFullPlayer("", "setup")
+  }
+
+  function pause() {
+    if (!canPause) return
+    if (activePlayer) activePlayer.pause()
+    else if (nativeMode) nativeBackend.pause()
+    else runHelper(["pause"])
+  }
+
+  function stopPlayback() {
+    if (!canStop) return
+    if (activePlayer) activePlayer.stop()
+    else if (nativeMode) nativeBackend.stop()
+    else runHelper(["stop"])
+  }
+
   function togglePlayback() {
-    if (nativeMode) {
-      if (!connected || !hasMedia) openFullPlayer("", connected ? "stations" : "setup")
-      else if (nativeBackend) nativeBackend.toggle()
-      return
-    }
-    if (webMode) {
-      if (webPlayer && webPlayer.canTogglePlaying) webPlayer.togglePlaying()
-      else openWebPlayer()
-      return
-    }
-    if (pithosPlayer && pithosPlayer.canTogglePlaying) pithosPlayer.togglePlaying()
-    else runHelper(["playpause"])
-    Qt.callLater(refresh)
+    if (playing) pause()
+    else play()
   }
 
   function next() {
     if (nativeMode) {
       if (nativeBackend && canGoNext) nativeBackend.next()
-      return
-    }
-    if (webMode) {
-      if (webPlayer && webPlayer.canGoNext) webPlayer.next()
       return
     }
     if (pithosPlayer && pithosPlayer.canGoNext) pithosPlayer.next()
@@ -624,7 +643,6 @@ Item {
   function tired() { rate("tired") }
 
   function setVolume(value) {
-    if (webMode) { web.setVolume(value); return }
     var target = Api.clampUnit(value)
     if (nativeBackend) {
       if (volumeSupported) nativeBackend.setVolume(target)
@@ -818,10 +836,6 @@ Item {
   }
 
   function stopAndQuit() {
-    if (webMode) {
-      if (webPlayer && webPlayer.canPause && webPlayer.isPlaying) webPlayer.pause()
-      return
-    }
     wanted = false
     daemonStartAttempted = true
     launchDeadline.stop()
@@ -961,6 +975,21 @@ Item {
       return "ok"
     }
     function playPause(): string { root.togglePlayback(); return "ok" }
+    function play(): string {
+      if (!root.canPlay) return "unavailable"
+      root.play()
+      return "ok"
+    }
+    function pause(): string {
+      if (!root.canPause) return "unavailable"
+      root.pause()
+      return "ok"
+    }
+    function stop(): string {
+      if (!root.canStop) return "unavailable"
+      root.stopPlayback()
+      return "ok"
+    }
     function next(): string { root.next(); return "ok" }
     function love(): string { root.toggleLove(); return "ok" }
   }

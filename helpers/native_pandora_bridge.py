@@ -32,6 +32,7 @@ class PlaybackBridge:
         self.factories = {}
         self.station_origins = {}
         self.item = None
+        self.stopped_station = ""
         self.audio = None
         self.generation = 0
         self.position = 0
@@ -54,6 +55,7 @@ class PlaybackBridge:
 
     def snapshot(self):
         item = self.item
+        station = item.source if item else self.stopped_station
         snapshot = {
             "connected": self.client.session is not None,
             "sessionNotice": getattr(self.client, "session_notice", ""),
@@ -65,8 +67,8 @@ class PlaybackBridge:
             "album": item.album if item else "",
             "positionMs": self.position,
             "lengthMs": item.length_ms if item else 0,
-            "stationPath": item.source if item else "",
-            "stationName": self.stations.get(item.source, "") if item else "",
+            "stationPath": station,
+            "stationName": self.stations.get(station, ""),
             "canGoNext": bool(item and item.can_skip),
             "canRate": bool(self.started and item and item.can_rate),
             "loved": bool(item and item.rating == "UP"),
@@ -124,11 +126,12 @@ class PlaybackBridge:
         self.volume_failures = 0
         self._volume_job()
 
-    def close(self):
+    def close(self, *, stopped_station=""):
         if self.audio is not None:
             self.audio.stop()
         self.generation += 1
         self.item = self.audio = None
+        self.stopped_station = stopped_station
         self.started = self.paused = False
         self.position = 0
         self.refresh_collection = False
@@ -162,6 +165,7 @@ class PlaybackBridge:
             raise PandoraError("Stop playback before changing accounts.")
         if secret is not None and (not isinstance(secret, str) or not 0 < len(secret) <= 4096):
             raise PandoraError("Provide an approved Pandora application secret.")
+        self.stopped_station = ""
         self.stations.clear()
         self.library_changed = True
         self.factories.clear()
@@ -172,6 +176,7 @@ class PlaybackBridge:
 
     def _restore(self):
         try:
+            self.stopped_station = ""
             if self.client.restore():
                 self.stations = dict(self.client.stations())
                 self.library_changed = True
@@ -236,10 +241,14 @@ class PlaybackBridge:
             self.snapshot()
         self.emit(name, {"request": request, **result})
 
-    def _toggle(self):
+    def _transport(self, action):
         if self.item is None:
+            if action != "pause" and self.client.session is not None and self.stopped_station in self.stations:
+                self._start(self.client.select(self.stopped_station))
             return
-        paused = not self.paused
+        paused = not self.paused if action == "toggle" else action == "pause"
+        if self.paused == paused:
+            return
         self.audio.set_paused(paused)
         self.paused = paused
         self.snapshot()
@@ -276,8 +285,8 @@ class PlaybackBridge:
                 raise PandoraError("Choose a station in the Pandora collection.")
             if self.item is None or self.item.source != value:
                 self._start(self.client.select(value))
-        elif name == "toggle":
-            self._toggle()
+        elif name in ("toggle", "resume", "pause"):
+            self._transport(name)
         elif name == "rate":
             self._rate(value)
         elif name == "volume":
@@ -286,10 +295,13 @@ class PlaybackBridge:
             if self.item is not None and self.item.can_skip:
                 self._start(self.client.event("skip", self.item, self.position))
         elif name == "stop":
-            item, started, position = self.item, self.started, self.position
-            self.close()
+            item = self.item
+            if item is None:
+                return
+            was_playing, position = self.started and not self.paused, self.position
+            self.close(stopped_station=item.source)
             self.snapshot()
-            if item is not None and started:
+            if was_playing:
                 self.client.event("paused", item, position)
         else:
             raise PandoraError("Unknown native player command.")

@@ -5,10 +5,10 @@
 | Path | Contents |
 | --- | --- |
 | [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
-| [qml-0.9.0/](qml-0.9.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
+| [qml-0.10.0/](qml-0.10.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
 | [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
 | [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
-| [tests/](tests/) | Python helper tests and offscreen Quickshell flows for web, Pithos, and native OAuth playback. |
+| [tests/](tests/) | Python helper tests and offscreen Quickshell flows for Pithos playback, native OAuth sign-in, and setup on a desktop without a player. |
 | [publisher/](publisher/README.md) | Publisher-operated native OAuth service and deployment instructions. Listeners only install the desktop plugin. |
 | [docs/](docs/README.md) | User guides and the screenshot gallery site. The root [preview.webp](preview.webp) is the Marketplace preview. |
 
@@ -27,7 +27,7 @@ The QML path changes when a release needs a fresh Quickshell cache. Carry the ac
 3. `omarchy restart shell` if the keepLoaded service looks stale.
 4. Run `./scripts/test.sh` before you push. It checks the helper contracts and runs the QML smoke tests on an isolated D-Bus session.
 
-Exercise a stock installation with the official Pandora web player and an existing Pithos setup. For the web player, check that unrelated browser sessions keep playing when you use Micro-Pandora controls. Use synthetic metadata and temporary profiles for test fixtures and screenshots. For configured native builds, verify live OAuth approval, audio after the browser closes, session restoration, and sign-out before enabling that source for listeners. [Native sign-in](docs/native-sign-in.md)
+Test with an existing Pithos installation, a clean profile with no playback backend, and a publisher-configured OAuth fixture. Check that only the explicit OAuth sign-in opens a browser. Use the player controls to select a station, rate a track, pause and resume with the browser closed.
 
 Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
 

@@ -32,7 +32,7 @@ def main():
     )
     manifest["dependencies"] = [
         dep for dep in manifest["dependencies"]
-        if dep.get("name") != "google-chrome or chromium" and dep.get("package") != "libsecret"
+        if dep.get("package") not in {"pithos", "python-gobject", "libsecret"}
     ] + [{"name": "libsecret", "package": "libsecret", "why": "Keep the Pandora OAuth session in the desktop keyring"}]
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stage:
         try:

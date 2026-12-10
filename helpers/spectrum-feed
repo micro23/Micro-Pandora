@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from web_media import MAX_INDEX, MONITOR_NAME
+from native_pandora_pulse import MAX_INDEX, MONITOR_NAME
 
 
 RATE = 32000

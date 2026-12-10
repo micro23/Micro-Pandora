@@ -23,10 +23,10 @@ Flickable {
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
     : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
   readonly property string displayFamily: "Adwaita Sans"
-  readonly property bool webMode: !!(service && service.webMode)
+  readonly property bool unavailableMode: !!(service && service.unavailableMode)
   readonly property bool nativeMode: !!(service && service.nativeMode)
   readonly property var nativeBackend: nativeMode && service ? service.nativeBackend : null
-  readonly property bool legacyMode: !webMode && !nativeMode
+  readonly property bool legacyMode: service && service.effectiveBackend !== undefined ? service.legacyActive : !nativeMode
   signal nativeSignInStarted()
   readonly property bool formReady: legacyMode && !!(account && account.ready)
   readonly property bool busy: !!(account && account.busy)
@@ -232,38 +232,32 @@ Flickable {
     }
 
     DeckSurface {
-      objectName: "pandoraWebAccount"
-      visible: root.webMode
+      objectName: "playbackSetup"
+      visible: root.unavailableMode
       Layout.fillWidth: true
-      Layout.fillHeight: true
-      Layout.preferredWidth: Style.space(450)
-      Layout.preferredHeight: webAccount.implicitHeight + Style.space(42)
+      Layout.preferredHeight: setupDetails.implicitHeight + Style.space(42)
       baseColor: root.formSurface
       accent: root.accent
       themed: true
       radius: Style.space(15)
 
       ColumnLayout {
-        id: webAccount
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
+        id: setupDetails
+        anchors.fill: parent
         anchors.margins: Style.space(21)
         spacing: Style.space(11)
 
         CardHeading {
           Layout.fillWidth: true
-          title: "Pandora account"
-          symbol: "󰍂"
+          title: "Playback setup"
+          symbol: "󰎇"
           tone: root.accent
         }
 
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.service && root.service.browserAvailable
-            ? "Sign in on pandora.com, choose a station, and press Play. Use the Pandora window to manage your account, stations, and thumbs."
-            : "The web player needs Chrome or Chromium. Select Pithos in Playback source if it is installed."
+          text: "This build needs Pithos to play Pandora. Install Pithos, then check again to sign in and choose a station here."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
@@ -271,27 +265,15 @@ Flickable {
         }
 
         Button {
-          objectName: "webAccountButton"
-          text: root.webMode && root.service.launching ? "Opening Pandora…" : "Open Pandora"
-          enabled: !!(root.service && root.service.browserAvailable && !root.service.launching)
+          objectName: "checkPlaybackSourcesButton"
+          text: "Check again"
           foreground: root.foreground
           accent: root.accent
           fontFamily: root.displayFamily
           radius: Style.space(8)
           bordered: true
           focusable: true
-          onClicked: root.service.openWebPlayer()
-        }
-
-        Text {
-          Layout.fillWidth: true
-          visible: text !== ""
-          textFormat: Text.PlainText
-          text: root.webMode ? String(root.service.lastError || "") : ""
-          color: Commons.Color.urgent
-          font.family: root.displayFamily
-          font.pixelSize: Style.font.body
-          wrapMode: Text.WordWrap
+          onClicked: root.service.checkPlaybackSources()
         }
       }
     }
@@ -591,22 +573,21 @@ Flickable {
         Flow {
           Layout.fillWidth: true
           spacing: Style.space(6)
-          visible: !!(root.service && root.service.backendPreference !== undefined)
+          visible: !!(root.service && root.service.nativeAvailable)
 
           Repeater {
             model: [
               { value: "auto", label: "Automatic" },
-              { value: "native", label: "Micro-Pandora" },
-              { value: "web", label: "Pandora web" },
+              { value: "pandora", label: "Micro-Pandora" },
               { value: "pithos", label: "Pithos" }
-            ].filter(source => source.value !== "native" || !!(root.service && root.service.nativeAvailable))
+            ]
             Button {
               required property var modelData
               objectName: "playbackSource_" + modelData.value
               text: modelData.label
               enabled: modelData.value !== "pithos" || !!(root.service && root.service.pithosInstalled)
               opacity: enabled ? 1 : 0.5
-              selected: !!(root.service && root.service.backendPreference === modelData.value)
+              selected: !!(root.service && root.service.preferredSource === modelData.value)
               foreground: root.foreground
               accent: root.accentAlt
               fontFamily: root.displayFamily
@@ -624,11 +605,9 @@ Flickable {
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.nativeMode ? "Micro-Pandora plays your stations here after you authorize it with Pandora."
-            : root.service && root.service.backendPreference === "auto"
-            ? (root.webMode ? "Using Pandora web. Automatic switches to Pithos when installed."
-                            : "Using Pithos. Automatic uses Pandora web on systems without Pithos.")
-            : root.webMode ? "Using the Pandora web player."
+          text: root.nativeMode ? "Authorize Micro-Pandora with Pandora once. You can close the authorization page and play your stations here."
+            : root.service && root.service.effectiveBackend === "checking" ? "Checking for Pithos…"
+            : root.unavailableMode ? "Setup required."
             : root.account && root.account.checked && root.account.missing.length
               ? "Pithos setup needs " + root.account.missing.join(", ") + "."
               : "Using Pithos for playback and station controls."

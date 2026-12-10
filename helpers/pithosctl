@@ -219,6 +219,7 @@ def dump_status(bus, name, *, include_stations=True, known_art=None):
         "lengthMs": int(length_us / 1000),
         "canPlay": bool(player.get("CanPlay")),
         "canPause": bool(player.get("CanPause")),
+        "canControl": bool(player.get("CanControl")),
         "canGoNext": bool(player.get("CanGoNext")),
         "stationPath": station_path,
         "stationName": station_name,
@@ -250,6 +251,7 @@ def disconnected():
         "lengthMs": 0,
         "canPlay": False,
         "canPause": False,
+        "canControl": False,
         "canGoNext": False,
         "stationPath": "",
         "stationName": "",
@@ -826,6 +828,8 @@ def main(argv):
         call(bus, name, PLAYER, "Play")
     elif command == "pause":
         call(bus, name, PLAYER, "Pause")
+    elif command == "stop":
+        call(bus, name, PLAYER, "Stop")
     elif command == "next":
         call(bus, name, PLAYER, "Next")
     elif command == "raise":

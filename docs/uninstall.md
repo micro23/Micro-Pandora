@@ -1,6 +1,6 @@
 # Uninstall Micro-Pandora
 
-Close the Pandora window before removing the plugin. Sign out on Pandora first if you also want to end the web session. In a publisher-configured native build, use **Settings → Sign out** before removing the plugin to clear the saved OAuth session and request revocation from Pandora. The browser profile, pins, and optional Pithos account live outside the plugin directory.
+In a publisher-configured native build, use **Settings → Sign out** before removing the plugin to clear the saved OAuth session and request revocation from Pandora. Pins and the Pithos account live outside the plugin directory.
 
 ## 1. Disable the bar widget
 
@@ -34,9 +34,9 @@ rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.micro23.Mi
 rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
 ```
 
-## 4. Web player profile
+## 4. Browser data from older releases
 
-To clear this app’s saved login and browsing data, close its Pandora window and remove the dedicated profile folder `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.micro23.micro-pandora.web` in your file manager. This step permanently deletes the local browser data for Micro-Pandora.
+If you previously used Pandora web in 0.9.0, you can clear its saved login and browsing data. Close the older release’s Pandora window and remove the dedicated profile folder `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.micro23.micro-pandora.web` in your file manager. This step permanently deletes the local browser data for Micro-Pandora.
 
 ## 5. Stop Pithos if it is still running
 

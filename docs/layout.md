@@ -22,7 +22,7 @@ The header holds the sidebar toggle, visualizer picker, lyrics switch, mini play
 
 ### Stations and settings
 
-In web mode, use the dedicated Pandora window to search, create and switch stations or leave feedback. The in-panel station browser is available with Pithos and in publisher-configured native builds. Pithos additionally supports playlist management. [Native account and availability](native-sign-in.md)
+Search, create, and switch stations or leave feedback directly in Micro-Pandora. The in-panel station browser works with Pithos and publisher-configured OAuth. Pithos additionally supports playlist management. [Native account and availability](native-sign-in.md)
 
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)
@@ -37,7 +37,9 @@ The stage centers the album cover, track details, and active station. Choose a v
 
 ### Footer
 
-In web mode, available transport actions follow the media controls published by Pandora. With Pithos you can also rate a track, mark it tired, or adjust playback volume from the panel. In configured native builds, you can play or pause, adjust volume, and use skip or thumbs when Pandora allows them for that track.
+Use the large **Play/Pause** button in the full or mini player. **Stop** sits beside it, followed by **Skip**. In native mode, Pause keeps your place. Stop releases the audio and clears the current track. Press Play again to start the selected station with a fresh stream.
+
+With Pithos, Stop silences playback and Play can resume the same track. Thumbs and skip are available when the source accepts them for the current track. Unavailable controls dim.
 
 ## Theme
 
@@ -48,15 +50,7 @@ In web mode, available transport actions follow the media controls published by 
 
 ## Screenshots
 
-The [screenshot gallery](https://micro23.github.io/Micro-Pandora/) shows the web player, both player sizes, all visualizer modes and the Pithos menus. Track and station examples use fictional data.
-
-### Web player on first run
-
-Choose **Open Pandora** to sign in on Pandora’s website and start a station. **Settings → Playback source** lets you select the web player even if Pithos is installed.
-
-| First run | Web player settings |
-| --- | --- |
-| [![Listen to Pandora with the Open Pandora action](screenshots/web-first-run.webp)](screenshots/web-first-run.webp) | [![Playback source, web account and theme settings](screenshots/web-settings.webp)](screenshots/web-settings.webp) |
+The gallery shows both player sizes, all visualizer modes, the station library, and account settings. Track and station examples use fictional data. [Screenshot gallery](https://micro23.github.io/Micro-Pandora/)
 
 ### Mini player
 

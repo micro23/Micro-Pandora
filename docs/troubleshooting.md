@@ -1,16 +1,16 @@
 # Troubleshooting
 
-## Pandora opens but the panel has no track
+## A playback button brings up the Pandora website
 
-Start a station in the Pandora window opened by Micro-Pandora. Sign in there on first use. It uses a separate browser profile, so a song playing in an ordinary browser tab belongs to a different session. Leave the Pandora window open while listening. If Pandora doesn’t publish a track title or offer a transport action, use the control in its window.
+The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the 0.10.0 release, ordinary controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
 
-## Pandora asks me to sign in
+## The player asks me to set up a playback source
 
-Use your normal Pandora listener account on Pandora’s site. On an existing Pithos installation, Micro-Pandora’s Settings instead uses the Pithos account in your desktop keyring. [First run](first-run.md)
+The standard release needs the native Pithos package on the desktop. Check that `/usr/bin/pithos` exists and run `helpers/setup-deps --check` from the plugin directory for missing requirements. Then open **Settings → Pandora account** to connect. [Desktop requirements](dependencies.md)
 
-## There is no Micro-Pandora playback source in Settings
+## There is no Sign in with Pandora button
 
-This is expected in the public 0.9.0 release. Native OAuth appears in builds with a publisher-configured sign-in service. To listen with the browser closed on a desktop that already has Pithos, select **Settings → Playback source → Pithos**. [Native sign-in and availability](native-sign-in.md)
+OAuth sign-in appears in builds configured with the publisher’s Pandora application and sign-in service. With Pithos, enter your account details directly in the panel. [Native sign-in and availability](native-sign-in.md)
 
 ## Bar icon does nothing
 

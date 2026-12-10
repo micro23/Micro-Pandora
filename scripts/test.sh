@@ -44,40 +44,70 @@ unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 
 run_shell_test() {
-  local input="$1" marker="$2"
-  cp "$input" "$scratch/shell.qml"
-  if ! timeout 18 dbus-run-session -- quickshell -p "$scratch" --no-color >"$scratch/runtime.log" 2>&1 ||
+  local input="$1" marker="$2" config="${3:-$scratch}"
+  cp "$input" "$config/shell.qml"
+  if ! timeout 18 dbus-run-session -- quickshell -p "$config" --no-color >"$scratch/runtime.log" 2>&1 ||
       ! rg -q "$marker" "$scratch/runtime.log"; then
     cat "$scratch/runtime.log" >&2
     return 1
   fi
 }
 
+# Only the explicit OAuth consent action may open a URL. Normal player actions
+# must work even when a browser is installed and an older web preference is saved.
+cat >"$scratch/bin/reject-browser" <<'BROWSER'
+#!/bin/sh
+touch "$XDG_RUNTIME_DIR/unexpected-browser"
+exit 1
+BROWSER
+chmod +x "$scratch/bin/reject-browser"
+for opener in xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+  ln -s reject-browser "$scratch/bin/$opener"
+done
+
 # The existing-player suite needs to exercise the Pithos controls even on machines without Pithos.
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/pithos"
 chmod +x "$scratch/bin/pithos"
 run_shell_test "$root/tests/runtime.qml" MICRO_PANDORA_RUNTIME_OK
+# Qt's offscreen platform lacks a layer-shell backend. Keep the stock KeyboardPanel
+# content and input handling, giving it a screen-sized window for the click tests.
+mini_shell="$scratch/mini-shell"
+mkdir "$mini_shell"
+ln -s "$shell_root/Commons" "$shell_root/Services" "$mini_shell/"
+cp -R "$shell_root/Ui" "$mini_shell/"
+sed -E 's/^([[:space:]]*)PanelWindow \{/\1OffscreenPanelWindow {/; s/WlrLayershell\./layerSurface./g' \
+  "$shell_root/Ui/KeyboardPanel.qml" > "$mini_shell/Ui/KeyboardPanel.qml"
+printf '\nOffscreenPanelWindow 1.0 OffscreenPanelWindow.qml\n' >>"$mini_shell/Ui/qmldir"
+cat >"$mini_shell/Ui/OffscreenPanelWindow.qml" <<'QML'
+import QtQuick
+import Quickshell
+FloatingWindow {
+  implicitWidth: screen ? screen.width : 800
+  implicitHeight: screen ? screen.height : 600
+  property int exclusionMode
+  component PanelAnchors: QtObject {
+    property bool top; property bool bottom; property bool left; property bool right
+  }
+  property PanelAnchors anchors: PanelAnchors {}
+  component LayerSurface: QtObject {
+    property string namespace; property int layer; property int keyboardFocus
+  }
+  property LayerSurface layerSurface: LayerSurface {}
+}
+QML
+run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
-# Simulate the browser lifecycle and MPRIS metadata, with a trap for any legacy playback call.
-cat >"$installed/helpers/pandora-web" <<'WEB'
-#!/bin/bash
-set -eu
-case "$1" in
-  --status) ;;
-  --open) touch "$XDG_RUNTIME_DIR/test-web-opened" ;;
-  *) exit 1 ;;
-esac
-pid=0
-if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" ]]; then pid=4567; fi
-printf '{"available":true,"pithosInstalled":false,"pid":%s}\n' "$pid"
-WEB
-cat >"$installed/helpers/pithosctl" <<'LEGACY'
-#!/bin/sh
-touch "$XDG_RUNTIME_DIR/unexpected-pithos"
-exit 2
-LEGACY
-run_shell_test "$root/tests/web-runtime.qml" MICRO_PANDORA_WEB_RUNTIME_OK
-test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
+# A fresh machine without native playback or Pithos must stay on the local
+# setup page. Include the browser traps in this deliberately Pithos-free PATH.
+no_player_bin="$scratch/no-player-bin"
+mkdir "$no_player_bin"
+for command in bash cat cp dbus-daemon dbus-run-session env quickshell rg sh timeout touch \
+    xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+  ln -s "$(command -v "$command")" "$no_player_bin/$command"
+done
+PATH="$no_player_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
 
 # Install the publisher-configured form into a second clean desktop profile.
 mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
@@ -123,13 +153,6 @@ esac
 export PYTHONPATH="$(dirname "$0")"
 exec python3 -B "$MICRO_PANDORA_NATIVE_FIXTURE"
 NATIVE
-cat >"$installed/helpers/pandora-web" <<'BROWSER'
-#!/bin/sh
-case "$1" in
-  --status) printf '{"available":true,"pithosInstalled":false,"pid":0}\n' ;;
-  *) touch "$XDG_RUNTIME_DIR/unexpected-browser"; exit 2 ;;
-esac
-BROWSER
 cat >"$installed/helpers/pithosctl" <<'LEGACY'
 #!/bin/sh
 touch "$XDG_RUNTIME_DIR/unexpected-pithos"
@@ -141,4 +164,4 @@ run_shell_test "$root/tests/oauth-runtime.qml" MICRO_PANDORA_OAUTH_RUNTIME_OK
 test ! -e "$scratch/fixture-signed-in"
 test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
 test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
-echo "Omarchy install and all three Quickshell playback modes passed."
+echo "Omarchy install and all player and sign-in checks passed."

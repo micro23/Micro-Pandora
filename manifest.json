@@ -2,19 +2,20 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Listen to Pandora from the Omarchy bar with a mini player, synced lyrics, five visualizers, and album or desktop colors. Play via Pandora’s web app on stock Omarchy, or use an existing Pithos installation for in-player station search, pins, and ratings.",
+  "description": "Play Pandora from the Omarchy bar with in-player stations, ratings, album art, synced lyrics and five visualizers. This build uses a native Pithos installation for playback.",
   "dependencies": [
     {
-      "name": "google-chrome or chromium",
-      "why": "Open the official Pandora web player in its own browser profile (Omarchy includes Google Chrome). Pithos users can keep their existing player."
+      "name": "Pithos",
+      "package": "pithos",
+      "why": "Play radio and manage stations from Micro-Pandora using a native Pithos installation"
     },
     {
       "name": "python",
       "package": "python",
-      "why": "Launch the dedicated browser and process artwork, audio and lyrics"
+      "why": "Run playback, station, artwork and lyrics helpers"
     },
     {
       "name": "ffmpeg",
@@ -35,6 +36,16 @@
       "name": "jq",
       "package": "jq",
       "why": "Read plugin metadata and identify audio outputs"
+    },
+    {
+      "name": "PyGObject",
+      "package": "python-gobject",
+      "why": "Access Pithos settings, stations and playback controls"
+    },
+    {
+      "name": "libsecret",
+      "package": "libsecret",
+      "why": "Use the desktop keyring for the Pandora account"
     }
   ],
   "kinds": [
@@ -44,9 +55,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.9.0/Service.qml",
-    "barWidget": "qml-0.9.0/BarWidget.qml",
-    "panel": "qml-0.9.0/Panel.qml"
+    "service": "qml-0.10.0/Service.qml",
+    "barWidget": "qml-0.10.0/BarWidget.qml",
+    "panel": "qml-0.10.0/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

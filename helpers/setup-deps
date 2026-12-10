@@ -30,22 +30,18 @@ missing_packages() {
     oauth=true
   fi
   local -a packages=(ffmpeg imagemagick python libpulse jq)
-  if [[ ${1:-} == pithos ]]; then
+  if [[ ${1:-} == pithos || $oauth == false ]]; then
     packages+=(pithos python-gobject libsecret)
-  elif [[ $oauth == true ]]; then
+  else
     packages+=(libsecret)
   fi
   for package in "${packages[@]}"; do
     if ! pacman -Q -- "$package" >/dev/null 2>&1; then printf '%s\n' "$package"; fi
   done
-  if [[ ${1:-} == pithos || $oauth == true ]]; then
-    if ! command -v gnome-keyring-daemon >/dev/null &&
-      ! busctl --user --timeout=1s get-property org.freedesktop.secrets /org/freedesktop/secrets \
-        org.freedesktop.Secret.Service Collections >/dev/null 2>&1; then
-      printf '%s\n' 'Secret Service keyring'
-    fi
-  elif ! "$directory/pandora-web" --status | jq -e '.available or .pithosInstalled' >/dev/null; then
-    printf '%s\n' 'Google Chrome or Chromium'
+  if ! command -v gnome-keyring-daemon >/dev/null &&
+    ! busctl --user --timeout=1s get-property org.freedesktop.secrets /org/freedesktop/secrets \
+      org.freedesktop.Secret.Service Collections >/dev/null 2>&1; then
+    printf '%s\n' 'Secret Service keyring'
   fi
 }
 
