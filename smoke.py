@@ -184,11 +184,13 @@ else:
     stream = wait("owned audio stream belongs to Chrome process tree", lambda: stream_for(owned))
     stranger = wait("unrelated audio stream belongs to other Chrome tree", lambda: stream_for(other_pid))
     assert stream["index"] != stranger["index"]
-    output("pactl", "set-sink-input-volume", str(stream["index"]), "37%")
+    assert float(output("python3", "-B", "helpers/web_media.py", "--volume", str(owned), "0.37")) == 0.37
+    monitor, index = output("python3", "-B", "helpers/web_media.py", str(owned)).split()
+    assert monitor.endswith(".monitor") and int(index) == stream["index"]
     changed = stream_for(owned)
     assert all(v["value_percent"] == "37%" for v in changed["volume"].values()), changed["volume"]
     assert stream_for(other_pid)["volume"] == stranger["volume"]
-    print("PASS real PulseAudio stream identification and isolated per-player volume", flush=True)
+    print("PASS production helper selects the real PulseAudio monitor and sets isolated per-player volume", flush=True)
     art = wait("browser publishes cover artwork", lambda: output("playerctl", "-p", primary, "metadata", "mpris:artUrl"))
     parsed = urllib.parse.urlsplit(art)
     art_path = Path(urllib.parse.unquote(parsed.path))
