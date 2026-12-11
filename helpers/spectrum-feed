@@ -13,20 +13,30 @@ from native_pandora_pulse import MAX_INDEX, MONITOR_NAME
 
 
 RATE = 32000
-WINDOW = 4096
+WINDOW = 2048
 WIDTH = WINDOW // 2
 HEIGHT = 64
 BAR_COUNT = 56
 ROW_BYTES = WIDTH // 8
 FRAME_BYTES = ROW_BYTES * HEIGHT
 FILTER = (f"showfreqs=s={WIDTH}x{HEIGHT}:rate=60:mode=dot:ascale=cbrt:"
-          f"fscale=lin:win_size={WINDOW}:overlap=0.875:averaging=1:colors=white,format=monob")
+          f"fscale=lin:win_size={WINDOW}:overlap=0.75:averaging=1:colors=white|white,format=monob")
 
 # Each bit in a row is one FFT bin, with the lowest frequencies in
 # the most significant bits. Mask the logarithmically spaced bands.
 EDGES = [30 * (14000 / 30) ** (index / BAR_COUNT) for index in range(BAR_COUNT + 1)]
-BANDS = [(math.floor(low * WINDOW / RATE), math.ceil(high * WINDOW / RATE) + 1)
-         for low, high in zip(EDGES, EDGES[1:])]
+def bin_range(low, high):
+    # Assign FFT bin centres to exactly one band where resolution permits.
+    # Narrow sub-bass bands share only their nearest bin.
+    first = math.ceil(low * WINDOW / RATE)
+    end = math.ceil(high * WINDOW / RATE)
+    if first == end:
+        first = round(math.sqrt(low * high) * WINDOW / RATE)
+        end = first + 1
+    return first, end
+
+
+BANDS = [bin_range(low, high) for low, high in zip(EDGES, EDGES[1:])]
 BAND_MASKS = [((1 << (end - start)) - 1) << (WIDTH - end) for start, end in BANDS]
 ROW_LEVELS = [round(100 * (HEIGHT - 1 - row) / (HEIGHT - 1)) for row in range(HEIGHT - 1)]
 
@@ -78,15 +88,15 @@ def main(monitor, stream=None):
             if stream is not None:
                 capture = ["parec", "--raw", f"--device={monitor}", f"--monitor-stream={stream}",
                            "--property=node.dont-fallback=true", "--property=node.dont-reconnect=true",
-                           "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=40"]
+                           "--format=s16le", f"--rate={RATE}", "--channels=2", "--latency-msec=20"]
                 recorder = children.enter_context(child_process(capture, stdout=subprocess.PIPE))
-                audio = ["-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "pipe:0"]
+                audio = ["-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
             else:
-                audio = ["-f", "pulse", "-sample_rate", str(RATE), "-channels", "1",
+                audio = ["-f", "pulse", "-sample_rate", str(RATE), "-channels", "2",
                          "-fragment_size", "2048", "-i", monitor]
             command = ["ffmpeg", "-nostdin", "-loglevel", "error", *audio,
                        "-filter_complex_threads", "1", "-filter_complex", FILTER,
-                       "-threads", "1", "-an", "-f", "rawvideo", "pipe:1"]
+                       "-threads", "1", "-an", "-flush_packets", "1", "-f", "rawvideo", "pipe:1"]
             renderer = children.enter_context(child_process(command, stdin=recorder.stdout if recorder else None,
                                                             stdout=subprocess.PIPE))
             if recorder:

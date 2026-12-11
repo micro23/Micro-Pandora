@@ -44,7 +44,7 @@ def parec(arguments):
     expected = {"--device=headphones.monitor", "--monitor-stream=" + str(stream["index"])} if stream else set()
     if not expected or not expected.issubset(arguments):
         sys.exit("The visualizer did not select the fixture playback stream.")
-    pcm = b"".join(struct.pack("<h", round(8192 * math.sin(tick * math.tau / 80))) for tick in range(1280))
+    pcm = b"".join(struct.pack("<hh", round(8192 * math.sin(tick * math.tau / 80)), 0) for tick in range(1280))
     try:
         for _ in range(150):
             sys.stdout.buffer.write(pcm)

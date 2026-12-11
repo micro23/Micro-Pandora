@@ -12,6 +12,6 @@ An older **Pandora web** preference switches to the available player. If you pre
 ## Make the player yours
 
 - Choose **Omarchy theme** in **Settings → Player theme** to keep the controls and visualizer in your desktop colors.
-- Press **V** in the full player to cycle through the five visualizers, or select **Off** to stop visualizer capture.
-- Press **L** to show lyrics for the current recording when available.
+- Press **V** in the full player to cycle through the seven visualizers, or select **Off** to stop visualizer capture.
+- Press **L** for timed lyrics when available. Use **[** or **]** for a 50 ms timing adjustment. Press **S** to open or close the station sidebar.
 - Left-click the bar icon for the mini player. Press **Ctrl+/** in the full player to see its shortcuts.

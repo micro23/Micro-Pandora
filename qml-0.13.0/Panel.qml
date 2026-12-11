@@ -542,10 +542,11 @@ Item {
       }
 
       Shortcut {
-        sequence: "Ctrl+B"
+        sequence: "S"
         context: Qt.WindowShortcut
         autoRepeat: false
         enabled: root.opened && !root.shortcutHelpOpen && !root.unavailableMode
+          && !(window.activeFocusItem instanceof TextInput || window.activeFocusItem instanceof TextEdit)
         onActivated: root.toggleSidebar()
       }
 
@@ -630,11 +631,11 @@ Item {
           root.pinCursorStation()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
-          root.service.nudgeLyricsOffset(-0.25)
+          root.service.nudgeLyricsOffset(-0.05)
           lyricsStage.flashSyncNudge()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketRight) {
-          root.service.nudgeLyricsOffset(0.25)
+          root.service.nudgeLyricsOffset(0.05)
           lyricsStage.flashSyncNudge()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_Backslash) {
@@ -956,7 +957,7 @@ Item {
                 foreground: root.accentAlt
                 accent: root.accentAlt
                 bordered: true
-                tooltipText: root.sidebarCollapsed ? "Show stations · Ctrl+B" : "Hide stations · Ctrl+B"
+                tooltipText: root.sidebarCollapsed ? "Show stations · S" : "Hide stations · S"
                 Accessible.checkable: true
                 Accessible.checked: !root.sidebarCollapsed
                 onClicked: root.toggleSidebar()
@@ -1391,9 +1392,6 @@ Item {
                       tinted: true
                       glow: heroArt.hasArtwork
                       lightLevel: visualizer.stageEnergy
-                      transform: Translate {
-                        y: visualizer.modeIndex === 2 ? -Style.space(12) * visualizer.stageEnergy : 0
-                      }
 
                       CoverTransition {
                         id: heroArt
@@ -1587,6 +1585,7 @@ Item {
                   visible: root.lyricsOn && !!(root.service && root.service.lyricState === "ready")
                   active: root.opened && root.currentTab === "nowplaying" && visible
                   timedLines: root.service && Array.isArray(root.service.lyricLines) ? root.service.lyricLines : []
+                  reportInterval: root.service && (root.service.nativeMode || root.service.activePlayer?.positionSupported) ? 0.1 : 1.2
                   position: root.service ? root.service.positionSeconds : 0
                   syncOffset: root.service ? root.service.lyricsOffsetSeconds : 0
                   playing: !!(root.service && root.service.playing)
@@ -2156,7 +2155,8 @@ Item {
           baseColor: root.useOmarchyTheme ? root.background : Qt.darker(root.background, 1.5)
           accent: Commons.Color.urgent
           emphasized: true
-          visible: root.currentTab !== "setup" && root.playbackError !== ""
+          visible: root.playbackError !== "" && root.currentTab !== "setup"
+            && !(root.currentTab === "nowplaying" && visualizer.visualizing)
           z: 2
 
           Text {
@@ -2533,7 +2533,7 @@ Item {
                 Repeater {
                   model: (root.unavailableMode ? [] : [
                     ["Ctrl+F or /", "Search stations"],
-                    ["Ctrl+B", "Hide or show the station sidebar"],
+                    ["S", "Hide or show the station sidebar"],
                     ["Tab / F6", "Cycle through My list, stations, and the player"],
                     ["↑ / ↓", "Move within the current section"],
                     ["Enter", "Play the highlighted station"],

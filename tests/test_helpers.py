@@ -488,6 +488,12 @@ class VisualizerRouteTests(unittest.TestCase):
         self.assertGreater(max(high), 0)
         self.assertLess(low.index(max(low)), high.index(max(high)))
         self.assertEqual(silence, [0] * 56)
+        # Opposite-polarity stereo cancels on a mono downmix.
+        stereo = capture("aevalsrc=0.1*sin(2*PI*8000*t)|-0.1*sin(2*PI*8000*t):s=32000:d=0.25")
+        self.assertGreater(max(stereo[45:]), 25)
+        mixed = capture("aevalsrc=0.32*sin(2*PI*64*t)+0.08*sin(2*PI*750*t)+0.035*sin(2*PI*6500*t):s=32000:d=0.4")
+        for start, stop in [(0, 18), (18, 42), (42, 56)]:
+            self.assertGreater(max(mixed[start:stop]), 20)
 
     def test_prefers_the_playing_pithos_stream_to_the_default_sink(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -497,7 +503,7 @@ case "$*" in
   "-f json list sink-inputs")
     printf '%s\n' '[{"sink":4,"corked":false,"properties":{"application.name":"Other"}},
       {"sink":7,"corked":true,"properties":{"application.id":"io.github.Pithos"}},
-      {"sink":9,"corked":false,"properties":{"application.name":"Pithos"}}]' ;;
+      {"index":32,"sink":9,"corked":false,"properties":{"application.name":"Pithos"}}]' ;;
   "-f json list sinks")
     printf '%s\n' '[{"index":9,"name":"headphones"},{"index":7,"name":"hdmi"}]' ;;
   get-default-sink) printf '%s\n' speakers ;;
@@ -507,6 +513,8 @@ esac
             env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]}
             result = subprocess.check_output([ROOT / "helpers/cava-run", "--monitor"], env=env, text=True)
             self.assertEqual(result.strip(), "headphones.monitor")
+            route = subprocess.check_output([ROOT / "helpers/cava-run", "--playback-route"], env=env, text=True)
+            self.assertEqual(route.strip(), "headphones.monitor 32")
 
             pactl.write_text("#!/bin/sh\n[ \"$1\" != get-default-sink ] || printf '%s\\n' speakers\n")
             result = subprocess.check_output([ROOT / "helpers/cava-run", "--monitor"], env=env, text=True)
@@ -592,7 +600,8 @@ sys.stdout.write("[]\\n200")
                  "albumName": "Record", "duration": 175, "syncedLyrics": plain}
         different = {**exact, "albumName": "Live", "syncedLyrics": word_timed}
         same = {**exact, "syncedLyrics": word_timed}
-        responses = {"/api/get?": exact, "/api/search?": [different]}
+        live = {**same, "trackName": "Fast Verse (Live)"}
+        responses = {"/api/get?": exact, "/api/search?": [different, live]}
         args = ["Artist", "Fast Verse", "Record", "175"]
         out, _ = self._run_lyrics(args, responses)
         self.assertNotIn("<00:01.00>", out)

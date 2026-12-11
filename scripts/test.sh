@@ -15,6 +15,18 @@ for module in Commons Ui Services; do
 done
 id=$(jq -er '.id' "$root/manifest.json")
 ui=$(dirname "$(jq -er '.entryPoints.panel' "$root/manifest.json")")
+# The offscreen Qt tests use software rendering. Compile the actual bundled
+# shaders too when the development tools are installed.
+qsb=$(command -v qsb || echo /usr/lib/qt6/bin/qsb)
+if [[ -x $qsb ]] && command -v glslangValidator >/dev/null; then
+  for shader in "$root/$ui"/*.frag.qsb; do
+    for profile in 100es 120; do
+      extracted="$scratch/$(basename "$shader").$profile.frag"
+      "$qsb" -x "glsl,$profile" -o "$extracted" "$shader"
+      glslangValidator -S frag "$extracted"
+    done
+  done
+fi
 cp -r "$root/manifest.json" "$root/$ui" "$root/helpers" "$scratch/plugin/"
 git -C "$scratch/plugin" init -q
 git -C "$scratch/plugin" add .

@@ -22,65 +22,45 @@ Item {
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property int bands: 10
   readonly property int depth: 7
-  // Sample every fourth spectrum frame for the history.
-  readonly property int framesPerSlice: 4
-  property int framesToSlice: 0
-  property real progress: 1
+  readonly property real sliceSeconds: 0.095
+  readonly property real skyPad: height * 0.14
+  property real progress: 0
   property var history: []
-  property var liveLevels: []
+  property var rearLevels: []
   property var slicePeaks: []
-  readonly property real bass: Math.max(liveLevels[0] || 0, liveLevels[1] || 0)
+  readonly property real bass: Math.max(rearLevels[0] || 0, rearLevels[1] || 0, rearLevels[2] || 0)
   readonly property color horizonTone: tone(Math.floor(bands / 2))
 
   onRunningChanged: {
-    advance.stop()
     history = []
-    liveLevels = []
+    rearLevels = []
     slicePeaks = []
-    progress = 1
-    framesToSlice = 0
+    progress = 0
   }
 
-  function sample(levels) {
+  function sample(levels, elapsed) {
     if (!running || !levels.length) return
-    const live = []
-    const peaks = slicePeaks
-    let changed = false
-    for (let band = 0; band < bands; ++band) {
-      const from = Math.floor(band * levels.length / bands)
-      const to = Math.max(from + 1, Math.floor((band + 1) * levels.length / bands))
-      let peak = 0
-      for (let i = from; i < to; ++i)
-        peak = Math.max(peak, levels[i])
-      const value = Math.max(0, (peak - 0.07) / 0.93)
-      const previous = liveLevels[band] || 0
-      const lit = Math.max(value, previous * 0.81 - 0.012)
-      live.push(lit)
-      peaks[band] = Math.max(peaks[band] || 0, value)
-      changed = changed || lit !== previous
-    }
-    if (changed) liveLevels = live
-    if (framesToSlice > 0) {
-      framesToSlice--
+    rearLevels = Api.downsampleBands(levels, 16, 0.85)
+    const live = Api.downsampleBands(levels, bands, 1)
+    for (let i = 0; i < bands; ++i)
+      slicePeaks[i] = Math.max(slicePeaks[i] || 0, live[i])
+    const next = progress + elapsed / sliceSeconds
+    if (next < 1) {
+      progress = next
       return
     }
-    framesToSlice = framesPerSlice - 1
-    const slice = peaks.map((peak, band) => peak * 0.72 + live[band] * 0.28)
+    progress = next - 1
+    const slice = slicePeaks.map((peak, i) => peak * 0.72 + live[i] * 0.28)
     slicePeaks = []
-    const audible = slice.some(value => value > 0.025)
-
+    const audible = slice.some(value => value > 0.015)
     if (!audible && !history.length) return
-    const next = [audible ? slice : null].concat(history.slice(0, depth - 1))
-    if (next.some(row => row !== null)) {
-      history = next
-      advance.stop()
-      progress = 0
-      advance.start()
-    } else {
-      history = []
-      advance.stop()
-      progress = 1
-    }
+    const rows = [audible ? slice : null].concat(history.slice(0, depth - 1))
+    history = rows.some(row => row !== null) ? rows : []
+  }
+
+  function rearGroup(i) {
+    return Qt.vector4d(rearLevels[i] || 0, rearLevels[i + 1] || 0,
+      rearLevels[i + 2] || 0, rearLevels[i + 3] || 0)
   }
 
   function tone(band) {
@@ -89,32 +69,26 @@ Item {
   }
 
   function sliceHalf(sliceIdx, upperHalf) {
-    const row = sliceIdx < 0 ? liveLevels : (history[sliceIdx] || null)
+    const row = history[sliceIdx] || null
     const packed = Api.downsampleBands(row, 8, 0.3)
     const off = upperHalf ? 4 : 0
     return Qt.vector4d(packed[off], packed[off + 1], packed[off + 2], packed[off + 3])
   }
 
-  NumberAnimation {
-    id: advance
-    target: root
-    property: "progress"
-    from: 0
-    to: 1
-    duration: Commons.Style.duration(67)
-    easing.type: Easing.Linear
-  }
-
   ShaderEffect {
     objectName: "echoShader"
     anchors.fill: parent
+    anchors.topMargin: -root.skyPad
     visible: !root.software && width > 0 && height > 0
-    readonly property vector2d fieldSize: Qt.vector2d(width, height)
+    readonly property vector2d fieldSize: Qt.vector2d(width, root.height)
+    readonly property real skyPad: root.skyPad
     readonly property vector4d motion: Qt.vector4d(root.progress, root.phase, root.bass, root.running ? 1 : 0)
     readonly property vector4d wave: Qt.vector4d(root.highLevel, root.flash, root.waveAge, root.beatStrength)
     readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
-    readonly property vector4d live0: root.sliceHalf(-1, false)
-    readonly property vector4d live1: root.sliceHalf(-1, true)
+    readonly property vector4d rear0: root.rearGroup(0)
+    readonly property vector4d rear1: root.rearGroup(4)
+    readonly property vector4d rear2: root.rearGroup(8)
+    readonly property vector4d rear3: root.rearGroup(12)
     readonly property vector4d s0a: root.sliceHalf(0, false)
     readonly property vector4d s0b: root.sliceHalf(0, true)
     readonly property vector4d s1a: root.sliceHalf(1, false)
@@ -174,17 +148,17 @@ Item {
   }
 
   Repeater {
-    model: root.software ? root.bands : 0
+    model: root.software ? 16 : 0
 
     Rectangle {
       required property int index
-      readonly property real level: root.liveLevels[index] || 0
-      x: root.width * (0.323 + (index + 0.5) * 0.354 / root.bands) - width / 2
-      width: Math.max(2, root.width * 0.028)
-      height: Math.max(1, root.height * (0.013 + level * 0.18))
+      readonly property real level: root.rearLevels[index] || 0
+      x: root.width * (0.26 + (index + 0.5) * 0.48 / 16) - width / 2
+      width: Math.max(2, root.width * 0.020)
+      height: 1 + Math.max(0, root.height * 0.147 + root.skyPad - 3) * level * (2 - level)
       y: root.height * 0.147 - height
-      color: Qt.lighter(root.tone(index), 1.42)
-      opacity: 0.18 + 0.80 * level
+      color: Qt.lighter(root.tone(index * root.bands / 16), 1.42)
+      opacity: 0.32 + 0.68 * level
       radius: Math.min(2, height / 3)
     }
   }

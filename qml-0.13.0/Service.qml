@@ -290,11 +290,11 @@ Item {
 
       var body = line.trim().slice(0, maxLyricsLineChars)
       var wordTimes = null
-      if (body.indexOf("<") !== -1 && times.length === 1
+      if (/<\d+:\d+(?:[.:]\d+)?>/.test(body) && times.length === 1
           && totalWordTimes < maxLyricsWords) {
         var parsedWords = []
         var lastIdx = 0
-        var pendingTime = -1
+        var pendingTime = times[0]
         var wordTagCount = 0
         wordTagRe.lastIndex = 0
 
@@ -323,7 +323,10 @@ Item {
           wm = wordTagRe.exec(body)
         }
         var tail = body.slice(lastIdx).replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").trim()
-        if (tail && pendingTime >= 0) appendTimedWords(tail)
+        if (tail) appendTimedWords(tail)
+        else if (parsedWords.length && !wm && pendingTime > parsedWords[parsedWords.length - 1].time
+                 && parsedWords.length < maxLyricsWordsPerLine && totalWordTimes + parsedWords.length < maxLyricsWords)
+          parsedWords.push({ time: pendingTime, text: "", rest: true })
         if (parsedWords.length) {
           wordTimes = parsedWords
           totalWordTimes += parsedWords.length

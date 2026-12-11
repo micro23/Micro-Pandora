@@ -1,18 +1,20 @@
 # Micro-Pandora
 
-Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, seven visualizers, and playback controls. The **0.12.1 release** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
+Listen to Pandora from the Omarchy bar. Left-click the music note for the mini player, or right-click for the full player with stations, lyrics, and seven visualizers. The standard plugin plays through Pithos. Publisher-configured builds also support Pandora OAuth.
 
 [Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
+
+[![Prism in the full player, with close-ups of Orbit, Echo and Nebula](preview.webp)](https://micro23.github.io/Micro-Pandora/)
 
 ## Features
 
 | Feature | How to use it |
 | --- | --- |
 | Mini player and full player | Left-click the music note for track information and playback controls. Right-click for the full player. Play or pause, stop, skip when available, mute, and adjust volume in either player. |
-| Seven audio visualizers | Press **V** or click the header pill to switch between Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo 3D ridges, Nebula aurora, Prism caustics, and Off. |
+| Seven audio visualizers | Press **V** or click the header pill to switch between Spectrum bars, Mirror waveforms, Orbit’s ringed planet, Reactor, Echo’s rows of peaks, Nebula’s aurora, and Prism’s eight frequency ribbons. Choose **Off** to stop capture. |
 | Album or Omarchy colors | In **Settings → Player theme**, choose colors from available artwork or follow your current Omarchy theme live. |
-| Synced lyrics | Press **L** for timed lyrics. When a matching recording has lyrics, follow the active words and adjust the timing for that track. |
-| Stations and feedback | Search the catalog, add a station, pin it to **My list**, and use the thumbs buttons for tracks that accept feedback. |
+| Synced lyrics | Press **L** for timed lyrics. Follow individual words when the recording supplies word timestamps, or whole phrases with line timestamps. Use **[** and **]** for 50 ms timing adjustments saved per track. |
+| Stations and feedback | Press **S** to open or close the sidebar. Search the catalog, add a station, pin it to **My list**, and use the thumbs buttons for tracks that accept feedback. |
 | Existing Pithos integration | Installations with Pithos can continue using in-panel catalog search, **My list** pins, playlist management, ratings, and the desktop keyring. |
 
 ## Install
@@ -36,17 +38,19 @@ For a specific **published release**, the project’s **Copy install command** c
 
 ## Performance
 
-The visualizer follows the active playback source. Switching sources pauses the previous player when it offers pause. The album backdrop uses a reduced working image for the blur while keeping the full-size cover visible. [Changelog](CHANGELOG.md)
+The visualizers follow bass, midrange, and treble from the playback stream. Peaks rise and settle smoothly. The selected scene stays visible while the next song connects. Switching sources pauses the previous player when it offers pause. The album backdrop uses a reduced working image for the blur while keeping the full-size cover visible. [Changelog](CHANGELOG.md)
 
 ## Screenshots
 
-[![Seven views of Micro-Pandora 0.9.0 showing synced lyrics, the bar mini player, playback and theme settings, station search, Spectrum, Orbit, and Echo with Omarchy colors](preview.webp)](https://micro23.github.io/Micro-Pandora/)
+Prism splits white light into colors that grow independently with the music. Orbit wraps the spectrum around a planet, and Echo keeps earlier beats visible in its back rows. The gallery shows all seven modes with a demo recording and fictional stations. [Full-size gallery](https://micro23.github.io/Micro-Pandora/#visualizers)
 
-The gallery shows the mini and full players, all five visualizers, Pithos station menus, and the OAuth screen in a publisher-configured build. The screenshots use fictional stations and tracks. [Full-size gallery](https://micro23.github.io/Micro-Pandora/) · [Player guide](docs/layout.md#screenshots)
-
-| Full player | Mini player |
+| Orbit | Echo |
 | --- | --- |
-| [![Full player with a pinned station sidebar, album artwork, and Spectrum underneath](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp) | [![Mini player with track artwork and playback controls](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp) |
+| [![Ringed planet in the Now Playing stage](docs/screenshots/orbit.webp)](docs/screenshots/orbit.webp) | [![Echo spectrum rows receding behind the live row](docs/screenshots/echo.webp)](docs/screenshots/echo.webp) |
+
+| Timed lyrics | Nebula |
+| --- | --- |
+| [![The active lyric cue above playback](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp) | [![Nebula's colored aurora beneath the cover](docs/screenshots/nebula.webp)](docs/screenshots/nebula.webp) |
 
 | Add station | Player settings |
 | --- | --- |

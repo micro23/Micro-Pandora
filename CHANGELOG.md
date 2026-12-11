@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0] - 2026-12-11
+
+- All seven visualizers follow the playback stream with smooth attacks and releases. The selected scene stays visible as capture reconnects between songs.
+- Prism splits one white beam into eight frequency ribbons. Bass reaches along the red end and treble along the violet end. Orbit’s tilted rings now render on older OpenGL drivers.
+- Echo’s back rows carry the spectrum peaks from earlier beats. Nebula’s cloud folds brighten with the music while the stars hold their positions.
+- Lyrics follow the playback clock and recording timestamps. Word-timed recordings highlight individual words, line-timed recordings keep phrases together, and timing can be adjusted per track in 50 ms steps.
+- Press **S** to open or close the station sidebar. [Keyboard shortcuts](docs/keyboard.md) · [Visualizer gallery](docs/layout.md#screenshots)
+
 ## [0.12.1] - 2026-12-11
 
 - Center the Play/Pause button horizontally in the mini player transport bar, matching the full player's symmetric button layout.

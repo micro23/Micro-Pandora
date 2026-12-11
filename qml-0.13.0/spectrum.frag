@@ -110,7 +110,7 @@ void main()
     float colCenterX = (float(idx) + 0.5) * slotWidth;
     float colLimit = playing > 0.5 ? limitAt(colCenterX) : geom.z * 0.25;
     float rawLevel = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
-    float level = playing > 0.5 ? pow(rawLevel, 1.15) : rawLevel;
+    float level = rawLevel;
     float peak = playing > 0.5 ? pow(peakAt(idx), 1.08) : level;
 
     float barH = max(3.0, colLimit * level);
@@ -124,9 +124,9 @@ void main()
     // Vocal/lyric crest wave weaving cleanly across the columns
     float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
     float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
-    float envLevel = playing > 0.5 ? pow(envRaw, 1.15) : envRaw;
+    float envLevel = envRaw;
     float envY = floorY - max(3.0, limit * envLevel * 0.90);
-    float underEnv = smoothstep(floorY + 2.0, floorY - 4.0, px.y) * (1.0 - smoothstep(envY - 2.0, envY + 6.0, px.y));
+    float underEnv = (1.0 - smoothstep(floorY - 4.0, floorY + 2.0, px.y)) * smoothstep(envY - 2.0, envY + 6.0, px.y);
     float envHeightNorm = clamp((floorY - px.y) / max(1.0, floorY - envY), 0.0, 1.0);
     vec3 light = envTone * underEnv * (0.04 + 0.13 * envLevel + 0.12 * envHeightNorm) * (0.42 + 0.58 * playing);
 
@@ -152,7 +152,7 @@ void main()
     vec3 barCol = mix(colTone * 0.62, tipHighlight, tipGlow);
     light += barCol * barBody * (0.32 + 0.68 * tipGlow + 0.16 * level) * rib * mix(0.30, 1.0, playing);
 
-    float halo = exp(-max(0.0, barDist) * 0.11) * smoothstep(floorY + 3.0, floorY - 3.0, px.y)
+    float halo = exp(-max(0.0, barDist) * 0.11) * (1.0 - smoothstep(floorY - 3.0, floorY + 3.0, px.y))
                * smoothstep(barTop - 24.0, barTop + 6.0, px.y);
     light += colTone * halo * (0.12 + 0.28 * level + 0.16 * flash) * playing;
 

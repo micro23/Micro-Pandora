@@ -7,11 +7,14 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
+    float skyPad;
     vec4 motion;   // progress, phase, bass, playing
     vec4 wave;     // high, flash, waveAge, beatStrength
     vec4 lyric;    // lyricPulse, lyricPresence, vocal, 0
-    vec4 live0;    // live bands 0..3
-    vec4 live1;    // live bands 4..7
+    vec4 rear0;
+    vec4 rear1;
+    vec4 rear2;
+    vec4 rear3;
     vec4 s0a;
     vec4 s0b;
     vec4 s1a;
@@ -46,8 +49,7 @@ vec3 paletteAt(float t)
 float sliceBand(int slice, int bin)
 {
     vec4 v;
-    if (slice <= 0) v = bin < 4 ? live0 : live1;
-    else if (slice == 1) v = bin < 4 ? s0a : s0b;
+    if (slice == 1) v = bin < 4 ? s0a : s0b;
     else if (slice == 2) v = bin < 4 ? s1a : s1b;
     else if (slice == 3) v = bin < 4 ? s2a : s2b;
     else if (slice == 4) v = bin < 4 ? s3a : s3b;
@@ -69,7 +71,7 @@ float sampleSlice(int slice, float xNorm)
 
 void main()
 {
-    vec2 px = qt_TexCoord0 * fieldSize;
+    vec2 px = qt_TexCoord0 * vec2(fieldSize.x, fieldSize.y + skyPad) - vec2(0.0, skyPad);
     float progress = motion.x;
     float bass = motion.z;
     float playing = motion.w;
@@ -99,24 +101,29 @@ void main()
     light += mix(tone0.rgb, tone2.rgb, clamp(1.0 - sunDelta.y * 0.5, 0.0, 1.0))
            * (sunBody * sunStripes * (0.16 + 0.22 * bass) + sunHalo) * mix(0.35, 1.0, playing);
 
-    // Horizon baseline + live 8-band equalizer crown above horizon
+    // Horizon baseline + live 16-band equalizer crown above horizon
     float horDist = abs(px.y - horizonY);
     float horWidth = 1.0 - smoothstep(0.36, 0.44, abs(qt_TexCoord0.x - 0.5));
     float horLine = (1.0 - smoothstep(0.5, 1.7, horDist)) * horWidth;
-    float horGlow = exp(-horDist * 0.18) * horWidth * (0.16 + 0.30 * bass + 0.16 * lyricPulse);
+    float horGlow = exp(-horDist * (0.22 - 0.10 * wave.x)) * horWidth * (0.16 + 0.30 * bass + 0.16 * lyricPulse);
     light += mix(horTone, vec3(1.0), 0.22) * (horLine * 0.58 + horGlow) * mix(0.40, 1.0, playing);
 
     if (px.y < horizonY && abs(qt_TexCoord0.x - 0.5) < 0.24) {
         float hu = (qt_TexCoord0.x - 0.26) / 0.48;
-        float barPos = clamp(hu, 0.0, 0.9999) * 8.0;
+        float barPos = clamp(hu, 0.0, 0.9999) * 16.0;
         int bi = int(floor(barPos));
-        float bVal = playing > 0.5 ? sliceBand(0, bi) : 0.08;
-        float bH = max(2.0, horizonY * (0.06 + bVal * 0.54));
+        vec4 group = bi < 4 ? rear0 : bi < 8 ? rear1 : bi < 12 ? rear2 : rear3;
+        int lane = bi - 4 * (bi / 4);
+        float level = lane == 0 ? group.x : lane == 1 ? group.y : lane == 2 ? group.z : group.w;
+        float bVal = playing * level;
+        float bH = mix(2.0, max(2.0, horizonY + skyPad - 3.0), bVal * (2.0 - bVal));
         float cell = abs(fract(barPos) - 0.5);
         float pillar = (1.0 - smoothstep(0.24, 0.36, cell))
                      * (1.0 - smoothstep(bH - 2.0, bH + 1.0, horizonY - px.y));
         vec3 bTone = paletteAt(hu);
-        light += mix(bTone, vec3(1.0), 0.24) * pillar * (0.28 + 0.66 * bVal) * mix(0.30, 1.0, playing);
+        float tip = 1.0 - smoothstep(1.0, 4.0, abs(horizonY - px.y - bH));
+        light += mix(bTone, vec3(1.0), 0.18 + 0.54 * tip) * pillar
+               * (0.38 + 0.62 * bVal + 0.35 * tip) * mix(0.30, 1.0, playing);
     }
 
     // Perspective floor grid lines
@@ -143,10 +150,8 @@ void main()
         if (rowU < 0.0 || rowU > 1.0) continue;
 
         float rowEdge = smoothstep(0.0, 0.08, rowU) * (1.0 - smoothstep(0.92, 1.0, rowU));
-        float ampA = sampleSlice(i + 1, rowU);
-        float ampB = sampleSlice(i + 2 > 7 ? 7 : i + 2, rowU);
-        float smoothedAmp = mix(ampA, ampB, clamp(progress * 0.5, 0.0, 0.5));
-        float ridgeH = floorH * (0.025 + smoothedAmp * (0.22 + 0.26 * d));
+        float smoothedAmp = sampleSlice(i + 1, rowU);
+        float ridgeH = floorH * (0.014 + smoothedAmp * (0.38 + 0.34 * d));
         float crestY = baseY - ridgeH;
 
         float ridgeDist = px.y - crestY;

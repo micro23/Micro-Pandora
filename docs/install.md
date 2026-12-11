@@ -1,6 +1,6 @@
 # Install Micro-Pandora
 
-For the 0.10.0 release, install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
+Install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
 
 ## 1. Add the plugin
 

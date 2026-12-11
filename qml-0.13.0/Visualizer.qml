@@ -38,27 +38,20 @@ Item {
   readonly property bool shouldCapture: active && playing && visualizing && captureTarget !== ""
   property bool initialized: false
   property string monitor: ""
-  property string captureError: ""
   property int captureFailures: 0
 
   property var levels: blankLevels()
   property var displayLevels: blankLevels()
   property var peakLevels: blankLevels()
+  property var heldLevels: []
   property bool settling: false
   readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && visualizing
   readonly property bool trackPeaks: modeIndex <= 1
   readonly property var circularTones: bandTones(true)
-  signal audioFrame(var bands)
+  signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
-  readonly property real stageEnergy: {
-    if (!animateLevels) return 0
-    if (modeIndex === 2) return orbit.lift
-    var sum = 0
-    var count = Math.min(10, displayLevels.length)
-    for (var i = 0; i < count; i++) sum += displayLevels[i]
-    return count ? Math.max(0, (sum / count - 0.06) / 0.94) : 0
-  }
+  readonly property real stageEnergy: animateLevels ? audioEnv.energy : 0
 
   readonly property string runner: Api.helperPath(Qt.resolvedUrl("../helpers/cava-run"))
 
@@ -84,7 +77,7 @@ Item {
   function refreshMonitor() {
     if (!shouldCapture || monitorProc.running) return
     monitorProc.target = captureTarget
-    monitorProc.command = nativeCapture ? [runner, "--stream-monitor", streamName] : [runner, "--monitor"]
+    monitorProc.command = nativeCapture ? [runner, "--stream-monitor", streamName] : [runner, "--playback-route"]
     monitorProc.running = true
   }
 
@@ -97,7 +90,7 @@ Item {
   function startCapture() {
     if (!shouldCapture || !monitor || captureRetry.running || cavaProc.running || cavaProc.stopping) return
     cavaProc.currentMonitor = monitor
-    cavaProc.command = nativeCapture ? [runner, "--stream-source"].concat(monitor.split(" "))
+    cavaProc.command = monitor.includes(" ") ? [runner, "--stream-source"].concat(monitor.split(" "))
       : [runner, "--source", monitor]
     cavaProc.running = true
   }
@@ -105,9 +98,10 @@ Item {
     if (!initialized) return
     captureRetry.stop()
     monitor = ""
-    captureError = ""
     captureFailures = 0
     stopCapture()
+    heldLevels = []
+    audioEnv.reset()
     levels = blankLevels()
     refreshMonitor()
   }
@@ -115,7 +109,6 @@ Item {
   onShouldCaptureChanged: {
     if (!initialized) return
     if (shouldCapture) {
-      captureError = ""
       captureFailures = 0
       refreshMonitor()
     } else {
@@ -132,28 +125,34 @@ Item {
 
   function blankLevels() {
     var out = []
-    for (var i = 0; i < barCount; i++) out.push(0.06)
+    for (var i = 0; i < barCount; i++) out.push(0)
     return out
   }
 
   function parseFrame(line) {
     var parts = String(line || "").replace(/;+$/, "").trim().split(";")
     if (parts.length < barCount) return
-    if (captureFailures) {
-      captureFailures = 0
-      captureError = ""
-    }
+    captureFailures = 0
     var next = []
     var changed = levels.length !== barCount
     for (var i = 0; i < root.barCount; i++) {
       var raw = Number(parts[i] || 0)
       if (!isFinite(raw)) raw = 0
-      var level = Math.max(0.03, Math.pow(Api.clampUnit(raw / 100), 1.25))
+      // showfreqs already compresses amplitude with a cube root. Keep
+      // dynamics while making quieter upper harmonics legible.
+      var tilt = 1.25 + 0.45 * i / Math.max(1, barCount - 1)
+      var unit = Api.clampUnit((raw - 2) / 98)
+      var level = unit * tilt / (1 + (tilt - 1) * unit)
       next.push(level)
       changed = changed || level !== levels[i]
     }
-    if (changed) levels = next
-    if ((modeIndex === 4 || modeIndex === 5) && shouldCapture) audioFrame(next)
+    if (changed) {
+      levels = next
+      if (animateLevels)
+        heldLevels = next.map((value, i) => Math.max(value, heldLevels[i] || 0))
+    }
+    if (audioEnv.active) audioEnv.sample(next)
+    else if (shouldCapture && changed) audioEnv.updateBands(next)
   }
 
   function toColor(value) {
@@ -176,27 +175,34 @@ Item {
   }
 
   function settleLevels(seconds) {
-    var elapsed = Math.max(0.001, Math.min(0.05, seconds))
-    var attack = 1 - Math.exp(-elapsed / 0.034)
-    var release = 1 - Math.exp(-elapsed / 0.13)
-    var next = []
-    var peaks = trackPeaks ? [] : null
-    var moving = false
-    for (var i = 0; i < barCount; i++) {
-      var target = levels[i] || 0.03
-      var previous = displayLevels[i] || 0.03
-      var value = previous + (target - previous) * (target > previous ? attack : release)
-      if (Math.abs(target - value) < 0.004) value = target
+    const dt = Math.min(0.064, Math.max(0, seconds))
+    const ambient = modeIndex === 6 || modeIndex === 7
+    const attack = 1 - Math.exp(-dt / (ambient ? 0.16 : 0.075))
+    const release = 1 - Math.exp(-dt / (ambient ? 0.36 : 0.23))
+    const holdDecay = Math.exp(-dt / 0.070)
+    const peakAttack = 1 - Math.exp(-dt / 0.035)
+    const next = [], held = [], peaks = []
+    let moving = false
+    for (let i = 0; i < barCount; ++i) {
+      const input = levels[i] || 0
+      const target = Math.max(input, heldLevels[i] || 0)
+      const previous = displayLevels[i] || 0
+      let value = previous + (target - previous) * (target > previous ? attack : release)
+      const remaining = target * holdDecay
+      held.push(remaining > 0.001 ? remaining : 0)
+      if (held[i] <= input && Math.abs(value - input) < 0.001) value = input
       next.push(value)
-      moving = moving || value !== target
-      if (peaks) {
-        var peak = Math.max(value, target, (peakLevels[i] || value) - elapsed * 0.89)
+      moving = moving || value !== input || held[i] > input
+      if (trackPeaks) {
+        const old = peakLevels[i] || 0
+        const peak = Math.max(value, target > old ? old + (target - old) * peakAttack : old - dt * 0.78)
         peaks.push(peak)
-        moving = moving || peak > value + 0.004
+        moving = moving || Math.abs(peak - value) > 0.001
       }
     }
     displayLevels = next
-    if (peaks) peakLevels = peaks
+    heldLevels = held
+    if (trackPeaks) peakLevels = peaks
     settling = moving
   }
 
@@ -210,13 +216,9 @@ Item {
     }
   }
 
-  onModeIndexChanged: {
-    displayLevels = levels
-    if (trackPeaks) peakLevels = levels
-  }
-
   onAnimateLevelsChanged: {
     if (!animateLevels) {
+      heldLevels = []
       settling = false
       displayLevels = levels
       peakLevels = levels
@@ -224,16 +226,20 @@ Item {
   }
 
   FrameAnimation {
-    running: root.animateLevels && root.settling
-    onTriggered: root.settleLevels(frameTime)
+    running: root.animateLevels && (root.settling || audioEnv.moving
+      || (echoLoader.item && echoLoader.item.history.length > 0))
+    onTriggered: {
+      const dt = Math.min(0.064, frameTime)
+      const changed = root.settling
+      if (changed) root.settleLevels(dt)
+      audioEnv.present(root.displayLevels, dt, changed)
+      if (root.modeIndex === 5) root.displayFrame(root.displayLevels, dt)
+    }
   }
 
   AudioEnvelope {
     id: audioEnv
-    levels: root.displayLevels
-    playing: root.playing
-    active: root.active && root.visualizing && root.modeIndex !== 2
-    motionEnabled: !Commons.Style.reduceMotion
+    active: root.animateLevels
     lyricWordIndex: root.lyricWordIndex
     lyricSinging: root.lyricSinging
   }
@@ -262,7 +268,8 @@ Item {
 
   Timer {
     id: captureRetry
-    onTriggered: root.startCapture()
+    // A new track can get a different stream index on the same output.
+    onTriggered: root.refreshMonitor()
   }
 
   Process {
@@ -280,10 +287,12 @@ Item {
         if (!/^[A-Za-z0-9_.:-]+\.monitor [0-9]{1,10}$/.test(next)) next = ""
       } else if (!next) next = "auto"
       if (next !== root.monitor) {
+        root.heldLevels = []
+        audioEnv.reset()
+        root.levels = root.blankLevels()
         root.monitor = next
         captureRetry.stop()
         root.captureFailures = 0
-        root.captureError = ""
         root.stopCapture()
       }
       root.startCapture()
@@ -300,8 +309,7 @@ Item {
         if (root.shouldCapture && !cavaProc.stopping && cavaProc.currentMonitor === root.monitor) root.parseFrame(line)
       }
     }
-    stderr: StdioCollector { id: cavaErrors; waitForEnd: true }
-    onExited: function(code) {
+    onExited: {
       var interrupted = stopping
       stopping = false
       if (!root.shouldCapture) return
@@ -309,7 +317,9 @@ Item {
         Qt.callLater(root.startCapture)
         return
       }
-      root.captureError = String(cavaErrors.text || "The visualizer stopped reading audio.").trim().slice(0, 180)
+      root.heldLevels = []
+      root.levels = root.blankLevels()
+      audioEnv.reset()
       root.captureFailures = Math.min(5, root.captureFailures + 1)
       captureRetry.interval = Math.min(15000, 1000 * Math.pow(2, root.captureFailures - 1))
       captureRetry.restart()
@@ -326,7 +336,7 @@ Item {
     height: root.height / root.canvasScale
     scale: root.canvasScale
     transformOrigin: Item.TopLeft
-    visible: root.visualizing && !(root.shouldCapture && root.captureError)
+    visible: root.visualizing
 
     readonly property real centerHeight: root.centerHeight / root.canvasScale
     readonly property real protectedCenterX: root.protectedCenterX / root.canvasScale
@@ -343,7 +353,7 @@ Item {
       levels: visible ? root.displayLevels : []
       peaks: visible ? root.peakLevels : []
       tones: root.linearTones
-      palette: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      paletteTones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
       heightLimit: renderLayer.heightLimit
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -414,17 +424,12 @@ Item {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      height: Math.max(renderLayer.centerHeight * 1.74,
-        renderLayer.height * (root.lyricsBelow ? 0.36 : 0.42))
+      height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.12)
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
       tones: root.circularTones
-      guideColor: root.playing ? root.gradientColor((root.barCount - 1) / 2) : root.dimColor
-      playing: root.playing
-      motionEnabled: root.active && !Commons.Style.reduceMotion && root.modeIndex === 2
-      lyricWordIndex: root.lyricWordIndex
-      lyricSinging: root.lyricSinging
+      envelope: audioEnv
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
@@ -446,10 +451,6 @@ Item {
       high: audioEnv.high
       midAccent: audioEnv.midAccent
       highAccent: audioEnv.highAccent
-      waveAge: audioEnv.pulseAge
-      beatStrength: audioEnv.pulseStrength
-      oldWaveAge: audioEnv.oldPulseAge
-      oldBeatStrength: audioEnv.oldPulseStrength
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
       lyricPulse: audioEnv.lyricPulse
@@ -464,29 +465,13 @@ Item {
     }
 
     PrismVisualizer {
-      anchors.fill: parent
+      anchors.bottom: parent.bottom
+      x: renderLayer.targetCenterX - width / 2
+      width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
+        renderLayer.width - renderLayer.targetCenterX), height * 7))
+      height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
       tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
-      playing: root.playing
-      centerHeight: renderLayer.centerHeight
-      protectedCenterX: renderLayer.protectedCenterX
-      protectedWidth: renderLayer.protectedWidth
-      targetCenterX: renderLayer.targetCenterX
-      phase: audioEnv.phase
-      flash: audioEnv.flash
-      bass: audioEnv.bass
-      mid: audioEnv.mid
-      high: audioEnv.high
-      midAccent: audioEnv.midAccent
-      highAccent: audioEnv.highAccent
-      waveAge: audioEnv.pulseAge
-      beatStrength: audioEnv.pulseStrength
-      oldWaveAge: audioEnv.oldPulseAge
-      oldBeatStrength: audioEnv.oldPulseStrength
-      lowerBands: audioEnv.lowerBands
-      upperBands: audioEnv.upperBands
-      lyricPulse: audioEnv.lyricPulse
-      lyricPresence: audioEnv.lyricPresence
-      vocal: audioEnv.vocal
+      envelope: audioEnv
       opacity: root.modeIndex === 7 ? 1 : 0
       visible: root.modeIndex === 7 || opacity > 0.01
 
@@ -511,22 +496,13 @@ Item {
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 4
       sourceComponent: ReactorVisualizer {
-        id: reactor
         tones: root.barColors
-        running: root.shouldCapture && !Commons.Style.reduceMotion
-        lyricPulse: audioEnv.lyricPulse
-        lyricPresence: audioEnv.lyricPresence
-        vocal: audioEnv.vocal
-
-        Connections {
-          target: root
-          enabled: reactor.running
-          function onAudioFrame(bands) { reactor.sample(bands) }
-        }
+        envelope: audioEnv
       }
     }
 
     Loader {
+      id: echoLoader
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
@@ -545,24 +521,9 @@ Item {
         Connections {
           target: root
           enabled: echo.running
-          function onAudioFrame(bands) { echo.sample(bands) }
+          function onDisplayFrame(bands, elapsed) { echo.sample(bands, elapsed) }
         }
       }
     }
-  }
-
-  Text {
-    anchors.bottom: parent.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottomMargin: Commons.Style.space(20)
-    width: Math.min(parent.width, Commons.Style.space(550))
-    visible: root.shouldCapture && root.captureError !== ""
-    textFormat: Text.PlainText
-    text: root.captureError
-    horizontalAlignment: Text.AlignHCenter
-    wrapMode: Text.Wrap
-    color: root.dimColor
-    font.family: Commons.Style.font.family
-    font.pixelSize: Commons.Style.font.body
   }
 }

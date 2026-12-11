@@ -45,7 +45,7 @@ Item {
       case "Reactor": return "Plasma helix"
       case "Echo": return "3D ridge horizon"
       case "Nebula": return "Cosmic aurora"
-      case "Prism": return "Crystal caustics"
+      case "Prism": return "Bass below · treble above"
       case "Off": return "Hide visualizer"
       default: return ""
     }

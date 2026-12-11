@@ -64,8 +64,8 @@ pick_search() {
     def variant_penalty($cand; $orig):
       ($cand | ascii_downcase) as $cl
       | ($orig | ascii_downcase) as $ol
-      | (["karaoke", "instrumental", "tribute", "made famous", "8-bit", "ringtone", "sped up", "slowed", "nightcore", "acapella", "live", "acoustic", "remix", "cover"]
-         | map(select(($cl | contains(.)) and ($ol | contains(.) | not)))
+      | (["karaoke", "instrumental", "tribute", "made famous", "8-bit", "ringtone", "sped up", "slowed", "nightcore", "acapella", "live", "acoustic", "remix", "cover", "radio edit", "extended"]
+         | map(. as $variant | select(($cl | contains($variant)) and ($ol | contains($variant) | not)))
          | length) * -500;
     def line_count($lrc): ([$lrc | scan("(?m)^\\[[0-9]+:[0-9]+")] | length);
     def elrc_bonus($lrc): if ($lrc | test("<[0-9]+:[0-9]+")) then 60 else 0 end;
@@ -96,7 +96,7 @@ pick_search() {
         (.instrumental // false) != true
         and (line_count(.syncedLyrics // "") >= 6)
         and ($hint == "" or ((.artistName // "") | ascii_downcase | contains($hint | ascii_downcase)))
-        and ($hint == "" or $d <= 0 or (((.duration // 0) - $d | fabs) <= 25))
+        and ($d <= 0 or (((.duration // 0) - $d | fabs) <= 8))
         and (if $precise then
           (((.artistName // "") | norm) == ($hint | norm))
           and (((.trackName // "") | norm) == $t_norm)
