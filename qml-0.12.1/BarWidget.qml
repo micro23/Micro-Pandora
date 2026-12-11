@@ -612,32 +612,42 @@ BarWidget {
             accentAlt: popup.detailAccent
           }
 
-          Row {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: Style.space(9)
+          Item {
+            id: miniTransportRow
+            objectName: "miniTransportRow"
+            Layout.fillWidth: true
+            Layout.preferredHeight: miniPlayButton.height
 
-            TransportButton {
+            Row {
+              anchors.right: miniPlayButton.left
+              anchors.rightMargin: Style.space(9)
               anchors.verticalCenter: parent.verticalCenter
-              glyphText: "󰔒"
-              foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
-              accent: Commons.Color.urgent
-              tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
-              onClicked: if (root.pandora) root.pandora.ban()
+              spacing: Style.space(9)
+
+              TransportButton {
+                anchors.verticalCenter: parent.verticalCenter
+                glyphText: "󰔒"
+                foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
+                accent: Commons.Color.urgent
+                tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
+                enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
+                onClicked: if (root.pandora) root.pandora.ban()
+              }
+
+              TransportButton {
+                anchors.verticalCenter: parent.verticalCenter
+                glyphText: "󰎆"
+                foreground: popup.muted
+                accent: popup.accentAlt
+                tooltipText: "Tired of this song (take a break)"
+                enabled: root.pandora && root.pandora.hasMedia && root.pandora.canTire !== false
+                onClicked: if (root.pandora) root.pandora.tired()
+              }
             }
 
             TransportButton {
-              anchors.verticalCenter: parent.verticalCenter
-              glyphText: "󰎆"
-              foreground: popup.muted
-              accent: popup.accentAlt
-              tooltipText: "Tired of this song (take a break)"
-              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canTire !== false
-              onClicked: if (root.pandora) root.pandora.tired()
-            }
-
-            TransportButton {
-              anchors.verticalCenter: parent.verticalCenter
+              id: miniPlayButton
+              anchors.centerIn: parent
               objectName: "miniPlayButton"
               glyphText: popup.playing ? "󰏤" : "󰐊"
               glyphSize: Style.font.iconLarge * 1.12
@@ -651,36 +661,43 @@ BarWidget {
               onClicked: if (root.pandora) root.pandora.togglePlayback()
             }
 
-            TransportButton {
-              objectName: "miniStopButton"
+            Row {
+              anchors.left: miniPlayButton.right
+              anchors.leftMargin: Style.space(9)
               anchors.verticalCenter: parent.verticalCenter
-              glyphText: "󰓛"
-              foreground: popup.foreground
-              accent: popup.accent
-              tooltipText: "Stop"
-              enabled: !!(root.pandora && root.pandora.canStop)
-              onClicked: if (enabled) root.pandora.stopPlayback()
-            }
+              spacing: Style.space(9)
 
-            TransportButton {
-              anchors.verticalCenter: parent.verticalCenter
-              objectName: "miniNextButton"
-              glyphText: "󰒭"
-              foreground: popup.foreground
-              accent: popup.accent
-              tooltipText: "Skip"
-              enabled: root.pandora && root.pandora.canGoNext
-              onClicked: if (root.pandora && root.pandora.canGoNext) root.pandora.next()
-            }
+              TransportButton {
+                objectName: "miniStopButton"
+                anchors.verticalCenter: parent.verticalCenter
+                glyphText: "󰓛"
+                foreground: popup.foreground
+                accent: popup.accent
+                tooltipText: "Stop"
+                enabled: !!(root.pandora && root.pandora.canStop)
+                onClicked: if (enabled) root.pandora.stopPlayback()
+              }
 
-            TransportButton {
-              anchors.verticalCenter: parent.verticalCenter
-              glyphText: root.pandora && root.pandora.loved ? "󰔓" : "󰔔"
-              foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
-              accent: Commons.Color.urgent
-              tooltipText: root.pandora && root.pandora.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-              enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
-              onClicked: if (root.pandora) root.pandora.toggleLove()
+              TransportButton {
+                anchors.verticalCenter: parent.verticalCenter
+                objectName: "miniNextButton"
+                glyphText: "󰒭"
+                foreground: popup.foreground
+                accent: popup.accent
+                tooltipText: "Skip"
+                enabled: root.pandora && root.pandora.canGoNext
+                onClicked: if (root.pandora && root.pandora.canGoNext) root.pandora.next()
+              }
+
+              TransportButton {
+                anchors.verticalCenter: parent.verticalCenter
+                glyphText: root.pandora && root.pandora.loved ? "󰔓" : "󰔔"
+                foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
+                accent: Commons.Color.urgent
+                tooltipText: root.pandora && root.pandora.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
+                enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
+                onClicked: if (root.pandora) root.pandora.toggleLove()
+              }
             }
           }
 

@@ -96,9 +96,14 @@ ShellRoot {
           name => root.find(content, item => item.objectName === name))
         const mute = root.find(content, item => item.tooltipText === "Mute")
         const volume = root.find(content, item => item.Accessible.name === "Volume")
-        for (const button of [play, stop, next, mute, volume])
+        const love = root.find(content, item => item.tooltipText && item.tooltipText.indexOf("Thumbs up") === 0)
+        for (const button of [play, stop, next, love, mute, volume])
           root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
                      "Missing or hidden mini player control")
+        root.check(Math.abs(play.mapToItem(content, play.width / 2, 0).x - content.width / 2) < 1,
+                   "Mini play button is centered horizontally inside the mini player")
+        root.check(love.mapToItem(content, love.width, 0).x <= content.width,
+                   "Right-side mini transport controls fit inside the card")
         root.check(play.mapToItem(stop, play.width, 0).x <= 0 && stop.mapToItem(next, stop.width, 0).x <= 0,
                    "Transport buttons overlap or have changed order")
         root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
