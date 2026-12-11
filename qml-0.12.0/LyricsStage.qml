@@ -230,6 +230,8 @@ Item {
 
   readonly property real lyricTime: smooth + syncOffset + lyricLeadSeconds
   readonly property int current: wordIndexAt(lyricTime)
+  readonly property bool singingNow: active && playing && current >= 0
+    && current < words.length && (lyricTime - words[current].time) < 2.4
 
   function wordIndexAt(target) {
     var list = words

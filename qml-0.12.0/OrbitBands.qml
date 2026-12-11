@@ -17,8 +17,12 @@ Item {
   readonly property real high: meanLevel(Math.floor(levels.length * 0.68), levels.length)
   readonly property real energy: Math.max(bass, meanLevel(0, levels.length))
   readonly property bool moving: visible && playing && motionEnabled && energy > 0.073
-  readonly property bool settling: visible && motionEnabled && !moving && (lift > 0.01 || waveAge < 1 || oldWaveAge < 1 || flash > 0.02 || Math.abs(orbitTilt) > 0.003)
+  readonly property bool settling: visible && motionEnabled && !moving && (lift > 0.01 || waveAge < 1 || oldWaveAge < 1 || flash > 0.02 || Math.abs(orbitTilt) > 0.003 || lyricGlow > 0.01 || lyricPresence > 0.01 || (playing && lyricSinging))
 
+  property int lyricWordIndex: -1
+  property bool lyricSinging: false
+  property real lyricGlow: 0
+  property real lyricPresence: 0
   property real phase: 0
   property real bassFloor: 0
   property real previousBass: 0
@@ -54,6 +58,13 @@ Item {
   }
 
   onMotionEnabledChanged: if (!motionEnabled) resetMotion()
+  onPlayingChanged: if (!playing) {
+    lyricGlow = 0
+    lyricPresence = 0
+  }
+  onLyricWordIndexChanged: {
+    if (playing && motionEnabled && lyricWordIndex >= 0) lyricGlow = 1
+  }
   onMovingChanged: {
     if (!moving) {
       bassFloor = 0
@@ -82,6 +93,8 @@ Item {
     oldWaveAge = 1
     oldBeatStrength = 0
     orbitTilt = 0
+    lyricGlow = 0
+    lyricPresence = 0
   }
 
   function advance(seconds) {
@@ -102,6 +115,9 @@ Item {
     waveAge = Math.min(1, waveAge + elapsed * 1.92)
     oldWaveAge = Math.min(1, oldWaveAge + elapsed * 1.92)
     flash *= Math.exp(-elapsed * 6.0)
+    lyricGlow *= Math.exp(-elapsed * 4.5)
+    const targetLyric = lyricSinging ? 1 : 0
+    lyricPresence += (targetLyric - lyricPresence) * (1 - Math.exp(-elapsed * (targetLyric > lyricPresence ? 12.0 : 4.5)))
 
     phase = (phase + elapsed * (0.88 + energy * 2.0 + high * 1.1)) % (fullCircle * 100)
     orbitTilt = Math.sin(phase * 0.83) * Math.min(0.48, energy * 0.55)
@@ -125,6 +141,9 @@ Item {
         root.waveAge = Math.min(1, root.waveAge + elapsed * 2.8)
       root.oldWaveAge = Math.min(1, root.oldWaveAge + elapsed * 2.8)
         root.orbitTilt *= decay
+        root.lyricGlow *= Math.exp(-elapsed * 4.5)
+        const targetLyric = root.playing && root.lyricSinging ? 1 : 0
+        root.lyricPresence += (targetLyric - root.lyricPresence) * (1 - Math.exp(-elapsed * (targetLyric > root.lyricPresence ? 12.0 : 4.5)))
       }
     }
   }
@@ -148,10 +167,11 @@ Item {
     readonly property vector4d motion: Qt.vector4d(root.phase, root.lift, root.flash, root.orbitTilt)
     readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength, root.high, root.playing ? 1 : 0)
     readonly property vector4d audio: Qt.vector4d(root.bass, root.mids, root.oldWaveAge, root.oldBeatStrength)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricGlow, root.lyricPresence, root.mids, 0)
     readonly property color guideTone: root.guideColor
-    readonly property color edgeTone: root.tones[0] || root.guideColor
-    readonly property color tipTone: root.tones[Math.floor(root.tones.length * 0.61)] || root.guideColor
-    readonly property color highlightTone: root.tones[Math.floor(root.tones.length * 0.39)] || root.guideColor
+    readonly property color edgeTone: root.tones[Math.floor(root.tones.length * 0.40)] || root.guideColor
+    readonly property color tipTone: root.tones[0] || root.guideColor
+    readonly property color highlightTone: root.tones[Math.floor(root.tones.length * 0.80)] || root.guideColor
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
     fragmentShader: "orbit.frag.qsb"

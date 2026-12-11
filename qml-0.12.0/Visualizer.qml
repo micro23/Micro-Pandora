@@ -23,6 +23,8 @@ Item {
   // Content can be narrower than the player when its stations sidebar is open.
   // Keep visualizer geometry aligned with the transport control in the full window.
   property real targetCenterX: width / 2
+  property int lyricWordIndex: -1
+  property bool lyricSinging: false
   property int modeIndex: 0
   readonly property var linearTones: bandTones(false)
   // Persisted IDs stay stable independently of the picker order.
@@ -146,7 +148,7 @@ Item {
     for (var i = 0; i < root.barCount; i++) {
       var raw = Number(parts[i] || 0)
       if (!isFinite(raw)) raw = 0
-      var level = Math.max(0.03, Math.pow(Api.clampUnit(raw / 100), 0.70))
+      var level = Math.max(0.03, Math.pow(Api.clampUnit(raw / 100), 1.25))
       next.push(level)
       changed = changed || level !== levels[i]
     }
@@ -154,12 +156,16 @@ Item {
     if ((modeIndex === 4 || modeIndex === 5) && shouldCapture) audioFrame(next)
   }
 
+  function toColor(value) {
+    return typeof value === "string" ? Qt.color(value) : value
+  }
+
   function gradientColor(index, circular) {
     if (!barColors.length) return dimColor
     var position = circular ? index / Math.max(1, barCount) * barColors.length
       : index / Math.max(1, barCount - 1) * (barColors.length - 1)
-    var start = barColors[Math.floor(position) % barColors.length]
-    var end = barColors[Math.ceil(position) % barColors.length]
+    var start = toColor(barColors[Math.floor(position) % barColors.length])
+    var end = toColor(barColors[Math.ceil(position) % barColors.length])
     var fraction = position % 1
     return Qt.rgba(
       start.r + (end.r - start.r) * fraction,
@@ -228,6 +234,8 @@ Item {
     playing: root.playing
     active: root.active && root.visualizing && root.modeIndex !== 2
     motionEnabled: !Commons.Style.reduceMotion
+    lyricWordIndex: root.lyricWordIndex
+    lyricSinging: root.lyricSinging
   }
 
   function heightLimit(barCenter, barWidth) {
@@ -347,6 +355,9 @@ Item {
       beatStrength: audioEnv.pulseStrength
       bass: audioEnv.bass
       highLevel: audioEnv.high
+      lyricPulse: audioEnv.lyricPulse
+      lyricPresence: audioEnv.lyricPresence
+      vocal: audioEnv.vocal
       low: root.linearTones[0] || root.dimColor
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
       high: root.linearTones[root.linearTones.length - 1] || root.dimColor
@@ -377,6 +388,9 @@ Item {
       highAccent: audioEnv.highAccent
       waveAge: audioEnv.pulseAge
       beatStrength: audioEnv.pulseStrength
+      lyricPulse: audioEnv.lyricPulse
+      lyricPresence: audioEnv.lyricPresence
+      vocal: audioEnv.vocal
       bands0: audioEnv.bands0
       bands1: audioEnv.bands1
       bands2: audioEnv.bands2
@@ -409,6 +423,8 @@ Item {
       guideColor: root.playing ? root.gradientColor((root.barCount - 1) / 2) : root.dimColor
       playing: root.playing
       motionEnabled: root.active && !Commons.Style.reduceMotion && root.modeIndex === 2
+      lyricWordIndex: root.lyricWordIndex
+      lyricSinging: root.lyricSinging
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
@@ -436,6 +452,9 @@ Item {
       oldBeatStrength: audioEnv.oldPulseStrength
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
+      lyricPulse: audioEnv.lyricPulse
+      lyricPresence: audioEnv.lyricPresence
+      vocal: audioEnv.vocal
       opacity: root.modeIndex === 6 ? 1 : 0
       visible: root.modeIndex === 6 || opacity > 0.01
 
@@ -465,6 +484,9 @@ Item {
       oldBeatStrength: audioEnv.oldPulseStrength
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
+      lyricPulse: audioEnv.lyricPulse
+      lyricPresence: audioEnv.lyricPresence
+      vocal: audioEnv.vocal
       opacity: root.modeIndex === 7 ? 1 : 0
       visible: root.modeIndex === 7 || opacity > 0.01
 
@@ -492,6 +514,9 @@ Item {
         id: reactor
         tones: root.barColors
         running: root.shouldCapture && !Commons.Style.reduceMotion
+        lyricPulse: audioEnv.lyricPulse
+        lyricPresence: audioEnv.lyricPresence
+        vocal: audioEnv.vocal
 
         Connections {
           target: root
@@ -513,6 +538,9 @@ Item {
         waveAge: audioEnv.pulseAge
         beatStrength: audioEnv.pulseStrength
         highLevel: audioEnv.high
+        lyricPulse: audioEnv.lyricPulse
+        lyricPresence: audioEnv.lyricPresence
+        vocal: audioEnv.vocal
 
         Connections {
           target: root

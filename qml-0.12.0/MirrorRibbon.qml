@@ -25,6 +25,9 @@ Item {
   property real highAccent: 0
   property real waveAge: 1
   property real beatStrength: 0
+  property real lyricPulse: 0
+  property real lyricPresence: 0
+  property real vocal: 0
   property vector4d bands0: Qt.vector4d(0, 0, 0, 0)
   property vector4d bands1: Qt.vector4d(0, 0, 0, 0)
   property vector4d bands2: Qt.vector4d(0, 0, 0, 0)
@@ -52,6 +55,7 @@ Item {
       root.flash, root.playing ? 1 : 0)
     readonly property vector4d audio: Qt.vector4d(root.bass, root.mid, root.high, root.midAccent)
     readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength, root.highAccent, 0)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
     readonly property vector4d b0: root.bands0
     readonly property vector4d b1: root.bands1
     readonly property vector4d b2: root.bands2
