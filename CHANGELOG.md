@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.12.1] - 2026-12-11
+
+- Center the Play/Pause button horizontally in the mini player transport bar, matching the full player's symmetric button layout.
+
 ## [0.12.0] - 2026-12-11
 
 - Completely redesign **Reactor** into clean dual harmonic waveforms, a center vocal resonance ribbon, restrained beat shock rings, and delicate treble glints that stay tranquil when quiet and swell naturally with the music.
