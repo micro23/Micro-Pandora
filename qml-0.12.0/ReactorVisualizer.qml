@@ -23,6 +23,9 @@ Item {
   property real pulseStrength: 0
   property vector4d lowerBands: Qt.vector4d(0, 0, 0, 0)
   property vector4d upperBands: Qt.vector4d(0, 0, 0, 0)
+  property real lyricPulse: 0
+  property real lyricPresence: 0
+  property real vocal: 0
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property bool settling: running && (bass > 0.005 || mid > 0.005 || high > 0.005
     || midAccent > 0.005 || highAccent > 0.005 || pulseAge < 1)
@@ -62,10 +65,10 @@ Item {
     const a = Math.max(1, Math.floor(levels.length * 0.17))
     const b = Math.max(a + 1, Math.floor(levels.length * 0.57))
     const nextBass = Math.max(0, band(levels, 0, a, 0.30) - 0.06)
-    const nextMid = Math.min(1, Math.max(0, band(levels, a, b, 0.56) - 0.05) * 1.56)
-    const nextHigh = Math.min(1, Math.max(0, band(levels, b, levels.length, 0.72) - 0.052) * 1.86)
-    const midStrike = Math.max(0, (nextMid - midFloor - 0.035) * 2.8)
-    const highStrike = Math.max(0, (nextHigh - highFloor - 0.035) * 3.5)
+    const nextMid = Math.min(1, Math.max(0, band(levels, a, b, 0.56) - 0.05) * 1.48)
+    const nextHigh = Math.min(1, Math.max(0, band(levels, b, levels.length, 0.72) - 0.052) * 1.82)
+    const midStrike = Math.max(0, (nextMid - midFloor - 0.035) * 2.7)
+    const highStrike = Math.max(0, (nextHigh - highFloor - 0.035) * 3.2)
     midFloor += (nextMid - midFloor) * (nextMid > midFloor ? 0.19 : 0.11)
     highFloor += (nextHigh - highFloor) * (nextHigh > highFloor ? 0.30 : 0.15)
     midAccent = Math.min(1, Math.max(midStrike, midAccent * 0.80 - 0.007))
@@ -106,11 +109,12 @@ Item {
     readonly property vector4d drive: Qt.vector4d(root.bass, root.mid, root.high, root.phase)
     readonly property vector2d accents: Qt.vector2d(root.midAccent, root.highAccent)
     readonly property vector2d pulse: Qt.vector2d(root.pulseAge, root.pulseStrength)
-    readonly property color lowTone: root.tone(0)
-    readonly property color highTone: root.tone(3)
-    readonly property color coreTone: root.tone(2)
+    readonly property color lowTone: root.tone(2)
+    readonly property color highTone: root.tone(0)
+    readonly property color coreTone: root.tone(1)
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
     fragmentShader: "reactor.frag.qsb"
   }
 

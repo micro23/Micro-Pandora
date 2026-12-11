@@ -202,7 +202,7 @@ def local_cover_key(url):
     source_stat = source.stat()
     if not stat.S_ISREG(source_stat.st_mode):
         return None, None
-    signature = f"v4:{source}:{source_stat.st_dev}:{source_stat.st_ino}:{source_stat.st_mtime_ns}:{source_stat.st_size}"
+    signature = f"v5:{source}:{source_stat.st_dev}:{source_stat.st_ino}:{source_stat.st_mtime_ns}:{source_stat.st_size}"
     return source, hashlib.sha256(os.fsencode(signature)).hexdigest()
 
 
@@ -294,6 +294,21 @@ def extract_art_palette(url):
             lightness += 2
             color = readable_tint(sample, lightest_surface, lightness, saturation, 5.5)
         colors[role] = color
+
+    # Vivid, saturation-preserving swatches for visualizers so deep reds,
+    # blues, and golds from the artwork aren't washed out to text pastels.
+    viz_targets = ((0.54, 0.94), (0.58, 0.90), (0.50, 0.95), (0.62, 0.88), (0.48, 0.92))
+    for index, (v_light, v_sat) in enumerate(viz_targets):
+        sample = accents[index % len(accents)]
+        hue, orig_light, orig_sat = colorsys.rgb_to_hls(*(c / 255 for c in sample))
+        if orig_sat < 0.05:
+            viz_rgb = tuple(round(c * 255) for c in colorsys.hls_to_rgb(0.0, v_light, 0.0))
+        else:
+            repeat_shift = 0.06 * (index // len(accents))
+            target_light = max(0.42, min(0.70, orig_light * 0.45 + v_light * 0.55 + repeat_shift))
+            target_sat = max(orig_sat, min(0.96, v_sat))
+            viz_rgb = tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, target_light, target_sat))
+        colors[f"viz{index}"] = viz_rgb
 
     result = {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
     if cache is not None and palette_file is not None:

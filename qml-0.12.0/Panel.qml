@@ -55,6 +55,10 @@ Item {
   property color detailAccent: artPalette.detailAccent || accent
   property color muted: artPalette.muted
     || (!useOmarchyTheme && lightTheme ? "#b1b5c2" : Qt.tint(foreground, Util.alpha(background, 0.30)))
+  readonly property var coverBarColors: !useOmarchyTheme && artPalette && artPalette.viz0
+    ? [artPalette.viz1 || accentAlt, artPalette.viz2 || volumeAccent,
+       artPalette.viz0 || accent, artPalette.viz3 || detailAccent, artPalette.viz4 || artAccent]
+    : [root.accentAlt, root.detailAccent, root.accent, root.artAccent, root.volumeAccent]
   WindowLook { id: windowLook }
   readonly property color surface: useOmarchyTheme
     ? Util.alpha(background, windowLook.opaque ? 1 : 0.94)
@@ -1621,7 +1625,9 @@ Item {
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
                   active: root.opened && root.currentTab === "nowplaying"
-                  barColors: [root.accentAlt, root.detailAccent, root.accent, root.artAccent, root.volumeAccent]
+                  lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
+                  lyricSinging: lyricsStage.visible && lyricsStage.singingNow
+                  barColors: root.coverBarColors
                   dimColor: root.muted
                 }
               }

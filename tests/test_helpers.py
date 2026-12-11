@@ -124,6 +124,8 @@ class AlbumPaletteTests(unittest.TestCase):
             self.assertLess(green, blue)
         self.assertTrue(len({palette[role] for role in
                              ("accent", "accentAlt", "volumeAccent", "detailAccent", "artAccent")}) == 5)
+        viz_swatches = [tuple(bytes.fromhex(palette[f"viz{i}"][1:])) for i in range(5)]
+        self.assertTrue(all(len(set(rgb)) > 1 and max(rgb) - min(rgb) > 80 for rgb in viz_swatches))
 
     def test_sparse_accent_colors_survive_a_white_cover(self):
         with tempfile.TemporaryDirectory() as tmp:

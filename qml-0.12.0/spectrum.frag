@@ -10,6 +10,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 geom;    // protectedCenterPx, protectedWidthPx, centerHeightPx, floorYPx
     vec4 motion;  // targetCenterPx, phase, flash, playing
     vec4 wave;    // waveAge, beatStrength, bass, high
+    vec4 lyric;   // lyricPulse, lyricPresence, vocal, 0
     vec4 b0;
     vec4 b1;
     vec4 b2;
@@ -96,7 +97,8 @@ void main()
     float phase = motion.y;
     float flash = motion.z;
     float bass = wave.z;
-    float high = wave.w;
+    float lyricPulse = lyric.x;
+    float vocal = lyric.z;
     float edgeFade = smoothstep(0.0, 0.06, qt_TexCoord0.x) * (1.0 - smoothstep(0.94, 1.0, qt_TexCoord0.x));
 
     float slotWidth = fieldSize.x / 32.0;
@@ -107,8 +109,9 @@ void main()
     float limit = playing > 0.5 ? limitAt(px.x) : geom.z * 0.25;
     float colCenterX = (float(idx) + 0.5) * slotWidth;
     float colLimit = playing > 0.5 ? limitAt(colCenterX) : geom.z * 0.25;
-    float level = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
-    float peak = playing > 0.5 ? peakAt(idx) : level;
+    float rawLevel = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
+    float level = playing > 0.5 ? pow(rawLevel, 1.15) : rawLevel;
+    float peak = playing > 0.5 ? pow(peakAt(idx), 1.08) : level;
 
     float barH = max(3.0, colLimit * level);
     float peakH = max(barH, colLimit * peak);
@@ -116,21 +119,26 @@ void main()
 
     vec3 colTone = paletteAt((float(idx) + 0.5) / 32.0);
     vec3 envTone = paletteAt(qt_TexCoord0.x);
-    vec3 bright = mix(colTone, vec3(1.0), 0.62);
+    vec3 tipHighlight = mix(colTone, vec3(1.0), 0.24);
 
-    // Continuous harmonic envelope curve + volumetric aura
-    float envLevel = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
+    // Vocal/lyric crest wave weaving cleanly across the columns
+    float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
+    float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
+    float envLevel = playing > 0.5 ? pow(envRaw, 1.15) : envRaw;
     float envY = floorY - max(3.0, limit * envLevel * 0.90);
     float underEnv = smoothstep(floorY + 2.0, floorY - 4.0, px.y) * (1.0 - smoothstep(envY - 2.0, envY + 6.0, px.y));
     float envHeightNorm = clamp((floorY - px.y) / max(1.0, floorY - envY), 0.0, 1.0);
-    vec3 light = envTone * underEnv * (0.04 + 0.14 * envLevel + 0.12 * envHeightNorm) * (0.45 + 0.55 * playing);
+    vec3 light = envTone * underEnv * (0.04 + 0.13 * envLevel + 0.12 * envHeightNorm) * (0.42 + 0.58 * playing);
 
     float envDist = abs(px.y - envY);
-    float envLine = 1.0 - smoothstep(0.6, 2.2, envDist);
-    float envBloom = exp(-envDist * 0.085) * 0.28;
-    light += mix(envTone, vec3(1.0), 0.48) * (envLine * (0.38 + 0.48 * envLevel) + envBloom * envLevel) * mix(0.35, 1.0, playing);
+    float envLine = 1.0 - smoothstep(0.6, 2.1 + 1.2 * vocalBoost, envDist);
+    float envBloom = exp(-envDist * 0.078) * (0.24 + 0.30 * vocalBoost);
+    vec3 crestCol = mix(envTone, mix(tone2.rgb, vec3(1.0), 0.32), 0.22 + 0.48 * vocalBoost);
+    light += crestCol
+           * (envLine * (0.38 + 0.50 * envLevel + 0.36 * vocalBoost) + envBloom * (0.25 * vocalBoost + envLevel))
+           * mix(0.32, 1.0, playing);
 
-    // Rounded pill spectrum column + luminous bloom + micro harmonic ribs
+    // Richly saturated album-colored columns without whitewash
     float barTop = floorY - barH;
     float dyTop = max(0.0, barTop - px.y);
     float dyBot = max(0.0, px.y - floorY);
@@ -139,44 +147,43 @@ void main()
 
     float barBody = 1.0 - smoothstep(-0.8, 0.9, barDist);
     float vFrac = clamp((floorY - px.y) / max(1.0, barH), 0.0, 1.0);
-    float tipGlow = pow(vFrac, 1.85);
-    float rib = 0.86 + 0.14 * sin(px.y * 0.68 - phase * 3.4 + float(idx) * 0.35);
-    vec3 barCol = mix(colTone * 0.58, mix(colTone, vec3(1.0), 0.22 + 0.22 * tipGlow), tipGlow);
-    light += barCol * barBody * (0.28 + 0.68 * tipGlow + 0.18 * level) * rib * mix(0.32, 1.0, playing);
+    float tipGlow = pow(vFrac, 1.65);
+    float rib = 0.88 + 0.12 * sin(px.y * 0.68 - phase * 3.2 + float(idx) * 0.35);
+    vec3 barCol = mix(colTone * 0.62, tipHighlight, tipGlow);
+    light += barCol * barBody * (0.32 + 0.68 * tipGlow + 0.16 * level) * rib * mix(0.30, 1.0, playing);
 
-    // Volumetric column corona
     float halo = exp(-max(0.0, barDist) * 0.11) * smoothstep(floorY + 3.0, floorY - 3.0, px.y)
-               * smoothstep(barTop - 26.0, barTop + 6.0, px.y);
-    light += colTone * halo * (0.14 + 0.32 * level + 0.18 * flash) * playing;
+               * smoothstep(barTop - 24.0, barTop + 6.0, px.y);
+    light += colTone * halo * (0.12 + 0.28 * level + 0.16 * flash) * playing;
 
     // Floating peak ember cap
     if (playing > 0.5 && peakH - barH > 4.0 && level > 0.08) {
         float peakY = floorY - peakH;
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), (px.y - peakY) * 1.45));
         float cap = 1.0 - smoothstep(0.6, 2.1, pd);
-        float capGlow = exp(-pd * 0.28) * 0.42;
-        light += bright * (cap * 0.92 + capGlow);
+        float capGlow = exp(-pd * 0.28) * 0.38;
+        light += mix(colTone, vec3(1.0), 0.42) * (cap * 0.90 + capGlow);
     }
 
-    // Mirrored floor reflection below floorY
+    // Mirrored floor reflection
     if (px.y > floorY) {
         float depth = px.y - floorY;
         float refMax = max(10.0, min(fieldSize.y - floorY, barH * 0.42));
-        float refFade = (1.0 - smoothstep(0.0, refMax, depth)) * 0.30;
+        float refFade = (1.0 - smoothstep(0.0, refMax, depth)) * 0.28;
         float refMask = (1.0 - smoothstep(-1.0, 1.5, abs(cellX) - halfW))
                       * step(depth, barH * 0.45);
-        light += colTone * refMask * refFade * (0.35 + 0.65 * level) * mix(0.30, 1.0, playing);
+        light += colTone * refMask * refFade * (0.32 + 0.68 * level) * mix(0.28, 1.0, playing);
     }
 
-    // Glowing horizon rail + expanding bass shockwave pulse
+    // Horizon rail + kick shockwave
     float railDist = abs(px.y - floorY);
     float rail = 1.0 - smoothstep(0.4, 1.6, railDist);
-    float railGlow = exp(-railDist * 0.14) * 0.26;
+    float railGlow = exp(-railDist * 0.14) * 0.24;
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
-    float shock = (1.0 - smoothstep(0.0, 0.16, abs(centerDist - wave.x * 1.15)))
+    float shock = (1.0 - smoothstep(0.0, 0.15, abs(centerDist - wave.x * 1.15)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 14.0, railDist));
-    light += mix(envTone, vec3(1.0), 0.38) * (rail * (0.42 + 0.45 * bass) + railGlow * (0.4 + 0.6 * bass));
-    light += mix(tone2.rgb, vec3(1.0), 0.65) * shock * 0.85 * playing;
+    light += mix(envTone, vec3(1.0), 0.22) * (rail * (0.42 + 0.45 * bass) + railGlow * (0.35 + 0.65 * bass));
+    light += mix(tone2.rgb, vec3(1.0), 0.40) * shock * 0.85 * playing;
 
     light *= edgeFade;
     float alpha = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);

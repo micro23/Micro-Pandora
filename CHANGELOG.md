@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.0] - 2026-12-11
+
+- Completely redesign **Reactor** into clean dual harmonic waveforms, a center vocal resonance ribbon, restrained beat shock rings, and delicate treble glints that stay tranquil when quiet and swell naturally with the music.
+- Add live vocal and synced-lyric reactivity across all seven visualizers (`lyricPulse`, `lyricPresence`, and midrange vocal focus) alongside unclipped spectral headroom across **Spectrum**, **Mirror**, **Orbit**, **Reactor**, **Echo**, **Nebula**, and **Prism**.
+- Extract vivid, saturation-preserving visualizer swatches (`viz0`–`viz4`) from album artwork so deep reds, golds, and blues stay vibrant over backdrops without washing out UI text contrast, and fix hex-string gradient interpolation for **Orbit** and **Spectrum**.
+
 ## [0.11.1] - 2026-12-11
 
 - Fix Spectrum, Mirror, Reactor, Echo, Nebula, and Prism shaders for strict GLSL 120 / NVIDIA drivers by removing implicit integer-to-float casts, bitwise `&`, and dynamic vector indexing.

@@ -28,6 +28,9 @@ Item {
   property real beatStrength: 0
   property real bass: 0
   property real highLevel: 0
+  property real lyricPulse: 0
+  property real lyricPresence: 0
+  property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property int bands: Math.min(levels.length, tones.length)
@@ -58,6 +61,8 @@ Item {
       root.flash, root.playing ? 1 : 0)
     readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength,
       root.bass, root.highLevel)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence,
+      root.vocal, 0)
     readonly property vector4d b0: root.vec4At(root.b32, 0)
     readonly property vector4d b1: root.vec4At(root.b32, 1)
     readonly property vector4d b2: root.vec4At(root.b32, 2)

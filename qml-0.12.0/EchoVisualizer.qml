@@ -15,6 +15,9 @@ Item {
   property real waveAge: 1
   property real beatStrength: 0
   property real highLevel: 0
+  property real lyricPulse: 0
+  property real lyricPresence: 0
+  property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property int bands: 10
@@ -109,6 +112,7 @@ Item {
     readonly property vector2d fieldSize: Qt.vector2d(width, height)
     readonly property vector4d motion: Qt.vector4d(root.progress, root.phase, root.bass, root.running ? 1 : 0)
     readonly property vector4d wave: Qt.vector4d(root.highLevel, root.flash, root.waveAge, root.beatStrength)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
     readonly property vector4d live0: root.sliceHalf(-1, false)
     readonly property vector4d live1: root.sliceHalf(-1, true)
     readonly property vector4d s0a: root.sliceHalf(0, false)

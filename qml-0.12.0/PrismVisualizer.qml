@@ -26,6 +26,9 @@ Item {
   required property real oldBeatStrength
   required property vector4d lowerBands
   required property vector4d upperBands
+  property real lyricPulse: 0
+  property real lyricPresence: 0
+  property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
@@ -43,6 +46,7 @@ Item {
     readonly property vector4d motion: Qt.vector4d(root.phase, root.flash, root.bass, root.playing ? 1 : 0)
     readonly property vector4d audio: Qt.vector4d(root.mid, root.high, root.midAccent, root.highAccent)
     readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength, root.oldWaveAge, root.oldBeatStrength)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
     readonly property color tone0: root.toneAt(0)

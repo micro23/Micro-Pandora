@@ -74,6 +74,12 @@ ShellRoot {
         var quietLevels = visualizer.levels
         visualizer.parseFrame("0;".repeat(56))
         root.check(quietLevels === visualizer.levels, "repeated silence leaves the spectrum settled")
+        visualizer.barColors = ["#f06553", "#00b4d8", "#ffb703"]
+        visualizer.playing = true
+        var firstTone = Qt.color(visualizer.circularTones[0])
+        var secondTone = Qt.color(visualizer.circularTones[Math.round(visualizer.barCount / 3)])
+        root.check(firstTone.r > 0.85 && firstTone.b < 0.45 && secondTone.b > 0.7 && secondTone.r < 0.15,
+                   "circularTones preserve saturated album hex strings without whiteout")
         visualizer.destroy()
 
         var orbit = root.component("OrbitBands").createObject(null, {
