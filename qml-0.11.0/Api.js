@@ -100,3 +100,27 @@ function playbackSliderFeedbackComplete(sourceValue, pendingValue, sourcePending
   if (sourcePending) return false
   return Math.abs((Number(sourceValue) || 0) - (Number(pendingValue) || 0)) <= tolerance
 }
+
+function downsampleBands(values, targetCount, peakWeight) {
+  var out = []
+  var src = values && values.length ? values : null
+  var weight = Number(peakWeight) || 0
+  for (var i = 0; i < targetCount; i++) {
+    if (!src) {
+      out.push(0)
+      continue
+    }
+    var from = Math.floor(i * src.length / targetCount)
+    var to = Math.max(from + 1, Math.floor((i + 1) * src.length / targetCount))
+    var sum = 0
+    var peak = 0
+    for (var j = from; j < to; j++) {
+      var v = Number(src[j]) || 0
+      sum += v
+      if (v > peak) peak = v
+    }
+    var mean = sum / Math.max(1, to - from)
+    out.push(weight > 0 ? mean * (1 - weight) + peak * weight : mean)
+  }
+  return out
+}

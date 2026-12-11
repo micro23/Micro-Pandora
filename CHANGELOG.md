@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0] - 2026-12-11
+
+- Add **Nebula** (domain-warped cosmic aurora ribbons and stardust) and **Prism** (faceted Voronoi crystal caustics and volumetric dispersion rays) visualizers.
+- Upgrade **Spectrum**, **Mirror**, **Orbit**, **Reactor**, and **Echo** to high-resolution GPU shaders with volumetric bloom, 3D perspective ridges, smooth frame-rate envelope tracking, and software scene-graph fallbacks.
+- Replace the wide header visualizer strip with a compact single-pill dropdown menu showing the active mode and opening cleanly on click.
+- Keep the play button, lyrics ticker, album hero, and visualizers strictly centered on the window whether the stations sidebar is open or collapsed.
+- Preserve cached stations when deleting playlists while Pithos restarts to sync the updated station list.
+
 ## [0.10.0] - 2026-12-10
 
 - Open Pandora’s website only for an explicit sign-in in an OAuth-enabled build. Play, Stop, station search, ratings and settings all stay in the player.

@@ -26,11 +26,11 @@ Item {
   property int modeIndex: 0
   readonly property var linearTones: bandTones(false)
   // Persisted IDs stay stable independently of the picker order.
-  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Reactor", "Echo"]
-  readonly property var modeOrder: [0, 1, 2, 4, 5, 3]
+  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Reactor", "Echo", "Nebula", "Prism"]
+  readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
   readonly property var modeNames: modeOrder.map(id => modeLabels[id])
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
-  readonly property string modeName: modeLabels[modeIndex]
+  readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
   readonly property string captureTarget: nativeCapture ? streamName : "output-monitor"
   readonly property bool shouldCapture: active && playing && visualizing && captureTarget !== ""
@@ -43,14 +43,14 @@ Item {
   property var displayLevels: blankLevels()
   property var peakLevels: blankLevels()
   property bool settling: false
-  readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion
-    && modeIndex < 4
+  readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && visualizing
   readonly property bool trackPeaks: modeIndex <= 1
   readonly property var circularTones: bandTones(true)
   signal audioFrame(var bands)
-  readonly property real canvasScale: Math.max(1, width / 1536, height / 864)
+  readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+  readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
   readonly property real stageEnergy: {
-    if (!animateLevels || modeIndex >= 4) return 0
+    if (!animateLevels) return 0
     if (modeIndex === 2) return orbit.lift
     var sum = 0
     var count = Math.min(10, displayLevels.length)
@@ -69,7 +69,7 @@ Item {
   }
 
   function selectMode(index) {
-    if (index >= 0 && index < modeNames.length) modeIndex = index
+    if (index >= 0 && index < modeLabels.length) modeIndex = index
   }
 
   function bandTones(circular) {
@@ -151,7 +151,7 @@ Item {
       changed = changed || level !== levels[i]
     }
     if (changed) levels = next
-    if (modeIndex >= 4 && shouldCapture) audioFrame(next)
+    if ((modeIndex === 4 || modeIndex === 5) && shouldCapture) audioFrame(next)
   }
 
   function gradientColor(index, circular) {
@@ -197,7 +197,6 @@ Item {
   onTrackPeaksChanged: if (trackPeaks) peakLevels = displayLevels
 
   onLevelsChanged: {
-    if (modeIndex >= 4) return
     if (animateLevels) settling = true
     else {
       displayLevels = levels
@@ -221,6 +220,14 @@ Item {
   FrameAnimation {
     running: root.animateLevels && root.settling
     onTriggered: root.settleLevels(frameTime)
+  }
+
+  AudioEnvelope {
+    id: audioEnv
+    levels: root.displayLevels
+    playing: root.playing
+    active: root.active && root.visualizing && root.modeIndex !== 2
+    motionEnabled: !Commons.Style.reduceMotion
   }
 
   function heightLimit(barCenter, barWidth) {
@@ -306,8 +313,7 @@ Item {
 
     clip: true
 
-    // Canvas uploads each painted frame. Keep the texture bounded when the
-    // player is maximized on a large output.
+    // Software Shape rendering scales down on 4K displays; GPU shaders run at native resolution.
     width: root.width / root.canvasScale
     height: root.height / root.canvasScale
     scale: root.canvasScale
@@ -315,6 +321,9 @@ Item {
     visible: root.visualizing && !(root.shouldCapture && root.captureError)
 
     readonly property real centerHeight: root.centerHeight / root.canvasScale
+    readonly property real protectedCenterX: root.protectedCenterX / root.canvasScale
+    readonly property real protectedWidth: root.protectedWidth / root.canvasScale
+    readonly property real targetCenterX: root.targetCenterX / root.canvasScale
     function heightLimit(x, bandWidth) {
       return root.heightLimit(x * root.canvasScale,
         bandWidth * root.canvasScale) / root.canvasScale
@@ -326,8 +335,18 @@ Item {
       levels: visible ? root.displayLevels : []
       peaks: visible ? root.peakLevels : []
       tones: root.linearTones
+      palette: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
       heightLimit: renderLayer.heightLimit
       centerHeight: renderLayer.centerHeight
+      protectedCenterX: renderLayer.protectedCenterX
+      protectedWidth: renderLayer.protectedWidth
+      targetCenterX: renderLayer.targetCenterX
+      phase: audioEnv.phase
+      flash: audioEnv.flash
+      waveAge: audioEnv.pulseAge
+      beatStrength: audioEnv.pulseStrength
+      bass: audioEnv.bass
+      highLevel: audioEnv.high
       low: root.linearTones[0] || root.dimColor
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
       high: root.linearTones[root.linearTones.length - 1] || root.dimColor
@@ -346,6 +365,22 @@ Item {
       lyricsBelow: root.lyricsBelow
       centerHeight: renderLayer.centerHeight
       heightLimit: renderLayer.heightLimit
+      protectedCenterX: renderLayer.protectedCenterX
+      protectedWidth: renderLayer.protectedWidth
+      targetCenterX: renderLayer.targetCenterX
+      phase: audioEnv.phase
+      flash: audioEnv.flash
+      bass: audioEnv.bass
+      mid: audioEnv.mid
+      high: audioEnv.high
+      midAccent: audioEnv.midAccent
+      highAccent: audioEnv.highAccent
+      waveAge: audioEnv.pulseAge
+      beatStrength: audioEnv.pulseStrength
+      bands0: audioEnv.bands0
+      bands1: audioEnv.bands1
+      bands2: audioEnv.bands2
+      bands3: audioEnv.bands3
       opacity: root.modeIndex === 1 ? 1 : 0
       visible: root.modeIndex === 1 || opacity > 0.01
       levels: visible ? root.displayLevels : []
@@ -379,19 +414,76 @@ Item {
         NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
       }
     }
+
+    NebulaVisualizer {
+      anchors.fill: parent
+      tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      playing: root.playing
+      centerHeight: renderLayer.centerHeight
+      protectedCenterX: renderLayer.protectedCenterX
+      protectedWidth: renderLayer.protectedWidth
+      targetCenterX: renderLayer.targetCenterX
+      phase: audioEnv.phase
+      flash: audioEnv.flash
+      bass: audioEnv.bass
+      mid: audioEnv.mid
+      high: audioEnv.high
+      midAccent: audioEnv.midAccent
+      highAccent: audioEnv.highAccent
+      waveAge: audioEnv.pulseAge
+      beatStrength: audioEnv.pulseStrength
+      oldWaveAge: audioEnv.oldPulseAge
+      oldBeatStrength: audioEnv.oldPulseStrength
+      lowerBands: audioEnv.lowerBands
+      upperBands: audioEnv.upperBands
+      opacity: root.modeIndex === 6 ? 1 : 0
+      visible: root.modeIndex === 6 || opacity > 0.01
+
+      Behavior on opacity {
+        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
+      }
+    }
+
+    PrismVisualizer {
+      anchors.fill: parent
+      tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      playing: root.playing
+      centerHeight: renderLayer.centerHeight
+      protectedCenterX: renderLayer.protectedCenterX
+      protectedWidth: renderLayer.protectedWidth
+      targetCenterX: renderLayer.targetCenterX
+      phase: audioEnv.phase
+      flash: audioEnv.flash
+      bass: audioEnv.bass
+      mid: audioEnv.mid
+      high: audioEnv.high
+      midAccent: audioEnv.midAccent
+      highAccent: audioEnv.highAccent
+      waveAge: audioEnv.pulseAge
+      beatStrength: audioEnv.pulseStrength
+      oldWaveAge: audioEnv.oldPulseAge
+      oldBeatStrength: audioEnv.oldPulseStrength
+      lowerBands: audioEnv.lowerBands
+      upperBands: audioEnv.upperBands
+      opacity: root.modeIndex === 7 ? 1 : 0
+      visible: root.modeIndex === 7 || opacity > 0.01
+
+      Behavior on opacity {
+        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
+      }
+    }
   }
 
-  // Center the new modes on the play button and fit them in the space on
-  // both sides. The legacy canvas scale is irrelevant to these scene items.
+  // Center Reactor and Echo on the play button and fit them in the space on both sides.
   Item {
     id: scene
     objectName: "visualizerScene"
     x: root.targetCenterX - width / 2
     width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
-    height: Math.min(root.height, root.centerHeight * (root.modeIndex === 4 ? 1.34 : 1.22), width * 0.30)
+    height: Math.min(root.height, root.centerHeight * (root.modeIndex === 4 ? 1.46 : 1.38), width * 0.34)
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(22)
-    visible: renderLayer.visible && root.modeIndex >= 4
+    anchors.bottomMargin: root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
+    visible: renderLayer.visible && (root.modeIndex === 4 || root.modeIndex === 5)
 
     Loader {
       anchors.fill: parent
@@ -416,6 +508,11 @@ Item {
         id: echo
         tones: root.barColors
         running: root.shouldCapture && !Commons.Style.reduceMotion
+        phase: audioEnv.phase
+        flash: audioEnv.flash
+        waveAge: audioEnv.pulseAge
+        beatStrength: audioEnv.pulseStrength
+        highLevel: audioEnv.high
 
         Connections {
           target: root
