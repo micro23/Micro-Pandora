@@ -21,15 +21,20 @@ float filament(float distance, float width)
     return 1.0 - smoothstep(width * 0.30, width, abs(distance));
 }
 
+float bandVal(int idx)
+{
+    vec4 v = idx < 4 ? lowerBands : upperBands;
+    int c = idx >= 4 ? idx - 4 : idx;
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+}
+
 float frequency(float t)
 {
-    float s = clamp(t, 0.0, 1.0) * 7.0;
-    int i0 = clamp(int(floor(s)), 0, 6);
+    float s = clamp(t, 0.0, 0.9999) * 7.0;
+    int i0 = int(floor(s));
     int i1 = i0 + 1;
-    float v0 = i0 < 4 ? lowerBands[i0] : upperBands[i0 - 4];
-    float v1 = i1 < 4 ? lowerBands[i1] : upperBands[i1 - 4];
     float f = fract(s);
-    return mix(v0, v1, f * f * (3.0 - 2.0 * f));
+    return mix(bandVal(i0), bandVal(i1), f * f * (3.0 - 2.0 * f));
 }
 
 void main()

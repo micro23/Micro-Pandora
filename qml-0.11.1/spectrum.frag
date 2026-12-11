@@ -35,28 +35,26 @@ layout(std140, binding = 0) uniform Params {
 
 float bandAt(int idx)
 {
-    int i = clamp(idx, 0, 31);
-    int q = i / 4;
-    int c = i - q * 4;
+    int q = idx / 4;
+    int c = idx - q * 4;
     vec4 v = q == 0 ? b0 : q == 1 ? b1 : q == 2 ? b2 : q == 3 ? b3
            : q == 4 ? b4 : q == 5 ? b5 : q == 6 ? b6 : b7;
-    return v[c];
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
 float peakAt(int idx)
 {
-    int i = clamp(idx, 0, 31);
-    int q = i / 4;
-    int c = i - q * 4;
+    int q = idx / 4;
+    int c = idx - q * 4;
     vec4 v = q == 0 ? p0 : q == 1 ? p1 : q == 2 ? p2 : q == 3 ? p3
            : q == 4 ? p4 : q == 5 ? p5 : q == 6 ? p6 : p7;
-    return v[c];
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
 vec3 paletteAt(float t)
 {
-    float s = clamp(t, 0.0, 1.0) * 4.0;
-    int i = clamp(int(floor(s)), 0, 3);
+    float s = clamp(t, 0.0, 0.9999) * 4.0;
+    int i = int(floor(s));
     float f = fract(s);
     vec3 a = i == 0 ? tone0.rgb : i == 1 ? tone1.rgb : i == 2 ? tone2.rgb : tone3.rgb;
     vec3 b = i == 0 ? tone1.rgb : i == 1 ? tone2.rgb : i == 2 ? tone3.rgb : tone4.rgb;
@@ -82,9 +80,9 @@ float limitAt(float xPx)
 
 float smoothBand(float pos)
 {
-    float x = clamp(pos, 0.0, 31.0);
+    float x = clamp(pos, 0.0, 30.9999);
     int i0 = int(floor(x));
-    int i1 = min(31, i0 + 1);
+    int i1 = i0 + 1;
     float f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
     return mix(bandAt(i0), bandAt(i1), f);
@@ -102,8 +100,8 @@ void main()
     float edgeFade = smoothstep(0.0, 0.06, qt_TexCoord0.x) * (1.0 - smoothstep(0.94, 1.0, qt_TexCoord0.x));
 
     float slotWidth = fieldSize.x / 32.0;
-    float bandPos = qt_TexCoord0.x * 32.0;
-    int idx = clamp(int(floor(bandPos)), 0, 31);
+    float bandPos = clamp(qt_TexCoord0.x, 0.0, 0.9999) * 32.0;
+    int idx = int(floor(bandPos));
     float cellX = (fract(bandPos) - 0.5) * slotWidth;
 
     float limit = playing > 0.5 ? limitAt(px.x) : geom.z * 0.25;
