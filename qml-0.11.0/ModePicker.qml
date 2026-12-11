@@ -1,0 +1,299 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import qs.Commons
+import qs.Ui
+
+Item {
+  id: root
+
+  required property var modes
+  required property int current
+  required property color foreground
+  required property color muted
+  required property color accent
+  property color controlSurface: "#05070a"
+  property real slotWidth: Style.space(74)
+  property bool menuOpen: false
+  property int highlighted: current
+  readonly property bool isOff: currentLabel === "Off"
+  readonly property string currentLabel: current >= 0 && current < modes.length
+    ? String(modes[current] || "") : ""
+  readonly property bool popupOpen: menuOpen
+
+  signal chosen(int mode)
+
+  function modeGlyph(name) {
+    switch (name) {
+      case "Spectrum": return "󰄧"
+      case "Mirror": return "󰥛"
+      case "Orbit": return "󰀘"
+      case "Reactor": return "󰉁"
+      case "Echo": return "󰋁"
+      case "Nebula": return "󰙴"
+      case "Prism": return "󰜋"
+      case "Off": return "󰎊"
+      default: return "󰈮"
+    }
+  }
+
+  function modeHint(name) {
+    switch (name) {
+      case "Spectrum": return "Harmonic bars"
+      case "Mirror": return "Liquid waves"
+      case "Orbit": return "Celestial rings"
+      case "Reactor": return "Plasma helix"
+      case "Echo": return "3D ridge horizon"
+      case "Nebula": return "Cosmic aurora"
+      case "Prism": return "Crystal caustics"
+      case "Off": return "Hide visualizer"
+      default: return ""
+    }
+  }
+
+  function openMenu() {
+    highlighted = current
+    menuOpen = true
+    menuColumn.forceActiveFocus()
+  }
+
+  function close() {
+    menuOpen = false
+  }
+
+  onVisibleChanged: if (!visible) menuOpen = false
+
+  implicitWidth: Math.max(Style.space(128), triggerRow.implicitWidth + Style.space(22))
+  implicitHeight: Style.space(37)
+
+  BorderSurface {
+    id: pill
+    anchors.fill: parent
+    radius: Style.space(12)
+    color: !root.isOff
+      ? Qt.tint(Util.alpha(root.controlSurface, 0.62), Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.24 : 0.14))
+      : Util.alpha(root.controlSurface, triggerHover.hovered || root.menuOpen ? 0.72 : 0.62)
+    borderSpec: Border.flat(
+      root.menuOpen || !root.isOff
+        ? Util.alpha(root.accent, root.menuOpen ? 0.58 : 0.36)
+        : Util.alpha(root.foreground, triggerHover.hovered ? 0.26 : 0.15), 1)
+
+    Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+
+    Row {
+      id: triggerRow
+      anchors.centerIn: parent
+      spacing: Style.space(7)
+
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.modeGlyph(root.currentLabel)
+        color: root.isOff ? root.muted : root.accent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        Behavior on color { ColorAnimation { duration: Style.duration(180) } }
+      }
+
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.currentLabel
+        color: root.isOff ? root.muted : root.foreground
+        font.family: "Adwaita Sans"
+        font.pixelSize: Style.font.bodySmall
+        font.weight: root.isOff ? Font.Normal : Font.DemiBold
+        Behavior on color { ColorAnimation { duration: Style.duration(180) } }
+      }
+
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: "󰅀"
+        color: root.muted
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        rotation: root.menuOpen ? 180 : 0
+        Behavior on rotation { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      }
+    }
+
+    HoverHandler { id: triggerHover }
+
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: Qt.PointingHandCursor
+      onClicked: {
+        if (root.menuOpen) root.close()
+        else root.openMenu()
+      }
+    }
+
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: "Visualizer: " + root.currentLabel
+    Accessible.onPressAction: root.menuOpen ? root.close() : root.openMenu()
+
+    PanelToolTip {
+      visible: triggerHover.hovered && !root.menuOpen
+      text: (root.isOff ? "Visualizer off" : root.currentLabel + " visualizer") + " · Click to choose · V to cycle"
+      fontFamily: Style.font.family
+    }
+  }
+
+  BorderSurface {
+    id: menuSurface
+    z: 100
+    x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)
+    y: root.height + Style.space(6)
+    width: Style.space(226)
+    height: menuColumn.implicitHeight + Style.space(12)
+    radius: Style.space(13)
+    color: Qt.tint(Util.alpha(root.controlSurface, 0.96), Util.alpha(root.accent, 0.06))
+    borderSpec: Border.flat(Util.alpha(root.foreground, 0.16), 1)
+    opacity: root.menuOpen ? 1 : 0
+    scale: root.menuOpen ? 1 : 0.96
+    transformOrigin: Item.Top
+    visible: opacity > 0.01
+    enabled: root.menuOpen
+
+    Behavior on opacity { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+
+    // Block clicks inside menu padding from dismissing
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+    }
+
+    ColumnLayout {
+      id: menuColumn
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: Style.space(6)
+      spacing: Style.space(2)
+      focus: root.menuOpen
+
+      Keys.onPressed: function(event) {
+        if (!root.menuOpen) return
+        if (event.key === Qt.Key_Escape) {
+          root.close()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Down || event.text === "j") {
+          root.highlighted = (root.highlighted + 1) % root.modes.length
+          event.accepted = true
+        } else if (event.key === Qt.Key_Up || event.text === "k") {
+          root.highlighted = (root.highlighted - 1 + root.modes.length) % root.modes.length
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+          if (root.highlighted >= 0 && root.highlighted < root.modes.length) {
+            root.chosen(root.highlighted)
+            root.close()
+          }
+          event.accepted = true
+        }
+      }
+
+      Repeater {
+        model: root.modes
+
+        Item {
+          id: entryWrap
+          required property int index
+          required property string modelData
+          readonly property bool isOffRow: modelData === "Off"
+          readonly property bool selected: index === root.current
+          readonly property bool hot: rowHover.hovered || index === root.highlighted
+          Layout.fillWidth: true
+          Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + Style.space(34)
+
+          Rectangle {
+            visible: entryWrap.isOffRow && entryWrap.index > 0
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: Style.space(2)
+            anchors.leftMargin: Style.space(8)
+            anchors.rightMargin: Style.space(8)
+            height: 1
+            color: Util.alpha(root.foreground, 0.10)
+          }
+
+          Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Style.space(34)
+            radius: Style.space(9)
+            color: entryWrap.selected
+              ? Util.alpha(root.accent, 0.22)
+              : entryWrap.hot ? Util.alpha(root.accent, 0.11) : "transparent"
+            border.width: entryWrap.selected ? 1 : 0
+            border.color: Util.alpha(root.accent, 0.38)
+
+            Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(10)
+              anchors.rightMargin: Style.space(10)
+              spacing: Style.space(9)
+
+              Text {
+                textFormat: Text.PlainText
+                text: root.modeGlyph(entryWrap.modelData)
+                color: entryWrap.selected ? root.accent : entryWrap.isOffRow ? root.muted : root.foreground
+                opacity: entryWrap.selected ? 1 : 0.82
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+              }
+
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: entryWrap.modelData
+                color: entryWrap.selected ? root.foreground : entryWrap.isOffRow ? root.muted : root.foreground
+                font.family: "Adwaita Sans"
+                font.pixelSize: Style.font.bodySmall
+                font.weight: entryWrap.selected ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                text: root.modeHint(entryWrap.modelData)
+                color: root.muted
+                opacity: entryWrap.selected ? 0.9 : 0.72
+                font.family: "Adwaita Sans"
+                font.pixelSize: Style.font.caption
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                text: "󰄬"
+                visible: entryWrap.selected
+                color: root.accent
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            HoverHandler {
+              id: rowHover
+              onHoveredChanged: if (hovered) root.highlighted = entryWrap.index
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: {
+                root.chosen(entryWrap.index)
+                root.close()
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

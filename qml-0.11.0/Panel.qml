@@ -550,6 +550,13 @@ Item {
         var ctrl = !!(event.modifiers & Qt.ControlModifier)
         var typing = stationSearch.activeFocus
 
+        if (visualizerPicker.popupOpen && event.key === Qt.Key_Escape) {
+          visualizerPicker.close()
+          keyRoot.forceActiveFocus()
+          event.accepted = true
+          return
+        }
+
         if (root.shortcutHelpOpen) {
           if (event.key === Qt.Key_Escape || (ctrl && event.key === Qt.Key_Slash)) {
             root.shortcutHelpOpen = false
@@ -637,8 +644,9 @@ Item {
         anchors.fill: parent
         anchors.margins: Style.space(14)
 
-        Row {
+        Item {
           id: workspace
+          z: visualizerPicker.popupOpen ? 30 : 0
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: parent.top
@@ -650,6 +658,7 @@ Item {
           Item {
             id: sidebarSlot
             objectName: "stationSidebar"
+            anchors.left: parent.left
             width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(12)
             height: parent.height
             clip: true
@@ -919,11 +928,13 @@ Item {
           }
 
           Item {
-            width: parent.width - sidebarSlot.width
+            anchors.left: sidebarSlot.right
+            anchors.right: parent.right
             height: parent.height
 
             RowLayout {
               id: pageHeader
+              z: visualizerPicker.popupOpen ? 30 : 1
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
@@ -1019,16 +1030,19 @@ Item {
                 id: visualizerPicker
                 objectName: "visualizerPicker"
                 visible: root.currentTab === "nowplaying"
+                Layout.alignment: Qt.AlignVCenter
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
                 modes: visualizer.modeNames
                 current: visualizer.modeSlot
-                slotWidth: Style.space(pageHeader.width < Style.space(660) ? 50
-                  : pageHeader.width < Style.space(760) ? 60 : 74)
                 foreground: root.foreground
                 muted: root.muted
                 accent: root.accent
-                onChosen: function(slot) { root.selectVisualizer(visualizer.modeOrder[slot]) }
+                controlSurface: root.controlSurface
+                onChosen: function(slot) {
+                  root.selectVisualizer(visualizer.modeOrder[slot])
+                  keyRoot.forceActiveFocus()
+                }
               }
 
               // Lyrics toggle pill (fixed-width label + Layout.preferredWidth prevents collisions)
@@ -1340,13 +1354,18 @@ Item {
 
                   GridLayout {
                     id: nowPlayingHero
-                    x: Math.max(0, Math.min(heroStage.width - width, Math.round((workspace.width / 2) - (sidebarSlot.width + Style.space(28)) - (width / 2))))
+                    readonly property real screenCenterX: (workspace.width / 2) - (sidebarSlot.width + Style.space(28))
+                    readonly property real maxCenteredWidth: Math.max(0, 2 * Math.min(screenCenterX, heroStage.width - screenCenterX))
+                    readonly property real centeredLimit: heroStage.compact
+                      ? (maxCenteredWidth >= coverSize + columnSpacing + Style.space(180) ? maxCenteredWidth : heroStage.width)
+                      : (maxCenteredWidth >= coverSize ? maxCenteredWidth : heroStage.width)
+                    x: Math.max(0, Math.min(heroStage.width - width, Math.round(screenCenterX - width / 2)))
                     y: Math.max(0, (heroStage.height - height) / 2)
                     columns: heroStage.compact ? 2 : 1
                     width: heroStage.compact
-                      ? Math.min(heroStage.width, coverSize + columnSpacing
+                      ? Math.min(heroStage.width, centeredLimit, coverSize + columnSpacing
                           + Math.max(textWidth, heroTitle.implicitWidth))
-                      : Math.min(heroStage.width, Math.max(coverSize, textWidth, heroTitle.implicitWidth + Style.space(32)))
+                      : Math.min(heroStage.width, centeredLimit, Math.max(coverSize, textWidth, heroTitle.implicitWidth + Style.space(32)))
                     rowSpacing: Style.space(23)
                     columnSpacing: Style.space(34)
                     readonly property real coverSize: heroStage.compact
@@ -2251,45 +2270,52 @@ Item {
               }
             }
 
-            // Center section: Play/Pause and controls centered strictly on the middle of the window
+            // Center section: Play/Pause strictly centered on the middle of the window
             ColumnLayout {
               anchors.centerIn: parent
               width: Math.min(Style.space(460), parent.width - Math.min(Style.space(245), playerFooter.width * 0.25) * 2 - Style.space(40))
               spacing: Style.space(4)
 
-              Row {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: Style.space(10)
+              Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: playerPlayButton.height
 
-                TransportButton {
+                Row {
+                  anchors.right: playerPlayButton.left
+                  anchors.rightMargin: Style.space(10)
                   anchors.verticalCenter: parent.verticalCenter
-                  controlSize: Style.space(38)
-                  glyphSize: Style.font.icon * 1.20
-                  objectName: "playerThumbDownButton"
-                  glyphText: "󰔒"
-                  foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
-                  accent: Commons.Color.urgent
-                  tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
-                  onClicked: if (root.service) root.service.ban()
-                }
+                  spacing: Style.space(10)
 
-                TransportButton {
-                  anchors.verticalCenter: parent.verticalCenter
-                  controlSize: Style.space(38)
-                  glyphSize: Style.font.icon * 1.20
-                  glyphText: "󰎆"
-                  foreground: root.muted
-                  accent: root.accentAlt
-                  tooltipText: "Tired of this song (take a break)"
-                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
-                  onClicked: if (root.service) root.service.tired()
+                  TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    controlSize: Style.space(38)
+                    glyphSize: Style.font.icon * 1.20
+                    objectName: "playerThumbDownButton"
+                    glyphText: "󰔒"
+                    foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
+                    accent: Commons.Color.urgent
+                    tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
+                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
+                    onClicked: if (root.service) root.service.ban()
+                  }
+
+                  TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    controlSize: Style.space(38)
+                    glyphSize: Style.font.icon * 1.20
+                    glyphText: "󰎆"
+                    foreground: root.muted
+                    accent: root.accentAlt
+                    tooltipText: "Tired of this song (take a break)"
+                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
+                    onClicked: if (root.service) root.service.tired()
+                  }
                 }
 
                 TransportButton {
                   id: playerPlayButton
                   objectName: "playerPlayButton"
-                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.centerIn: parent
                   glyphText: root.service && root.service.playing ? "󰏤" : "󰐊"
                   controlSize: Style.space(52)
                   glyphSize: Style.font.iconLarge * 1.40
@@ -2302,43 +2328,50 @@ Item {
                   onClicked: if (root.service) root.service.togglePlayback()
                 }
 
-                TransportButton {
-                  objectName: "playerStopButton"
+                Row {
+                  anchors.left: playerPlayButton.right
+                  anchors.leftMargin: Style.space(10)
                   anchors.verticalCenter: parent.verticalCenter
-                  glyphText: "󰓛"
-                  controlSize: Style.space(38)
-                  glyphSize: Style.font.icon * 1.20
-                  foreground: root.foreground
-                  accent: root.accent
-                  tooltipText: "Stop"
-                  enabled: !!(root.service && root.service.canStop)
-                  onClicked: if (enabled) root.service.stopPlayback()
-                }
+                  spacing: Style.space(10)
 
-                TransportButton {
-                  anchors.verticalCenter: parent.verticalCenter
-                  controlSize: Style.space(38)
-                  glyphSize: Style.font.icon * 1.20
-                  objectName: "playerNextButton"
-                  glyphText: "󰒭"
-                  foreground: root.foreground
-                  accent: root.accent
-                  tooltipText: "Skip"
-                  enabled: root.connected && root.service && root.service.canGoNext
-                  onClicked: if (root.service && root.service.canGoNext) root.service.next()
-                }
+                  TransportButton {
+                    objectName: "playerStopButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyphText: "󰓛"
+                    controlSize: Style.space(38)
+                    glyphSize: Style.font.icon * 1.20
+                    foreground: root.foreground
+                    accent: root.accent
+                    tooltipText: "Stop"
+                    enabled: !!(root.service && root.service.canStop)
+                    onClicked: if (enabled) root.service.stopPlayback()
+                  }
 
-                TransportButton {
-                  anchors.verticalCenter: parent.verticalCenter
-                  controlSize: Style.space(38)
-                  glyphSize: Style.font.icon * 1.20
-                  objectName: "playerThumbUpButton"
-                  glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
-                  foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
-                  accent: Commons.Color.urgent
-                  tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
-                  enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
-                  onClicked: if (root.service) root.service.toggleLove()
+                  TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    controlSize: Style.space(38)
+                    glyphSize: Style.font.icon * 1.20
+                    objectName: "playerNextButton"
+                    glyphText: "󰒭"
+                    foreground: root.foreground
+                    accent: root.accent
+                    tooltipText: "Skip"
+                    enabled: root.connected && root.service && root.service.canGoNext
+                    onClicked: if (root.service && root.service.canGoNext) root.service.next()
+                  }
+
+                  TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    controlSize: Style.space(38)
+                    glyphSize: Style.font.icon * 1.20
+                    objectName: "playerThumbUpButton"
+                    glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
+                    foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
+                    accent: Commons.Color.urgent
+                    tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
+                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
+                    onClicked: if (root.service) root.service.toggleLove()
+                  }
                 }
               }
 
@@ -2402,6 +2435,17 @@ Item {
               }
             }
           }
+        }
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        z: 20
+        visible: visualizerPicker.popupOpen
+        acceptedButtons: Qt.AllButtons
+        onPressed: {
+          visualizerPicker.close()
+          keyRoot.forceActiveFocus()
         }
       }
 

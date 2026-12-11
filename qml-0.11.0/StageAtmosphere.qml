@@ -76,7 +76,7 @@ Canvas {
 
     light(ctx, width * 0.13, height * 0.24, width * 0.55, secondary, 0.16 * lighting)
     light(ctx, width * 0.87, height * 0.32, width * 0.57, primary, 0.20 * lighting)
-    light(ctx, width * 0.50, height * 0.89, width * 0.48, bounceLight,
+    light(ctx, centerX, height * 0.89, width * 0.48, bounceLight,
       (mode === 2 ? 0.12 : 0.085) * lighting)
 
     var edgeLight = ctx.createLinearGradient(0, 0, width, 0)

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Play Pandora from the Omarchy bar with in-player stations, ratings, album art, synced lyrics and five visualizers. This build uses a native Pithos installation for playback.",
+  "description": "Play Pandora from the Omarchy bar with in-player stations, ratings, album art, synced lyrics and seven visualizers. This build uses a native Pithos installation for playback.",
   "dependencies": [
     {
       "name": "Pithos",
@@ -55,9 +55,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.10.0/Service.qml",
-    "barWidget": "qml-0.10.0/BarWidget.qml",
-    "panel": "qml-0.10.0/Panel.qml"
+    "service": "qml-0.11.0/Service.qml",
+    "barWidget": "qml-0.11.0/BarWidget.qml",
+    "panel": "qml-0.11.0/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

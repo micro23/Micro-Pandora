@@ -13,13 +13,60 @@ Item {
   required property real centerHeight
   required property var heightLimit
   property bool lyricsBelow: false
+  property real protectedCenterX: width / 2
+  property real protectedWidth: 0
+  property real targetCenterX: width / 2
+  property real phase: 0
+  property real flash: 0
+  property real bass: 0
+  property real mid: 0
+  property real high: 0
+  property real midAccent: 0
+  property real highAccent: 0
+  property real waveAge: 1
+  property real beatStrength: 0
+  property vector4d bands0: Qt.vector4d(0, 0, 0, 0)
+  property vector4d bands1: Qt.vector4d(0, 0, 0, 0)
+  property vector4d bands2: Qt.vector4d(0, 0, 0, 0)
+  property vector4d bands3: Qt.vector4d(0, 0, 0, 0)
 
+  readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real axis: height - (lyricsBelow ? Math.min(14, height * 0.08) : centerHeight * 0.44)
   readonly property int segments: Math.min(24, Math.ceil(levels.length / 2))
   readonly property color leftTone: tones[0] || Commons.Color.accent
   readonly property color middleTone: tones[Math.floor(tones.length / 2)] || leftTone
   readonly property color rightTone: tones[tones.length - 1] || middleTone
+
+  function toneAt(index) {
+    return tones.length ? tones[index % tones.length] : Commons.Color.accent
+  }
+
+  ShaderEffect {
+    objectName: "mirrorShader"
+    anchors.fill: parent
+    visible: !root.software && width > 0 && height > 0
+    readonly property vector2d fieldSize: Qt.vector2d(width, height)
+    readonly property vector4d geom: Qt.vector4d(root.protectedCenterX, root.protectedWidth,
+      root.centerHeight, root.axis)
+    readonly property vector4d motion: Qt.vector4d(root.targetCenterX, root.phase,
+      root.flash, root.playing ? 1 : 0)
+    readonly property vector4d audio: Qt.vector4d(root.bass, root.mid, root.high, root.midAccent)
+    readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength, root.highAccent, 0)
+    readonly property vector4d b0: root.bands0
+    readonly property vector4d b1: root.bands1
+    readonly property vector4d b2: root.bands2
+    readonly property vector4d b3: root.bands3
+    readonly property color tone0: root.toneAt(0)
+    readonly property color tone1: root.toneAt(1)
+    readonly property color tone2: root.toneAt(2)
+    readonly property color tone3: root.toneAt(3)
+    readonly property color tone4: root.toneAt(4)
+    fragmentShader: "mirror.frag.qsb"
+  }
+
+  // Software fallback
   readonly property var limits: {
+    if (!software || !visible) return []
     const result = []
     for (let i = 0; i < segments; i++) {
       const x = (i + 1) * width / (segments + 1)
@@ -28,6 +75,7 @@ Item {
     return result
   }
   readonly property var curves: {
+    if (!software || !visible) return { main: "", peak: "" }
     const main = []
     const peak = []
     for (let i = 0; i < segments; i++) {
@@ -72,7 +120,7 @@ Item {
     width: root.width
     y: root.axis
     preferredRendererType: Shape.CurveRenderer
-    visible: command !== ""
+    visible: root.software && command !== ""
     transform: Scale { yScale: ribbon.heightScale }
 
     ShapePath {
@@ -100,6 +148,7 @@ Item {
   Ribbon { command: root.curves.main; heightScale: 0.39; intensity: 0.22; fill: false }
 
   Rectangle {
+    visible: root.software
     y: root.axis
     width: root.width
     height: 1

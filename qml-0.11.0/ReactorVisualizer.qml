@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons as Commons
+import "Api.js" as Api
 
 Item {
   id: root
@@ -20,7 +21,11 @@ Item {
   property real phase: 0
   property real pulseAge: 1
   property real pulseStrength: 0
+  property vector4d lowerBands: Qt.vector4d(0, 0, 0, 0)
+  property vector4d upperBands: Qt.vector4d(0, 0, 0, 0)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+  readonly property bool settling: running && (bass > 0.005 || mid > 0.005 || high > 0.005
+    || midAccent > 0.005 || highAccent > 0.005 || pulseAge < 1)
 
   onRunningChanged: if (!running) {
     bass = 0
@@ -33,6 +38,8 @@ Item {
     highAccent = 0
     pulseAge = 1
     pulseStrength = 0
+    lowerBands = Qt.vector4d(0, 0, 0, 0)
+    upperBands = Qt.vector4d(0, 0, 0, 0)
   }
 
   function tone(index) {
@@ -77,6 +84,19 @@ Item {
     pulseAge = Math.min(1, pulseAge + 0.024)
     if (bass + mid + high + midAccent + highAccent > 0.035 || pulseAge < 1)
       phase = (phase + 0.023 + mid * 0.090 + high * 0.055) % (Math.PI * 40)
+
+    const b8 = Api.downsampleBands(levels, 8, 0.38)
+    lowerBands = Qt.vector4d(b8[0], b8[1], b8[2], b8[3])
+    upperBands = Qt.vector4d(b8[4], b8[5], b8[6], b8[7])
+  }
+
+  FrameAnimation {
+    running: root.settling && !Commons.Style.reduceMotion
+    onTriggered: {
+      const elapsed = Math.min(0.04, frameTime)
+      root.pulseAge = Math.min(1, root.pulseAge + elapsed * 1.4)
+      root.phase = (root.phase + elapsed * (1.2 + root.mid * 4.5 + root.high * 2.8)) % (Math.PI * 40)
+    }
   }
 
   ShaderEffect {
@@ -89,6 +109,8 @@ Item {
     readonly property color lowTone: root.tone(0)
     readonly property color highTone: root.tone(3)
     readonly property color coreTone: root.tone(2)
+    readonly property vector4d lowerBands: root.lowerBands
+    readonly property vector4d upperBands: root.upperBands
     fragmentShader: "reactor.frag.qsb"
   }
 

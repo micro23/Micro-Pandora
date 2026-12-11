@@ -176,7 +176,6 @@ def dump_status(bus, name, *, include_stations=True, known_art=None):
 
     stations = None
     if include_stations:
-        stations = []
         try:
             reply = call(
                 bus,
@@ -186,16 +185,16 @@ def dump_status(bus, name, *, include_stations=True, known_art=None):
                 GLib.Variant("(uusb)", (0, MAX_STATIONS, "Alphabetical", False)),
                 GLib.VariantType.new("(a(oss))"),
             )
-            for path, title, _icon in reply.unpack()[0][:MAX_STATIONS]:
-                stations.append(
-                    {
-                        "id": clip(station_id_from_path(path)),
-                        "path": clip(path, MAX_URL),
-                        "name": clip(title),
-                    }
-                )
+            stations = [
+                {
+                    "id": clip(station_id_from_path(path)),
+                    "path": clip(path, MAX_URL),
+                    "name": clip(title),
+                }
+                for path, title, _icon in reply.unpack()[0][:MAX_STATIONS]
+            ]
         except GLib.Error:
-            stations = []
+            stations = None
 
     rating = float(meta.get("xesam:userRating") or 0)
     length_us = int(meta.get("mpris:length") or 0)

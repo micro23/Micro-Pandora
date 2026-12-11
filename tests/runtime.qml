@@ -43,7 +43,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Reactor", "Echo", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -188,6 +188,34 @@ ShellRoot {
                    && service.title === "Light poll",
                    "light playback updates preserve cached station rows and artwork")
 
+        service.applyStatus({
+          connected: true,
+          stations: [
+            { id: "1", path: "/io/github/Pithos/PlaylistId/1", name: "QuickMix" },
+            { id: "2", path: "/io/github/Pithos/PlaylistId/2", name: "Jazz" },
+            { id: "3", path: "/io/github/Pithos/PlaylistId/3", name: "Synth" }
+          ]
+        })
+        service.finishPlaylistDeletion(["2"], { ok: true, deleted: ["2"], errors: [], unconfirmed: [] })
+        root.check(service.stations.length === 2 && service.stations[0].id === "1"
+                   && service.stations[1].id === "3",
+                   "playlist deletion prunes only confirmed deleted playlists")
+        service.applyStatus({ connected: false, stations: [] })
+        root.check(service.stations.length === 2,
+                   "restarting Pithos during playlist deletion does not clear remaining stations")
+        service.applyStatus({ connected: true, stations: [] })
+        root.check(service.stations.length === 2,
+                   "empty station list while Pithos finishes reconnecting preserves remaining stations")
+        service.applyStatus({
+          connected: true,
+          stations: [
+            { id: "1", path: "/io/github/Pithos/PlaylistId/1", name: "QuickMix" },
+            { id: "3", path: "/io/github/Pithos/PlaylistId/3", name: "Synth" }
+          ]
+        })
+        root.check(service.stations.length === 2 && service.preserveStationsUntil === 0,
+                   "reloaded stations replace the temporary preservation window")
+
         // Privacy / gating: closed panel or disabled lyrics must not query LRCLIB
         service.lyricsPanelVisible = false
         service.lyricsOn = true
@@ -254,14 +282,28 @@ ShellRoot {
         panel.selectVisualizer(2)
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
         var picker = root.findVisualChild(content, "visualizerPicker")
-        root.check(picker.modes[picker.modes.length - 1] === "Off", "Off is the last picker slot")
+        root.check(picker.modes.length === 8 && picker.modes[picker.modes.length - 1] === "Off",
+                   "all 7 visualizers and Off appear in the picker with Off last")
+        root.check(!picker.popupOpen && picker.currentLabel === "Orbit" && picker.width < 220,
+                   "ModePicker renders a single compact pill until opened")
+        picker.openMenu()
+        root.check(picker.popupOpen, "opening the pill shows the mode choices")
+        picker.close()
         picker.chosen(3)
         var panelVisualizer = root.findVisualChild(content, "playerVisualizer")
         var playButton = root.findVisualChild(content, "playerPlayButton")
+        var heroTitle = root.findVisualChild(content, "nowPlayingTitle")
+        var heroBox = heroTitle.parent.parent
+        var playWindowX = playButton.mapToItem(content, playButton.width / 2, 0).x
+        var heroWindowX = heroBox.mapToItem(content, heroBox.width / 2, 0).x
+        root.check(Math.abs(playWindowX - content.width / 2) <= 1
+                   && Math.abs(heroWindowX - content.width / 2) <= 1,
+                   "play button and hero stay centered on the window with the station sidebar open")
         var playCenterX = playButton.mapToItem(panelVisualizer,
           playButton.width / 2, playButton.height / 2).x
-        root.check(Math.abs(panelVisualizer.targetCenterX - playCenterX) < 1,
-                   "visualizers share the transport center with the station sidebar open")
+        root.check(Math.abs(panelVisualizer.targetCenterX - playCenterX) < 1
+                   && Math.abs(panelVisualizer.protectedCenterX - playCenterX) < 1,
+                   "visualizers share the window center with the station sidebar open")
         var panelOrbit = root.findVisualChild(content, "orbitVisualizer")
         root.check(Math.abs(panelOrbit.mapToItem(panelVisualizer, panelOrbit.originX, 0).x - playCenterX) < 1,
                    "Orbit keeps its own center aligned with the sidebar open")
@@ -277,6 +319,14 @@ ShellRoot {
         root.check(service.visualizerMode === 5 && panelVisualizer.modeName === "Echo",
                    "the fifth picker slot selects the saved Echo ID")
         picker.chosen(5)
+        root.check(service.visualizerMode === 6 && panelVisualizer.modeName === "Nebula"
+                   && panelVisualizer.visualizing,
+                   "the sixth picker slot selects the new Nebula visualizer")
+        picker.chosen(6)
+        root.check(service.visualizerMode === 7 && panelVisualizer.modeName === "Prism"
+                   && panelVisualizer.visualizing,
+                   "the seventh picker slot selects the new Prism visualizer")
+        picker.chosen(7)
         root.check(service.visualizerMode === 3 && !panelVisualizer.visualizing
                    && !panelVisualizer.shouldCapture && panelVisualizer.stageEnergy === 0
                    && service.playing && panelVisualizer.playing,

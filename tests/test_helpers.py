@@ -57,6 +57,20 @@ class PlaybackPollingTests(unittest.TestCase):
             backdrop.assert_called_once_with("file:///next.jpg")
             palette.assert_called_once_with("file:///next.jpg")
 
+    def test_station_listing_error_omits_stations_instead_of_clearing(self):
+        calls = {
+            pithosctl.PLAYER: {"Metadata": {}},
+            pithosctl.ROOT: {"Identity": "Pithos"},
+            pithosctl.PLAYLISTS: {},
+        }
+        with patch.object(pithosctl, "get_all", side_effect=lambda _, __, name: calls[name]), \
+                patch.object(pithosctl, "call", side_effect=pithosctl.GLib.Error("not ready")), \
+                patch.object(pithosctl, "cover_backdrop_url", return_value=""), \
+                patch.object(pithosctl, "extract_art_palette", return_value={}):
+            status = pithosctl.dump_status(None, "pithos", include_stations=True)
+        self.assertTrue(status["connected"])
+        self.assertNotIn("stations", status)
+
 
 class AlbumPaletteTests(unittest.TestCase):
     def test_colorful_album_uses_seven_source_swatches_and_keeps_labels_readable(self):

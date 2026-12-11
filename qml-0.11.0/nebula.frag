@@ -1,0 +1,160 @@
+#version 440
+
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform Params {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    vec2 fieldSize;
+    vec4 geom;       // protectedCenterPx, protectedWidthPx, centerHeightPx, targetCenterPx
+    vec4 motion;     // phase, flash, bass, playing
+    vec4 audio;      // mid, high, midAccent, highAccent
+    vec4 wave;       // waveAge, beatStrength, oldWaveAge, oldBeatStrength
+    vec4 lowerBands;
+    vec4 upperBands;
+    vec4 tone0;
+    vec4 tone1;
+    vec4 tone2;
+    vec4 tone3;
+    vec4 tone4;
+};
+
+float hash21(vec2 p)
+{
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float noise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p)
+{
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = rot * p * 2.04 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+float bandAt(float t)
+{
+    float s = clamp(t, 0.0, 1.0) * 7.0;
+    int i0 = clamp(int(floor(s)), 0, 6);
+    int i1 = i0 + 1;
+    float v0 = i0 < 4 ? lowerBands[i0] : upperBands[i0 - 4];
+    float v1 = i1 < 4 ? lowerBands[i1] : upperBands[i1 - 4];
+    float f = fract(s);
+    return mix(v0, v1, f * f * (3.0 - 2.0 * f));
+}
+
+vec3 paletteAt(float t)
+{
+    float s = clamp(t, 0.0, 1.0) * 4.0;
+    int i = clamp(int(floor(s)), 0, 3);
+    float f = fract(s);
+    vec3 a = i == 0 ? tone0.rgb : i == 1 ? tone1.rgb : i == 2 ? tone2.rgb : tone3.rgb;
+    vec3 b = i == 0 ? tone1.rgb : i == 1 ? tone2.rgb : i == 2 ? tone3.rgb : tone4.rgb;
+    return mix(a, b, f);
+}
+
+// Smooth elliptical cover-avoidance mask with zero hard diagonal lines
+float stageEnvelope(vec2 px)
+{
+    float center = geom.x;
+    float protW = max(140.0, geom.y);
+    float cH = geom.z;
+    vec2 coverCenter = vec2(center, (fieldSize.y - cH) * 0.42);
+    vec2 coverRadius = vec2(protW * 0.56, max(120.0, (fieldSize.y - cH) * 0.54));
+    float coverDist = length((px - coverCenter) / coverRadius);
+    float clearCover = smoothstep(0.75, 1.48, coverDist);
+
+    float topFade = smoothstep(0.04, 0.30, qt_TexCoord0.y);
+    float bottomFade = smoothstep(0.0, 26.0, fieldSize.y - px.y);
+    float sideFade = smoothstep(0.0, 0.08, qt_TexCoord0.x) * (1.0 - smoothstep(0.92, 1.0, qt_TexCoord0.x));
+    return clearCover * topFade * bottomFade * sideFade;
+}
+
+void main()
+{
+    vec2 px = qt_TexCoord0 * fieldSize;
+    float phase = motion.x;
+    float flash = motion.y;
+    float bass = motion.z;
+    float playing = motion.w;
+    float mid = audio.x;
+    float high = audio.y;
+    float midAccent = audio.z;
+    float highAccent = audio.w;
+
+    float mask = stageEnvelope(px);
+    if (mask <= 0.001) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
+    vec2 uv = (px - vec2(geom.w, fieldSize.y * 0.86)) / max(120.0, min(fieldSize.x * 0.55, fieldSize.y * 0.95));
+    float spec = playing > 0.5 ? bandAt(qt_TexCoord0.x) : 0.14;
+    float t = phase * 0.32;
+
+    // Two-stage domain-warped cosmic flow field
+    vec2 q = vec2(
+        fbm(uv * 1.75 + vec2(t * 0.52, -t * 0.34)),
+        fbm(uv * 1.75 + vec2(-t * 0.40 + 4.1, t * 0.46 + 2.3))
+    );
+    vec2 warp = uv * 2.0 + (1.05 + 0.70 * mid + 0.42 * bass) * q;
+    float n1 = fbm(warp + vec2(t * 0.25, -t * 0.62));
+    float n2 = fbm(warp * 1.65 - vec2(t * 0.45, t * 0.30) + 3.2);
+
+    // Velvety sculpted aurora ribbons with crisp luminous crests
+    float curtainA = pow(exp(-abs(n1 - 0.52) * (7.2 - 2.0 * spec - 1.2 * bass)), 1.65);
+    float curtainB = pow(exp(-abs(n2 - 0.48) * (8.4 - 2.2 * mid - 1.5 * midAccent)), 1.75);
+    float cloud = smoothstep(0.32, 0.86, n1 * 0.60 + n2 * 0.40);
+
+    vec3 colA = paletteAt(clamp(qt_TexCoord0.x * 0.78 + n1 * 0.28, 0.0, 1.0));
+    vec3 colB = paletteAt(clamp(1.0 - qt_TexCoord0.x * 0.72 + n2 * 0.26, 0.0, 1.0));
+    vec3 bright = mix(colA, vec3(1.0), 0.48);
+
+    vec3 light = colA * cloud * (0.10 + 0.20 * bass + 0.22 * spec)
+               + mix(colA, bright, 0.28) * curtainA * (0.28 + 0.48 * spec + 0.20 * flash)
+               + mix(colB, vec3(1.0), 0.24) * curtainB * (0.22 + 0.45 * mid + 0.34 * midAccent);
+
+    // Gravitational bass shock-ripples expanding from stage center
+    float distR = length(vec2(uv.x * 0.62, uv.y * 1.22));
+    float r1 = (1.0 - smoothstep(0.0, 0.14, abs(distR - wave.x * 1.65))) * wave.y * (1.0 - wave.x);
+    float r2 = (1.0 - smoothstep(0.0, 0.12, abs(distR - wave.z * 1.55))) * wave.w * (1.0 - wave.z);
+    light += mix(colB, vec3(1.0), 0.42) * (r1 * 0.46 + r2 * 0.30) * (0.40 + 0.75 * cloud) * playing;
+
+    // Crisp pinpoint stardust & high-frequency motes
+    vec2 starGrid = uv * 14.0 + q * 1.6 + vec2(0.0, -t * 0.75);
+    vec2 cell = floor(starGrid);
+    vec2 f = fract(starGrid) - 0.5;
+    float rnd = hash21(cell);
+    vec2 offset = (vec2(rnd, hash21(cell + 17.3)) - 0.5) * 0.65;
+    float starDist = length(f - offset);
+    float twinkle = 0.45 + 0.55 * sin(phase * 3.8 + rnd * 40.0);
+    float star = exp(-starDist * starDist * 96.0) * smoothstep(0.68, 0.99, rnd)
+               * (0.20 + 0.75 * high + 0.85 * highAccent) * twinkle;
+    light += mix(colB, vec3(1.0), 0.72) * star * playing;
+
+    // Reinhard tone-map keeps saturated aurora colors lush without white blowout
+    light = light / (vec3(1.0) + light * 0.85);
+    light *= mask * mix(0.32, 1.0, playing);
+    float alpha = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
+    fragColor = vec4(min(light, vec3(alpha)), alpha) * qt_Opacity;
+}

@@ -1,6 +1,6 @@
 # Micro-Pandora
 
-Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, five visualizers, and playback controls. The **0.10.0 release** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
+Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for the mini player, or right-click for artwork, synced lyrics, seven visualizers, and playback controls. The **0.11.0 release** keeps playback, stations, and ratings inside Micro-Pandora. It uses an installed Pithos client or a publisher-configured Pandora OAuth connection. The published 0.9.0 release also includes an older web-player mode. [0.9.0 release guide](https://github.com/micro23/Micro-Pandora/tree/v0.9.0#readme)
 
 [Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
 
@@ -9,7 +9,7 @@ Micro-Pandora brings Pandora to the Omarchy bar. Left-click the music note for t
 | Feature | How to use it |
 | --- | --- |
 | Mini player and full player | Left-click the music note for track information and playback controls. Right-click for the full player. Play or pause, stop, skip when available, mute, and adjust volume in either player. |
-| Five audio visualizers | Press **V** to switch between Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo trails, and Off. |
+| Seven audio visualizers | Press **V** or click the header pill to switch between Spectrum bars, Mirror waveforms, Orbit rings, Reactor filaments, Echo 3D ridges, Nebula aurora, Prism caustics, and Off. |
 | Album or Omarchy colors | In **Settings → Player theme**, choose colors from available artwork or follow your current Omarchy theme live. |
 | Synced lyrics | Press **L** for timed lyrics. When a matching recording has lyrics, follow the active words and adjust the timing for that track. |
 | Stations and feedback | Search the catalog, add a station, pin it to **My list**, and use the thumbs buttons for tracks that accept feedback. |

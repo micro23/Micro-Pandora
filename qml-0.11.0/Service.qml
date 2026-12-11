@@ -83,6 +83,7 @@ Item {
   property int backendGeneration: 0
   property var stationRows: []
   property real stationRefreshAt: 0
+  property real preserveStationsUntil: 0
   property string stationSnapshot: "[]"
   property var musicSearchResults: []
   property string musicSearchQuery: ""
@@ -541,16 +542,22 @@ Item {
 
   function applyStatus(parsed) {
     var incomingStations = parsed.stations
+    var preserveCachedStations = legacyActive && stationRows.length > 0
+      && Array.isArray(incomingStations) && incomingStations.length === 0
+      && (!parsed.connected || Date.now() < preserveStationsUntil)
+    var nextStations = preserveCachedStations ? stationRows : incomingStations
+    if (Array.isArray(incomingStations) && incomingStations.length > 0)
+      preserveStationsUntil = 0
     var incomingPalette = parsed.artPalette || ({})
-    var stationKey = Array.isArray(incomingStations) ? JSON.stringify(incomingStations) : stationSnapshot
+    var stationKey = Array.isArray(nextStations) ? JSON.stringify(nextStations) : stationSnapshot
     var paletteKey = parsed.artPalette === undefined || incomingPalette === paletteColors
       ? paletteSnapshot : JSON.stringify(incomingPalette)
     if (stationKey !== stationSnapshot) {
       stationSnapshot = stationKey
-      stationRows = incomingStations
+      stationRows = nextStations
       if (pendingActivateStationPath !== "") {
-        for (var k = 0; k < incomingStations.length; k++) {
-          if (String(incomingStations[k].path || "") === pendingActivateStationPath) {
+        for (var k = 0; k < nextStations.length; k++) {
+          if (String(nextStations[k].path || "") === pendingActivateStationPath) {
             var targetPath = pendingActivateStationPath
             pendingActivateStationPath = ""
             var generation = backendGeneration
@@ -572,7 +579,7 @@ Item {
   }
 
   function refresh(forceStations) {
-    if (!legacyActive || (!account.ready && !pithosPlayer) || accountRestarting) return
+    if (!legacyActive || (!account.ready && !pithosPlayer) || accountRestarting || deletingPlaylists) return
     if (statusProc.running) {
       statusProc.refreshStationsPending = statusProc.refreshStationsPending || forceStations === true
       return
@@ -752,6 +759,7 @@ Item {
     var path = String(station.path || "")
     musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
     if (playAfter && path) pendingActivateStationPath = path
+    if (legacyActive) preserveStationsUntil = Date.now() + 25000
     stationCreated(path, name)
     refresh(true)
   }
@@ -772,6 +780,17 @@ Item {
     const confirmed = ids.filter(id => removed.has(id))
     const rejected = ids.filter(id => !removed.has(id) && failed.has(id))
     const unknown = ids.length - confirmed.length - rejected.length
+    if (confirmed.length && Array.isArray(stationRows) && stationRows.length) {
+      const remaining = stationRows.filter(item => !item || !removed.has(String(item.id || "")))
+      if (remaining.length !== stationRows.length) {
+        stationRows = remaining
+        stationSnapshot = JSON.stringify(remaining)
+      }
+    }
+    if (confirmed.length > 0 || unknown > 0) {
+      preserveStationsUntil = Date.now() + 25000
+      if (confirmed.length > 0 && currentPins) currentPins.reload()
+    }
     const messages = ["Removed " + confirmed.length + (confirmed.length === 1 ? " playlist." : " playlists.")]
     if (rejected.length) messages.push(rejected.length + " failed or were skipped.")
     if (unknown) messages.push("Could not confirm " + unknown + ". Check your stations before retrying.")
@@ -1009,7 +1028,7 @@ Item {
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onExited: function(code) {
-      if (!current || root.accountRestarting) {
+      if (!current || root.accountRestarting || root.deletingPlaylists) {
         refreshStationsPending = false
         if (!current && root.legacyActive) Qt.callLater(root.refresh, true)
         return
@@ -1019,7 +1038,8 @@ Item {
         root.statusError = ""
         root.applyStatus(parsed)
         if (Array.isArray(parsed.stations))
-          root.stationRefreshAt = parsed.connected ? Date.now() + (root.uiVisible ? 25000 : 90000) : 0
+          root.stationRefreshAt = parsed.connected && parsed.stations.length > 0
+            ? Date.now() + (root.uiVisible ? 25000 : 90000) : 0
         if (!parsed.connected && root.wanted && !root.daemonStartAttempted) {
           root.ensureDaemon()
         }
@@ -1323,6 +1343,7 @@ Item {
     createStationError = ""
     playlistDeletion = null
     stationRefreshAt = 0
+    preserveStationsUntil = 0
     applyStatus({stations: [], artPalette: {}})
     if (nativeMode && nativeBackend)
       applyStatus(Object.assign({}, nativeBackend.snapshot, {stations: nativeBackend.stationLibrary}))
