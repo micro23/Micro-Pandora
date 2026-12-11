@@ -5,7 +5,7 @@
 | Path | Contents |
 | --- | --- |
 | [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
-| [qml-0.11.0/](qml-0.11.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
+| [qml-0.11.1/](qml-0.11.1/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
 | [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
 | [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
 | [tests/](tests/) | Python helper tests and offscreen Quickshell flows for Pithos playback, native OAuth sign-in, and setup on a desktop without a player. |

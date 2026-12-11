@@ -34,8 +34,8 @@ layout(std140, binding = 0) uniform Params {
 
 vec3 paletteAt(float t)
 {
-    float s = clamp(t, 0.0, 1.0) * 4.0;
-    int i = clamp(int(floor(s)), 0, 3);
+    float s = clamp(t, 0.0, 0.9999) * 4.0;
+    int i = int(floor(s));
     float f = fract(s);
     vec3 a = i == 0 ? tone0.rgb : i == 1 ? tone1.rgb : i == 2 ? tone2.rgb : tone3.rgb;
     vec3 b = i == 0 ? tone1.rgb : i == 1 ? tone2.rgb : i == 2 ? tone3.rgb : tone4.rgb;
@@ -44,23 +44,23 @@ vec3 paletteAt(float t)
 
 float sliceBand(int slice, int bin)
 {
-    int b = clamp(bin, 0, 7);
     vec4 v;
-    if (slice <= 0) v = b < 4 ? live0 : live1;
-    else if (slice == 1) v = b < 4 ? s0a : s0b;
-    else if (slice == 2) v = b < 4 ? s1a : s1b;
-    else if (slice == 3) v = b < 4 ? s2a : s2b;
-    else if (slice == 4) v = b < 4 ? s3a : s3b;
-    else if (slice == 5) v = b < 4 ? s4a : s4b;
-    else if (slice == 6) v = b < 4 ? s5a : s5b;
-    else v = b < 4 ? s6a : s6b;
-    return v[b & 3];
+    if (slice <= 0) v = bin < 4 ? live0 : live1;
+    else if (slice == 1) v = bin < 4 ? s0a : s0b;
+    else if (slice == 2) v = bin < 4 ? s1a : s1b;
+    else if (slice == 3) v = bin < 4 ? s2a : s2b;
+    else if (slice == 4) v = bin < 4 ? s3a : s3b;
+    else if (slice == 5) v = bin < 4 ? s4a : s4b;
+    else if (slice == 6) v = bin < 4 ? s5a : s5b;
+    else v = bin < 4 ? s6a : s6b;
+    int c = bin >= 4 ? bin - 4 : bin;
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
 float sampleSlice(int slice, float xNorm)
 {
-    float pos = clamp(xNorm, 0.0, 1.0) * 7.0;
-    int i0 = clamp(int(floor(pos)), 0, 6);
+    float pos = clamp(xNorm, 0.0, 0.9999) * 7.0;
+    int i0 = int(floor(pos));
     float f = fract(pos);
     f = f * f * (3.0 - 2.0 * f);
     return mix(sliceBand(slice, i0), sliceBand(slice, i0 + 1), f);
@@ -107,8 +107,8 @@ void main()
 
     if (px.y < horizonY && abs(qt_TexCoord0.x - 0.5) < 0.24) {
         float hu = (qt_TexCoord0.x - 0.26) / 0.48;
-        float barPos = hu * 8.0;
-        int bi = clamp(int(floor(barPos)), 0, 7);
+        float barPos = clamp(hu, 0.0, 0.9999) * 8.0;
+        int bi = int(floor(barPos));
         float bVal = playing > 0.5 ? sliceBand(0, bi) : 0.10;
         float bH = max(2.0, horizonY * (0.10 + bVal * 0.68));
         float cell = abs(fract(barPos) - 0.5);
@@ -143,7 +143,7 @@ void main()
 
         float rowEdge = smoothstep(0.0, 0.08, rowU) * (1.0 - smoothstep(0.92, 1.0, rowU));
         float ampA = sampleSlice(i + 1, rowU);
-        float ampB = sampleSlice(min(7, i + 2), rowU);
+        float ampB = sampleSlice(i + 2 > 7 ? 7 : i + 2, rowU);
         float smoothedAmp = mix(ampA, ampB, clamp(progress * 0.5, 0.0, 0.5));
         float ridgeH = floorH * (0.03 + smoothedAmp * (0.20 + 0.24 * d));
         float crestY = baseY - ridgeH;

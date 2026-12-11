@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.11.1] - 2026-12-11
+
+- Fix Spectrum, Mirror, Reactor, Echo, Nebula, and Prism shaders for strict GLSL 120 / NVIDIA drivers by removing implicit integer-to-float casts, bitwise `&`, and dynamic vector indexing.
+
 ## [0.11.0] - 2026-12-11
 
 - Add **Nebula** (domain-warped cosmic aurora ribbons and stardust) and **Prism** (faceted Voronoi crystal caustics and volumetric dispersion rays) visualizers.
