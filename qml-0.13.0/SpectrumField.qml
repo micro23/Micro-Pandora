@@ -18,7 +18,7 @@ Item {
   required property bool playing
   required property bool showPeaks
   property bool lyricsBelow: false
-  property var palette: [low, mid, high]
+  property var paletteTones: [low, mid, high]
   property real protectedCenterX: width / 2
   property real protectedWidth: 0
   property real targetCenterX: width / 2
@@ -41,7 +41,7 @@ Item {
 
   function paletteColor(slot) {
     if (!playing) return root.tones[0] || root.mid
-    const arr = palette && palette.length ? palette : [low, mid, high]
+    const arr = paletteTones && paletteTones.length ? paletteTones : [low, mid, high]
     return arr[slot % arr.length]
   }
 

@@ -4,7 +4,7 @@
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+B` | Hide or show the station sidebar |
+| `S` | Hide or show the station sidebar |
 | `Tab` / `F6` | Cycle **My list**, **Your stations**, then the **big player** |
 | `↑` / `↓` | Move highlight inside the current Tab group (wraps) |
 | `Enter` | Play the highlighted station (or play/pause on the big player) |
@@ -14,9 +14,9 @@
 | `Ctrl+Right` | Next song |
 | `Ctrl+Up` / `Ctrl+Down` | Volume |
 | `M` | Mute or restore volume |
-| `V` | Cycle Spectrum, Mirror, Orbit, Reactor, Echo, and Off in the full player |
+| `V` | Cycle Spectrum, Mirror, Orbit, Reactor, Echo, Nebula, Prism, and Off in the full player |
 | `L` | Toggle synced lyrics |
-| `[` / `]` / `\` | Nudge lyrics earlier or later, or reset timing for the track |
+| `[` / `]` / `\` | Delay or advance lyrics by 50 ms, or reset timing for the track |
 | `/` or `Ctrl+F` | Search stations |
 | `Ctrl+/` | Shortcut list |
 | `Esc` | Return from station search, or close the player and keep listening |

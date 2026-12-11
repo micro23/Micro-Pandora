@@ -2,7 +2,7 @@
 
 ## A playback button brings up the Pandora website
 
-The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the 0.10.0 release, ordinary controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
+The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the current release, playback controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
 
 ## The player asks me to set up a playback source
 

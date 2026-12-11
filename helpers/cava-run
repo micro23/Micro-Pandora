@@ -5,11 +5,12 @@ set -euo pipefail
 directory=$(cd "$(dirname "$0")" && pwd)
 
 playback_monitor() {
-  local output_index output_name
-  output_index=$(timeout 2 pactl -f json list sink-inputs 2>/dev/null |
+  local selection output_index stream_index output_name
+  selection=$(timeout 2 pactl -f json list sink-inputs 2>/dev/null |
     jq -r '[.[] | select(.properties["application.id"] == "io.github.Pithos"
       or ((.properties["application.name"] // "") | ascii_downcase) == "pithos")]
-      | sort_by(.corked) | .[0].sink // empty' 2>/dev/null || true)
+      | sort_by(.corked) | .[0] | select(.sink != null) | [.sink, (.index // "")] | @tsv' 2>/dev/null || true)
+  read -r output_index stream_index <<<"$selection"
   if [[ "$output_index" =~ ^[0-9]+$ ]]; then
     output_name=$(timeout 2 pactl -f json list sinks 2>/dev/null |
       jq -r --argjson index "$output_index" '.[] | select(.index == $index) | .name' 2>/dev/null || true)
@@ -17,24 +18,29 @@ playback_monitor() {
     output_name=""
   fi
   if [[ -z "$output_name" ]]; then
+    stream_index=""
     output_name=$(timeout 2 pactl get-default-sink 2>/dev/null || true)
   fi
   if [[ "$output_name" =~ ^[[:alnum:]_.:-]+$ ]]; then
-    printf '%s.monitor\n' "$output_name"
+    if [[ ${1:-} == --playback-route && "$stream_index" =~ ^[0-9]{1,10}$ ]]; then
+      printf '%s.monitor %s\n' "$output_name" "$stream_index"
+    else
+      printf '%s.monitor\n' "$output_name"
+    fi
   else
     printf 'auto\n'
   fi
 }
 
 case "${1:-}" in
-  --monitor) playback_monitor; exit ;;
+  --monitor|--playback-route) playback_monitor "$1"; exit ;;
   --stream-monitor)
     exec python3 -B "$directory/native_pandora_pulse.py" "${2:-}"
     ;;
   --stream-source) exec "$directory/spectrum-feed" "${2:-}" "${3:-}" ;;
   --source) monitor="${2:-}" ;;
   "") monitor=$(playback_monitor) ;;
-  *) printf 'Usage: %s [--monitor|--source MONITOR|--stream-monitor STREAM|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
+  *) printf 'Usage: %s [--monitor|--playback-route|--source MONITOR|--stream-monitor STREAM|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
 esac
 if [[ ! "$monitor" =~ ^[[:alnum:]_.:-]+\.monitor$ && "$monitor" != auto ]]; then
   printf 'Invalid audio monitor.\n' >&2

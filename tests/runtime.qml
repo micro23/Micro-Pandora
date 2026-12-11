@@ -58,9 +58,10 @@ ShellRoot {
         visualizer.peakLevels = visualizer.blankLevels()
         visualizer.settleLevels(0.016)
         var risingBand = visualizer.displayLevels[55]
-        root.check(risingBand > 0.06 && risingBand < 1 && visualizer.peakLevels[55] === 1,
+        root.check(risingBand > 0.12 && risingBand < 0.25 && visualizer.peakLevels[55] > risingBand && visualizer.peakLevels[55] < 1,
                    "band attack eases upward with a separate peak marker")
         visualizer.parseFrame("0;".repeat(56))
+        visualizer.heldLevels = []
         visualizer.displayLevels = Array(56).fill(risingBand)
         visualizer.peakLevels = Array(56).fill(1)
         visualizer.settleLevels(0.016)
@@ -68,8 +69,8 @@ ShellRoot {
                    && visualizer.peakLevels[55] > visualizer.displayLevels[55],
                    "peak marker falls more slowly than the band")
         for (var frame = 0; frame < 40; frame++) visualizer.settleLevels(0.05)
-        root.check(!visualizer.settling && visualizer.displayLevels[55] === 0.03
-                   && visualizer.peakLevels[55] === 0.03,
+        root.check(!visualizer.settling && visualizer.displayLevels[55] === 0
+                   && visualizer.peakLevels[55] === 0,
                    "a quiet spectrum settles and stops requesting frames")
         var quietLevels = visualizer.levels
         visualizer.parseFrame("0;".repeat(56))
@@ -82,90 +83,51 @@ ShellRoot {
                    "circularTones preserve saturated album hex strings without whiteout")
         visualizer.destroy()
 
-        var orbit = root.component("OrbitBands").createObject(null, {
-          width: 980, height: 310, playing: true, motionEnabled: false,
-          guideColor: "#acf", tones: Array(56).fill(Qt.rgba(0.5, 0.8, 1, 1)),
-          levels: Array(56).fill(0.04)
-        })
-        var floor = orbit.originY
-        var east = orbit.point(0, 1, 0)
-        var west = orbit.point(Math.PI, 1, 0)
-        root.check(east[1] === west[1] && (east[0] + west[0]) / 2 === orbit.originX,
-                   "Orbit is level and centered at rest")
-        var lowHit = Array(9).fill(0.98).concat(Array(47).fill(0.17))
-        orbit.levels = lowHit
-        var peakLift = 0
-        for (var hitFrame = 0; hitFrame < 23; hitFrame++) {
-          orbit.advance(0.016)
-          peakLift = Math.max(peakLift, orbit.lift)
+        var env = root.component("AudioEnvelope").createObject(null, { active: true })
+        var bassHit = Array(10).fill(0.94).concat(Array(46).fill(0))
+        var quiet = Array(56).fill(0)
+        env.sample(bassHit)
+        root.check(env.kick > 0.7 && env.bass === 0 && env.phase === 0,
+                   "capture retains a bass attack until the display clock runs")
+        env.present(bassHit, 1/60, true)
+        root.check(env.bass > 0.7 && env.flash > 0 && env.flash < 0.5 && env.mid === 0,
+                   "the beat light fades in on the display clock")
+        var mixed = bassHit.slice()
+        mixed[26] = 0.6
+        mixed[48] = 0.4
+        env.sample(mixed)
+        env.present(mixed, 1/60, true)
+        root.check(env.midAccent > 0 && env.highAccent > 0 && env.vocal > 0.3,
+                   "mid and treble attacks survive sustained bass")
+        for (var frame = 0; frame < 120; frame++) {
+          env.sample(mixed)
+          env.present(mixed, 1/60, false)
         }
-        root.check(orbit.beatStrength > 0.75 && Math.abs(orbit.orbitTilt) > 0.1,
-                   "bass hits launch a strong ripple and tilt the rings")
-        root.check(orbit.phase > 0.5 && peakLift >= 0.5 && orbit.originY < floor - 13,
-                   "Orbit turns and lifts on a bass hit")
-        east = orbit.point(0.36, 1.2, -25)
-        west = orbit.point(Math.PI - 0.36, 1.2, -25)
-        root.check(Math.abs(east[1] - west[1]) < 0.001
-                   && Math.abs(east[0] + west[0] - 2 * orbit.originX) < 0.001,
-                   "a bass hit lifts the two sides equally")
-        orbit.levels = Array(56).fill(0.03)
-        for (var releaseFrame = 0; releaseFrame < 60; releaseFrame++) orbit.advance(0.016)
-        root.check(orbit.lift < peakLift * 0.18, "Orbit settles after the hit")
-        root.check(!orbit.moving && !orbit.settling, "Orbit respects reduced motion")
-        orbit.resetMotion()
-        orbit.levels = lowHit
-        orbit.advance(0.016)
-        orbit.levels = Array(56).fill(0.03)
-        for (var kickGap = 0; kickGap < 11; kickGap++) orbit.advance(0.016)
-        orbit.levels = lowHit
-        orbit.advance(0.016)
-        root.check(orbit.waveAge < 0.06 && orbit.oldWaveAge > 0.30 && orbit.oldWaveAge < 0.60,
-                   "a fast second kick launches a new ripple while the first is still visible")
-        orbit.resetMotion()
-        root.check(orbit.oldWaveAge === 1 && orbit.waveAge === 1,
-                   "reset clears both active ripples")
-        orbit.destroy()
-
-        var bassHit = Array(10).fill(0.94).concat(Array(46).fill(0.07))
-        var quiet = Array(56).fill(0.03)
-        var reactor = root.component("ReactorVisualizer").createObject(null, {
-          width: 900, height: 260, tones: [], running: true
-        })
-        reactor.sample(bassHit)
-        root.check(reactor.pulseAge < 0.1 && reactor.pulseStrength > 0.7 && reactor.bass > 0.6,
-                   "Reactor reacts to the first bass transient")
-        reactor.running = false
-        root.check(reactor.bass === 0 && reactor.pulseAge === 1, "Reactor idles when playback stops")
-        reactor.running = true
-        var midsOnly = quiet.slice()
-        midsOnly[19] = 0.41
-        reactor.sample(midsOnly)
-        root.check(reactor.mid > 0.20 && reactor.midAccent > 0.60 && reactor.pulseAge === 1
-                   && reactor.bass === 0 && reactor.high === 0,
-                   "a midrange transient animates Reactor without bass")
-        reactor.running = false
-        reactor.running = true
-        var trebleOnly = quiet.slice()
-        trebleOnly[44] = 0.31
-        reactor.sample(trebleOnly)
-        root.check(reactor.high > 0.29 && reactor.highAccent > 0.8 && reactor.pulseAge === 1
-                   && reactor.bass === 0 && reactor.mid === 0,
-                   "a treble transient lights Reactor sparks without bass")
-        for (var release = 0; release < 36; release++) reactor.sample(quiet)
-        root.check(reactor.high < 0.01 && reactor.highAccent === 0,
-                   "Reactor settles after the high notes stop")
-        reactor.destroy()
+        root.check(env.flash === 0 && env.highAccent === 0 && env.high > 0.2,
+                   "sustained notes retain energy without repeating the attack")
+        mixed = mixed.slice()
+        mixed[25] = mixed[26]
+        mixed[26] = 0
+        env.sample(mixed)
+        root.check(env.midAttack > 0.8, "a new pitch at the same level triggers an accent")
+        env.sample(quiet)
+        for (var frame = 0; frame < 120; frame++) env.present(quiet, 1/60, true)
+        root.check(env.energy === 0 && !env.moving, "silence releases the animation clock")
+        env.active = false
+        env.sample(mixed)
+        root.check(env.phase === 0 && env.energy === 0, "inactive envelopes stay at rest")
+        env.destroy()
 
         var echo = root.component("EchoVisualizer").createObject(null, {
           width: 900, height: 260, tones: [], running: true
         })
-        echo.sample(quiet)
-        echo.sample(bassHit)
-        root.check(echo.bass > 0.7 && echo.history.length === 0,
-                   "Echo lights up on a transient between history slices")
-        for (var sample = 0; sample < 3; sample++) echo.sample(quiet)
-        root.check(echo.history.length > 0 && echo.history[0][0] > 0.6,
-                   "Echo preserves transients in the next history slice")
+        echo.sample(bassHit, 1/60)
+        root.check(echo.rearLevels[0] > 0.7 && echo.rearLevels[15] === 0 && echo.history.length === 0,
+                   "Echo rear bars react before the next history slice")
+        for (var sample = 0; sample < 5; sample++) echo.sample(quiet, 1/60)
+        root.check(echo.history.length === 1 && echo.history[0][0] > 0.6
+                   && Math.abs(echo.progress - (0.1 / echo.sliceSeconds - 1)) < 0.001,
+                   "Echo preserves short hits and fractional scroll time at a history boundary")
         echo.destroy()
 
         var cover = root.component("CoverTransition").createObject(null, {
@@ -245,6 +207,11 @@ ShellRoot {
                    && Math.abs(parsedLrc[2].time - 24.5) < 0.001,
                    "LRC parser handles multi-timestamp lines, offset, sorting, and inline word tags")
 
+        var partial = service.parseLyricsLrc("[00:01.20]First phrase <00:01.75>lands <00:02.00>")
+        root.check(partial[0].wordTimes[0].time === 1.2 && partial[0].wordTimes[2].time === 1.75,
+                   "untagged opening words inherit the line timestamp")
+        root.check(partial[0].wordTimes[3].rest && partial[0].wordTimes[3].time === 2,
+                   "a trailing enhanced-LRC tag ends the sung cue")
         var repeatedTimes = "[00:01.00]".repeat(500) + "bounded"
         var repeatedTimeLines = service.parseLyricsLrc(repeatedTimes)
         root.check(repeatedTimeLines.length <= service.maxLyricsTimesPerLine,
@@ -426,38 +393,38 @@ ShellRoot {
           { time: 10, text: "2024 日本語", wordTimes: [{ time: 10, text: "2024" }, { time: 10.5, text: "日本語" }] },
           { time: 10, text: "same timestamp" }
         ]
-        root.check(lyricsStageStandalone.words.length === 4
-                   && lyricsStageStandalone.words[1].time === 10.5
-                   && lyricsStageStandalone.words[3].time >= lyricsStageStandalone.words[2].time
-                   && lyricsStageStandalone.words.every((word, index, all) =>
-                     index === 0 || word.time >= all[index - 1].time)
-                   && lyricsStageStandalone.current === 0
-                   && lyricsStageStandalone.words[3].text === "timestamp",
-                   "LyricsStage handles inline word tags, non-Latin text, and duplicate timestamps")
+        root.check(lyricsStageStandalone.words.length === 3
+                   && lyricsStageStandalone.words[2].time === 10.5
+                   && lyricsStageStandalone.words[2].text === "日本語"
+                   && lyricsStageStandalone.words[1].text === "same timestamp",
+                   "explicit word times survive coincident lines and non-Latin text")
         lyricsStageStandalone.position = 42
         lyricsStageStandalone.active = true
         root.check(Math.abs(lyricsStageStandalone.smooth - 42) < 0.001,
                    "LyricsStage resyncs clock position when becoming active")
-        var smoothBeforeCorrection = lyricsStageStandalone.smooth
         lyricsStageStandalone.position = 42.3
-        root.check(Math.abs(lyricsStageStandalone.smooth - smoothBeforeCorrection) < 0.001
-                   && lyricsStageStandalone.clockRate > 1
-                   && lyricsStageStandalone.clockRate <= 1.03,
-                   "LyricsStage corrects normal backend drift without jumping the lyric clock")
-        lyricsStageStandalone.advanceClock(0.1)
-        root.check(lyricsStageStandalone.smooth > smoothBeforeCorrection
-                   && lyricsStageStandalone.smooth < smoothBeforeCorrection + 0.11,
-                   "LyricsStage advances the corrected clock continuously between reports")
+        root.check(lyricsStageStandalone.smooth === 42.3, "large drift is corrected on the report")
+        lyricsStageStandalone.advanceClock(0.05)
+        root.check(Math.abs(lyricsStageStandalone.smooth - 42.35) < 0.001, "clock interpolates between reports")
+        lyricsStageStandalone.advanceClock(2)
+        root.check(lyricsStageStandalone.smooth <= 42.51, "a stalled position cannot run away")
+        lyricsStageStandalone.position = 1.7
+        root.check(lyricsStageStandalone.smooth === 1.7, "backward seeks re-anchor the lyrics")
+        lyricsStageStandalone.playing = false
+        lyricsStageStandalone.advanceClock(0.08)
+        root.check(lyricsStageStandalone.smooth === 1.7, "pause freezes the lyric clock")
+        lyricsStageStandalone.playing = true
+        lyricsStageStandalone.advanceClock(0.04)
+        root.check(Math.abs(lyricsStageStandalone.smooth - 1.74) < 0.001, "resume follows the reported position")
         lyricsStageStandalone.syncOffset = 1.0
         lyricsStageStandalone.timedLines = [
           { time: 10, text: "a word, last" },
           { time: 18, text: "next line" }
         ]
-        var gapWords = lyricsStageStandalone.words
-        root.check(gapWords.some(w => w.rest === true && w.text === "♪"),
-                   "LyricsStage inserts an instrumental rest marker across long gaps")
-        root.check(gapWords[2].time - gapWords[1].time > gapWords[1].time - gapWords[0].time,
-                   "LyricsStage gives punctuated words longer beat weight than short articles")
+        root.check(lyricsStageStandalone.words.length === 2
+                   && lyricsStageStandalone.words[0].text === "a word, last"
+                   && lyricsStageStandalone.wordIndexAt(17.999) === 0 && lyricsStageStandalone.wordIndexAt(18) === 1,
+                   "line-only lyrics hold the whole phrase until the next timestamp")
         lyricsStageStandalone.smooth = 9.0
         root.check(lyricsStageStandalone.current >= 0,
                    "LyricsStage applies positive syncOffset to line activation")
@@ -477,7 +444,7 @@ ShellRoot {
         lyricsStageStandalone.syncOffset = 0
         var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
         lyricsStageStandalone.cueSlideDuration = 240
-        lyricsStageStandalone.smooth = 27.72 - lyricsStageStandalone.lyricLeadSeconds
+        lyricsStageStandalone.smooth = 27.72
         var startX = lyricsStageStandalone.stripOffset
         var previousWord = standaloneTicker.children.find(item => item.wordIndex === 27)
         var nextWord = standaloneTicker.children.find(item => item.wordIndex === 28)
@@ -487,11 +454,11 @@ ShellRoot {
                      - lyricsStageStandalone.scrollAnchorX) < 1
                    && nextCenter - startX > lyricsStageStandalone.scrollAnchorX,
                    "the live word holds the center before the glide")
-        lyricsStageStandalone.smooth = 27.88 - lyricsStageStandalone.lyricLeadSeconds
+        lyricsStageStandalone.smooth = 27.88
         var middleX = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 27.99 - lyricsStageStandalone.lyricLeadSeconds
+        lyricsStageStandalone.smooth = 27.99
         var nearingCue = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 28.00001 - lyricsStageStandalone.lyricLeadSeconds
+        lyricsStageStandalone.smooth = 28.00001
         root.check(lyricsStageStandalone.current === 28
                    && startX < middleX && middleX < nearingCue
                    && Math.abs(lyricsStageStandalone.stripOffset - nearingCue) < 2
@@ -507,11 +474,14 @@ ShellRoot {
         lyricsStageStandalone.timedLines = [{ time: 0, text: "One two three four",
           wordTimes: [{ time: 0, text: "One" }, { time: 0, text: "two" },
             { time: 0.32, text: "three" }, { time: 0.48, text: "four" }] }]
-        root.check(Math.abs(lyricsStageStandalone.words[1].time - 0.16) < 0.001,
-                   "words under one enhanced-LRC tag fill the interval to the next cue")
+        root.check(lyricsStageStandalone.words[0].text === "One two" && lyricsStageStandalone.words[1].time === 0.32,
+                   "words sharing one tag stay together on its timestamp")
+        lyricsStageStandalone.timedLines = [{ time: 0, text: "One two three four",
+          wordTimes: [{ time: 0, text: "One" }, { time: 0.16, text: "two" },
+            { time: 0.32, text: "three" }, { time: 0.48, text: "four" }] }]
         var inFastRun = []
         for (var step = 0; step < 5; step++) {
-          lyricsStageStandalone.smooth = 0.14 + step * 0.01 - lyricsStageStandalone.lyricLeadSeconds
+          lyricsStageStandalone.smooth = 0.14 + step * 0.01
           inFastRun.push(lyricsStageStandalone.stripOffset)
         }
         root.check(inFastRun.every((x, i) => i === 0 || x > inFastRun[i - 1] + 0.4),
@@ -595,7 +565,8 @@ ShellRoot {
         var lyrics = root.findVisualChild(stage.parent, "playerLyrics")
         var visualizer = root.findVisualChild(stage.parent, "playerVisualizer")
         var playButton = root.findVisualChild(root.testedPanel, "playerPlayButton")
-        root.testedService.lyricLines = [{ time: 0, text: "First second third" }]
+        root.testedService.lyricLines = [{ time: 0, text: "First second third", wordTimes: [
+          { time: 0, text: "First" }, { time: 0.5, text: "second" }, { time: 1, text: "third" }] }]
         root.testedService.lyricState = "ready"
         root.check(root.testedPanel.lyricsOn && root.testedService.lyricsKey !== "",
                    "the open full player requests lyrics and shows them by default")
@@ -618,7 +589,7 @@ ShellRoot {
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
         lyrics.cueSlideDuration = 0
-        lyrics.smooth = lyrics.words[1].time - lyrics.lyricLeadSeconds
+        lyrics.smooth = lyrics.words[1].time
         lyrics.updateTickerScroll()
         var activeWord = ticker.children.find(item => item.singing)
         var activeLabel = activeWord.children.find(child => child.text !== undefined)
@@ -629,7 +600,7 @@ ShellRoot {
         var cueIndex = lyrics.current
         var cueEnd = lyrics.words[cueIndex + 1].time
         var earlierX = lyrics.stripOffset
-        lyrics.smooth = cueEnd - lyrics.lyricLeadSeconds
+        lyrics.smooth = cueEnd
         lyrics.updateTickerScroll()
         var nextActiveWord = ticker.children.find(item => item.singing)
         root.check(activeWord && nextActiveWord && nextActiveWord.singing && activeGlow.visible

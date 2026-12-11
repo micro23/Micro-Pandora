@@ -1,8 +1,7 @@
 import QtQuick
 import qs.Commons as Commons
 
-// lrclib times whole lines (and occasional <mm:ss.xx> word tags).
-// Estimate word timing by syllable count when explicit word tags are absent.
+// Highlight each cue at the granularity supplied by the recording.
 Item {
   id: stage
 
@@ -16,7 +15,7 @@ Item {
   property string fontFamily: ""
   property real targetCenterX: width / 2
   property real syncOffset: 0
-  readonly property real lyricLeadSeconds: 0.08
+  property real reportInterval: 0.1
   readonly property real fastCueInterval: 0.28
   property int cueSlideDuration: Commons.Style.duration(240)
 
@@ -26,34 +25,6 @@ Item {
   implicitHeight: Math.max(Commons.Style.space(44), metrics.height + Commons.Style.space(12))
   height: implicitHeight
   clip: true
-
-  // ── Words with estimated or inline times ────────────────
-  // Rough syllable count: vowel groups for Latin words (handling syllabic
-  // endings like -le/-nt/-sm), plus length fallback for numbers/non-Latin text.
-  function syllables(word) {
-    var raw = String(word || "").trim()
-    var latin = raw.toLowerCase().replace(/[^a-z]/g, "")
-    if (latin) {
-      var trimmed = latin.replace(/(?:[^aeiouy])e$/, function(m) { return m.charAt(0) })
-      var n = (trimmed.match(/[aeiouy]+/g) || []).length
-      if (/[bcdfghjklmnpqrstvwxz](?:le|nt|sm)$/.test(latin)) n += 1
-      return Math.max(1, n)
-    }
-    var stripped = raw.replace(/[\s.,!?;:'"()\[\]{}-]/g, "")
-    return Math.max(1, Math.min(5, Math.ceil(stripped.length / 2)))
-  }
-
-  function wordWeight(word, isLastInLine, tightLine) {
-    var raw = String(word || "").trim()
-    var weight = syllables(raw)
-    var bare = raw.toLowerCase().replace(/[^a-z']/g, "")
-    if (/^(a|an|the|in|on|at|to|of|and|or|is|it|my|you|i|we|for|so)$/.test(bare))
-      weight *= 0.78
-    if (/[,;:]$/.test(raw)) weight += 0.40
-    else if (/[.!?—\-]$/.test(raw)) weight += 0.65
-    if (isLastInLine && !tightLine) weight += 0.35
-    return Math.max(0.5, weight)
-  }
 
   readonly property int maxTimedLines: 1200
   readonly property int maxInputChars: 200000
@@ -74,153 +45,62 @@ Item {
 
   function syncClock() {
     smooth = position
-    clockRate = 1
+    sinceReport = 0
   }
 
   function rebuildWords() {
-    var entries = timedLines || []
-    var out = []
-    var totalChars = 0
-    var lastWordTime = 0
-    var entryCount = Math.min(entries.length, maxTimedLines)
-    for (var i = 0; i < entryCount && out.length < maxWords; i++) {
-      var entry = entries[i]
-      if (!entry || typeof entry !== "object") continue
-      var t = Number(entry.time)
-      if (!isFinite(t)) t = 0
-      t = Math.max(0, Math.min(86400, t))
-      var nextT = t + 4
-      if (i + 1 < entryCount) {
-        nextT = Number(entries[i + 1].time)
-        if (!isFinite(nextT)) nextT = t + 4
-        nextT = Math.max(0, Math.min(86400, nextT))
-      }
-
-      if (Array.isArray(entry.wordTimes) && entry.wordTimes.length > 0) {
-        var timedCount = Math.min(entry.wordTimes.length, maxWordsPerLine, maxWords - out.length)
-        let groupStart = 0
-        let groupEnd = 0
-        let groupSpan = 0
-        for (var w = 0; w < timedCount; w++) {
-          var timedWord = entry.wordTimes[w]
-          if (!timedWord || typeof timedWord !== "object") continue
-          var timedText = String(timedWord.text || "").slice(0, maxWordChars)
-          if (!timedText) continue
-          if (totalChars + timedText.length > maxInputChars) break
-          totalChars += timedText.length
-          let timedAt = Number(timedWord.time)
-          if (!isFinite(timedAt)) timedAt = t
-          if (w >= groupEnd) {
-            groupStart = w
-            groupEnd = w + 1
-            // A single enhanced-LRC tag can introduce several words. Spread
-            // those words until the next tagged cue without shifting that cue.
-            while (groupEnd < timedCount && Number(entry.wordTimes[groupEnd]?.time) === timedAt)
-              groupEnd++
-            const following = groupEnd < timedCount ? Number(entry.wordTimes[groupEnd]?.time) : nextT
-            groupSpan = Math.max(0, Math.min((groupEnd - groupStart) * 0.24, following - timedAt))
-            if (!isFinite(groupSpan)) groupSpan = 0
-          }
-          timedAt += groupSpan * (w - groupStart) / (groupEnd - groupStart)
-          timedAt = Math.max(lastWordTime, Math.max(0, Math.min(86400, timedAt)))
-          lastWordTime = timedAt
-          out.push({
-            text: timedText,
-            time: timedAt,
-            line: i,
-            lineStart: w === 0,
-            explicitTiming: w === groupStart
-          })
-          if (out.length >= maxWords) break
-        }
-        if (totalChars >= maxInputChars) break
-        continue
-      }
-
-      var rawText = String(entry.text || "")
-      var remainingChars = maxInputChars - totalChars
-      if (remainingChars <= 0) break
-      var text = rawText.slice(0, Math.min(maxLineChars, remainingChars))
-      totalChars += text.length
-      var parts = []
-      var wordPattern = /\S+/g
-      var wordMatch = wordPattern.exec(text)
-      while (wordMatch && parts.length < maxWordsPerLine) {
-        parts.push(wordMatch[0].slice(0, maxWordChars))
-        wordMatch = wordPattern.exec(text)
-      }
-      if (!parts.length) {
-        var restAt = Math.max(lastWordTime, t)
-        lastWordTime = restAt
-        out.push({ text: "♪", time: restAt, line: i, lineStart: true, rest: true,
-          explicitTiming: false })
-        continue
-      }
-
-      // Spread words across the line by syllable, punctuation cadence, and
-      // final-note hold; mark long instrumental gaps (> 3s) with a ♪ rest.
-      var gap = Math.max(0.25, nextT - t)
-      var totalSyl = 0
-      for (var s = 0; s < parts.length; s++) totalSyl += syllables(parts[s])
-      const syllablesPerSecond = totalSyl / gap
-      const density = Math.max(0, Math.min(1, (syllablesPerSecond - 3.5) / 3.5))
-      var span = Math.min(gap * (0.92 + 0.07 * density), Math.max(0.7, totalSyl * 0.34 + 0.45))
-      var tightLine = gap <= span * 1.1
-      var weights = []
-      var totalWeight = 0
-      for (var k = 0; k < parts.length; k++) {
-        const stress = wordWeight(parts[k], k === parts.length - 1, tightLine)
-        // Syllable and punctuation heuristics can exaggerate pauses in fast
-        // verses. Blend them towards even spacing as the line gets denser.
-        var wt = stress * (1 - 0.67 * density) + totalSyl / parts.length * 0.67 * density
-        weights.push(wt)
-        totalWeight += wt
-      }
-      var at = Math.max(lastWordTime, t)
-      for (var m = 0; m < parts.length && out.length < maxWords; m++) {
-        at = Math.max(lastWordTime, at)
-        out.push({ text: parts[m], time: at, line: i, lineStart: m === 0,
-          explicitTiming: false })
-        lastWordTime = at
-        at += span * weights[m] / Math.max(0.1, totalWeight)
-      }
-      if (out.length < maxWords && i + 1 < entryCount && gap - span >= 3.0) {
-        var gapRestAt = Math.max(lastWordTime, t + span + 0.45)
-        lastWordTime = gapRestAt
-        out.push({ text: "♪", time: gapRestAt, line: i, lineStart: true,
-          rest: true, explicitTiming: false })
+    const entries = timedLines || []
+    const cues = []
+    let chars = 0
+    function append(raw, at, line, lineStart) {
+      const text = String(raw || "").trim().slice(0, Math.min(maxLineChars, maxInputChars - chars))
+      chars += text.length
+      const time = Math.max(0, Math.min(86400, Number(at) || 0))
+      const previous = cues[cues.length - 1]
+      if (previous && previous.line === line && previous.time === time && text) {
+        previous.text += " " + text
+      } else {
+        cues.push({ text: text || "♪", time: time, line: line, lineStart: lineStart, rest: !text })
       }
     }
-    words = out
+    for (let i = 0; i < Math.min(entries.length, maxTimedLines) && cues.length < maxWords
+         && chars < maxInputChars; ++i) {
+      const entry = entries[i]
+      if (!entry) continue
+      if (!Array.isArray(entry.wordTimes) || !entry.wordTimes.length) {
+        append(entry.text, entry.time, i, true)
+        continue
+      }
+      for (let w = 0; w < Math.min(entry.wordTimes.length, maxWordsPerLine)
+           && cues.length < maxWords && chars < maxInputChars; ++w) {
+        const word = entry.wordTimes[w]
+        if (word && (word.text || word.rest))
+          append(String(word.text || "").slice(0, maxWordChars), word.time, i, w === 0)
+      }
+    }
+    words = cues.sort((a, b) => a.time - b.time)
   }
 
-  // Keep the lyric clock continuous between backend reports. Correct small
-  // drift by changing its rate, not by jumping its position on every poll.
   property real smooth: 0
-  property real clockRate: 1
+  property real sinceReport: 0
 
   function advanceClock(seconds) {
     if (!playing || !active || !words.length) return
-    smooth += Math.max(0, Math.min(0.50, seconds)) * clockRate
+    // Interpolate briefly between reports. A stalled backend must also stall the lyrics.
+    const elapsed = Math.max(0, seconds)
+    sinceReport = Math.min(reportInterval * 1.5 + 0.05, sinceReport + elapsed)
+    const target = position + sinceReport
+    const predicted = smooth + elapsed
+    smooth = Math.min(position + reportInterval * 1.5 + 0.05,
+      predicted + (target - predicted) * (1 - Math.exp(-elapsed / 0.055)))
   }
 
   onPositionChanged: {
-    if (!playing) {
-      syncClock()
-      return
-    }
-    var drift = position - smooth
-    if (!isFinite(drift)) return
-    if (Math.abs(drift) >= 1.5) {
-      syncClock()
-      return
-    }
-    const limit = Math.abs(drift) > 0.35 ? 0.10 : 0.03
-    clockRate = Math.max(1 - limit, Math.min(1 + limit, 1 + drift * 0.12))
+    sinceReport = 0
+    if (!playing || !active || Math.abs(position - smooth) > 0.12) syncClock()
   }
   onPlayingChanged: {
-    clockRate = 1
-    if (!playing) smooth = position
+    syncClock()
     updateTickerScroll()
   }
   FrameAnimation {
@@ -228,10 +108,10 @@ Item {
     onTriggered: stage.advanceClock(frameTime)
   }
 
-  readonly property real lyricTime: smooth + syncOffset + lyricLeadSeconds
+  readonly property real lyricTime: smooth + syncOffset
   readonly property int current: wordIndexAt(lyricTime)
   readonly property bool singingNow: active && playing && current >= 0
-    && current < words.length && (lyricTime - words[current].time) < 2.4
+    && current < words.length && !words[current].rest && (lyricTime - words[current].time) < 2.4
 
   function wordIndexAt(target) {
     var list = words
@@ -257,6 +137,8 @@ Item {
   property bool tickerReady: false
   readonly property real activeWordCenterX: activeWordLayout
     ? activeWordLayout.center - stripOffset : scrollAnchorX
+
+  readonly property bool phraseActive: current >= 0 && /\s/.test(words[current].text)
 
   TextMetrics {
     id: metrics
@@ -434,7 +316,7 @@ Item {
     Rectangle {
       id: activeWordGlow
       objectName: "lyricsActiveWordGlow"
-      visible: stage.activeWordLayout !== null
+      visible: !stage.phraseActive && stage.activeWordLayout !== null
       readonly property real padX: Commons.Style.space(9)
       readonly property real markerHeight: Commons.Style.space(34)
       x: stage.activeWordCenterX - width / 2
@@ -460,8 +342,31 @@ Item {
       }
     }
 
+    Text {
+      objectName: "lyricsTimedPhrase"
+      visible: stage.phraseActive
+      anchors.verticalCenter: parent.verticalCenter
+      x: stage.scrollAnchorX - width / 2
+      width: Math.max(1, 2 * Math.min(stage.scrollAnchorX, stage.width - stage.scrollAnchorX) - Commons.Style.space(12))
+      height: parent.height - Commons.Style.space(4)
+      text: stage.phraseActive ? stage.words[stage.current].text : ""
+      textFormat: Text.PlainText
+      font: metrics.font
+      minimumPixelSize: Commons.Style.space(12)
+      fontSizeMode: Text.Fit
+      wrapMode: Text.Wrap
+      maximumLineCount: 2
+      elide: Text.ElideRight
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+      color: stage.foreground
+      style: Text.Outline
+      styleColor: "#aa000000"
+    }
+
     Item {
       id: tape
+      visible: stage.current >= 0 && !stage.phraseActive
       objectName: "lyricsTicker"
       x: -stage.stripOffset
       height: stage.height
@@ -567,7 +472,7 @@ Item {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: {
-            stage.nudgeRequested(-0.25)
+            stage.nudgeRequested(-0.05)
             stage.flashSyncNudge()
           }
         }
@@ -606,7 +511,7 @@ Item {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           onClicked: {
-            stage.nudgeRequested(0.25)
+            stage.nudgeRequested(0.05)
             stage.flashSyncNudge()
           }
         }

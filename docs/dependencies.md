@@ -1,13 +1,13 @@
 # Desktop requirements
 
-The 0.10.0 release needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
+Micro-Pandora needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
 
 | Tool | What uses it |
 | --- | --- |
 | Native Pithos package (unconfigured build) | Provides the desktop player, its GSettings schema, and the Python modules for station management. |
 | Quickshell and Omarchy shell | Bar widget, mini player, full player, menus, and desktop theme. |
 | Python | Run the playback, artwork, station, and lyrics helpers. |
-| FFmpeg, PipeWire’s PulseAudio service and `pactl` (`libpulse`) | Capture playback output for the five visualizers. |
+| FFmpeg, PipeWire’s PulseAudio service and `pactl` (`libpulse`) | Capture playback output for the seven visualizers. |
 | ImageMagick | Extract a palette and build a soft backdrop when compatible artwork is available. |
 | `jq` and standard shell tools | Read plugin metadata, select audio outputs, and run setup and update scripts. |
 

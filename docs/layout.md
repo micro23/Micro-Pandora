@@ -29,11 +29,11 @@ Search, create, and switch stations or leave feedback directly in Micro-Pandora.
 - **Your stations** — remaining stations (Tab group 2)
 - **Settings** includes the player theme, Pandora account, Pithos controls, playlist manager, lyrics, and app updates.
 
-Press **Ctrl+B** or click the header’s sidebar icon to give the stage the full window width. Search and Settings move into the header while the sidebar is hidden.
+Press **S** or click the header’s sidebar icon to give the stage the full window width. Search and Settings move into the header while the sidebar is hidden.
 
 ### Main (right)
 
-The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Reactor, Echo, and Off. The timed lyric ticker highlights the current cue above the play button. At shorter window sizes the artist and track move beside the cover.
+The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Reactor, Echo, Nebula, Prism, and Off. Lyrics with individual word timestamps scroll through the cue above the play button. A line or phrase with a single timestamp stays together. At shorter window sizes the artist and track move beside the cover.
 
 ### Footer
 
@@ -84,7 +84,7 @@ Layered waveforms reflect across the stage.
 
 ### Orbit
 
-Projected rings and radial bands respond to bass hits.
+A tilted spectral disc surrounds a shaded planet. Bass notes expand its core, mids open the disc, and high-frequency attacks light the rim.
 
 [![Orbit rings below the album artwork](screenshots/orbit.webp)](screenshots/orbit.webp)
 
@@ -96,9 +96,21 @@ Bass, mids, and treble shape the filaments and bursts.
 
 ### Echo
 
-The live frequency bands leave a perspective trail.
+The front row shows the current spectrum. Each peak moves back through the rows, so you can follow an earlier beat as the next one arrives.
 
 [![Echo bars receding into a trail](screenshots/echo.webp)](screenshots/echo.webp)
+
+### Nebula
+
+Bass swells brighten the cloud, mids light the folds, and treble brings out stars that hold their position.
+
+[![Nebula aurora and fixed stars](screenshots/nebula.webp)](screenshots/nebula.webp)
+
+### Prism
+
+One white beam enters the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Bass extends the red end of the fan at the bottom, treble extends the violet end at the top, and a full chord can light up several colors at once.
+
+[![A white beam enters the glass prism and spreads into eight colored ribbons](screenshots/prism.webp)](screenshots/prism.webp)
 
 ### Off
 

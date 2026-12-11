@@ -10,7 +10,6 @@ layout(std140, binding = 0) uniform Params {
     vec4 geom;       // protectedCenterPx, protectedWidthPx, centerHeightPx, targetCenterPx
     vec4 motion;     // phase, flash, bass, playing
     vec4 audio;      // mid, high, midAccent, highAccent
-    vec4 wave;       // waveAge, beatStrength, oldWaveAge, oldBeatStrength
     vec4 lyric;      // lyricPulse, lyricPresence, vocal, 0
     vec4 lowerBands;
     vec4 upperBands;
@@ -45,7 +44,7 @@ float fbm(vec2 p)
     float v = 0.0;
     float a = 0.5;
     mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         v += a * noise(p);
         p = rot * p * 2.04 + vec2(1.7, 9.2);
         a *= 0.5;
@@ -114,7 +113,7 @@ void main()
     float vocal = lyric.z;
 
     float spec = playing > 0.5 ? bandAt(qt_TexCoord0.x) : 0.10;
-    float energyDrive = clamp(bass * 0.40 + mid * 0.35 + spec * 0.25 + lyricPulse * 0.20, 0.0, 1.0);
+    float energyDrive = clamp(bass * 0.40 + mid * 0.35 + spec * 0.25 + vocal * 0.12, 0.0, 1.0);
     float mask = stageEnvelope(px, clamp(0.28 + energyDrive * 0.72, 0.0, 1.0));
     if (mask <= 0.001) {
         fragColor = vec4(0.0);
@@ -122,13 +121,14 @@ void main()
     }
 
     vec2 uv = (px - vec2(geom.w, fieldSize.y * 0.86)) / max(120.0, min(fieldSize.x * 0.55, fieldSize.y * 0.95));
-    float t = phase * 0.32;
+    float t = phase * 0.085;
 
     vec2 q = vec2(
         fbm(uv * 1.75 + vec2(t * 0.52, -t * 0.34)),
         fbm(uv * 1.75 + vec2(-t * 0.40 + 4.1, t * 0.46 + 2.3))
     );
-    vec2 warp = uv * 2.0 + (0.95 + 0.80 * mid + 0.50 * bass) * q;
+    // Slow drift carries the cloud. Notes change its light and breadth.
+    vec2 warp = uv * 2.0 + (1.02 + 0.12 * mid + 0.08 * bass) * q;
     float n1 = fbm(warp + vec2(t * 0.25, -t * 0.62));
     float n2 = fbm(warp * 1.65 - vec2(t * 0.45, t * 0.30) + 3.2);
 
@@ -146,23 +146,23 @@ void main()
                + mix(colA, vec3(1.0), 0.16) * curtainA * (0.14 + 0.62 * spec + 0.24 * flash) * activeBoost
                + mix(colB, vec3(1.0), 0.18) * curtainB * (0.12 + 0.50 * mid + 0.58 * vocalDrive + 0.32 * midAccent) * activeBoost;
 
-    // Bass shock-ripples from stage center
-    float distR = length(vec2(uv.x * 0.62, uv.y * 1.22));
-    float r1 = (1.0 - smoothstep(0.0, 0.13, abs(distR - wave.x * 1.65))) * wave.y * (1.0 - wave.x);
-    float r2 = (1.0 - smoothstep(0.0, 0.11, abs(distR - wave.z * 1.55))) * wave.w * (1.0 - wave.z);
-    light += mix(colB, vec3(1.0), 0.28) * (r1 * 0.52 + r2 * 0.34) * (0.35 + 0.75 * cloud) * playing;
+    float halo = exp(-dot(uv * vec2(0.95, 1.3), uv * vec2(0.95, 1.3)) * 2.0);
+    light += colA * halo * cloud * (0.45 * bass + 0.10 * flash);
 
-    // Treble & lyric pinpoint stardust
-    vec2 starGrid = uv * 14.0 + q * 1.6 + vec2(0.0, -t * 0.75);
+    // Stars stay in place as the curtain passes behind them.
+    vec2 starGrid = uv * 14.0;
     vec2 cell = floor(starGrid);
     vec2 f = fract(starGrid) - 0.5;
     float rnd = hash21(cell);
     vec2 offset = (vec2(rnd, hash21(cell + 17.3)) - 0.5) * 0.65;
     float starDist = length(f - offset);
-    float twinkle = 0.45 + 0.55 * sin(phase * 3.8 + rnd * 40.0);
-    float star = exp(-starDist * starDist * 96.0) * smoothstep(0.68, 0.99, rnd)
-               * (0.10 + 0.72 * high + 0.92 * highAccent + 0.35 * lyricPulse) * twinkle;
-    light += mix(colB, vec3(1.0), 0.52) * star * playing;
+    float twinkle = 0.84 + 0.16 * sin(t * 0.8 + rnd * 40.0);
+    float star = exp(-starDist * starDist * (96.0 - 44.0 * highAccent)) * smoothstep(0.46, 0.95, rnd)
+               * (0.02 + 0.88 * high + 0.40 * highAccent + 0.35 * lyricPulse) * twinkle;
+    // Fine folds catch the sibilants and cymbals across the curtain.
+    float fringe = exp(-abs(n2 - 0.52) * 35.0);
+    light += mix(colB, vec3(1.0), 0.40)
+           * (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
 
     // Preserve deep album cover saturation
     light = light / (vec3(1.0) + light * 0.45);

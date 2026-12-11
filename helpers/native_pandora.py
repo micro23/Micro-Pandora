@@ -600,11 +600,11 @@ def render_audio(url, progress, *, opener=None, output=("pulse", "default"), con
     opener = opener or build_opener(MediaRedirects())
     if output[0] == "pulse":
         stream = control.stream_name if control is not None else APPLICATION_NAME
-        output = ("pulse", "-name", APPLICATION_NAME, "-stream_name", stream, *output[1:])
+        output = ("pulse", "-name", APPLICATION_NAME, "-stream_name", stream, "-buffer_duration", "80", *output[1:])
     command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-filter_threads", "1",
                "-re", "-protocol_whitelist", "pipe",
                "-format_whitelist", "aac,mp3,mov", "-i", "pipe:0", "-map", "0:a:0",
-               "-vn", "-progress", "pipe:1", "-nostats", "-f", *output]
+               "-vn", "-stats_period", "0.1", "-progress", "pipe:1", "-nostats", "-f", *output]
     errors = []
     try:
         response = opener.open(media_url(url), timeout=10)

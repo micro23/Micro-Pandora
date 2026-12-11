@@ -98,8 +98,9 @@ class NativeVolumeTests(unittest.TestCase):
         with patch.object(native.subprocess, "Popen", side_effect=OSError("fixture output stopped")) as spawn:
             with self.assertRaisesRegex(OSError, "fixture output stopped"):
                 native.render_audio(AUDIO, Mock(), opener=opener, control=control)
-        self.assertEqual(spawn.call_args.args[0][-7:],
-                         ["-f", "pulse", "-name", APPLICATION_NAME, "-stream_name", control.stream_name, "default"])
+        self.assertEqual(spawn.call_args.args[0][-9:],
+                         ["-f", "pulse", "-name", APPLICATION_NAME, "-stream_name", control.stream_name,
+                          "-buffer_duration", "80", "default"])
 
     def test_only_the_matching_player_stream_receives_volume_and_unmute(self):
         own = {"index": 41, "properties": {"media.name": "fixture-stream", "application.name": APPLICATION_NAME},
