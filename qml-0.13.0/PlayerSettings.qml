@@ -23,11 +23,20 @@ Flickable {
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
     : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
   readonly property string displayFamily: "Adwaita Sans"
-  readonly property bool webMode: !!(service && service.webMode)
+  readonly property bool unavailableMode: !!(service && service.unavailableMode)
   readonly property bool nativeMode: !!(service && service.nativeMode)
   readonly property var nativeBackend: nativeMode && service ? service.nativeBackend : null
   readonly property bool legacyMode: service && service.effectiveBackend !== undefined ? service.legacyActive : !nativeMode
+  readonly property bool directSignIn: !!(nativeBackend && nativeBackend.direct && !service.connected)
   signal nativeSignInStarted()
+
+  function submitDirect() {
+    if (!directSignIn || !nativeBackend.canSignIn) return
+    if (nativeBackend.login(directEmail.text, directPassword.text)) {
+      directPassword.clear()
+      nativeSignInStarted()
+    }
+  }
   readonly property bool formReady: legacyMode && !!(account && account.ready)
   readonly property bool busy: !!(account && account.busy)
 
@@ -232,38 +241,36 @@ Flickable {
     }
 
     DeckSurface {
-      objectName: "pandoraWebAccount"
-      visible: root.webMode
+      objectName: "playbackSetup"
+      visible: root.unavailableMode
       Layout.fillWidth: true
-      Layout.fillHeight: true
-      Layout.preferredWidth: Style.space(450)
-      Layout.preferredHeight: webAccount.implicitHeight + Style.space(42)
+      Layout.preferredHeight: setupDetails.implicitHeight + Style.space(42)
       baseColor: root.formSurface
       accent: root.accent
       themed: true
       radius: Style.space(15)
 
       ColumnLayout {
-        id: webAccount
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
+        id: setupDetails
+        anchors.fill: parent
         anchors.margins: Style.space(21)
         spacing: Style.space(11)
 
         CardHeading {
           Layout.fillWidth: true
-          title: "Pandora account"
-          symbol: "󰍂"
+          title: "Playback setup"
+          symbol: "󰎇"
           tone: root.accent
         }
 
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.service && root.service.browserAvailable
-            ? "Sign in on pandora.com, choose a station, and press Play. Use the Pandora window to manage your account, stations, and thumbs."
-            : "Open Pandora uses the Chrome browser included with Omarchy. Chromium also works."
+          objectName: "playbackSetupMessage"
+          text: root.service && root.service.preferredSource === "pithos"
+            ? "Pithos is unavailable. Check again after installing it, or choose Micro-Pandora under Playback source."
+            : "The Pandora sign-in address is invalid. Check the plugin configuration."
+              + (root.service && root.service.pithosInstalled ? " You can also select Pithos under Playback source." : "")
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
@@ -271,27 +278,15 @@ Flickable {
         }
 
         Button {
-          objectName: "webAccountButton"
-          text: root.webMode && root.service.launching ? "Opening Pandora…" : "Open Pandora"
-          enabled: !!(root.service && root.service.browserAvailable && !root.service.launching)
+          objectName: "checkPlaybackSourcesButton"
+          text: "Check again"
           foreground: root.foreground
           accent: root.accent
           fontFamily: root.displayFamily
           radius: Style.space(8)
           bordered: true
           focusable: true
-          onClicked: root.service.openWebPlayer()
-        }
-
-        Text {
-          Layout.fillWidth: true
-          visible: text !== ""
-          textFormat: Text.PlainText
-          text: root.webMode ? String(root.service.lastError || "") : ""
-          color: Commons.Color.urgent
-          font.family: root.displayFamily
-          font.pixelSize: Style.font.body
-          wrapMode: Text.WordWrap
+          onClicked: root.service.checkPlaybackSources()
         }
       }
     }
@@ -331,28 +326,80 @@ Flickable {
             : root.nativeBackend.signingOut ? "Signing out of Pandora…"
             : root.nativeBackend.restoring ? "Restoring your Pandora session…"
             : root.service.connected ? "Signed in. Choose a station in Micro-Pandora."
-            : root.nativeBackend.pairing ? "Waiting for Pandora to authorize this player…"
-            : "Sign in with Pandora in your browser. Once connected, you can close the page and play your stations here."
+            : root.nativeBackend.direct ? (root.nativeBackend.pairing ? "Signing in…" : "Experimental sign-in sends your credentials directly to Pandora. Only the session token is saved in the desktop keyring.")
+            : root.nativeBackend.activationCode ? "On your phone, visit this address and enter the code to approve Micro-Pandora."
+            : root.nativeBackend.pairing ? "Requesting a sign-in code…"
+            : "Get a code to sign in on your phone. Your stations will appear here after you approve access."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
         }
 
+        FieldLabel {
+          visible: root.directSignIn
+          text: "Pandora email"
+        }
+
+        AccountField {
+          id: directEmail
+          objectName: "nativeEmailField"
+          visible: root.directSignIn
+          enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
+          Layout.fillWidth: true
+          Layout.preferredHeight: Style.space(40)
+          placeholderText: "Email address"
+          Accessible.name: "Pandora email"
+          maximumLength: 320
+          inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoPredictiveText
+          foreground: root.foreground
+          accent: root.accent
+          onAccepted: directPassword.forceActiveFocus()
+          onVisibleChanged: if (!visible) clear()
+        }
+
+        FieldLabel {
+          visible: root.directSignIn
+          text: "Pandora password"
+        }
+
+        AccountField {
+          id: directPassword
+          objectName: "nativePasswordField"
+          visible: root.directSignIn
+          enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
+          Layout.fillWidth: true
+          Layout.preferredHeight: Style.space(40)
+          placeholderText: "Password"
+          Accessible.name: "Pandora password"
+          password: true
+          echoMode: TextInput.Password
+          font.letterSpacing: text.length ? Style.space(3) : 0
+          inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+          maximumLength: 4096
+          foreground: root.foreground
+          accent: root.accent
+          onAccepted: root.submitDirect()
+          onVisibleChanged: if (!visible) clear()
+        }
+
         Button {
           objectName: "nativeSignInButton"
-          visible: !!(root.nativeBackend && root.nativeBackend.signInUrl && !root.service.connected
-            && !root.nativeBackend.activationCode)
-          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.pairing
-            && !root.nativeBackend.restoring && !root.nativeBackend.signingOut)
-          text: root.nativeBackend && root.nativeBackend.pairing ? "Starting sign-in…" : "Sign in with Pandora"
+          visible: !!(root.nativeBackend && !root.service.connected && !root.nativeBackend.activationCode)
+          enabled: !!(root.nativeBackend && root.nativeBackend.canSignIn &&
+            (!root.directSignIn || (directEmail.text.trim() && directPassword.length > 0)))
+          text: root.nativeBackend && root.nativeBackend.pairing
+            ? (root.directSignIn ? "Signing in…" : "Starting sign-in…") : "Sign in with Pandora"
           foreground: root.foreground
           accent: root.accent
           fontFamily: root.displayFamily
           radius: Style.space(8)
           bordered: true
           focusable: true
-          onClicked: if (root.nativeBackend.pair()) root.nativeSignInStarted()
+          onClicked: {
+            if (root.directSignIn) root.submitDirect()
+            else if (root.nativeBackend.pair()) root.nativeSignInStarted()
+          }
         }
 
         Button {
@@ -372,29 +419,29 @@ Flickable {
         }
 
         Text {
+          objectName: "pandoraActivationUrl"
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.nativeBackend ? root.nativeBackend.activationUrl : ""
+          color: root.foreground
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.subtitle
+          wrapMode: Text.Wrap
+        }
+
+        Text {
           objectName: "pandoraActivationCode"
           Layout.fillWidth: true
           visible: text !== ""
           textFormat: Text.PlainText
-          text: root.nativeBackend && root.nativeBackend.activationCode
-            ? "Finish signing in on Pandora. If asked for a code, enter %1.".arg(root.nativeBackend.activationCode) : ""
-          color: root.foreground
+          text: root.nativeBackend ? root.nativeBackend.activationCode : ""
+          color: root.accent
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
-          wrapMode: Text.WordWrap
-        }
-
-        Button {
-          objectName: "openPandoraActivationButton"
-          visible: !!(root.nativeBackend && root.nativeBackend.activationCode)
-          text: "Open sign-in page"
-          foreground: root.foreground
-          accent: root.accent
-          fontFamily: root.displayFamily
-          radius: Style.space(8)
-          bordered: true
-          focusable: true
-          onClicked: root.nativeBackend.openActivationPage()
+          font.pixelSize: Style.font.title
+          font.bold: true
+          font.letterSpacing: Style.space(2)
+          wrapMode: Text.Wrap
         }
 
         Text {
@@ -591,12 +638,11 @@ Flickable {
         Flow {
           Layout.fillWidth: true
           spacing: Style.space(6)
-          visible: !!(root.service && root.service.pithosInstalled)
+          visible: !!(root.service && (root.service.pithosInstalled || root.service.preferredSource === "pithos"))
 
           Repeater {
             model: [
-              { value: "auto", label: "Automatic" },
-              { value: "pandora", label: root.service && root.service.nativeAvailable ? "Micro-Pandora" : "Pandora web" },
+              { value: "pandora", label: "Micro-Pandora" },
               { value: "pithos", label: "Pithos" }
             ]
             Button {
@@ -623,9 +669,9 @@ Flickable {
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.nativeMode ? "Authorize Micro-Pandora with Pandora once. You can close the authorization page and play your stations here."
-            : root.service && root.service.effectiveBackend === "checking" ? "Checking playback support…"
-            : root.webMode ? "Pandora plays audio in its browser window. Keep it open while listening."
+          text: root.nativeMode ? "Micro-Pandora plays your stations directly after you sign in."
+            : root.service && root.service.effectiveBackend === "checking" ? "Checking for Pithos…"
+            : root.unavailableMode ? "Choose a playback source in Settings."
             : root.account && root.account.checked && root.account.missing.length
               ? "Pithos setup needs " + root.account.missing.join(", ") + "."
               : "Using Pithos for playback and station controls."
@@ -1168,7 +1214,7 @@ Flickable {
           Button {
             visible: !!(root.updater && root.updater.updateAvailable)
             enabled: visible && !root.updater.busy
-            text: "View release"
+            text: "Copy release link"
             foreground: root.foreground
             accent: root.accent
             fontFamily: root.displayFamily
@@ -1176,7 +1222,7 @@ Flickable {
             focusable: true
             bordered: true
             background: Util.alpha(root.accent, 0.17)
-            onClicked: root.updater.openReleaseNotes()
+            onClicked: root.updater.copyReleaseLink()
           }
         }
 

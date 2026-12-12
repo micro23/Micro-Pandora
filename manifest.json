@@ -5,7 +5,7 @@
   "version": "0.13.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Play Pandora on stock Omarchy with a mini player, synced lyrics, album colors and seven audio visualizers. No extra packages needed.",
+  "description": "Experimental native Pandora player for stock Omarchy with in-app sign-in, synced lyrics, album colors and seven audio visualizers.",
   "dependencies": [],
   "kinds": [
     "service",

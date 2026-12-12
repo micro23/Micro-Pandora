@@ -71,16 +71,55 @@ run_shell_test() {
   fi
 }
 
-# Pithos and native playback must never open a browser for normal controls.
+# Playback, startup and device pairing must never launch a browser.
 cat >"$scratch/bin/reject-browser" <<'BROWSER'
 #!/bin/sh
 touch "$XDG_RUNTIME_DIR/unexpected-browser"
 exit 1
 BROWSER
 chmod +x "$scratch/bin/reject-browser"
-for opener in xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+openers=(xdg-open sensible-browser x-www-browser firefox chromium google-chrome google-chrome-stable)
+export BROWSER="$scratch/bin/reject-browser"
+for opener in "${openers[@]}"; do
   ln -s reject-browser "$scratch/bin/$opener"
 done
+
+# Exercise direct sign-in over the real process pipe without reaching a keyring
+# or contacting Pandora. Accept only the credentials from the isolated fixture.
+"$installed/helpers/native-pandora" --help >/dev/null
+cat >"$installed/helpers/native-pandora" <<'DIRECT'
+#!/usr/bin/env python3
+import sys
+import time
+from native_pandora import PandoraError
+from native_pandora_bridge import serve
+from native_pandora_rest import DirectPandora
+
+if sys.argv[1:] != ["--direct", "--bridge"]:
+    sys.exit("Expected native playback without a publisher URL")
+
+class Fixture(DirectPandora):
+    def _post(self, endpoint, payload, token):
+        if (endpoint == "/v1/auth/login" and payload.get("username") == "listener@example.invalid"
+                and payload.get("password") == "fixture-password"):
+            return {"authToken": "fixture.token"}
+        if token == "fixture.token":
+            if endpoint == "/v1/station/getStations":
+                return {"stations": [{"stationId": "123", "name": "Fixture radio"}]}
+            if endpoint == "/v1/playlist/getFragment" and payload["stationId"] == "123":
+                return {"tracks": [{"songTitle": "Fixture song", "trackToken": "fixture",
+                                    "trackType": "Track", "audioURL": "https://audio.pandora.com/fixture"}]}
+            if endpoint in ("/v1/station/trackStarted", "/v1/auth/logout"):
+                return {}
+        raise PandoraError("Unexpected fixture request.")
+
+def render(url, progress, *, control):
+    progress(1250)
+    while not control.cancelled:
+        time.sleep(0.02)
+
+serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render, volume=lambda *_: 0.5)
+DIRECT
 
 # The existing-player suite needs to exercise the Pithos controls even on machines without Pithos.
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/pithos"
@@ -114,43 +153,16 @@ FloatingWindow {
 QML
 run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
-# A desktop missing both a supported browser and Pithos stays on the setup page.
-no_player_bin="$scratch/no-player-bin"
-mkdir "$no_player_bin"
-for command in bash cat cp dbus-daemon dbus-run-session env grep quickshell sh timeout touch \
-    python3 xdg-open sensible-browser; do
-  ln -s "$(command -v "$command")" "$no_player_bin/$command"
+# Exercise a clean native setup without a publisher URL or a legacy player.
+# Keep the browser traps available, even on machines with no browser installed.
+native_bin="$scratch/native-bin"
+mkdir "$native_bin"
+for command in bash cat cp dbus-daemon dbus-run-session dirname env ffmpeg grep python3 quickshell sh timeout touch "${openers[@]}"; do
+  ln -s "$(command -v "$command")" "$native_bin/$command"
 done
-XDG_STATE_HOME="$scratch/setup-state" PATH="$no_player_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
-MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+XDG_STATE_HOME="$scratch/setup-state" PATH="$native_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+XDG_STATE_HOME="$scratch/legacy-state" MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
-
-# Simulate the browser lifecycle and MPRIS metadata, with a trap for any legacy playback call.
-cover_dir=$(cd "$installed/helpers" && python3 -B -c 'from web_media import browser_temp_directory; print(browser_temp_directory())')
-install -d -m 700 "$cover_dir"
-export MICRO_PANDORA_WEB_COVER="$cover_dir/test cover.png"
-magick -size 48x48 gradient:red-blue "$scratch/runtime/first-cover.png"
-magick -size 48x48 gradient:green-yellow "$scratch/runtime/second-cover.png"
-cat >"$installed/helpers/pandora-web" <<'WEB'
-#!/bin/bash
-set -eu
-case "$1" in
-  --status) ;;
-  --open) touch "$XDG_RUNTIME_DIR/test-web-opened" ;;
-  *) exit 1 ;;
-esac
-pid=0
-if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" && -e "$XDG_RUNTIME_DIR/test-web-pid" ]]; then pid=4567; fi
-printf '{"available":true,"pithosInstalled":true,"pid":%s}\n' "$pid"
-WEB
-cat >"$installed/helpers/pithosctl" <<'LEGACY'
-#!/bin/sh
-touch "$XDG_RUNTIME_DIR/unexpected-pithos"
-exit 2
-LEGACY
-# A new listener has no saved playback source from the Pithos fixture.
-XDG_STATE_HOME="$scratch/web-state" run_shell_test "$root/tests/web-runtime.qml" MICRO_PANDORA_WEB_RUNTIME_OK
-test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
 
 # Install the publisher-configured form into a second clean desktop profile.
 mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
@@ -179,9 +191,8 @@ import json, pathlib, sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
 if manifest["nativeSignInUrl"] != sys.argv[2]:
     sys.exit("Incorrect native sign-in origin")
-packages = {dep["package"] for dep in manifest["dependencies"]}
-if packages != {"python", "ffmpeg"}:
-    sys.exit(f"Unexpected native playback requirements: {sorted(packages)}")
+if manifest.get("dependencies"):
+    sys.exit("Native playback should not add packages to stock Omarchy")
 print(json.dumps(manifest, separators=(",", ":")))
 PY
 )"

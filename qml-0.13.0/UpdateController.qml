@@ -34,8 +34,23 @@ Item {
     process.exec(["timeout", "25", helper, "check"])
   }
 
-  function openReleaseNotes() {
-    if (updateAvailable) Qt.openUrlExternally("https://github.com/micro23/Micro-Pandora/releases/tag/v" + latestVersion)
+  readonly property string releaseUrl: updateAvailable
+    ? "https://github.com/micro23/Micro-Pandora/releases/tag/v" + latestVersion : ""
+
+  TextEdit {
+    id: releaseLink
+    visible: false
+    textFormat: TextEdit.PlainText
+    readOnly: true
+    text: root.releaseUrl
+  }
+
+  function copyReleaseLink() {
+    if (!releaseUrl) return
+    releaseLink.selectAll()
+    releaseLink.copy()
+    releaseLink.deselect()
+    message = "Copied the link for Micro-Pandora " + latestVersion + "."
   }
 
   function checked(version) {

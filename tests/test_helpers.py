@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -357,30 +358,34 @@ class AccountSetupTests(unittest.TestCase):
 
 
 class DependencyTests(unittest.TestCase):
-    def test_playback_dependencies_follow_the_publisher_configuration(self):
+    def test_native_defaults_require_only_python_and_ffmpeg_with_or_without_a_publisher(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             helpers = root / "helpers"
             helpers.mkdir()
             check = helpers / "setup-deps"
-            check.write_bytes((ROOT / "helpers/setup-deps").read_bytes())
-            check.chmod(0o755)
-            # All desktop packages except Pithos are available, including a browser.
-            for name, command in (("pacman", 'case "$3" in pithos|jq|imagemagick|libpulse) exit 1;; esac'), ("gnome-keyring-daemon", "exit 0"),
-                                  ("chromium", "exit 0")):
+            shutil.copy2(ROOT / "helpers/setup-deps", check)
+            # Isolate the probe from the developer's browser and installed packages.
+            env = {"PATH": tmp, "HOME": tmp}
+            for name in ("bash", "python3"):
+                (root / name).symlink_to(shutil.which(name))
+            for name, command in (("pacman", '[ "$3" != pithos ]'), ("gnome-keyring-daemon", "exit 0")):
                 stub = root / name
                 stub.write_text("#!/bin/sh\n" + command + "\n")
                 stub.chmod(0o755)
-            env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]}
-            for manifest, missing in (({}, []), ({"nativeSignInUrl": "https://example.invalid"}, [])):
+            for manifest in ({}, {"nativeSignInUrl": "https://example.invalid"}):
                 with self.subTest(manifest=manifest):
                     (root / "manifest.json").write_text(json.dumps(manifest))
                     status = subprocess.check_output([check, "--check"], env=env)
-                    self.assertEqual(json.loads(status)["missing"], missing)
+                    self.assertEqual(json.loads(status)["missing"], ["ffmpeg"])
+                    required = subprocess.run([check, "--require"], env=env, capture_output=True)
+                    self.assertEqual(required.returncode, 1)
+                    (root / "ffmpeg").symlink_to("/bin/true")
+                    self.assertEqual(json.loads(subprocess.check_output([check], env=env))["missing"], [])
+                    subprocess.run([check, "--require"], env=env, check=True)
                     legacy = subprocess.check_output([check, "--check-pithos"], env=env)
                     self.assertEqual(json.loads(legacy)["missing"], ["pithos"])
-                    required = subprocess.run([check, "--require"], env=env, capture_output=True)
-                    self.assertEqual(required.returncode, 1 if missing else 0)
+                    (root / "ffmpeg").unlink()
 
 
 class LauncherTests(unittest.TestCase):
@@ -417,16 +422,16 @@ class LauncherTests(unittest.TestCase):
             subprocess.run(arguments, env=env, check=True)
             self.assertEqual(entry.read_text(), stock)
 
-    def test_setup_enables_the_app_with_pithos_installed(self):
+    def test_setup_enables_the_native_app_without_package_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / "bin"
             binary.mkdir()
             tools = {
-                "gnome-keyring-daemon": "#!/bin/sh\nexit 0\n",
+                "ffmpeg": "#!/bin/sh\nexit 0\n",
                 "pacman": """#!/bin/sh
-for package do :; done
-grep -Fxq -- "$package" "$MICRO_SETUP_QA/packages" 2>/dev/null
+echo unexpected-pacman >> "$MICRO_SETUP_QA/events"
+exit 1
 """,
                 "omarchy": """#!/bin/sh
 printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
@@ -440,7 +445,6 @@ printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
                 tool = binary / name
                 tool.write_text(source)
                 tool.chmod(0o755)
-            (root / "packages").write_text("ffmpeg\nimagemagick\npython\nlibpulse\njq\npithos\npython-gobject\nlibsecret\n")
             legacy_file = root / "config/omarchy/plugins/io.github.dankestrick.omapandora/local.qml"
             legacy_file.parent.mkdir(parents=True)
             legacy_file.write_text("// user customization\n")
@@ -496,6 +500,13 @@ class VisualizerRouteTests(unittest.TestCase):
         mixed = capture("aevalsrc=0.32*sin(2*PI*64*t)+0.08*sin(2*PI*750*t)+0.035*sin(2*PI*6500*t):s=32000:d=0.4")
         for start, stop in [(0, 18), (18, 42), (42, 56)]:
             self.assertGreater(max(mixed[start:stop]), 20)
+
+    def test_visualizer_rejects_process_ids_as_native_stream_names(self):
+        result = subprocess.run([ROOT / "helpers/cava-run", "--stream-monitor", "4567"],
+                                capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, b"")
 
     def test_prefers_the_playing_pithos_stream_to_the_default_sink(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -22,7 +22,7 @@ The header holds the sidebar toggle, visualizer picker, lyrics switch, mini play
 
 ### Stations and settings
 
-Search, create, and switch stations or leave feedback directly in Micro-Pandora. The in-panel station browser works with Pithos and publisher-configured OAuth. Pithos additionally supports playlist management. [Native account and availability](native-sign-in.md)
+Search, create, and switch stations or leave feedback directly in Micro-Pandora. The development preview uses the native player by default. Selecting Pithos also enables playlist management. [Native account and availability](native-sign-in.md)
 
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)

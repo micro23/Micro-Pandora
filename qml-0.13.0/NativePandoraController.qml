@@ -8,9 +8,10 @@ Item {
   id: root
 
   required property string signInUrl
-  readonly property var backendCommand: signInUrl ? [
-    Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora")), "--sign-in-url", signInUrl, "--bridge"
-  ] : []
+  readonly property bool direct: signInUrl === ""
+  readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora"))
+  readonly property var backendCommand: direct ? [helper, "--direct", "--bridge"]
+    : [helper, "--sign-in-url", signInUrl, "--bridge"]
   property bool shuttingDown: false
   readonly property bool ready: backend.readyForCommands && !shuttingDown
   property var snapshot: ({})
@@ -19,12 +20,11 @@ Item {
   property string error: ""
   property string activationUrl: ""
   property string activationCode: ""
-  property var openBrowser: function(url) { Qt.openUrlExternally(url) }
   property bool pairing: false
   property bool restoring: false
   property bool signingOut: false
   readonly property string sessionNotice: String(snapshot.sessionNotice || "")
-  readonly property string sessionOrigin: signInUrl.toLowerCase().replace(/:443\/?$/, "").replace(/\/$/, "")
+  readonly property string sessionOrigin: direct ? "pandora-direct" : signInUrl.toLowerCase().replace(/:443\/?$/, "").replace(/\/$/, "")
   readonly property bool resumeAllowed: sessionOrigin !== "" && !signedOutOrigins().includes(sessionOrigin)
   signal stationResponse(var message)
 
@@ -55,10 +55,18 @@ Item {
     return true
   }
 
+  readonly property bool canSignIn: ready && !pairing && !restoring && !signingOut && !snapshot.connected
+
   function pair() {
-    if (pairing || restoring || signingOut || snapshot.connected || !send("pair")) return false
+    if (direct || !canSignIn || !send("pair")) return false
     pairing = true
     return true
+  }
+
+  function login(email, password) {
+    if (!direct || !canSignIn || !email.trim() || !password) return false
+    pairing = send("login", {email: email.trim(), password: password})
+    return pairing
   }
 
   function signOut() {
@@ -68,10 +76,6 @@ Item {
     return signingOut
   }
 
-  function openActivationPage() {
-    if (activationCode && /^https:\/\/(?:www\.pandora\.com|pandora\.com|pdora\.co)(?::443)?(?:[/?#]|$)/i.test(activationUrl))
-      openBrowser(activationUrl)
-  }
   // Interrupt a pending device approval as well as the audio renderer on mode switches.
   function shutdown() {
     if (shuttingDown) return
@@ -131,10 +135,9 @@ Item {
             root.updateResumeAllowed(true)
             root.clearPairing()
           }
-        } else if (message.type === "pairing" && root.pairing && !root.activationCode) {
+        } else if (message.type === "pairing" && !root.direct && root.pairing && !root.activationCode) {
           root.activationUrl = String(message.url || "")
           root.activationCode = String(message.code || "")
-          root.openActivationPage()
         } else if (message.type === "search" || message.type === "create") {
           root.stationResponse(message)
         } else if (message.type === "authFinished") {

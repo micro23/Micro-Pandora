@@ -385,9 +385,18 @@ ShellRoot {
                    && !service.updater.isNewer("0.9.4", "0.9.12")
                    && !service.updater.isNewer("0.10.0-beta", "0.9.12"),
                    "update availability compares stable version numbers")
+        const previousManifest = service.manifest
+        service.manifest = { version: "0.13.0" }
+        service.updater.latestVersion = "99.0.0"
         root.check(typeof service.updater.install === "undefined"
-                   && typeof service.updater.openReleaseNotes === "function",
-                   "remote release metadata can only open the release notes")
+                   && typeof service.updater.openReleaseNotes === "undefined"
+                   && service.updater.releaseUrl === "https://github.com/micro23/Micro-Pandora/releases/tag/v99.0.0",
+                   "updates offer only a copyable GitHub release link")
+        service.updater.copyReleaseLink()
+        service.updater.latestVersion = "invalid/path"
+        root.check(!service.updater.releaseUrl, "invalid releases have no link")
+        service.updater.latestVersion = ""
+        service.manifest = previousManifest
         settings.togglePlaylist("removed")
         settings.togglePlaylist("protected")
         settings.togglePlaylist("uncertain")

@@ -1,22 +1,28 @@
-# Listen in Micro-Pandora after signing in
+# Native sign-in
 
-The built-in player requires a publisher sign-in service and Pandora-approved application credentials. When **Sign in with Pandora** appears in Settings, you can authorize the player once and close the browser. Standard installations use Pandora web. [First run](first-run.md)
+## Experimental direct sign-in
 
-## Sign in and play
+The [development preview](install.md#development-preview) uses the built-in player by default. Right-click the music note, enter your Pandora email and password and choose **Sign in with Pandora**. If sign-in succeeds, choose a station. FFmpeg plays the audio locally.
 
-[![Micro-Pandora account settings with a Sign in with Pandora button in a publisher-configured build](screenshots/native-sign-in.webp)](screenshots/native-sign-in.webp)
+Direct sign-in uses a [community-documented Pandora REST API](https://6xq.net/pandora-apidoc/rest/). Live compatibility is unverified. Pandora may change the interface or reject unsupported clients. The app shows errors in the panel and does not launch a browser or switch to Pithos.
 
-1. Open the player and choose **Settings → Playback source → Micro-Pandora**, or leave the source on **Automatic** in a configured build.
-2. Select **Sign in with Pandora**. Your default browser opens Pandora’s authorization page. If you already use Pandora in that browser, you can use your existing login to approve the player. If Pandora asks for a code, use the one shown in Micro-Pandora.
-3. After the player connects, close the authorization tab. Choose a station in Micro-Pandora. Press **Esc** from Now Playing to hide the panel and keep listening from the Omarchy bar.
-4. The desktop keyring saves the refresh token so you can return to your stations after restarting. If the keyring is unavailable, the player tells you it can remember this sign-in only for the current session. To disconnect the account, use **Settings → Sign out**.
+### Credentials and saved sessions
 
-In a configured build, the Pandora source uses native playback. If your updated build enables OAuth, select **Sign in with Pandora** to grant the built-in player its own access. Resuming playback, switching stations, and rating tracks use that authorization inside Micro-Pandora.
+- Micro-Pandora sends your email and password only to `www.pandora.com` over HTTPS. It rejects redirects during sign-in and never saves the password.
+- The optional desktop keyring keeps the session token with a generated device identifier. If the keyring is unavailable, you may need to sign in again after a restart.
+- **Settings → Sign out** asks the keyring to remove the saved session and requests sign-out from Pandora. Check the panel for errors before removing the plugin.
+- [Pithos](pithos.md) has its own account and keyring storage. Select it explicitly under **Settings → Playback source** if you want to use it.
 
-The browser keeps its own cookies. The project’s sign-in service receives the refresh token when it renews or revokes the session. Pandora issues a separate OAuth token for Micro-Pandora to read the listener’s stations and request audio. The player sends playback and feedback events to Pandora and respects the actions available for each item.
+## Publisher-configured OAuth
+
+[![Publisher-configured account settings](screenshots/native-sign-in.webp)](screenshots/native-sign-in.webp)
+
+1. Choose **Sign in with Pandora** to display an activation address and device code.
+2. Visit the displayed address manually, for example on your phone. Enter the code and approve Micro-Pandora. The app opens no browser.
+3. Once connected, choose a station in the player. Use **Settings → Sign out** to request revocation.
+
+This option uses a publisher-operated sign-in service. The desktop keyring can save the OAuth refresh token. The service receives that token for renewal and revocation.
 
 ## Publishing an OAuth-enabled build
 
-Pandora requires an approved application ID and secret for device authorization and refresh. The publisher sets up one sign-in service for all installations and keeps the application secret there. Listeners need only their Pandora account and the usual desktop tools. Pandora currently lists partner applications as closed. [Application requirements](https://developer.pandora.com/docs/key-concepts/applications/) · [Device flow](https://developer.pandora.com/docs/reference/graphql-api/authentication-using-oauth2/device-flow-grant/) · [Partner access](https://developer.pandora.com/partners/join/)
-
-Once the service is deployed with approved credentials, run `scripts/configure-native-release` with its public HTTPS origin in the release checkout. The script writes the origin to the plugin manifest and updates the desktop requirements. Run `scripts/test.sh` and verify sign-in, playback with the browser closed, session restore, and sign-out against Pandora before publishing. Review the requirements for the approved application with Pandora. [Sign-in service and deployment instructions](../publisher/README.md)
+Deploy the [sign-in service](../publisher/README.md) with the credentials for an [approved Pandora application](https://developer.pandora.com/docs/key-concepts/applications/). Run `scripts/configure-native-release` with its public HTTPS origin in the release checkout. The script sets the sign-in origin in the manifest. Run `scripts/test.sh`, then verify device pairing, playback, session restore and sign-out against Pandora before publishing.

@@ -8,7 +8,7 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | [Uninstall](uninstall.md) | Remove the plugin |
 | [Dependencies](dependencies.md) | Stock Omarchy playback and optional sources, audio tools, and desktop keyring |
 | [First run](first-run.md) | Sign in to Pandora and play a station |
-| [Native sign-in](native-sign-in.md) | Availability, browser approval, native playback, and session storage in publisher-configured builds |
+| [Native sign-in](native-sign-in.md) | Experimental direct login, session storage and optional OAuth device pairing |
 | [Keyboard](keyboard.md) | Shortcuts |
 | [Player and screenshots](layout.md) | Mini player, lyrics, visualizers, stations, menus, and theme options |
 | [Pithos](pithos.md) | Using an existing Pithos account |

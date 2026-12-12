@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-`Ctrl+/` or **?** in the header opens the list in the player. With Pandora web, **Ctrl+F** or **/** focuses the Pandora window for station selection. In-panel station browsing and pinning work in the panel with Pithos and publisher-configured native playback. Pithos also offers playlist management. Pandora determines whether you can skip each track.
+`Ctrl+/` or **?** in the header opens the list in the player. Press **Ctrl+F** or **/** to search your stations inside the full player. Pithos also offers playlist management. Pandora determines whether you can skip each track.
 
 | Shortcut | Action |
 | --- | --- |

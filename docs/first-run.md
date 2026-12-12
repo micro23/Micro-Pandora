@@ -1,15 +1,17 @@
 # First run
 
-## Connect and play
+## Development preview
 
 1. Right-click the music note on the Omarchy bar to open the full player.
-2. Choose **Open Pandora**. The plugin opens a dedicated Chrome or Chromium window. Sign in on pandora.com, pick a station and start playback.
-3. Leave the Pandora window open. Return to the bar for playback controls, lyrics and visualizers. Use **Open Pandora** again to return to your stations and feedback buttons.
-4. To end the session, sign out on Pandora. You can also close the window and keep your sign-in for next time.
+2. Enter your Pandora email and password, then choose **Sign in with Pandora**. [How direct sign-in handles credentials](native-sign-in.md)
+3. If your stations load, select one to play. Press **Esc** from Now Playing to hide the panel and keep listening.
+4. Use **Settings → Sign out** to end the session.
 
-## Optional playback sources
+Direct sign-in is experimental. Pandora may decline access even with a valid account. The app stays on the selected source and never launches a browser for playback. [Troubleshooting](troubleshooting.md)
 
-Publisher-configured builds offer [native sign-in](native-sign-in.md). If you already use Pithos, you can explicitly select it in **Settings → Playback source**. These sources support station search, pinning and feedback inside the full player. [Pithos guide](pithos.md)
+## Other playback options
+
+If the player shows a pairing address and code, follow the [OAuth instructions](native-sign-in.md#publisher-configured-oauth). If you already use [Pithos](pithos.md), select it in **Settings → Playback source**.
 
 ## Make the player yours
 

@@ -27,7 +27,7 @@
       <h1 id="title">Pandora for Omarchy</h1>
       <p>Listen to Pandora from the Omarchy bar with synced lyrics, seven audio visualizers, and album-cover or live desktop colors.</p>
       <div class="install-panel" id="install">
-        <p>This button installs the latest stable GitHub release. Check the release notes for playback requirements. For the current default branch, use the standard Omarchy command in the install guide.</p>
+        <p>This button copies an install command for the latest stable GitHub release. Check its playback requirements in the release notes. For experimental direct sign-in, see the <a href="https://github.com/micro23/Micro-Pandora/blob/improve/player-controls/docs/install.md#development-preview">development preview</a>.</p>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
@@ -43,7 +43,7 @@
 
     <section id="players" aria-labelledby="players-title">
       <h2 id="players-title">Players</h2>
-      <p class="section-note">On stock Omarchy, choose Open Pandora and start a station in the dedicated browser window. The in-panel station controls pictured below are available with optional Pithos or publisher-configured playback.</p>
+      <p class="section-note">The development preview adds in-panel Pandora sign-in and native FFmpeg playback on stock Omarchy. It uses an unofficial interface. Live service compatibility is unverified.</p>
       <figure class="full-player">
         <a href="screenshots/full-player.webp">
           <img src="screenshots/full-player.webp" width="1440" height="900" alt="Full player with album art, live visualizer, station sidebar, and centered transport controls">
@@ -74,15 +74,15 @@
     </section>
 
     <section id="native-sign-in" aria-labelledby="native-title">
-      <h2 id="native-title">Native OAuth sign-in</h2>
+      <h2 id="native-title">Optional OAuth device pairing</h2>
       <figure class="mini-player">
         <a href="screenshots/native-sign-in.webp">
           <img src="screenshots/native-sign-in.webp" loading="lazy" width="1440" height="900" alt="Configured Micro-Pandora settings showing the Sign in with Pandora button and Micro-Pandora playback source">
         </a>
         <figcaption>
           <strong>Publisher-configured builds</strong>
-          <span>Select Sign in with Pandora to approve the player once. Close the authorization tab, then select stations and use the controls in Micro-Pandora. This option requires an approved Pandora application and a live publisher sign-in service.</span>
-          <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/native-sign-in.md">Native sign-in guide</a>
+          <span>Select Sign in with Pandora to display an address and code. Visit the address on your phone and enter the code to approve the player. This option requires a publisher sign-in service.</span>
+          <a href="https://github.com/micro23/Micro-Pandora/blob/improve/player-controls/docs/native-sign-in.md">Native sign-in guide</a>
         </figcaption>
       </figure>
     </section>
@@ -189,7 +189,7 @@
   </main>
 
   <footer class="wrap site-footer">
-    <a href="https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora">Omarchy Marketplace listing</a>
+    <a href="https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora">Omarchy Marketplace listing</a>
     <a href="https://github.com/micro23/Micro-Pandora">GitHub repository</a>
     <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/README.md">Documentation</a>
   </footer>

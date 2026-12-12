@@ -8,7 +8,7 @@
 | [qml-0.13.0/](qml-0.13.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
 | [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
 | [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
-| [tests/](tests/) | Python helper tests and offscreen Quickshell flows for the dedicated Pandora window, optional Pithos playback, native OAuth sign-in, and setup on a desktop without a player. |
+| [tests/](tests/) | Python helper tests and offscreen Quickshell flows for direct sign-in, optional Pithos playback, and publisher-configured OAuth. |
 | [publisher/](publisher/README.md) | Publisher-operated native OAuth service and deployment instructions. Listeners only install the desktop plugin. |
 | [docs/](docs/README.md) | User guides and the screenshot gallery site. The root [preview.webp](preview.webp) is the Marketplace preview. |
 
@@ -27,7 +27,7 @@ The QML path changes when a release needs a fresh Quickshell cache. Carry the ac
 3. `omarchy restart shell` if the keepLoaded service looks stale.
 4. Run `./scripts/test.sh` before you push. It checks the helper contracts and runs the QML smoke tests on an isolated D-Bus session.
 
-Test with an existing Pithos installation, a clean profile with no playback backend, and a publisher-configured OAuth fixture. Check that starting the plugin never launches a browser. Exercise Open Pandora in the standard build and explicit OAuth sign-in in the configured build. Use the player controls to select a station, rate a track, pause and resume with the browser closed.
+Test a clean profile without Pithos, an explicit Pithos selection, and a publisher-configured OAuth build. Use fixtures for credentials and audio. Confirm that startup, sign-in, device pairing, and playback never launch a browser. Exercise station selection, feedback, pause, resume and sign-out. Record any live service test separately from the fixture results.
 
 Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
 

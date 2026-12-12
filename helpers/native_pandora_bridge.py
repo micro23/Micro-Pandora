@@ -54,6 +54,11 @@ class PlaybackBridge:
         return f"native-{self.generation}" if self.item else ""
 
     def snapshot(self):
+        if self.client.session is None and self.stations:
+            self.stations.clear()
+            self.factories.clear()
+            self.station_origins.clear()
+            self.library_changed = True
         item = self.item
         station = item.source if item else self.stopped_station
         snapshot = {
@@ -160,7 +165,18 @@ class PlaybackBridge:
                     self.cover_worker.start()
         self.snapshot()
 
+    def _login(self, value):
+        if (self.client.session is not None or self.item is not None
+                or not isinstance(value, dict) or not hasattr(self.client, "login")):
+            raise PandoraError("Direct sign-in is unavailable for this session.")
+        self.client.login(value.get("email"), value.get("password"))
+        self.stations = dict(self.client.stations())
+        self.library_changed = True
+        self.snapshot()
+
     def _pair(self, secret):
+        if not hasattr(self.client, "pair"):
+            raise PandoraError("Device pairing is unavailable for this session.")
         if self.item is not None:
             raise PandoraError("Stop playback before changing accounts.")
         if secret is not None and (not isinstance(secret, str) or not 0 < len(secret) <= 4096):
@@ -277,7 +293,9 @@ class PlaybackBridge:
             self.snapshot()
 
     def command(self, name, value):
-        if name == "pair":
+        if name == "login":
+            self._login(value)
+        elif name == "pair":
             self._pair(value)
         elif name == "restore":
             self._restore()
@@ -367,6 +385,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                 if len(line) > MAX_COMMAND:
                     break
                 bridge.inbox.put(("input", 0, line))
+                del line
         except (OSError, ValueError):
             pass
         finally:
@@ -386,10 +405,14 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                 return
             try:
                 if kind == "input":
-                    request = json.loads(value)
-                    if not isinstance(request, dict):
-                        raise PandoraError("Malformed native player command.")
-                    bridge.command(request.get("action"), request.get("value"))
+                    try:
+                        request = json.loads(value)
+                        if not isinstance(request, dict):
+                            raise PandoraError("Malformed native player command.")
+                        bridge.command(request.get("action"), request.get("value"))
+                    finally:
+                        # A login command contains a password. Drop it before waiting for more input.
+                        request = value = None
                 else:
                     bridge.audio_event(kind, generation, value)
             except (PandoraError, OSError, ValueError, HTTPException) as error:

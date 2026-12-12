@@ -1,22 +1,26 @@
 # Install Micro-Pandora
 
-Stock Omarchy already includes the tools for Pandora web. The standard installation takes one command. After installation, choose **Open Pandora**, sign in and start a station. [First run](first-run.md)
+## Development preview
 
-## 1. Add the plugin
+The experimental native player is on [`improve/player-controls`](https://github.com/micro23/Micro-Pandora/tree/improve/player-controls). For a fresh install, [review the preview](https://github.com/micro23/Micro-Pandora/tree/improve/player-controls) and copy this command.
 
-The standard Omarchy installer clones the repository’s current default branch and enables the plugin.
+```bash
+git clone --branch improve/player-controls --single-branch https://github.com/micro23/Micro-Pandora.git Micro-Pandora-preview && ./Micro-Pandora-preview/scripts/setup.sh
+```
+
+The preview installer copies the plugin, enables it and adds the launcher. Setup leaves an existing Git-managed plugin in place and stops if the plugin ID is already installed that way. Right-click the music note and follow the [first-run guide](first-run.md). The [native sign-in guide](native-sign-in.md) covers the limits of this experimental build.
+
+## Default branch and releases
+
+The standard Omarchy command installs the current **default branch**. Use the instructions from that version, which may have different playback requirements.
 
 ```bash
 omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
 ```
 
-Open the music note in the bar. Right-click for the full player. The optional app launcher entry can be added from Settings. [First run](first-run.md)
+The [project site](https://micro23.github.io/Micro-Pandora/#install) offers a command pinned to the latest stable release. The [Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) reviews specific commits and controls its own install button. Check the version and commit on each listing before installing.
 
-Older tagged releases may have different playback requirements. The [project site](https://micro23.github.io/Micro-Pandora/#install) also offers a pinned release installer.
-
-Marketplace verification applies to the individual commit shown on the plugin listing. The Marketplace handles the review and availability of its own install button. [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora)
-
-## 2. Check out the reviewed commit (optional)
+## Check out a reviewed commit
 
 Copy the full 40-character commit SHA for the version you intend to install from the [Omarchy Marketplace verification record](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) or the [release notes](https://github.com/micro23/Micro-Pandora/releases). Use the Marketplace’s verified SHA when you want the reviewed snapshot. The version and SHA can differ from GitHub’s latest branch head.
 
@@ -41,7 +45,7 @@ Starting with v0.5.10, Micro-Pandora uses `io.github.micro23.micro-pandora`. To 
 existing Micro-Pandora installation from the former OmaPandora ID:
 
 1. Disable the old player with `omarchy plugin disable io.github.dankestrick.omapandora`.
-2. Follow the [pinned installation steps](#2-check-out-the-reviewed-commit).
+2. Follow the [pinned installation steps](#check-out-a-reviewed-commit).
    Setup enables the new ID and
    updates the launcher entry.
 3. If you customized the old bar widget, reapply those settings to the new
@@ -53,11 +57,11 @@ existing Micro-Pandora installation from the former OmaPandora ID:
    `omarchy plugin remove io.github.dankestrick.omapandora` if you no
    longer use it.
 
-The new player reads the same pinned-station file and Pithos credentials.
+Selecting Pithos lets you reuse the existing Pithos pins and credentials. Native playback has its own pins and sign-in.
 
 ## App updates
 
-**Settings → App updates → Check for updates** announces new stable releases and opens their notes. You choose the version and commit to install from the terminal.
+**Settings → App updates → Check for updates** announces new stable releases. **Copy release link** copies the GitHub URL to your clipboard. You choose the version and commit to install from the terminal.
 
 On v0.7.25 and later, the installed helper accepts the release version and the full commit SHA from the review record or release notes:
 
@@ -71,4 +75,4 @@ plugin="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.micro23.micr
 
 The helper verifies the fetched commit and manifest version. It fast-forwards clean Git installations and keeps a complete backup when replacing a copied installation. Credentials, pins, and widget settings live outside the replaced directory.
 
-For an older copy, use the [pinned checkout steps](#2-check-out-the-reviewed-commit) and run `./scripts/setup.sh` from that checkout. For an older Git installation already using the current plugin ID, fetch the full reviewed SHA from the plugin directory, verify `FETCH_HEAD^{commit}` matches that SHA, and run `git merge --ff-only --no-overwrite-ignore "$reviewed_commit"` before restarting the shell. Older plugin IDs use the migration above.
+For an older copy, use the [pinned checkout steps](#check-out-a-reviewed-commit) and run `./scripts/setup.sh` from that checkout. For an older Git installation already using the current plugin ID, fetch the full reviewed SHA from the plugin directory, verify `FETCH_HEAD^{commit}` matches that SHA, and run `git merge --ff-only --no-overwrite-ignore "$reviewed_commit"` before restarting the shell. Older plugin IDs use the migration above.

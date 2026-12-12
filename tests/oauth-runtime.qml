@@ -8,7 +8,6 @@ ShellRoot {
   property var content
   property int phase: 0
   property int ticks: 0
-  property int approvals: 0
   property bool sawCode: false
   readonly property var configuredManifest: JSON.parse(Quickshell.env("MICRO_PANDORA_NATIVE_MANIFEST"))
 
@@ -31,11 +30,6 @@ ShellRoot {
     check(control && control.visible && control.enabled, name + " should be available")
     return control
   }
-  function observeAuthorization(url) {
-    check(url === "https://www.pandora.com/activate?code=FIXTURE1", "Pandora consent page")
-    approvals++
-  }
-
   Timer {
     interval: 35
     repeat: true
@@ -61,27 +55,30 @@ ShellRoot {
           if (!backend || !backend.ready || backend.restoring) return
           root.check(service.resolveBackend("auto") === "native" && service.nativeMode && !service.legacyActive && !service.connected,
                      "Configured Pandora should use the native player for existing and automatic selections")
-          backend.openBrowser = root.observeAuthorization
           root.panel = root.load("Panel").createObject(null, {service: service})
           root.panel.open("{}")
           root.content = Array.from(root.panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem).contentItem
           root.check(root.panel.currentTab === "setup", "First run should open sign-in")
-          root.check(!backend.pairing && root.approvals === 0, "Opening setup must not start sign-in")
+          root.check(!backend.direct && !root.find(root.content, "nativePasswordField").visible,
+                     "Publisher sign-in must never request a password")
+          root.check(!backend.pairing && !backend.activationCode, "Opening setup must not start sign-in")
           service.play()
-          root.check(!backend.pairing && root.approvals === 0, "Play before sign-in must stay inside the app")
+          root.check(!backend.pairing && !backend.activationCode, "Play before sign-in must stay inside the app")
+          // Both messages may arrive within one timer tick on a slow desktop.
+          // Observe the field itself instead of polling between them.
+          const code = root.find(root.content, "pandoraActivationCode")
+          const address = root.find(root.content, "pandoraActivationUrl")
+          root.check(!root.find(root.content, "openPandoraActivationButton"), "No browser launch action")
+          code.textChanged.connect(function() {
+            if (code.text === "FIXTURE1" && address.textFormat === Text.PlainText
+                && address.text === "https://www.pandora.com/activate" && address.text === backend.activationUrl)
+              root.sawCode = true
+          })
           root.button("nativeSignInButton").clicked()
           break
         case 2:
-          if (!service.connected) {
-            if (backend.activationCode) {
-              root.check(root.find(root.content, "pandoraActivationCode").text.includes("FIXTURE1"), "Pairing code")
-              root.button("openPandoraActivationButton")
-              root.sawCode = true
-            }
-            return
-          }
-          if (!service.stations.length) return
-          root.check(root.sawCode && root.approvals === 1 && !backend.activationCode, "Single authorization")
+          if (!service.connected || !service.stations.length) return
+          root.check(root.sawCode && !backend.activationCode && !backend.activationUrl, "Clear the code and address after authorization")
           root.check(root.panel.currentTab === "nowplaying", "Approval should return to the player")
           root.panel.selectVisualizer(0)
           root.panel.playStation(service.stations[0].path)
@@ -149,8 +146,8 @@ ShellRoot {
         case 14:
           if (!service.playing) return
           root.panel.close()
-          root.check(!root.panel.opened && service.playing && root.approvals === 1,
-                     "Playing the stopped station requires no second sign-in or browser")
+          root.check(!root.panel.opened && service.playing && !backend.pairing,
+                     "Playing the stopped station requires no second sign-in")
           service.chooseBackend("pandora")
           root.check(service.nativeBackend === backend && service.playing, "Selecting Pandora should preserve the same stream")
           root.panel.destroy()
@@ -167,8 +164,7 @@ ShellRoot {
           break
         case 16:
           if (!backend || !backend.ready || !service.connected || !service.stations.length) return
-          backend.openBrowser = root.observeAuthorization
-          root.check(root.approvals === 1 && !backend.pairing, "Restore should skip consent")
+          root.check(!backend.activationCode && !backend.pairing, "Restore should skip consent")
           root.panel.open(JSON.stringify({page: "stations"}))
           root.check(root.panel.currentTab === "stations", "Station route after restoring")
           root.panel.focusSearch()
@@ -183,7 +179,7 @@ ShellRoot {
           break
         case 18:
           if (service.creatingStation || !service.playing || service.stations.length !== 2) return
-          root.check(service.stationName === "New fixture radio" && root.approvals === 1,
+          root.check(service.stationName === "New fixture radio" && !backend.pairing,
                      "Creating and playing a station must not reopen sign-in")
           service.manifest = Object.assign({}, root.configuredManifest)
           root.check(service.nativeBackend === backend && service.playing, "An unchanged origin should preserve playback")
@@ -196,13 +192,13 @@ ShellRoot {
                      "A different publisher must start a separate session")
           root.panel.chooseTab("setup")
           root.button("nativeSignInButton")
-          root.check(root.approvals === 1, "Changing publisher automatically opened the browser")
+          root.check(!backend.pairing, "Changing publisher must not begin pairing")
           service.manifest = root.configuredManifest
           break
         case 20:
           if (!backend || !backend.ready || !service.connected || !service.stations.length) return
           root.check(backend.signInUrl === root.configuredManifest.nativeSignInUrl && !service.playing &&
-                     root.approvals === 1, "Restoring the original publisher must reuse only its own session")
+                     !backend.pairing, "Restoring the original publisher must reuse only its own session")
           root.button("nativeSignOutButton").clicked()
           break
         case 21:

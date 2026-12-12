@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Install with the standard Omarchy command and choose **Open Pandora**. The player uses a dedicated Chrome or Chromium window by default. Pithos is optional and opt-in.
+- Added experimental direct Pandora sign-in and native FFmpeg playback on stock Omarchy. Live service compatibility is unverified. The player opens no browser and uses Pithos only when explicitly selected.
+- Publisher-configured OAuth builds display a pairing address and code for manual approval on another device.
 - Added artwork and audio fallbacks, improved matching for timed lyrics in multiple languages, and fixed delayed volume feedback after muting.
 - Native playback resumes a paused station without restarting the song. Press Play to retry after a stream failure. In-panel station search accepts words in any order and ignores accents.
 

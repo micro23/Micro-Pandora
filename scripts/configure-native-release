@@ -28,12 +28,8 @@ def main():
     manifest["nativeSignInUrl"] = origin
     manifest["description"] = (
         "Pandora radio in the Omarchy player with OAuth sign-in, synced lyrics, seven visualizers, "
-        "and album-cover or desktop colors. Pair in a browser and play stations in Micro-Pandora."
+        "and album-cover or desktop colors. Pair with a device code and play stations in Micro-Pandora."
     )
-    manifest["dependencies"] = [
-        {"name": "Python", "package": "python", "why": "Run the native Pandora player"},
-        {"name": "FFmpeg", "package": "ffmpeg", "why": "Decode and play Pandora audio"},
-    ]
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stage:
         try:
             os.fchmod(stage.fileno(), path.stat().st_mode & 0o777)

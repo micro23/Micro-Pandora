@@ -1,6 +1,6 @@
 # Pithos playback
 
-Install the native Pithos package to use the unconfigured build with the browser closed. Open the full player for account settings, station search, ratings, and playlist management. Existing pins and keyring credentials continue to work.
+Pithos is optional in the development preview. If you have the native Pithos package installed, choose **Settings → Playback source → Pithos** to use your existing account, pins and playlist manager. Return to **Micro-Pandora** for the built-in player.
 
 ## Life cycle
 

@@ -117,7 +117,7 @@ class SavedSignInTests(unittest.TestCase):
 
             def emit(kind, payload):
                 if kind == "pairing":
-                    self.assertEqual(payload, {"url": screened_url, "code": "TEST1234"})
+                    self.assertEqual(payload, {"url": device_response()["verification_uri"], "code": "TEST1234"})
                     # A separate process accepts the fixture code and closes before the player gets a token.
                     verification_windows.append(subprocess.run(
                         [sys.executable, "-c", "raise SystemExit(input() != 'TEST1234')"],

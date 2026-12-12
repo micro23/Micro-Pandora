@@ -116,6 +116,7 @@ class ReleaseUpdateTests(unittest.TestCase):
             result = subprocess.run([ROOT / "scripts/setup.sh"], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("command not found", result.stderr)
+            self.assertIn("Full playback needs ffmpeg.", result.stderr)
             self.assertIn("finish playback setup", result.stderr)
             plugin = config / "omarchy/plugins" / updater.PLUGIN_ID
             self.assertEqual(updater.manifest_version(plugin), updater.manifest_version(ROOT))
@@ -163,7 +164,7 @@ class ReleaseUpdateTests(unittest.TestCase):
             env = {**os.environ, "XDG_CONFIG_HOME": str(config)}
             generated = helpers / "__pycache__"
             generated.mkdir()
-            (generated / "browser_player.pyc").write_bytes(b"cached bytecode")
+            (generated / "native_pandora.pyc").write_bytes(b"cached bytecode")
             install = [helpers / "install-copy", source]
             subprocess.run(install, check=True, capture_output=True, env=env)
             self.assertFalse((plugin / "helpers/__pycache__").exists())

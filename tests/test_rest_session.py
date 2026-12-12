@@ -1,0 +1,227 @@
+"""Offline fixtures for direct Pandora sign-in. No real keyring or network."""
+
+from contextlib import nullcontext
+from email.message import Message
+import io
+import json
+from pathlib import Path
+from ssl import SSLCertVerificationError
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
+from native_pandora import MAX_JSON, PandoraError
+from native_pandora_rest_session import KEYRING_SCOPE, RestSession
+from native_pandora_session import KeyringError, KeyringSessionStore, SavedSession
+
+
+STATIONS = "/v1/station/getStations"
+EMAIL, PASSWORD = "listener@example.invalid", "test-only password"
+TOKEN = "example.session="
+
+
+def response(body=b"", status=200, *cookies):
+    reply = io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
+    reply.status = status
+    reply.headers = Message()
+    for cookie in cookies:
+        reply.headers.add_header("Set-Cookie", cookie)
+    return reply
+
+
+def head():
+    return response(b"", 200, "other=ignored", "csrftoken=example.csrf; Secure; Path=/")
+
+
+def login():
+    return response({"authToken": TOKEN, "username": EMAIL, "listenerToken": "ignore"})
+
+
+class RestSessionTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = Mock()
+        self.http = self.connection.return_value
+        self.store = Mock()
+        self.store.transaction.side_effect = nullcontext
+        self.client = RestSession(connection=self.connection, session_store=self.store)
+
+    def reply(self, *responses):
+        self.http.getresponse.side_effect = responses
+
+    def test_only_explicit_login_sends_password_and_only_token_is_saved(self):
+        self.reply(head(), login(), response({"stations": []}))
+        self.client.login(EMAIL, PASSWORD)
+        self.assertEqual(self.client.request(STATIONS, {"pageSize": 100}), {"stations": []})
+        for call in self.connection.call_args_list:
+            self.assertEqual(call.args, ("www.pandora.com",))
+            self.assertEqual(call.kwargs, {"timeout": 8})
+        start, auth, fetch = self.http.request.call_args_list
+        self.assertEqual(start.args, ("HEAD", "/"))
+        self.assertIsNone(start.kwargs["body"])
+        self.assertEqual(start.kwargs["headers"], {})
+        self.assertEqual(auth.args, ("POST", "/api/v1/auth/login"))
+        self.assertEqual(json.loads(auth.kwargs["body"]), {
+            "existingAuthToken": None, "keepLoggedIn": True, "username": EMAIL, "password": PASSWORD})
+        self.assertEqual(fetch.args, ("POST", "/api" + STATIONS))
+        self.assertEqual(json.loads(fetch.kwargs["body"]), {"pageSize": 100})
+        for call, token in ((auth, ""), (fetch, TOKEN)):
+            headers = call.kwargs["headers"]
+            self.assertEqual(headers["X-AuthToken"], token)
+            self.assertEqual(headers["X-CsrfToken"], "example.csrf")
+            self.assertEqual(headers["Cookie"], "csrftoken=example.csrf")
+        self.assertNotIn(PASSWORD, repr(vars(self.client)))
+        self.store.save.assert_called_once()
+        device, token = self.store.save.call_args.args
+        self.assertEqual(token, TOKEN)
+        self.assertNotIn(EMAIL, device)
+        self.assertTrue(self.client.saved_session)
+
+    def test_no_keyring_or_failed_keyring_still_plays_for_this_session(self):
+        with patch("native_pandora_rest_session.which", return_value=None):
+            memory = RestSession(connection=self.connection)
+        self.store.load.side_effect = self.store.save.side_effect = KeyringError("secret")
+        for client in (memory, self.client):
+            self.assertFalse(client.restore())
+            self.reply(head(), login(), response({"stations": []}))
+            client.login(EMAIL, PASSWORD)
+            self.assertFalse(client.saved_session)
+            self.assertIn("this session", client.session_notice)
+            self.assertEqual(client.request(STATIONS, {}), {"stations": []})
+
+    def test_restore_has_separate_scope_and_gets_fresh_cookie_without_password(self):
+        with patch("native_pandora_rest_session.which", return_value="/usr/bin/secret-tool"):
+            default = RestSession(connection=self.connection)
+        self.assertIn(KEYRING_SCOPE, default.session_store.attributes)
+        self.assertNotEqual(KEYRING_SCOPE, "https://www.pandora.com")
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.assertTrue(self.client.restore())
+        self.http.request.assert_not_called()
+        self.reply(head(), response({"stations": []}))
+        self.client.request(STATIONS, {})
+        self.assertEqual(self.http.request.call_args.kwargs["headers"]["X-AuthToken"], TOKEN)
+        self.assertNotIn(EMAIL, str(self.http.request.call_args_list))
+        self.assertNotIn(PASSWORD, str(self.http.request.call_args_list))
+
+    def test_malformed_keyring_record_never_reaches_pandora(self):
+        run = Mock()
+        store = KeyringSessionStore(KEYRING_SCOPE, run=run)
+        client = RestSession(connection=self.connection, session_store=store)
+        with tempfile.TemporaryDirectory() as directory:
+            store.path = Path(directory) / "lock"
+            for raw in (b"not-json", b"[]", b"\xff", b"x" * 8192,
+                        json.dumps({"device": "00000000-0000-0000-0000-000000000000",
+                                    "refresh_token": TOKEN + "\r\nbad"}).encode()):
+                run.return_value = Mock(returncode=0, stdout=raw)
+                self.assertFalse(client.restore())
+                self.assertIsNone(client.session)
+                self.assertNotIn(TOKEN, client.session_notice)
+        self.connection.assert_not_called()
+
+    def test_login_uses_rotated_cookie_on_next_request(self):
+        self.reply(head(), response({"authToken": TOKEN}, 200, 'csrftoken="new.token"; Secure',
+                                    "unrelated=sensitive"), response({}))
+        self.client.login(EMAIL, PASSWORD)
+        self.client.request(STATIONS, {})
+        headers = self.http.request.call_args.kwargs["headers"]
+        self.assertEqual(headers["X-CsrfToken"], "new.token")
+        self.assertEqual(headers["Cookie"], "csrftoken=new.token")
+
+    def test_account_errors_are_distinct_from_api_failures(self):
+        for status, error, rejected in ((400, "INVALID_REQUEST", False), (403, "FORBIDDEN", False),
+                                        (401, "", True), (400, "INVALID_CREDENTIALS", True)):
+            self.reply(head(), response({"errorString": error, "message": PASSWORD}, status))
+            with self.assertRaises(PandoraError) as raised:
+                self.client.login(EMAIL, PASSWORD)
+            self.assertEqual("email and password" in str(raised.exception), rejected)
+            self.assertNotIn(PASSWORD, str(raised.exception))
+
+    def test_bad_responses_redirects_and_tls_failures_preserve_saved_session(self):
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.assertTrue(self.client.restore())
+        self.reply(head(), SSLCertVerificationError("secret"), response({}, 307),
+                   response({"errorCode": 1001}, 503), response({}, 429),
+                   response({"errorCode": 0}, 403), response({"name": "\ud800"}),
+                   response({"value": float("nan")}), response({"stations": []}))
+        for _ in range(7):
+            with self.assertRaises(PandoraError) as raised:
+                self.client.request(STATIONS, {})
+            self.assertNotIn("secret", str(raised.exception))
+            self.assertTrue(self.client.saved_session)
+        self.assertEqual(self.client.request(STATIONS, {}), {"stations": []})
+        self.store.clear.assert_not_called()
+
+    def test_expiry_clears_only_current_token_and_connectivity_errors_keep_it(self):
+        for expired in (response(b"not JSON", 401), response({"errorCode": 1001}, 400)):
+            self.store.load.return_value = SavedSession("device", TOKEN)
+            self.assertTrue(self.client.restore())
+            self.reply(head(), OSError("secret"), expired)
+            with self.assertRaisesRegex(PandoraError, "connect"):
+                self.client.request(STATIONS, {})
+            self.assertTrue(self.client.saved_session)
+            with self.assertRaisesRegex(PandoraError, "expired"):
+                self.client.request(STATIONS, {})
+            self.store.clear.assert_called_once_with(expect_saved=True)
+            self.store.clear.reset_mock()
+            self.assertIsNone(self.client.session)
+            self.assertFalse(self.client.saved_session)
+
+    def test_sign_out_includes_remote_logout_but_protects_newer_session(self):
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.client.restore()
+        self.reply(head(), response())
+        self.assertFalse(self.client.sign_out())
+        self.assertEqual(self.http.request.call_args.args, ("POST", "/api/v1/auth/logout"))
+        self.store.clear.assert_called_once_with(expect_saved=True)
+        self.assertIsNone(self.client.session)
+        self.client.restore()
+        self.store.load.return_value = SavedSession("newer-device", TOKEN)
+        self.assertTrue(self.client.sign_out())
+        self.store.clear.assert_called_once()
+        self.assertEqual(self.http.request.call_count, 2)
+        self.assertIsNone(self.client.session)
+
+    def test_sign_out_forgets_session_even_if_keyring_and_network_fail(self):
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.client.restore()
+        self.store.clear.side_effect = KeyringError("secret")
+        self.reply(head(), OSError("secret"))
+        self.assertFalse(self.client.sign_out())
+        self.assertIsNone(self.client.session)
+        self.assertFalse(self.client.saved_session)
+        self.assertIn("keyring", self.client.session_notice)
+        self.assertIn("remote sign-out", self.client.session_notice)
+        self.assertNotIn("secret", self.client.session_notice)
+
+    def test_redirects_fail_closed_and_invalid_responses_reveal_no_credentials(self):
+        for bad in (response({}, 302), response({"authToken": "bad\nheader"}),
+                    response({"message": PASSWORD}, 400), response(b"x" * (MAX_JSON + 1)),
+                    response(b"unreadable"), response([]), OSError(PASSWORD)):
+            self.reply(head(), bad)
+            with self.assertRaises(PandoraError) as raised:
+                self.client.login(EMAIL, PASSWORD)
+            self.assertNotIn(PASSWORD, str(raised.exception))
+            self.assertEqual(self.http.request.call_count, 2)
+            self.http.request.reset_mock()
+            self.assertIsNone(self.client.session)
+        self.store.save.assert_not_called()
+
+    def test_no_credentials_sent_when_cookie_is_missing_or_invalid(self):
+        for initial in (response(b"", 302), response(), response(b"", 200, "csrftoken=x\r\nbad")):
+            self.reply(initial)
+            with self.assertRaises(PandoraError):
+                self.client.login(EMAIL, PASSWORD)
+            self.http.request.assert_called_once_with("HEAD", "/", headers={}, body=None)
+            self.http.request.reset_mock()
+
+    def test_rejects_external_paths_and_login_through_generic_request(self):
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.client.restore()
+        for endpoint in ("https://example.invalid/", "//example.invalid", "/v1/auth/login",
+                         "/v1/AUTH/login", "/v1/../login", "/v1/station/getStations?email=person"):
+            with self.assertRaises(PandoraError):
+                self.client.request(endpoint, {})
+        with self.assertRaises(PandoraError):
+            self.client.request(STATIONS, {"password": PASSWORD})
+        self.http.request.assert_not_called()

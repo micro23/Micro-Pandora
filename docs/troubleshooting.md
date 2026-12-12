@@ -1,16 +1,14 @@
 # Troubleshooting
 
-## A playback button brings up the Pandora website
+## The sign-in form is missing
 
-**Open Pandora** opens or focuses the dedicated browser window. Start a station there and leave the window open. Micro-Pandora only controls that window’s media session. If playback controls stay disabled, check that Chrome’s media controls are enabled and the song is playing.
+Check [which build you installed](install.md). The experimental preview uses in-panel email and password sign-in. A publisher-configured build displays a pairing address and code after you select **Sign in with Pandora**. If you previously chose Pithos, select **Settings → Playback source → Micro-Pandora** to return to native playback.
 
-## The player asks me to set up a playback source
+## Pandora declined sign-in or playback
 
-Check that Chrome or Chromium is available. Stock Omarchy includes Chrome. Pithos is an optional source under **Settings → Playback source**. [Desktop requirements](dependencies.md)
+Check your credentials, network connection and service availability in your region. The [experimental interface](native-sign-in.md) may change or reject unsupported clients. The player stays on the selected source. If you report an error, omit passwords, tokens, pairing codes and audio URLs.
 
-## There is no Sign in with Pandora button
-
-OAuth sign-in appears in builds configured with the publisher’s Pandora application and sign-in service. With Pithos, enter your account details directly in the panel. [Native sign-in and availability](native-sign-in.md)
+For missing playback tools, run `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/setup-deps --check`. The native player needs Python and FFmpeg. If the keyring is locked, unlock it to save a session across restarts. [Desktop requirements](dependencies.md)
 
 ## Bar icon does nothing
 

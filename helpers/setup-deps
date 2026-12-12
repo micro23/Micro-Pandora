@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-directory=$(cd "$(dirname "$0")" && pwd)
-desktop=io.github.micro23.MicroPandora.desktop
-applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-icon_directory="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
-
 install_launcher() {
+  local directory desktop=io.github.micro23.MicroPandora.desktop
+  directory=$(cd "$(dirname "$0")" && pwd)
+  local applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  local icon_directory="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
   local entry="$applications/$desktop"
   local icon="$icon_directory/io.github.micro23.MicroPandora.png"
   mkdir -p "$applications" "$icon_directory"
@@ -34,18 +33,13 @@ case "${1:---check}" in
       printf '%s\n' '{"missing":["python"]}'
       exit 0
     fi
-    exec python3 -B - "$directory/../manifest.json" "${1:---check}" <<'PY'
+    exec python3 -IS - "${1:---check}" <<'PY'
 import json
-from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 
-manifest, mode = sys.argv[1:]
-origin = json.loads(Path(manifest).read_text()).get("nativeSignInUrl")
-native = (mode != "--check-pithos" and isinstance(origin, str)
-          and re.fullmatch(r"https://(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::443)?/?", origin, re.I))
+mode = sys.argv[1]
 
 
 def succeeds(*args):
@@ -56,11 +50,9 @@ def succeeds(*args):
         return False
 
 
-# Only check packages for full playback, never optional effects or session persistence.
-if mode != "--check-pithos" and not native:
-    browsers = ("google-chrome-stable", "google-chrome", "chromium")
-    missing = [] if any(shutil.which(name) for name in browsers) else ["Chrome or Chromium"]
-elif native:
+# Both direct and publisher-configured sign-in use the built-in player.
+# Only an explicit legacy selection needs the Pithos desktop packages.
+if mode != "--check-pithos":
     missing = [] if shutil.which("ffmpeg") else ["ffmpeg"]
 else:
     missing = [pkg for pkg in ("pithos", "python-gobject", "libsecret")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Play Pandora stations with the documented partner API and local audio tools."""
+"""Play Pandora stations directly through the local audio service."""
 
 import argparse
 from base64 import b64encode
@@ -96,7 +96,6 @@ def basic_auth(client_id, secret):
 
 def pairing_details(pending):
     url, code = pending.get("verification_uri"), pending.get("user_code")
-    complete_url = pending.get("verification_uri_complete")
     device_code = pending.get("device_code")
     lifetime, interval = pending.get("expires_in"), pending.get("interval", 5)
     if (allowed_host(url) not in PANDORA_ACTIVATION_HOSTS
@@ -105,9 +104,7 @@ def pairing_details(pending):
             or type(lifetime) is not int or type(interval) is not int
             or not 1 <= interval <= lifetime <= 1800):
         raise PandoraError("Pandora did not create a valid pairing session.")
-    if allowed_host(complete_url) not in PANDORA_ACTIVATION_HOSTS:
-        complete_url = None
-    return url, complete_url, code, device_code, lifetime, interval
+    return url, code, device_code, lifetime, interval
 
 
 def token_details(result, *, previous_refresh=None):
@@ -285,9 +282,9 @@ class Pandora:
             status, pending = self.request(DEVICE_URL, b"scope=webapi", {**FORM_HEADERS, "Authorization": authorization})
         if status != 200:
             raise PandoraError("Pandora did not create a valid pairing session.")
-        url, complete_url, code, device_code, lifetime, interval = pairing_details(pending)
+        url, code, device_code, lifetime, interval = pairing_details(pending)
         expires = self.clock() + lifetime
-        show(complete_url or url, code)
+        show(url, code)
         payload = urlencode({"grant_type": DEVICE_GRANT, "device_code": device_code,
                              "client_id": client_id}).encode()
         while expires - self.clock() > interval:
@@ -697,6 +694,7 @@ def play_station(client, station, *, create=False, limit=None, render=render_aud
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client_id", nargs="?", metavar="APP_ID", help="approved Pandora application client ID")
+    parser.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sign-in-url", metavar="HTTPS_ORIGIN", help="approved application’s sign-in service")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--station", help="play this Pandora station until stopped")
@@ -709,6 +707,13 @@ def main():
         parser.error("--limit needs a positive count and a station to play")
     if args.search is not None and not args.search.strip():
         parser.error("--search needs a nonempty query")
+    if args.direct:
+        if not args.bridge or args.client_id or args.sign_in_url:
+            parser.error("direct login requires a standalone player bridge")
+        from native_pandora_bridge import serve
+        from native_pandora_rest import DirectPandora
+        serve(DirectPandora(), sys.stdin, sys.stdout)
+        return
     if not args.client_id and not args.sign_in_url:
         parser.error("provide an approved APP_ID or --sign-in-url")
     client = Pandora(args.client_id, sign_in_url=args.sign_in_url)

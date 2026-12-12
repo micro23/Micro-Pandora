@@ -1,6 +1,6 @@
 # Micro-Pandora sign-in service
 
-This service handles the Pandora OAuth requests that require the application secret. Micro-Pandora opens Pandora’s sign-in page and plays audio from Pandora directly. Listeners install the Omarchy plugin normally. This optional service is operated by the publisher and requires an approved Pandora application. The stock release uses Pandora web or Pithos. [Player sign-in guide](../docs/native-sign-in.md)
+This optional service handles OAuth requests that require an approved Pandora application secret. The player displays an address and code for manual approval, for example on a phone. It plays audio directly through FFmpeg. The development branch’s experimental email and password sign-in works independently of this service. [Player sign-in guide](../docs/native-sign-in.md)
 
 A publisher-configured build uses one shared HTTPS origin. The project maintainer configures the sign-in service once. A hosted Worker and the Docker image run the same sign-in handler for device authorization, refresh, and revocation. Docker serves it with Node’s built-in HTTP server on the official Node LTS image. Its runtime secrets are `MICRO_PANDORA_APP_ID` and `MICRO_PANDORA_APP_SECRET`. From the `publisher` directory, run `node --test managed/worker.test.mjs tests/server.test.mjs` with Node LTS to check both deployments. The container runs as the unprivileged `node` user, bounds incoming requests to 17 KiB, and keeps request bodies and tokens out of logs. [Shared sign-in handler](managed/worker.mjs) · [Container entry point](server.mjs)
 
