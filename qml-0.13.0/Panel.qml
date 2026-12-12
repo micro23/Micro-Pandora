@@ -926,6 +926,7 @@ Item {
                 }
 
                 StationTile {
+                  objectName: "sidebarSettingsButton"
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.space(34)
                   text: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Settings"
@@ -1175,9 +1176,9 @@ Item {
                   }
 
                   TransportButton {
+                    objectName: "headerSettingsButton"
                     glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                     controlSize: Style.space(30)
-                    visible: root.sidebarCollapsed
                     foreground: root.currentTab === "setup" ? root.accentAlt : root.foreground
                     accent: root.accentAlt
                     tooltipText: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Pandora settings"

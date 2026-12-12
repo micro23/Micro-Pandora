@@ -29,7 +29,7 @@ Search, create, and switch stations or leave feedback directly in Micro-Pandora.
 - **Your stations** — remaining stations (Tab group 2)
 - **Settings** includes the player theme, Pandora account, Pithos controls, playlist manager, lyrics, and app updates.
 
-Press **S** or click the header’s sidebar icon to give the stage the full window width. Search and Settings move into the header while the sidebar is hidden.
+Press **S** or click the header’s sidebar icon to give the stage the full window width. Settings stays in the top-right corner and at the bottom of the expanded stations menu. Search and Add station move into the header when the sidebar is hidden.
 
 ### Main (right)
 
