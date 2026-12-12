@@ -1,0 +1,26 @@
+name: Verify bundled visualizers
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  shaders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:base
+    steps:
+      - name: Install build tools in the disposable runner
+        run: pacman -Syu --noconfirm --needed git python qt6-shadertools diffutils
+      - name: Check out the exact revision and compare every shader
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --quiet --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA"
+          pacman -Q qt6-shadertools
+          ./scripts/check-shaders.sh

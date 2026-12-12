@@ -47,3 +47,5 @@ done
 ```
 
 Commit both the source and the baked shader so installation requires no compiler.
+
+Run `./scripts/check-shaders.sh` to rebuild all fragment shaders in a temporary directory. It prints SHA-256 digests for the sources, shipped files and fresh builds, then compares each pair byte for byte. The current bundles reproduce with Arch `qt6-shadertools 6.12.1-1`. The **Verify bundled visualizers** workflow records the tested commit and tool version. The compiler is a development tool only.
