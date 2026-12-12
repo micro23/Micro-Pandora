@@ -2,7 +2,7 @@
 
 **Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
-[Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Credits](#credits)
+[Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
 [![Micro-Pandora with the station sidebar open, album art, Prism and playback controls](preview.webp)](docs/screenshots/full-player.webp)
 
@@ -65,7 +65,17 @@ Press **V** or open the visualizer menu to switch scenes. **Off** stops visualiz
 - **Account.** The built-in player sends your credentials directly to Pandora over HTTPS. It never saves your password or reads browser cookies. Your desktop keyring can remember a session token. **Sign out** requests removal of the saved session. [Sign-in details](docs/native-sign-in.md)
 - **Lyrics.** Lyrics are on by default. While enabled with the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Closing the player or disabling lyrics cancels lookups.
 - **Desktop.** Choose **Add to app launcher** in Settings. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
-- **Updates.** The player checks GitHub for releases. In Settings you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates) · [Uninstall guide](docs/uninstall.md)
+- **Updates.** The player checks GitHub for releases. In Settings you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates)
+
+## Uninstall
+
+Choose **Settings → Sign out** to clear the saved session, then remove the plugin.
+
+```bash
+omarchy plugin remove io.github.micro23.micro-pandora
+```
+
+The [uninstall guide](docs/uninstall.md) covers optional cleanup of the launcher shortcut and local pins.
 
 ## Credits
 
