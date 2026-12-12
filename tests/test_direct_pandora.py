@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 from native_pandora import PandoraError, render_audio
 from native_pandora_bridge import PlaybackBridge, serve
-from native_pandora_rest import DirectPandora, _track, _receipt
+from native_pandora_rest import DirectPandora, SourceUnavailable, _track, _receipt
 from test_native_pandora import fixture_audio
 from test_rest_session import head, login, response, PASSWORD, EMAIL, TOKEN
 
@@ -32,6 +32,10 @@ AD = {"trackType": "AudioAd", "allowSkip": True, "allowFeedback": True,
       "audioURL": "https://audio.pandora.com/ad", "trackLength": 10}
 
 
+# The compatibility tests explicitly model a deployment without playback/source.
+NO_SOURCE = object()
+
+
 class DirectTests(unittest.TestCase):
     def setUp(self):
         self.connection = Mock()
@@ -44,7 +48,8 @@ class DirectTests(unittest.TestCase):
         self.events.append((kind, payload))
 
     def player(self, *replies, **options):
-        self.http.getresponse.side_effect = [head(), login(), response(LIBRARY), *map(response, replies)]
+        responses = [response(b"", 404) if value is NO_SOURCE else response(value) for value in replies]
+        self.http.getresponse.side_effect = [head(), login(), response(LIBRARY), *responses]
         bridge = PlaybackBridge(self.client, self.emit, artwork=lambda _: {}, volume=lambda *_: 0.5, **options)
         self.addCleanup(bridge.close)
         bridge.command("login", {"email": EMAIL, "password": PASSWORD})
@@ -58,7 +63,7 @@ class DirectTests(unittest.TestCase):
         def play(url, progress, *, control):
             render_audio(url, progress, control=control, opener=opener, output=("null", "-"))
 
-        bridge = self.player({"tracks": [TRACK, AD]}, {}, {}, render=play)
+        bridge = self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {}, {}, render=play)
         self.assertEqual(bridge.stations, {"ST:123": "Test radio"})
         bridge.command("play", "ST:123")
         while not bridge.started:
@@ -79,14 +84,14 @@ class DirectTests(unittest.TestCase):
             self.assertNotIn(secret, json.dumps(self.events))
         requests = self.http.request.call_args_list
         self.assertEqual([call.args[1] for call in requests], ["/", "/api/v1/auth/login",
-                          "/api/v1/station/getStations", "/api/v1/playlist/getFragment",
+                          "/api/v1/station/getStations", "/api/v1/playback/source", "/api/v1/playlist/getFragment",
                           "/api/v1/station/trackStarted", "/api/v1/auth/logout"])
-        fragment = json.loads(requests[3].kwargs["body"])
+        fragment = json.loads(requests[4].kwargs["body"])
         self.assertTrue(fragment["isStationStart"])
         self.assertEqual(fragment["stationId"], "123")
 
     def test_queue_keeps_ads_and_honors_track_permissions_and_receipts(self):
-        self.player({"tracks": [TRACK, AD]}, {"tracks": [{**TRACK, "allowSkip": False}]})
+        self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {"tracks": [{**TRACK, "allowSkip": False}]})
         item = self.client.select("ST:123")
         ad = self.client.event("skip", item, 500)
         self.receipt.assert_called_once_with(TRACK["audioSkipUrl"])
@@ -118,7 +123,7 @@ class DirectTests(unittest.TestCase):
         first = {k: v for k, v in TRACK.items() if k not in ("allowSkip", "audioSkipUrl")}
         first["audioSkipURL"] = TRACK["audioSkipUrl"]
         second = {**TRACK, "songTitle": "Second", "trackToken": "second"}
-        bridge = self.player({"tracks": [first, second, AD]}, render=lambda *args, **kwargs: None)
+        bridge = self.player(NO_SOURCE, {"tracks": [first, second, AD]}, render=lambda *args, **kwargs: None)
         bridge.command("play", "ST:123")
         key = bridge.track_key
         self.assertTrue(self.events[-1][1]["canGoNext"])
@@ -155,7 +160,7 @@ class DirectTests(unittest.TestCase):
 
     def test_refresh_stations_updates_library_without_restarting_audio(self):
         new = {"stationId": "456", "name": "New Radio"}
-        bridge = self.player({"tracks": [TRACK]}, {"stations": [STATION, new]},
+        bridge = self.player(NO_SOURCE, {"tracks": [TRACK]}, {"stations": [STATION, new]},
                              render=lambda *args, **kwargs: None)
         bridge.command("play", "ST:123")
         key, audio = bridge.track_key, bridge.audio
@@ -172,15 +177,15 @@ class DirectTests(unittest.TestCase):
         fallback = "https://cont-1.p-cdn.us/large.jpg"
         mixed = unsupported + [{"size": 130, "url": "https://cont-1.p-cdn.com/small.jpg"},
                                {"size": 1080, "url": fallback}]
-        self.player({"tracks": [{**TRACK, "albumArt": mixed}]},
-                    {"tracks": [{**TRACK, "albumArt": unsupported}]})
+        self.player(NO_SOURCE, {"tracks": [{**TRACK, "albumArt": mixed}]},
+                    NO_SOURCE, {"tracks": [{**TRACK, "albumArt": unsupported}]})
         with patch("native_pandora_art.build_opener") as opener:
             self.assertEqual(self.client.select("ST:123").cover_url, fallback)
             self.assertEqual(self.client.select("ST:123").cover_url, "")
             opener.assert_not_called()
 
     def test_pause_resume_and_feedback(self):
-        self.player({"tracks": [TRACK, AD]}, {}, {}, {}, {"feedbackId": "456"}, {})
+        self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {}, {}, {}, {"feedbackId": "456"}, {})
         track = self.client.select("ST:123")
         for event in ("started", "paused", "started"):
             self.client.event(event, track, 500)
@@ -195,7 +200,7 @@ class DirectTests(unittest.TestCase):
 
     def test_only_create_from_current_search(self):
         self.player({"artists": [{"musicId": "R1234", "name": "Example"}]},
-                    {"name": "Example Radio", "stationId": "456"}, {"tracks": [TRACK]})
+                    {"name": "Example Radio", "stationId": "456"}, NO_SOURCE, {"tracks": [TRACK]})
         client = self.client
         self.assertEqual(client.search_factories("Example"), [("SF:mcR1234", "Example")])
         with self.assertRaises(PandoraError):
@@ -206,14 +211,14 @@ class DirectTests(unittest.TestCase):
         for bad in (None, {"trackType": "Unknown"}, {**TRACK, "audioURL": "file:///tmp/track.mp3"},
                     {**TRACK, "audioURL": "https://pandora.com.example.invalid/"}):
             self.client.station_ids["ST:123"] = "123"
-            with patch.object(self.client, "request", return_value={"tracks": [bad, TRACK]}):
+            with patch.object(self.client, "request", side_effect=[SourceUnavailable(), {"tracks": [bad, TRACK]}]):
                 with self.assertRaises(PandoraError):
                     self.client.select("ST:123")
             self.assertFalse(self.client.current)
         self.receipt.assert_not_called()
 
     def test_reject_untrusted_receipt_and_unknown_station(self):
-        self.player({"tracks": [{**TRACK, "audioReceiptURL": "https://example.invalid/"}]})
+        self.player(NO_SOURCE, {"tracks": [{**TRACK, "audioReceiptURL": "https://example.invalid/"}]})
         with self.assertRaises(PandoraError):
             self.client.select("ST:100")
         item = self.client.select("ST:123")

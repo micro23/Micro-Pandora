@@ -265,8 +265,13 @@ class PlaybackBridge:
         rating = value.get("rating")
         if rating == item.rating:
             return
-        self.item = self.client.rate(item, rating, self.position)
-        self.snapshot()
+        rated = self.client.rate(item, rating, self.position)
+        if rated.index != item.index:
+            # A thumbs-down may also advance the server-managed station.
+            self._start(rated)
+        else:
+            self.item = rated
+            self.snapshot()
 
     def command(self, name, value):
         if name == "check-connection" and value is None:

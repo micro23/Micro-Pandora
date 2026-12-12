@@ -13,7 +13,7 @@ from urllib.request import build_opener
 
 from native_pandora import Item, MediaRedirects, PandoraError, STATION_ID, media_url
 from native_pandora_art import supported_url as supported_art_url
-from native_pandora_rest_session import RestSession
+from native_pandora_rest_session import RestSession, SourceUnavailable
 
 
 def _text(value, limit=512):
@@ -97,6 +97,47 @@ def _track(source, index, row):
                 album=_text(row.get("albumTitle")), cover_url=_cover(row))
 
 
+def _https(url):
+    # Some playback items still name an HTTP CDN. Only attempt HTTPS, and
+    # pass the result through the same host checks as every other media URL.
+    if isinstance(url, str) and url.startswith("http://"):
+        return "https://" + url[7:]
+    return url
+
+
+def _playback_item(station, generation, row):
+    kind = row.get("type")
+    if kind == "SimStreamViolation":
+        raise PandoraError("Pandora is playing on another device. Pause it there first.")
+    if type(row.get("index")) is not int or row["index"] < 0:
+        raise PandoraError("Pandora did not identify the current playback item.")
+    actions = row.get("interactions")
+    if not isinstance(actions, list):
+        actions = []
+    ad = kind in ("AudioAdItem", "AudioAd", "Ad", "Advertisement") or _enabled(row.get("isAd"))
+    if not ad and kind not in ("Track", "TrackItem", "Song"):
+        raise PandoraError("Pandora requested a playback item this player cannot handle.")
+    token = row.get("trackToken") or ""
+    if not isinstance(token, str) or len(token) > 4096:
+        raise PandoraError("Pandora returned an invalid track identifier.")
+    duration = row.get("duration")
+    length = round(duration * 1000) if type(duration) in (int, float) and 0 < duration < 86400 else 0
+    skip = "SKIP" in actions and all(_enabled(row[k]) for k in ("allowSkip", "canSkip") if k in row)
+    rate = any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN"))
+    try:
+        cover = supported_art_url(_https(row.get("artUrl")))
+    except ValueError:
+        cover = _cover(row)
+    rating = row.get("feedbackValue")
+    return Item(station, generation, media_url(_https(row.get("audioUrl"))),
+                "Pandora ad" if ad else _text(row.get("songName") or row.get("name")) or "Pandora track",
+                "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
+                can_skip=not ad and skip,
+                can_rate=not ad and rate and bool(token and _text(row.get("pandoraId"))),
+                rating=rating if rating in ("UP", "DOWN") else "",
+                album=_text(row.get("albumName")), cover_url=cover)
+
+
 def _receipt(url):
     # Receipts go to signed media URLs, with no API cookies or listener headers.
     # Follow the same HTTPS-only, Pandora-host redirects as audio playback.
@@ -122,6 +163,7 @@ class DirectPandora(RestSession):
         self.queue = deque()
         self.index = 0
         self.current = {}
+        self.playback_source = ""
         self.started = False
 
     def _forget(self):
@@ -129,6 +171,7 @@ class DirectPandora(RestSession):
         self.seeds.clear()
         self.queue.clear()
         self.current = {}
+        self.playback_source = ""
         self.started = False
         return super()._forget()
 
@@ -202,9 +245,60 @@ class DirectPandora(RestSession):
         item = _track(station, self.index + 1, queue[0])
         self.index = item.index
         self.current = queue.popleft()
+        self.playback_source = ""
         self.queue = queue
         self.started = False
         return item
+
+    def _accept_playback(self, station, source, result, *, advancing=False):
+        # A mutation may return only an acknowledgement. Read the current
+        # server position once. Repeating the skip could consume two songs.
+        if result.get("item") is None:
+            result = self.request("/v1/playback/current", {
+                "sourceId": source, "deviceUuid": self._device, "includeItem": True, "includeSource": True,
+            })
+        row = result.get("item")
+        if not isinstance(row, dict):
+            raise PandoraError("Pandora did not return a playable item.")
+        info = result.get("source")
+        reported = info.get("pandoraId") if isinstance(info, dict) else None
+        if any(value and value not in (source, station) for value in (reported, row.get("sourceId"))):
+            raise PandoraError("Pandora returned an item from a different station.")
+        item = _playback_item(station, self.index + 1, row)
+        if advancing and row["index"] == self.current["index"] and (
+                row.get("trackToken") == self.current.get("trackToken")
+                or row.get("pandoraId") and row.get("pandoraId") == self.current.get("pandoraId")):
+            raise PandoraError("Pandora still reports the same song. No track change was confirmed.")
+        self.index = item.index
+        self.current = row
+        self.playback_source = source
+        self.started = False
+        self.queue.clear()
+        return item
+
+    def _playback_fields(self, milliseconds):
+        return {"sourceId": self.playback_source, "deviceUuid": self._device,
+                "index": self.current["index"], "elapsedTime": max(0, int(milliseconds // 1000))}
+
+    def _playback_event(self, event, item, milliseconds):
+        fields = self._playback_fields(milliseconds)
+        if event == "started":
+            self.request("/v1/event/started", fields)
+            self.started = True
+        elif event == "paused":
+            self.request("/v1/action/pause", {**fields, "pandoraId": self.current.get("pandoraId"), "sync": False})
+        elif event in ("skip", "ended"):
+            fields.update(includeItem=True, includeSource=True)
+            if event == "skip":
+                if not item.can_skip or item.kind != "TrackItem":
+                    raise PandoraError("Pandora does not allow skipping this item.")
+                fields["checkOnly"] = False
+                result = self.request("/v1/action/skip", fields)
+            else:
+                fields["reason"] = "NORMAL"
+                result = self.request("/v1/event/ended", fields)
+            return self._accept_playback(item.source, self.playback_source, result, advancing=True)
+        return None
 
     def select(self, station, *, create=False):
         if create:
@@ -219,11 +313,27 @@ class DirectPandora(RestSession):
                 raise PandoraError("Pandora did not confirm the new station.")
             station, number, _ = created
             self.station_ids[station] = number
-        return self._advance(station, start=True)
+        if station not in self.station_ids:
+            raise PandoraError("Choose a station from your Pandora library.")
+        # The collection may have only a numeric station ID. Playback uses
+        # a Pandora source ID, including its station subtype.
+        source = station if station.count(":") >= 2 else "ST:0:" + self.station_ids[station]
+        try:
+            result = self.request("/v1/playback/source", {
+                "sourceId": source, "deviceUuid": self._device, "index": 0,
+                "includeItem": True, "includeSource": True,
+            })
+        except SourceUnavailable:
+            # Older deployments only offer fragments. Never change playback
+            # protocols in response to a denied action or a skip limit.
+            return self._advance(station, start=True)
+        return self._accept_playback(station, source, result)
 
     def event(self, event, item, milliseconds):
         if item.index != self.index:
             raise PandoraError("This track is no longer current.")
+        if self.playback_source:
+            return self._playback_event(event, item, milliseconds)
         if event == "started":
             if self.started:
                 self.request("/v1/station/playbackResumed", {"sync": False})
@@ -245,6 +355,16 @@ class DirectPandora(RestSession):
     def rate(self, item, rating, milliseconds):
         if item.index != self.index or not item.can_rate or rating not in ("UP", "DOWN", ""):
             raise PandoraError("Pandora does not allow feedback on this item.")
+        if self.playback_source:
+            action = {"UP": "thumbUp", "DOWN": "thumbDown", "": "removeThumb"}[rating]
+            result = self.request("/v1/action/" + action, {
+                **self._playback_fields(milliseconds), "pandoraId": self.current["pandoraId"],
+                "trackToken": item.track_token,
+            })
+            row = result.get("item")
+            if isinstance(row, dict) and row.get("index") != self.current["index"]:
+                return self._accept_playback(item.source, self.playback_source, result, advancing=True)
+            return replace(item, rating=rating)
         if rating:
             result = self.request("/v1/station/addFeedback",
                                   {"trackToken": item.track_token, "isPositive": rating == "UP"})

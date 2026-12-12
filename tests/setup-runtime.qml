@@ -69,7 +69,11 @@ ShellRoot {
     interval: 120
     running: true
     repeat: true
+    // QtTest keyClick can process another timer tick during the current step.
+    property bool executing: false
     onTriggered: {
+      if (executing) return
+      executing = true
       try {
         if (root.phase === 0) {
           if (root.upgrade) {
@@ -82,6 +86,7 @@ ShellRoot {
                      "Read the existing view preferences on upgrade")
           root.service.updater.automaticChecks = false
           root.service.manifest = { version: "1.0.0" }
+          root.service.registerPlayerSurface(mini)
           root.panel = root.load("Panel", {service: root.service})
           root.panel.open("{}")
         } else if (root.phase === 1) {
@@ -133,7 +138,6 @@ ShellRoot {
           root.panel.selectVisualizer(0)
           root.service.lyricsOn = false
           root.service.stationSidebarCollapsed = false
-          root.service.registerPlayerSurface(mini)
           root.click("showMiniButton")
           root.check(mini.opened, "Show mini player selects the registered bar widget")
           mini.miniPlayerEnabled = false
@@ -308,6 +312,8 @@ ShellRoot {
         console.error("MICRO_PANDORA_SETUP_RUNTIME_FAILURE", error, error.stack)
         stop()
         Qt.quit()
+      } finally {
+        executing = false
       }
     }
   }

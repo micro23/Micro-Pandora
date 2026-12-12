@@ -22,6 +22,10 @@ REJECTED = ("AUTH_INVALID_USERNAME_PASSWORD", "INVALID_CREDENTIALS", "INVALID_PA
 ENDPOINT = re.compile(r"/v[0-9]+/(?!auth/)[a-z0-9]+/[a-z0-9]+", re.ASCII | re.I)
 
 
+class SourceUnavailable(PandoraError):
+    """This API deployment does not offer playback/source."""
+
+
 class RestSession:
     def __init__(self, *, session_store=DEFAULT_STORE, connection=HTTPSConnection):
         if session_store is DEFAULT_STORE:
@@ -123,6 +127,8 @@ class RestSession:
                 raise
         headers = {"Content-Type": "application/json", "Accept": "application/json", "X-CsrfToken": self._csrf,
                    "Cookie": "csrftoken=" + self._csrf, "X-AuthToken": token}
+        if endpoint.startswith(("/v1/playback/", "/v1/event/", "/v1/action/")):
+            headers.update({"Origin": "https://" + HOST, "Referer": "https://" + HOST + "/"})
         status, reply = self._exchange("POST", "/api" + endpoint, data=data, headers=headers)
         code, error = reply.get("errorCode"), reply.get("errorString")
         # Only present our own fixed descriptions and numeric HTTP status.
@@ -130,7 +136,15 @@ class RestSession:
         if code in (1215, "1215") or error == "s2s_high_score" or reply.get("blockScript"):
             raise PandoraError("Pandora requires extra verification that Micro-Pandora cannot complete. "
                                "Changing your password won’t resolve this verification step.")
-        if status in (200, 204) and code is None and not error:
+        if endpoint == "/v1/action/skip":
+            if error in ("SKIP_LIMIT_REACHED", "STATION_LIMIT_REACHED", "DAILY_SKIP_LIMIT_REACHED"):
+                raise PandoraError("Pandora’s skip limit has been reached. The song will keep playing.")
+            if status == 403 or reply.get("success") is False or reply.get("allowed") is False:
+                raise PandoraError("Pandora declined this skip. The song will keep playing.")
+        if endpoint == "/v1/playback/source" and status in (404, 405, 410) and not reply:
+            raise SourceUnavailable("Pandora’s station playback endpoint is unavailable.")
+        if (status in (200, 204) and code is None and not error
+                and not reply.get("error") and not reply.get("errors")):
             return reply
         if code == 1028 or error == "COUNTRY_CODE_INVALID":
             raise PandoraError("Pandora is unavailable in this region.")

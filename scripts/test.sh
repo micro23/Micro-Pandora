@@ -131,29 +131,30 @@ class Fixture(DirectPandora):
                 if hasattr(self, "created"):
                     stations.append(self.created)
                 return {"stations": stations}
-            if endpoint == "/v1/playlist/getFragment" and payload["stationId"] == "123":
-                return {"tracks": [
-                    {"songTitle": "Fixture song", "trackToken": "fixture", "allowSkip": 1, "allowFeedback": True,
-                     "artistName": "Fixture artist", "albumTitle": "Fixture album", "trackLength": 120,
-                     "albumArt": [{"size": 640, "url": COVER}],
-                     "audioSkipURL": "https://audio.pandora.com/skip",
-                     "trackType": "Track", "audioURL": "https://audio.pandora.com/fixture"},
-                    {"songTitle": "Second song", "trackToken": "second", "allowSkip": False,
-                     "trackType": "Track", "audioURL": "https://audio.pandora.com/second"}]}
-            if endpoint == "/v1/station/addFeedback" and payload["trackToken"] == "fixture":
-                return {"feedbackId": "234" if payload["isPositive"] else "567"}
-            if endpoint == "/v1/station/deleteFeedback" and payload["feedbackId"] in ("234", "567"):
+            if endpoint == "/v1/playback/source" and payload["sourceId"] == "ST:0:123":
+                return {"item": {"songName": "Fixture song", "trackToken": "fixture", "pandoraId": "TR:1",
+                                 "artistName": "Fixture artist", "albumName": "Fixture album", "duration": 120,
+                                 "index": 17, "interactions": ["SKIP", "THUMB"], "artUrl": COVER,
+                                 "type": "Track", "audioUrl": "https://audio.pandora.com/fixture"}}
+            if endpoint == "/v1/action/skip":
+                assert payload == {"sourceId": "ST:0:123", "deviceUuid": self._device, "index": 17,
+                                   "elapsedTime": 1, "checkOnly": False, "includeItem": True, "includeSource": True}
+                if not next(confirmations):
+                    raise PandoraError("Pandora declined this skip.")
+                return {"item": {"songName": "Second song", "trackToken": "second", "index": 18,
+                                 "interactions": [], "type": "Track", "audioUrl": "https://audio.pandora.com/second"}}
+            if endpoint in ("/v1/action/thumbUp", "/v1/action/thumbDown", "/v1/action/removeThumb"):
+                assert payload["trackToken"] == "fixture" and payload["pandoraId"] == "TR:1"
                 return {}
             if endpoint == "/v1/search/fullSearch" and payload["searchText"] == "Indie":
                 return {"artists": [{"name": "Indie radio", "musicId": "R123"}]}
             if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcR123":
                 self.created = {"stationId": "789", "name": "Indie radio"}
                 return self.created
-            if endpoint == "/v1/playlist/getFragment" and payload["stationId"] == "789":
-                return {"tracks": [{"trackType": "Track", "songTitle": "Indie song", "trackToken": "third",
-                                    "audioURL": "https://audio.pandora.com/third"}]}
-            if endpoint in ("/v1/station/trackStarted", "/v1/station/playbackPaused",
-                            "/v1/station/playbackResumed", "/v1/auth/logout"):
+            if endpoint == "/v1/playback/source" and payload["sourceId"] == "ST:0:789":
+                return {"item": {"type": "Track", "songName": "Indie song", "trackToken": "third",
+                                 "index": 0, "audioUrl": "https://audio.pandora.com/third"}}
+            if endpoint in ("/v1/event/started", "/v1/action/pause", "/v1/auth/logout"):
                 return {}
         raise PandoraError("Unexpected fixture request.")
 
@@ -170,12 +171,7 @@ def render(url, progress, *, control):
         time.sleep(0.02)
 
 confirmations = iter((False, True))
-def receipt(url):
-    assert url == "https://audio.pandora.com/skip"
-    if not next(confirmations):
-        raise PandoraError("Pandora declined this skip.")
-
-serve(Fixture(session_store=None, receipt=receipt), sys.stdin, sys.stdout, render=render,
+serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render,
       artwork=lambda url: load_artwork(url, opener=LocalCover()))
 DIRECT
 

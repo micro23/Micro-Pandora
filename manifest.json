@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "micro23",
   "license": "MIT",
   "description": "Play Pandora from the Omarchy bar with built-in sign-in, station search, synced lyrics and seven visualizers. No extra packages required.",

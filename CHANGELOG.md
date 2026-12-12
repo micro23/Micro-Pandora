@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.1] - 2026-12-12
+
+Fixed a problem where pressing **Next** could return HTTP 403 while songs still advanced normally at the end.
+
+- Station playback now sends Next through the signed-in Pandora session with the current station, device, track index and elapsed time. The player waits for Pandora to confirm the next track.
+- A rejected skip leaves the current song playing. Ads, track restrictions and Pandora’s skip limits still apply.
+- If Pandora acknowledges the skip without including the song, the player reads the current track once. A second click for the old track cannot skip the next one.
+
+### Update an existing installation
+
+```bash
+omarchy plugin update io.github.micro23.micro-pandora
+```
+
+If the previous player is still running, use `omarchy restart shell` when ready to interrupt playback, then choose a station. [Install guide](docs/install.md) · [Playback help](docs/troubleshooting.md)
+
 ## [1.0.0] - 2026-12-12
 
 Micro-Pandora now signs in to Pandora and plays stations directly from the Omarchy bar. Install on stock Omarchy with one command.

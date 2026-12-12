@@ -18,6 +18,8 @@ If you need to sign in after every restart, check that your desktop keyring is u
 
 Check the player’s own mute state and volume, then the desktop audio output. If playback stopped, press **Play** to open a fresh stream for the selected station. On a customized desktop, check the [audio requirements](dependencies.md).
 
+If Next reports HTTP 403 while songs change normally on their own, [update to 1.0.1 or later](install.md#app-updates) and reopen the player. Version 1.0.1 sends the request through the signed-in playback session.
+
 **Next** and **Ctrl+Right** ask Pandora to skip. The player disables the button while a request is pending or when the track cannot be skipped. If Pandora refuses the skip, the player keeps the current song and shows a message. Ratings also depend on the current track.
 
 ## There are no lyrics or the timing is off
