@@ -29,7 +29,7 @@ ShellRoot {
     return null
   }
 
-  Component.onCompleted: root.testedService = root.component("Service").createObject(null)
+  Component.onCompleted: root.testedService = root.component("Service").createObject(null, { backendPreference: "pithos" })
 
   Timer {
     interval: 80
@@ -247,8 +247,10 @@ ShellRoot {
         root.check(panel.sidebarCollapsed && service.stationSidebarCollapsed && sidebar.width === 0,
                    "the header control hides the sidebar and frees its complete width")
         root.check(sidebarToggle.visible && sidebarToggle.enabled, "the restore control stays available")
+        panel.shortcutHelpOpen = true
         panel.close()
         panel.open("{}")
+        root.check(!panel.shortcutHelpOpen, "reopening the player dismisses stale shortcut help")
         root.check(panel.sidebarCollapsed && sidebar.width === 0, "sidebar choice survives a reopening")
         sidebarToggle.clicked()
         root.check(!panel.sidebarCollapsed && sidebar.width > 0, "the header control restores the sidebar")
@@ -313,6 +315,24 @@ ShellRoot {
         service.applyStatus(snapshot())
 
         panel.focusSearch()
+        service.applyStatus({ stations: [
+          { path: "/cafe", name: "Café Jazz Radio" },
+          { path: "/piano", name: "Café Piano" },
+          { path: "/tokyo", name: "東京 Jazz" }
+        ] })
+        panel.stationFilter = "  JAZZ   cafe "
+        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "/cafe",
+                   "station search matches every term in any order, ignoring case and accents")
+        panel.stationFilter = "東京"
+        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "/tokyo",
+                   "station search preserves non-Latin names")
+        panel.stationFilter = "cafe"
+        panel.moveStation(1)
+        root.check(panel.cursorPath() === "/piano", "matches keep library order")
+        panel.stationFilter = "   "
+        root.check(panel.keyboardStations.length === 3 && panel.stationCursor === 0,
+                   "clearing the filter restores the library and resets selection")
+        service.applyStatus(snapshot())
         panel.stationFilter = "jazz"
         root.check(panel.currentTab === "stations" && panel.stationMode === "library",
                    "search opens library results")

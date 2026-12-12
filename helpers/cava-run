@@ -1,52 +1,91 @@
-#!/usr/bin/env bash
-# Locate the playback monitor or capture a specific native audio stream.
-# Keep the old entry point name for updates from older plugin copies.
-set -euo pipefail
-directory=$(cd "$(dirname "$0")" && pwd)
+#!/usr/bin/env python3
+"""Resolve the playback route and start the visualizer (legacy entry point)."""
 
-playback_monitor() {
-  local selection output_index stream_index output_name
-  selection=$(timeout 2 pactl -f json list sink-inputs 2>/dev/null |
-    jq -r '[.[] | select(.properties["application.id"] == "io.github.Pithos"
-      or ((.properties["application.name"] // "") | ascii_downcase) == "pithos")]
-      | sort_by(.corked) | .[0] | select(.sink != null) | [.sink, (.index // "")] | @tsv' 2>/dev/null || true)
-  read -r output_index stream_index <<<"$selection"
-  if [[ "$output_index" =~ ^[0-9]+$ ]]; then
-    output_name=$(timeout 2 pactl -f json list sinks 2>/dev/null |
-      jq -r --argjson index "$output_index" '.[] | select(.index == $index) | .name' 2>/dev/null || true)
-  else
-    output_name=""
-  fi
-  if [[ -z "$output_name" ]]; then
-    stream_index=""
-    output_name=$(timeout 2 pactl get-default-sink 2>/dev/null || true)
-  fi
-  if [[ "$output_name" =~ ^[[:alnum:]_.:-]+$ ]]; then
-    if [[ ${1:-} == --playback-route && "$stream_index" =~ ^[0-9]{1,10}$ ]]; then
-      printf '%s.monitor %s\n' "$output_name" "$stream_index"
-    else
-      printf '%s.monitor\n' "$output_name"
-    fi
-  else
-    printf 'auto\n'
-  fi
-}
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 
-case "${1:-}" in
-  --monitor|--playback-route) playback_monitor "$1"; exit ;;
-  --stream-monitor)
-    exec python3 -B "$directory/native_pandora_pulse.py" "${2:-}"
-    ;;
-  --stream-source) exec "$directory/spectrum-feed" "${2:-}" "${3:-}" ;;
-  --source) monitor="${2:-}" ;;
-  "") monitor=$(playback_monitor) ;;
-  *) printf 'Usage: %s [--monitor|--playback-route|--source MONITOR|--stream-monitor STREAM|--stream-source MONITOR INDEX]\n' "$0" >&2; exit 2 ;;
-esac
-if [[ ! "$monitor" =~ ^[[:alnum:]_.:-]+\.monitor$ && "$monitor" != auto ]]; then
-  printf 'Invalid audio monitor.\n' >&2
-  exit 2
-fi
-if [[ "$monitor" == auto ]]; then
-  monitor='@DEFAULT_MONITOR@'
-fi
-exec "$directory/spectrum-feed" "$monitor"
+sys.dont_write_bytecode = True
+from native_pandora_pulse import (
+    MONITOR_NAME, PULSE_ERRORS, pulse_command, pulse_objects, stream_monitor, valid_index,
+)
+
+
+def monitor_name(sink):
+    if isinstance(sink, str) and MONITOR_NAME.fullmatch(sink + ".monitor"):
+        return sink + ".monitor"
+    return None
+
+
+def playback_route():
+    def objects(category):
+        return pulse_objects(subprocess.run, category, format_args=("-f", "json"))
+
+    try:
+        matches = []
+        for entry in objects("sink-inputs"):
+            props = entry.get("properties")
+            if not isinstance(props, dict) or not valid_index(entry.get("sink")):
+                continue
+            if (props.get("application.id") == "io.github.Pithos"
+                    or str(props.get("application.name", "")).lower() == "pithos"):
+                matches.append(entry)
+        if matches:
+            stream = min(matches, key=lambda entry: bool(entry.get("corked")))
+            for sink in objects("sinks"):
+                if sink.get("index") == stream["sink"]:
+                    monitor = monitor_name(sink.get("name"))
+                    if monitor:
+                        index = stream.get("index")
+                        return monitor, index if valid_index(index) else None
+    except PULSE_ERRORS:
+        pass
+    try:
+        default = pulse_command(subprocess.run, "get-default-sink").decode().strip()
+        return monitor_name(default) or "auto", None
+    except PULSE_ERRORS:
+        return "auto", None
+
+
+def main(args):
+    match args:
+        case ["--monitor" | "--playback-route"]:
+            monitor, index = playback_route()
+            if args[0] == "--playback-route" and index is not None and shutil.which("parec"):
+                print(monitor, index)
+            else:
+                print(monitor)
+            return 0
+        case ["--stream-monitor", name]:
+            if name.isascii() and name.isdigit():
+                import web_media
+                return web_media.main([name])
+            route = stream_monitor(name)
+            if route is None:
+                return 1
+            print(*route)
+            return 0
+        case ["--stream-source", monitor, index]:
+            capture = [monitor, index]
+        case ["--source", monitor]:
+            if monitor != "auto" and not MONITOR_NAME.fullmatch(monitor):
+                print("Invalid audio monitor.", file=sys.stderr)
+                return 2
+            capture = [monitor]
+        case []:
+            capture = [playback_route()[0]]
+        case _:
+            print("Usage: cava-run [--monitor|--playback-route|--source MONITOR|"
+                  "--stream-monitor STREAM|--stream-source MONITOR INDEX]", file=sys.stderr)
+            return 2
+
+    if capture == ["auto"]:
+        capture = ["@DEFAULT_MONITOR@"]
+    # spectrum-feed validates both fields before starting capture.
+    os.execv(sys.executable, [sys.executable, str(Path(__file__).with_name("spectrum-feed")), *capture])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

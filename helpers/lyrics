@@ -1,192 +1,171 @@
-#!/usr/bin/env bash
-# OmaPandora lyrics helper — synced (LRC) lyrics for the full player from lrclib.net, the same
-# primary source Caelestia uses. Prints the LRC text, or nothing.
-# usage: lyrics <artist> <title> [album] [duration-seconds]
-set -uo pipefail
-# Network: HTTPS requests to lrclib.net (only), 4 s each, bodies capped at
-# 4 MB, no redirects. It sends the song's artist, title, album and length.
-uri() { jq -rn --arg s "$1" '$s|@uri'; }
-ua="Micro-Pandora (Omarchy plugin)"
-artist="${1:-}"; title="${2:-}"; album="${3:-}"; dur="${4:-}"
-[[ -n $title ]] || exit 0
-[[ "$dur" =~ ^[0-9]+$ ]] || dur=0
+#!/usr/bin/env python3
+"""Fetch synced lyrics from LRCLIB using only the Python standard library."""
 
-# Normalize curly quotes/dashes for cleaner API queries.
-norm_punct() { sed -E "s/[’‘]/'/g; s/[“”]/\"/g; s/[–—]/-/g" <<<"$1"; }
-artist=$(norm_punct "$artist")
-title=$(norm_punct "$title")
-album=$(norm_punct "$album")
+from http.client import HTTPException
+import json
+import math
+import re
+import sys
+import unicodedata
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-# lrclib has junk uploads ("[00:00.00]probe"), so require a real song's worth
-# of timed lines, and score candidates by title, album, duration, and sync density.
-good() { [[ $(grep -cE '^\[[0-9]+:[0-9]+' <<<"$1") -ge 6 ]]; }
-
-lookup_failed=0
-response=""
-fetch() {
-  local result status
-  response=""
-  if ! result=$(curl -sS --proto =https --max-redirs 0 --max-time 4 \
-    --max-filesize 4000000 -A "$ua" --write-out $'\n%{http_code}' "$1" 2>/dev/null); then
-    lookup_failed=1
-    return
-  fi
-  status="${result##*$'\n'}"
-  case "$status" in
-    200) response="${result%$'\n'*}" ;;
-    404) ;;
-    *) lookup_failed=1 ;;
-  esac
-}
+MAX_RESPONSE = 4_000_000
+MAX_LYRICS = 200_000
+# Match only complete timestamp tags understood by Service.qml's parseLyricsLrc().
+TIMESTAMP = r"[0-9]+:[0-9]+(?:[.:][0-9]+)?"
+TIMED = re.compile(r"^\[" + TIMESTAMP + r"\]", re.MULTILINE)
+WORDS = re.compile("<" + TIMESTAMP + ">")
+SURROGATE = re.compile(r"[\ud800-\udfff]")
+PUNCT = str.maketrans("’‘“”–—", "''\"\"--")
+VARIANTS = ("karaoke", "instrumental", "tribute", "made famous", "8-bit", "ringtone",
+            "sped up", "slowed", "nightcore", "acapella", "live", "acoustic", "remix",
+            "cover", "radio edit", "extended")
+EDITION = (r"(?:\d{4}\s+)?(?:remaster(?:ed)?|live|radio\s+edit|single|album|acoustic|"
+           r"deluxe|explicit|clean|version|feat|ft\b|with\b|lp\s+version|mono|stereo|"
+           r"bonus\s+track|extended|remix|main|from\s|motion\s+picture|soundtrack|"
+           r"digital\s+45|anniversary|edition)")
 
 
-clean_title=$(sed -E '
-  s/\s*(\(|\[)\s*([0-9]{4}\s+)?(feat\.?|ft\.?|featuring|with|live|remaster(ed)?|explicit|deluxe|clean|radio\s+edit|single(\s+version)?|album(\s+version)?|lp\s+version|acoustic|mono|stereo|bonus\s+track|extended|remix|main|from\s+[^)\]]+|motion\s+picture[^)\]]*|soundtrack[^)\]]*|digital\s+45|version|anniversary|edition)[^)\]]*(\)|\])//gi
-  s/\s+-\s*([0-9]{4}\s+)?(remaster(ed)?|live|radio\s+edit|single(\s+version)?|album(\s+version)?|acoustic|deluxe|explicit|clean|version).*$//i
-  s/\s+(album\s+version|single\s+version|radio\s+edit|feat\.?\s+.*|ft\.?\s+.*)$//i
-  s/\s+$//
-' <<<"$title")
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
-primary_artist=$(sed -E '
-  s/\s*(,|&|\/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\bx\b).*//i
-  s/\s+$//
-' <<<"$artist")
 
-pick_search() {
-  local json="$1" hint="${2:-}" precise="${3:-false}" match_album="${4:-$album}"
-  jq -c --argjson d "$dur" --argjson precise "$precise" --arg hint "$hint" \
-    --arg title "${clean_title:-$title}" --arg raw_title "$title" --arg album "$match_album" '
-    def norm: ascii_downcase
-      | gsub("\\([^)]*\\)|\\[[^\\]]*\\]"; " ")
-      | gsub("[^a-z0-9 ]"; " ")
-      | gsub("\\s+"; " ")
-      | sub("^ "; "") | sub(" $"; "");
-    def variant_penalty($cand; $orig):
-      ($cand | ascii_downcase) as $cl
-      | ($orig | ascii_downcase) as $ol
-      | (["karaoke", "instrumental", "tribute", "made famous", "8-bit", "ringtone", "sped up", "slowed", "nightcore", "acapella", "live", "acoustic", "remix", "cover", "radio edit", "extended"]
-         | map(. as $variant | select(($cl | contains($variant)) and ($ol | contains($variant) | not)))
-         | length) * -500;
-    def line_count($lrc): ([$lrc | scan("(?m)^\\[[0-9]+:[0-9]+")] | length);
-    def elrc_bonus($lrc): if ($lrc | test("<[0-9]+:[0-9]+")) then 60 else 0 end;
-    def score($t_norm; $a_norm):
-      ((.trackName // "") | norm) as $ct
-      | ((.albumName // "") | norm) as $ca
-      | (.syncedLyrics // "") as $lrc
-      | (line_count($lrc)) as $lines
-      | (if $ct == $t_norm then 220
-         elif ($ct != "" and $t_norm != "" and (($ct | contains($t_norm)) or ($t_norm | contains($ct)))) then 90
-         else -120 end)
-      + (if ($a_norm != "" and $ca != "" and (($ca | contains($a_norm)) or ($a_norm | contains($ca)))) then 120 else 0 end)
-      + (if $d > 0 then
-           (((.duration // 0) - $d) | fabs) as $diff
-           | if $diff <= 2 then 160
-             elif $diff <= 5 then (110 - $diff * 10)
-             elif $diff <= 12 then (55 - $diff * 3)
-             elif $diff <= 25 then (-$diff * 2)
-             else -300 end
-         else 0 end)
-      + (if $lines > 80 then 80 else $lines end)
-      + elrc_bonus($lrc)
-      + variant_penalty((.trackName // ""); $raw_title);
-    ($title | norm) as $t_norm
-    | ($album | norm) as $a_norm
-    | (if type == "array" then . else [] end)
-    | map(select(
-        (.instrumental // false) != true
-        and (line_count(.syncedLyrics // "") >= 6)
-        and ($hint == "" or ((.artistName // "") | ascii_downcase | contains($hint | ascii_downcase)))
-        and ($d <= 0 or (((.duration // 0) - $d | fabs) <= 8))
-        and (if $precise then
-          (((.artistName // "") | norm) == ($hint | norm))
-          and (((.trackName // "") | norm) == $t_norm)
-          and (((.albumName // "") | norm) == $a_norm)
-          and (((.duration // 0) - $d | fabs) <= 2)
-          and (((.syncedLyrics // "") | test("<[0-9]+:[0-9]+")))
-          and (variant_penalty((.trackName // ""); $raw_title) == 0)
-        else true end)
-      ))
-    | sort_by(-(score($t_norm; $a_norm)))
-    | .[0] // empty' 2>/dev/null <<<"$json" || true
-}
+def fetch(url):
+    request = Request(url, headers={"User-Agent": "Micro-Pandora (Omarchy plugin)"})
+    try:
+        with build_opener(NoRedirect()).open(request, timeout=4) as response:
+            data = response.read(MAX_RESPONSE + 1)
+    except HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    if len(data) > MAX_RESPONSE:
+        raise ValueError("Response too large")
+    return json.loads(data)
 
-rec=""
-s=""
 
-# 1. Try exact get
-q="artist_name=$(uri "$artist")&track_name=$(uri "$title")"
-[[ -n $album ]] && q+="&album_name=$(uri "$album")"
-[[ $dur -gt 0 ]] && q+="&duration=$dur"
-fetch "https://lrclib.net/api/get?$q"
-rec=$response
-s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
+def normalize(value):
+    value = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", value.casefold())
+    # Combining marks can distinguish names even after canonical composition.
+    text = "".join(c if unicodedata.category(c)[0] in "LMN" else " "
+                   for c in unicodedata.normalize("NFC", value))
+    return " ".join(text.split())
 
-# An exact line-timed result can coexist with enhanced LRC for the same
-# recording. Only promote a tightly matched candidate with inline timestamps.
-if good "$s" && [[ $dur -gt 0 ]] && [[ ! $s =~ '<'[0-9]+:[0-9]+ ]]; then
-  exact_album=$(jq -r '.albumName // empty' 2>/dev/null <<<"$rec" || true)
-  exact_artist=$(jq -r '.artistName // empty' 2>/dev/null <<<"$rec" || true)
-  if [[ -n "$exact_album" && -n "$exact_artist" ]]; then
-    fetch "https://lrclib.net/api/search?artist_name=$(uri "$exact_artist")&track_name=$(uri "$title")"
-    richer=$(pick_search "$response" "$exact_artist" true "$exact_album")
-    if [[ -n "$richer" ]]; then
-      rec=$richer
-      s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-    fi
-  fi
-fi
 
-# 2. Try search by full artist and title
-if ! good "$s"; then
-  fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$title")"
-  search=$response
-  rec=$(pick_search "$search")
-  s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-fi
+def usable(record):
+    if not isinstance(record, dict) or record.get("instrumental"):
+        return False
+    for key in ("artistName", "trackName", "albumName"):
+        field = record.get(key)
+        if field is not None and (not isinstance(field, str) or len(field) > 1024 or SURROGATE.search(field)):
+            return False
+    duration = record.get("duration", 0)
+    lrc = record.get("syncedLyrics")
+    return (isinstance(duration, (int, float)) and 0 <= duration < math.inf
+            and isinstance(lrc, str) and len(lrc) <= MAX_LYRICS
+            and not SURROGATE.search(lrc) and len(lrc.encode()) <= MAX_LYRICS
+            and len(TIMED.findall(lrc)) >= 6)
 
-# 3. Try clean title with full artist
-if ! good "$s" && [[ -n "$clean_title" && "$clean_title" != "$title" ]]; then
-  fetch "https://lrclib.net/api/search?artist_name=$(uri "$artist")&track_name=$(uri "$clean_title")"
-  search=$response
-  rec=$(pick_search "$search")
-  s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-fi
 
-# 4. Try primary artist with clean title (e.g. "Eminem, Jack Harlow & Cordae" -> "Eminem")
-if ! good "$s" && [[ -n "$primary_artist" && "$primary_artist" != "$artist" ]]; then
-  fetch "https://lrclib.net/api/search?artist_name=$(uri "$primary_artist")&track_name=$(uri "${clean_title:-$title}")"
-  search=$response
-  rec=$(pick_search "$search")
-  s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-fi
+def lookup(artist, title, album="", duration="", *, request=fetch):
+    artist, title, album = (s.translate(PUNCT).strip() for s in (artist, title, album))
+    if not title:
+        return None
+    seconds = int(duration) if len(duration) <= 8 and duration.isdecimal() else 0
+    clean = re.sub(r"\s*[\[(]\s*" + EDITION + r"[^)\]]*[)\]]", "", title, flags=re.I)
+    clean = re.sub(r"\s+-\s*" + EDITION + r".*$", "", clean, flags=re.I)
+    clean = re.sub(r"\s+(?:(?:album|single)\s+version|radio\s+edit|(?:feat|ft)\.?\s+.*)$",
+                   "", clean, flags=re.I).strip() or title
+    primary = re.split(r"[,/&]|\b(?:feat|ft|featuring|with|x)\b", artist, flags=re.I)[0].strip()
+    failed = False
 
-# 5. Fallback full-text query: try full artist first (preserves bands like "Earth, Wind & Fire"),
-#    then primary artist if needed, filtered by artist hint and duration.
-if ! good "$s"; then
-  query_title="${clean_title:-$title}"
-  if [[ -n "$artist" && -n "$query_title" ]]; then
-    fetch "https://lrclib.net/api/search?q=$(uri "$artist $query_title")"
-    search=$response
-    rec=$(pick_search "$search" "$artist")
-    s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-  fi
-  if ! good "$s" && [[ -n "$primary_artist" && "$primary_artist" != "$artist" && -n "$query_title" ]]; then
-    fetch "https://lrclib.net/api/search?q=$(uri "$primary_artist $query_title")"
-    search=$response
-    rec=$(pick_search "$search" "$primary_artist")
-    s=$(jq -r '.syncedLyrics // empty' 2>/dev/null <<<"$rec" || true)
-  fi
-fi
+    def query(endpoint, **params):
+        nonlocal failed
+        url = "https://lrclib.net/api/" + endpoint + "?" + urlencode(params, quote_via=quote)
+        try:
+            return request(url)
+        except (OSError, HTTPException, ValueError, RecursionError):
+            failed = True
+            return None
 
-if good "$s"; then
-  # One header line the LRC parser skips: "#match<TAB>title<TAB>artist<TAB>album<TAB>duration".
-  jq -r '"#match\t" + ([.trackName, .artistName, .albumName, ((.duration // 0) | tostring)] | map(. // "" | gsub("[\t\n]"; " ")) | join("\t"))' 2>/dev/null <<<"$rec" || true
-  # A song's lyrics are a few KB; never hand the shell more than 200 KB.
-  printf '%s' "$s" | head -c 200000
-  exit 0
-fi
-if (( lookup_failed )); then
-  printf 'Lyrics service is temporarily unavailable.\n' >&2
-  exit 1
-fi
-exit 0
+    def pick(records, hint="", exact_album=None):
+        if not isinstance(records, list):
+            return None
+        best, high = None, -math.inf
+        target = normalize(clean)
+        source = normalize(exact_album or album)
+        for rec in records:
+            if not usable(rec):
+                continue
+            performer = rec.get("artistName") or ""
+            if hint.casefold() not in performer.casefold():
+                continue
+            diff = abs(rec.get("duration", 0) - seconds)
+            if seconds and diff > 8:
+                continue
+            name = rec.get("trackName") or ""
+            track = normalize(name)
+            release = normalize(rec.get("albumName") or "")
+            lrc = rec["syncedLyrics"]
+            enhanced = bool(WORDS.search(lrc))
+            penalty = sum(v in name.casefold() and v not in title.casefold() for v in VARIANTS)
+            if exact_album and (diff > 2 or penalty or not enhanced or track != target
+                                or release != source or normalize(performer) != normalize(hint)):
+                continue
+            score = 220 if track == target else 90 if track and target and (
+                track in target or target in track) else -120
+            if source and release and (source in release or release in source):
+                score += 120
+            if seconds:
+                score += 160 if diff <= 2 else 110 - diff * 10 if diff <= 5 else 55 - diff * 3
+            score += min(len(TIMED.findall(lrc)), 80) + 60 * enhanced - 500 * penalty
+            if score > high:
+                best, high = rec, score
+        return best
+
+    params = dict(artist_name=artist, track_name=title)
+    if album:
+        params["album_name"] = album
+    if seconds:
+        params["duration"] = seconds
+    exact = query("get", **params)
+    if usable(exact):
+        if (seconds and not WORDS.search(exact["syncedLyrics"])
+                and exact.get("albumName") and exact.get("artistName")):
+            richer = query("search", artist_name=exact["artistName"], track_name=title)
+            return pick(richer, exact["artistName"], exact["albumName"]) or exact
+        return exact
+
+    for singer, song in dict.fromkeys([(artist, title), (artist, clean), (primary or artist, clean)]):
+        record = pick(query("search", artist_name=singer, track_name=song))
+        if record:
+            return record
+    for singer in dict.fromkeys([artist, primary]):
+        if singer:
+            record = pick(query("search", q=singer + " " + clean), singer)
+            if record:
+                return record
+    if failed:
+        raise OSError("Lyrics service is temporarily unavailable.")
+    return None
+
+
+def main(args, *, request=fetch):
+    try:
+        record = lookup(*(args + [""] * 4)[:4], request=request)
+    except OSError:
+        print("Lyrics service is temporarily unavailable.", file=sys.stderr)
+        return 1
+    if record:
+        fields = [record.get(key) or "" for key in ("trackName", "artistName", "albumName")]
+        header = "\t".join(re.sub(r"[\t\r\n]", " ", s) for s in fields)
+        print("#match", header, record.get("duration", 0), sep="\t")
+        print(record["syncedLyrics"], end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

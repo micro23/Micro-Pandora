@@ -35,7 +35,7 @@ ShellRoot {
 
   function exercisePithos() {
     check(service.legacyActive && service.pithosPlayer === pithos &&
-          service.resolveBackend("pandora") === "pithos", "Saved preference should use Pithos")
+          service.resolveBackend("auto") === "web", "Only an explicit Pithos choice should use Pithos")
     check(panel.currentTab === "stations", "Preserve the requested page while checking playback sources: " + panel.currentTab)
     service.applyStatus({connected: true})
     check(service.title === pithos.trackTitle && service.artist === pithos.trackArtist, "Read Pithos metadata")
@@ -62,7 +62,7 @@ ShellRoot {
     onTriggered: {
       try {
         if (root.phase === 0) {
-          root.service = root.load("Service", {backendPreference: "web", players: root.expectPithos ? [browser, pithos] : [browser]})
+          root.service = root.load("Service", {backendPreference: root.expectPithos ? "pithos" : "web", players: root.expectPithos ? [browser, pithos] : [browser]})
           root.panel = root.load("Panel", {service: root.service})
           root.panel.open(root.expectPithos ? JSON.stringify({page: "stations"}) : "{}")
         } else if (root.phase === 1) {
@@ -73,7 +73,7 @@ ShellRoot {
             return
           }
           root.check(!root.service.nativeAvailable && !root.service.pithosInstalled &&
-                     root.service.unavailableMode, "An old web preference on a stock install stays in local setup")
+                     root.service.unavailableMode, "A desktop without a supported player stays in setup")
           root.check(root.panel.currentTab === "setup", "Opening the player should explain the missing playback source")
           root.panel.focusSearch()
           root.panel.focusAddStation("Fixture radio")

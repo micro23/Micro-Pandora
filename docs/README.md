@@ -6,7 +6,7 @@ Start with [installation](install.md) or browse the [screenshot gallery](https:/
 | --- | --- |
 | [Install](install.md) | Dependencies and adding the plugin |
 | [Uninstall](uninstall.md) | Remove the plugin |
-| [Dependencies](dependencies.md) | Pithos and native playback requirements, audio tools, and desktop keyring |
+| [Dependencies](dependencies.md) | Stock Omarchy playback and optional sources, audio tools, and desktop keyring |
 | [First run](first-run.md) | Sign in to Pandora and play a station |
 | [Native sign-in](native-sign-in.md) | Availability, browser approval, native playback, and session storage in publisher-configured builds |
 | [Keyboard](keyboard.md) | Shortcuts |

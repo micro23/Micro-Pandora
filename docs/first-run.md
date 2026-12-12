@@ -3,11 +3,13 @@
 ## Connect and play
 
 1. Right-click the music note on the Omarchy bar to open the full player.
-2. Open **Settings → Pandora account**. With the native Pithos package installed, use your existing Pithos account or enter your Pandora email and password and choose **Save and connect**. The desktop keyring stores the password. [Pithos integration](pithos.md)
-3. If your build offers **Sign in with Pandora**, you can use the built-in player instead. Select that button, approve access on Pandora, and close the authorization tab once the player connects. [Native sign-in guide](native-sign-in.md)
-4. Select a station in the player, or open **Add station** and search the catalog. Track title, artist, album, and available cover art appear in Now Playing. Use either player to pause, resume, stop, skip, or change the volume.
+2. Choose **Open Pandora**. The plugin opens a dedicated Chrome or Chromium window. Sign in on pandora.com, pick a station and start playback.
+3. Leave the Pandora window open. Return to the bar for playback controls, lyrics and visualizers. Use **Open Pandora** again to return to your stations and feedback buttons.
+4. To end the session, sign out on Pandora. You can also close the window and keep your sign-in for next time.
 
-An older **Pandora web** preference switches to the available player. If you previously signed in only on the website, sign in to the selected player once. If the panel reports a missing playback source, check the native Pithos package or the OAuth build configuration. [Desktop requirements](dependencies.md)
+## Optional playback sources
+
+Publisher-configured builds offer [native sign-in](native-sign-in.md). If you already use Pithos, you can explicitly select it in **Settings → Playback source**. These sources support station search, pinning and feedback inside the full player. [Pithos guide](pithos.md)
 
 ## Make the player yours
 

@@ -2,11 +2,11 @@
 
 ## A playback button brings up the Pandora website
 
-The public 0.9.0 release includes a web-player mode. On that release, select **Settings → Playback source → Pithos** to use an installed Pithos client. In the current release, playback controls stay in Micro-Pandora. In a configured OAuth build, the authorization page opens when you select **Sign in with Pandora**. After approval you can close it. [First run](first-run.md)
+**Open Pandora** opens or focuses the dedicated browser window. Start a station there and leave the window open. Micro-Pandora only controls that window’s media session. If playback controls stay disabled, check that Chrome’s media controls are enabled and the song is playing.
 
 ## The player asks me to set up a playback source
 
-The standard release needs the native Pithos package on the desktop. Check that `/usr/bin/pithos` exists and run `helpers/setup-deps --check` from the plugin directory for missing requirements. Then open **Settings → Pandora account** to connect. [Desktop requirements](dependencies.md)
+Check that Chrome or Chromium is available. Stock Omarchy includes Chrome. Pithos is an optional source under **Settings → Playback source**. [Desktop requirements](dependencies.md)
 
 ## There is no Sign in with Pandora button
 

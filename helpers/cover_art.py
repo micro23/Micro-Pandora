@@ -8,7 +8,9 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
+import struct
 import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
@@ -48,6 +50,58 @@ def magick(data, *arguments):
     )
 
 
+def ffmpeg_image(data, decoder, *, sample=False, blur=False):
+    """Use the playback decoder when ImageMagick is unavailable."""
+    codecs = {"JPEG": "mjpeg", "GIF": "gif", "PNG": "png", "WEBP": "webp"}
+    codec = codecs[decoder.split(":")[0]]
+    size = 96 if sample else 960
+    filters = (f"scale=w='min(iw,{size})':h='min(ih,{size})':"
+               "force_original_aspect_ratio=decrease:flags=area")
+    if blur:
+        filters += ",gblur=sigma=4"
+    # Never autodetect playlists or permit the demuxer to open other URLs.
+    result = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-max_alloc", "100663296",
+        "-protocol_whitelist", "pipe", "-f", "image2pipe", "-c:v", codec,
+        "-max_pixels", "16777216", "-threads", "1", "-i", "pipe:0",
+        "-frames:v", "1", "-filter_threads", "1", "-vf", filters,
+        "-threads", "1", "-pix_fmt", "rgba",
+        "-c:v", "rawvideo" if sample else "png",
+        "-f", "rawvideo" if sample else "image2pipe", "pipe:1",
+    ], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, check=True)
+    rendered = result.stdout
+    if not sample:
+        if len(rendered) < 24 or cover_decoder(rendered) != "PNG:-[0]":
+            raise ValueError("Invalid cover output.")
+        width, height = struct.unpack_from(">II", rendered, 16)
+        if min(width, height) < 1 or max(width, height) > min(size, 8 * min(width, height)):
+            raise ValueError("Invalid cover dimensions.")
+    return rendered
+
+
+def gstreamer_sample(data, decoder):
+    """Reuse Pithos' GStreamer installation on desktops without FFmpeg."""
+    codecs = {"JPEG": "jpegdec", "PNG": "pngdec", "WEBP": "webpdec"}
+    codec = codecs.get(decoder.split(":")[0])
+    if not codec:
+        return b""
+    # Stretch to a square for sampling only. Letterboxing would bias the palette.
+    return subprocess.run([
+        "gst-launch-1.0", "-q", "fdsrc", "fd=0", "!", codec, "!",
+        "video/x-raw,width=[1,4096],height=[1,4096]", "!", "videoconvert", "!",
+        "videoscale", "add-borders=false", "!", "video/x-raw,format=RGBA,width=96,height=96",
+        "!", "identity", "eos-after=2", "!", "fdsink", "fd=1",
+    ], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, check=True).stdout
+
+
+def normalized_cover(data):
+    decoder = cover_decoder(data)
+    if not shutil.which("magick"):
+        return ffmpeg_image(data, decoder)
+    return magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
+                  "-thumbnail", "960x960>", "-strip", "PNG32:-").stdout
+
+
 def cover_input(source):
     max_bytes = 8 * 1024 * 1024
     with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
@@ -75,6 +129,15 @@ def cover_decoder(data):
 
 
 def ranked_swatches(pixels, count):
+    if not shutil.which("magick"):
+        # Group similar RGB values and average the original colors in each bin.
+        bins = {}
+        for rgb in pixels:
+            key = tuple(channel >> 5 for channel in rgb)
+            n, r, g, b = bins.get(key, (0, 0, 0, 0))
+            bins[key] = n + 1, r + rgb[0], g + rgb[1], b + rgb[2]
+        return [(n, (round(r / n), round(g / n), round(b / n)))
+                for n, r, g, b in sorted(bins.values(), reverse=True)[:count]]
     source = bytes(channel for pixel in pixels for channel in pixel)
     output = magick(source, "-size", f"{len(pixels)}x1", "-depth", "8", "RGB:-",
                     "-colorspace", "sRGB", "+dither", "-colors", str(count),
@@ -254,8 +317,13 @@ def extract_art_palette(url):
                 except (OSError, ValueError):
                     pass
         data, decoder = cover_input(source)
-        rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
-                      "-thumbnail", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
+        if shutil.which("magick"):
+            rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
+                          "-thumbnail", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
+        elif shutil.which("ffmpeg"):
+            rgba = ffmpeg_image(data, decoder, sample=True)
+        else:
+            rgba = gstreamer_sample(data, decoder)
         if len(rgba) > 96 * 96 * 4 or len(rgba) % 4:
             return {}
         pixels = [(red, green, blue) for red, green, blue, alpha
@@ -334,11 +402,20 @@ def cover_backdrop_url(url):
             return ""
         # Key the derivative by file identity so it follows replaced covers.
         backdrop_key = hashlib.sha256(f"{key}:480px-blur".encode("ascii")).hexdigest()
-        target = cache / (backdrop_key + ".jpg")
+        use_magick = shutil.which("magick")
+        suffix = ".jpg" if use_magick else ".backdrop.png"
+        target = cache / (backdrop_key + suffix)
         if target.is_file():
             return target.as_uri()
 
+        if not use_magick and not shutil.which("ffmpeg"):
+            # AlbumBackdrop already uses the original image in this case.
+            return ""
         data, decoder = cover_input(source)
+        if not use_magick:
+            cache_image(ffmpeg_image(data, decoder, blur=True), target)
+            prune_cache(cache, suffix, 23, exclude=target)
+            return target.as_uri()
         # Blur large covers on a smaller working image, then restore the
         # original backdrop dimensions. The blur radius scales with the image.
         rendered = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",

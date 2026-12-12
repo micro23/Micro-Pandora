@@ -18,8 +18,8 @@ def pulse_command(run, *arguments):
     return run(["pactl", *arguments], capture_output=True, timeout=1, check=True).stdout
 
 
-def pulse_objects(run, category):
-    entries = json.loads(pulse_command(run, "--format=json", "list", category))
+def pulse_objects(run, category, *, format_args=("--format=json",)):
+    entries = json.loads(pulse_command(run, *format_args, "list", category))
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
 
 

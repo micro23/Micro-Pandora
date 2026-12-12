@@ -34,9 +34,9 @@ rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.micro23.Mi
 rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
 ```
 
-## 4. Browser data from older releases
+## 4. Pandora browser data
 
-If you previously used Pandora web in 0.9.0, you can clear its saved login and browsing data. Close the older release’s Pandora window and remove the dedicated profile folder `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.micro23.micro-pandora.web` in your file manager. This step permanently deletes the local browser data for Micro-Pandora.
+To clear Pandora web’s saved sign-in, close the Pandora window and remove the dedicated profile folder `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.micro23.micro-pandora.web` in your file manager. This step permanently deletes the local browser data for Micro-Pandora.
 
 ## 5. Stop Pithos if it is still running
 

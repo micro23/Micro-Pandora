@@ -1,17 +1,18 @@
 # Desktop requirements
 
-Micro-Pandora needs a playback source. Install the native Arch package for Pithos when using the unconfigured build. A publisher-configured OAuth build can play directly with FFmpeg. Neither source requires a listener-operated server. The following desktop tools support playback and the player interface.
+On stock Omarchy, use **Open Pandora** with the included Google Chrome browser. Chromium also works. Listening requires a Pandora account, internet access and service availability in your region. Micro-Pandora uses a separate browser profile and controls its media session through Quickshell. No additional package installation or server setup is required.
 
 | Tool | What uses it |
 | --- | --- |
-| Native Pithos package (unconfigured build) | Provides the desktop player, its GSettings schema, and the Python modules for station management. |
+| Chrome or Chromium | Runs Pandora in a dedicated window. Keep it open while listening. |
 | Quickshell and Omarchy shell | Bar widget, mini player, full player, menus, and desktop theme. |
 | Python | Run the playback, artwork, station, and lyrics helpers. |
-| FFmpeg, PipeWire’s PulseAudio service and `pactl` (`libpulse`) | Capture playback output for the seven visualizers. |
-| ImageMagick | Extract a palette and build a soft backdrop when compatible artwork is available. |
-| `jq` and standard shell tools | Read plugin metadata, select audio outputs, and run setup and update scripts. |
+| PipeWire’s PulseAudio service, `pactl` and `parec` (`libpulse`) | Locate the player stream and capture audio for visualizers. |
+| FFmpeg | Required for native playback. With browser playback or Pithos, the visualizers can analyze audio in Python when FFmpeg is absent. |
+| ImageMagick (optional) | Extract album colors and blur the backdrop. FFmpeg can handle both tasks. With only GStreamer, compatible covers still supply album colors. |
+| Standard desktop tools | Bash, coreutils and Hyprland support launching and window focus. Python’s standard library handles lyrics and metadata. |
 
-The Omarchy plugin installer adds and enables the plugin. Install the native Pithos package separately if your build requires it. The integration expects `/usr/bin/pithos`, its Python modules, and desktop settings schema. Run `helpers/setup-deps --check` from the checkout to see missing requirements. [Arch User Repository package](https://aur.archlinux.org/packages/pithos) [Install and update guide](install.md)
+The Omarchy installer adds and enables the plugin. The visualizer and artwork tools are optional for playback. [Install and update guide](install.md)
 
 ## Publisher-configured OAuth builds
 

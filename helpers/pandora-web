@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Launch Pandora's web player and identify its dedicated browser process."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+
+sys.dont_write_bytecode = True
+
+PANDORA = "https://www.pandora.com/"
+BROWSERS = ("google-chrome-stable", "google-chrome", "chromium")
+EXECUTABLES = ("/opt/google/chrome/chrome", "/usr/lib/chromium/chromium")
+PROFILE_NAME = "io.github.micro23.micro-pandora.web"
+STARTUP_TIMEOUT = 30
+
+
+class WebError(Exception):
+    pass
+
+
+def xdg_directory(variable, fallback):
+    path = Path(os.environ.get(variable, ""))
+    return path if path.is_absolute() else Path.home() / fallback
+
+
+def profile_directory():
+    return xdg_directory("XDG_DATA_HOME", ".local/share") / PROFILE_NAME
+
+
+def verify_private_directory(profile):
+    info = profile.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise WebError("Pandora browser data must use private directories owned by this account.")
+
+
+def browser_pid(profile, proc=Path("/proc")):
+    """Identify only the local browser that owns our private app profile."""
+    try:
+        verify_private_directory(profile)
+        lock = profile / "SingletonLock"
+        if lock.lstat().st_uid != os.getuid():
+            raise WebError("The Pandora browser lock belongs to another account.")
+        host, sep, number = os.readlink(lock).rpartition("-")
+        if not sep or host != socket.gethostname() or not re.fullmatch(r"[1-9][0-9]{0,9}", number):
+            raise WebError("The Pandora browser profile is locked by another session.")
+        process = proc / number
+        if process.stat().st_uid != os.getuid():
+            raise WebError("The Pandora browser process belongs to another account.")
+        executable = os.readlink(process / "exe").removesuffix(" (deleted)")
+        if executable not in EXECUTABLES:
+            raise WebError("The Pandora browser profile is locked by another process.")
+        with (process / "cmdline").open("rb") as stream:
+            args = stream.read(131073)
+        profile_arg = os.fsencode("--user-data-dir=" + str(profile))
+        app_arg = os.fsencode("--app=" + PANDORA)
+        argv = args.rstrip(b"\0").split(b"\0")
+        if len(argv) == 1:
+            # Chromium rewrites argv to one space-separated process title on Linux.
+            # Match whole switches and preserve spaces inside the profile path.
+            title = b" " + argv[0] + b" "
+            matches = (title.startswith(b" " + os.fsencode(executable) + b" ")
+                       and b" " + profile_arg + b" " in title and b" " + app_arg + b" " in title
+                       and b" --type=" not in title)
+        else:
+            matches = (profile_arg in argv and app_arg in argv
+                       and not any(arg.startswith(b"--type=") for arg in argv))
+        if len(args) > 131072 or not matches:
+            raise WebError("The Pandora browser profile is locked by another process.")
+        return int(number)
+    except (FileNotFoundError, ProcessLookupError):
+        return 0
+
+
+def browser_launcher():
+    return next((path for name in BROWSERS if (path := shutil.which(name))), None)
+
+
+def status():
+    try:
+        pid = browser_pid(profile_directory())
+    except (OSError, WebError):
+        pid = 0
+    return {"available": bool(browser_launcher()), "pithosInstalled": bool(shutil.which("pithos")),
+            "pid": pid}
+
+
+def hyprctl(*args):
+    try:
+        return subprocess.run(["hyprctl", *args], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        raise WebError("Could not contact Hyprland to focus the Pandora window.") from None
+
+
+def mapped_window(pid):
+    reply = hyprctl("-j", "clients")
+    try:
+        clients = json.loads(reply.stdout) if not reply.returncode else None
+    except (ValueError, UnicodeError):
+        clients = None
+    if not isinstance(clients, list):
+        raise WebError("Could not find the Pandora window in Hyprland.")
+    windows = [item for item in clients if isinstance(item, dict) and item.get("pid") == pid
+               and item.get("mapped") is not False
+               and re.fullmatch(r"0x[0-9a-fA-F]+", str(item.get("address", "")))]
+    if not windows:
+        return None
+    # Prefer the actual app window to browser-owned popups in the same profile.
+    app = next((win for win in windows if "pandora.com" in str(win.get("initialClass", "")).lower()),
+               windows[0])
+    return app["address"]
+
+
+def focus_existing(pid):
+    address = mapped_window(pid)
+    if not address:
+        return False
+    target = "address:" + address
+    for args in [(f'hl.dsp.focus({{ window = "{target}" }})',), ("focuswindow", target)]:
+        reply = hyprctl("dispatch", *args)
+        if not reply.returncode and reply.stdout.strip() == b"ok":
+            return True
+    raise WebError("Hyprland could not focus the Pandora window.")
+
+
+def remaining_startup_time(pid, proc=Path("/proc")):
+    """Give an already-starting browser its original window-mapping grace period."""
+    try:
+        # /proc field 22 is the start time in clock ticks since boot. The process
+        # name (field 2) can contain spaces and parentheses.
+        fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        started = int(fields[19]) / os.sysconf("SC_CLK_TCK")
+        age = time.clock_gettime(time.CLOCK_BOOTTIME) - started
+        return max(0, STARTUP_TIMEOUT - max(0, age))
+    except (OSError, ValueError, IndexError):
+        return STARTUP_TIMEOUT
+
+
+def open_player():
+    profile = profile_directory()
+    profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+    verify_private_directory(profile)
+    # Serialize simultaneous button presses until Chrome acquires its own lock.
+    fd = os.open(profile, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        pid = browser_pid(profile)
+        if pid:
+            # A cold process can own the profile long before its first window
+            # maps. An older, windowless process can reopen immediately.
+            deadline = time.monotonic() + remaining_startup_time(pid)
+            while True:
+                if focus_existing(pid):
+                    return pid
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.15)
+                if browser_pid(profile) != pid:
+                    break
+            # An otherwise idle browser can outlive its final window.
+        launcher = browser_launcher()
+        if not launcher:
+            raise WebError("Pandora Web needs Google Chrome or Chromium.")
+        command = [launcher, "--user-data-dir=" + str(profile), "--app=" + PANDORA,
+                   "--no-first-run", "--no-default-browser-check", "--disable-background-mode"]
+        from web_media import browser_temp_directory
+        temp_dir = browser_temp_directory()
+        temp_dir.mkdir(mode=0o700, exist_ok=True, parents=True)
+        verify_private_directory(temp_dir)
+        child = subprocess.Popen(command, env={**os.environ, "TMPDIR": str(temp_dir)},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        while time.monotonic() < deadline:
+            current = browser_pid(profile)
+            # Chrome activates its new app window. A compositor focus policy can decline
+            # an extra focus request even when the window and media session are ready.
+            if current and mapped_window(current):
+                return current
+            if child.poll() not in (None, 0):
+                break
+            time.sleep(0.1)
+        raise WebError("The Pandora browser window did not start. Check that your desktop session is running.")
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--status", action="store_true", help="report browser availability and player PID")
+    choice.add_argument("--open", action="store_true", help="open or focus Pandora")
+    args = parser.parse_args()
+    try:
+        if args.open:
+            open_player()
+        print(json.dumps(status(), separators=(",", ":")))
+        return 0
+    except WebError as exc:
+        print(str(exc), file=sys.stderr)
+    except OSError:
+        print("Could not open the private Pandora browser profile.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

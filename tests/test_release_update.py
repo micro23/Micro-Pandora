@@ -96,6 +96,53 @@ class ReleaseUpdateTests(unittest.TestCase):
                                       (backups[0] / "qml-0.9.4/Player.qml").read_text())
                         self.assertTrue((plugin / ".omapandora-dev-install").is_file())
 
+    def test_setup_without_json_utility_or_playback_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            tools = work / "bin"
+            tools.mkdir()
+            for name in ("bash", "chmod", "cmp", "cp", "dirname", "find", "flock", "install",
+                         "mkdir", "mktemp", "mv", "python3", "realpath", "rm", "sed", "sha256sum",
+                         "sort", "xargs"):
+                (tools / name).symlink_to(shutil.which(name))
+            for name, code in (("omarchy", 0), ("omarchy-shell", 0), ("pacman", 1)):
+                tool = tools / name
+                tool.write_text(f"#!/bin/sh\nexit {code}\n")
+                tool.chmod(0o755)
+            config = work / "config"
+            data = work / "data"
+            env = {"HOME": str(work), "PATH": str(tools), "XDG_CONFIG_HOME": str(config),
+                   "XDG_DATA_HOME": str(data)}
+            result = subprocess.run([ROOT / "scripts/setup.sh"], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("command not found", result.stderr)
+            self.assertIn("finish playback setup", result.stderr)
+            plugin = config / "omarchy/plugins" / updater.PLUGIN_ID
+            self.assertEqual(updater.manifest_version(plugin), updater.manifest_version(ROOT))
+            self.assertTrue((data / "applications/io.github.micro23.MicroPandora.desktop").is_file())
+
+    def test_invalid_manifest_does_not_touch_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = work / "source"
+            source.mkdir()
+            config = work / "config"
+            env = {**os.environ, "XDG_CONFIG_HOME": str(config)}
+            manifest = {"id": updater.PLUGIN_ID, "version": "0.7.24",
+                        "entryPoints": {"panel": "qml/Panel.qml"}}
+            (source / "qml").mkdir()
+            (source / "qml/Panel.qml").touch()
+            for change in ({"id": "another.plugin"}, {"version": "0.7"},
+                           {"entryPoints": {"panel": "qml/../Panel.qml"}},
+                           {"entryPoints": {"panel": "qml/Missing.qml"}}):
+                with self.subTest(change=change):
+                    (source / "manifest.json").write_text(json.dumps({**manifest, **change}))
+                    result = subprocess.run([ROOT / "helpers/install-copy", source], env=env,
+                                            text=True, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("manifest.json", result.stderr)
+                    self.assertFalse(config.exists())
+
     def test_atomic_copy_keeps_a_concurrent_edit_and_survives_a_failed_exchange(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

@@ -17,6 +17,7 @@ ShellRoot {
     property bool canGoNext: hasMedia
     property bool volumeSupported: true
     property real volume: 0.65
+    property bool deferVolume: false
     property string actions: ""
     property string title: "Mini fixture"
     property string artist: "Fixture artist"
@@ -30,7 +31,7 @@ ShellRoot {
     function togglePlayback() { actions += "toggle "; playing = !playing; hasMedia = true }
     function next() { actions += "next " }
     function stopPlayback() { actions += "stop "; playing = false; hasMedia = false }
-    function setVolume(value) { volume = value }
+    function setVolume(value) { if (!deferVolume) volume = value }
     function applySettings(settings) {}
     function registerPlayerSurface(surface) {}
     function unregisterPlayerSurface(surface) {}
@@ -126,8 +127,31 @@ ShellRoot {
         root.check(service.volume === 0.65, "Unmute did not restore the previous level")
         root.click(volume)
         root.check(Math.abs(service.volume - 0.5) < 0.05, "Volume slider did not set the stream level")
+        const level = service.volume
+        root.click(mute)
+        root.check(service.volume === 0 && volume.value === 0 && mute.tooltipText === "Unmute",
+                   "Muting immediately after a slider adjustment must clear the old level")
+        root.click(mute)
+        root.check(volume.value === level, "Unmute must restore the adjusted level")
+        root.check(volume.Accessible.role === Accessible.Slider, "Volume must expose a slider")
+        volume.Accessible.increaseAction()
+        root.check(Math.abs(service.volume - (level + volume.step)) < 0.001,
+                   "Accessible volume increase must use one slider step")
+        volume.Accessible.decreaseAction()
+        root.check(Math.abs(service.volume - level) < 0.001, "Accessible volume decrease did not restore level")
+        service.deferVolume = true
+        volume.released(0.623)
+        root.check(volume.awaitingFeedback && volume.value === 0.623, "Missing preview before audio acknowledgement")
+        service.volume = 0.62
+        root.check(!volume.awaitingFeedback, "Rounded audio acknowledgement should end the preview")
+        service.volume = level
+        volume.released(0.72)
         service.volumeSupported = false
+        service.deferVolume = false
+        root.check(!volume.awaitingFeedback && volume.value === level, "Disconnected slider kept a stale preview")
         root.check(!mute.enabled && !volume.enabled, "Unsupported volume must disable both controls")
+        volume.Accessible.increaseAction()
+        root.check(Math.abs(service.volume - level) < 0.001, "Disabled slider changed the volume")
         root.widget.close()
         console.log("MICRO_PANDORA_MINI_TRANSPORT_OK")
       } catch (error) {

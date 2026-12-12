@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Install with the standard Omarchy command and choose **Open Pandora**. The player uses a dedicated Chrome or Chromium window by default. Pithos is optional and opt-in.
+- Added artwork and audio fallbacks, improved matching for timed lyrics in multiple languages, and fixed delayed volume feedback after muting.
+- Native playback resumes a paused station without restarting the song. Press Play to retry after a stream failure. In-panel station search accepts words in any order and ignores accents.
+
 ## [0.13.0] - 2026-12-11
 
 - All seven visualizers follow the playback stream with smooth attacks and releases. The selected scene stays visible as capture reconnects between songs.

@@ -366,17 +366,19 @@ class DependencyTests(unittest.TestCase):
             check.write_bytes((ROOT / "helpers/setup-deps").read_bytes())
             check.chmod(0o755)
             # All desktop packages except Pithos are available, including a browser.
-            for name, command in (("pacman", 'test "$3" != pithos'), ("gnome-keyring-daemon", "exit 0"),
+            for name, command in (("pacman", 'case "$3" in pithos|jq|imagemagick|libpulse) exit 1;; esac'), ("gnome-keyring-daemon", "exit 0"),
                                   ("chromium", "exit 0")):
                 stub = root / name
                 stub.write_text("#!/bin/sh\n" + command + "\n")
                 stub.chmod(0o755)
             env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]}
-            for manifest, missing in (({}, ["pithos"]), ({"nativeSignInUrl": "https://example.invalid"}, [])):
+            for manifest, missing in (({}, []), ({"nativeSignInUrl": "https://example.invalid"}, [])):
                 with self.subTest(manifest=manifest):
                     (root / "manifest.json").write_text(json.dumps(manifest))
                     status = subprocess.check_output([check, "--check"], env=env)
                     self.assertEqual(json.loads(status)["missing"], missing)
+                    legacy = subprocess.check_output([check, "--check-pithos"], env=env)
+                    self.assertEqual(json.loads(legacy)["missing"], ["pithos"])
                     required = subprocess.run([check, "--require"], env=env, capture_output=True)
                     self.assertEqual(required.returncode, 1 if missing else 0)
 
@@ -523,42 +525,40 @@ esac
 
 class LyricsHelperTests(unittest.TestCase):
     def _run_lyrics(self, args, responses):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            log = root / "urls.txt"
-            resp_file = root / "responses.json"
-            resp_file.write_text(json.dumps(responses))
-            curl = root / "curl"
-            curl.write_text("""#!/usr/bin/env python3
-import json, os, sys
-url = sys.argv[-1]
-with open(os.environ["MOCK_LOG"], "a") as fh:
-    fh.write(url + "\\n")
-with open(os.environ["MOCK_RESP"]) as fh:
-    table = json.load(fh)
-for needle, body in table.items():
-    if needle in url:
-        if body == "transport failure":
-            sys.exit(7)
-        sys.stdout.write(json.dumps(body) + "\\n200")
-        sys.exit(0)
-sys.stdout.write("[]\\n200")
-""")
-            curl.chmod(0o755)
-            env = {
-                **os.environ,
-                "PATH": str(root) + os.pathsep + os.environ["PATH"],
-                "MOCK_LOG": str(log),
-                "MOCK_RESP": str(resp_file),
-            }
-            out = subprocess.check_output([ROOT / "helpers/lyrics", *args], env=env, text=True)
-            urls = log.read_text().splitlines() if log.exists() else []
-            return out, urls
+        loader = importlib.machinery.SourceFileLoader("lyrics", str(ROOT / "helpers/lyrics"))
+        lyrics = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(lyrics)
+        urls = []
+
+        def request(url):
+            urls.append(url)
+            for needle, body in responses.items():
+                if needle in url:
+                    if body == "transport failure":
+                        raise OSError
+                    return body
+            return []
+
+        with patch("sys.stdout", new_callable=io.StringIO) as output, patch("sys.stderr", io.StringIO()):
+            code = lyrics.main(args, request=request)
+            if code:
+                raise subprocess.CalledProcessError(code, ["lyrics", *args])
+            return output.getvalue(), urls
 
     def test_network_failure_is_not_reported_as_missing_lyrics(self):
         with self.assertRaises(subprocess.CalledProcessError) as err:
             self._run_lyrics(["Artist", "Title"], {"/api/get": "transport failure"})
         self.assertEqual(err.exception.returncode, 1)
+
+    def test_bad_results_do_not_break_lyrics_search(self):
+        lrc = "[00:01.00]Line\n" * 6
+        out, urls = self._run_lyrics(["AC/DC", "曲 & Title"], {
+            "/api/search?": [None, {"duration": {}, "syncedLyrics": lrc},
+                             {"syncedLyrics": lrc + "a" * 200001},
+                             {"trackName": "Clean\rTitle", "syncedLyrics": lrc}]})
+        self.assertIn("Clean Title", out)
+        self.assertIn("AC%2FDC", urls[0])
+        self.assertIn("%E6%9B%B2%20%26%20Title", urls[0])
 
     def test_lyrics_skips_junk_and_falls_back_to_primary_artist_and_clean_title(self):
         good_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 8))
@@ -608,6 +608,45 @@ sys.stdout.write("[]\\n200")
         responses["/api/search?"].append(same)
         out, _ = self._run_lyrics(args, responses)
         self.assertIn("<00:01.00>", out)
+
+    def test_lyrics_preserves_non_latin_titles_and_albums_when_matching_word_timing(self):
+        plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Word {i}" for i in range(1, 7))
+        exact = {"trackName": "दिन", "artistName": "歌手", "albumName": "夏",
+                 "duration": 175, "syncedLyrics": plain}
+        responses = {"/api/get?": exact, "/api/search?": [
+            {**exact, "trackName": "दीन", "syncedLyrics": enhanced},
+            {**exact, "albumName": "冬", "syncedLyrics": enhanced},
+        ]}
+        args = ["歌手", "दिन", "夏", "175"]
+        out, _ = self._run_lyrics(args, responses)
+        self.assertIn(plain, out)
+        responses["/api/search?"].append({**exact, "syncedLyrics": enhanced})
+        out, _ = self._run_lyrics(args, responses)
+        self.assertIn(enhanced, out)
+
+    def test_lyrics_skips_malformed_search_rows_without_losing_valid_results(self):
+        lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        valid = {"trackName": "Song", "artistName": "Artist", "duration": 175, "syncedLyrics": lrc}
+        responses = {"/api/search?artist_name=": [
+            "unexpected", {**valid, "syncedLyrics": []}, {**valid, "duration": "unknown"},
+            {**valid, "syncedLyrics": lrc + "\ud800"}, {**valid, "albumName": "\ud800"}, valid,
+        ]}
+        out, urls = self._run_lyrics(["Artist", "Song", "", "175"], responses)
+        self.assertEqual(out, "#match\tSong\tArtist\t\t175\n" + lrc)
+        self.assertEqual(len(urls), 2)
+
+    def test_lyrics_rejects_incomplete_timestamps_and_keeps_parseable_lines(self):
+        plain = "\n".join(f"[00:0{i}]Line {i}" for i in range(1, 7))
+        valid = {"trackName": "Song", "artistName": "Artist", "albumName": "Record",
+                 "duration": 175, "syncedLyrics": plain}
+        broken_lines = {**valid, "syncedLyrics": plain.replace("]", "")}
+        broken_words = {**valid, "syncedLyrics": plain.replace("Line", "<00:01 Broken")}
+        args = ["Artist", "Song", "Record", "175"]
+        out, _ = self._run_lyrics(args, {"/api/get?": broken_lines, "/api/search?": [broken_lines, valid]})
+        self.assertIn(plain, out)
+        out, _ = self._run_lyrics(args, {"/api/get?": valid, "/api/search?": [broken_words]})
+        self.assertIn(plain, out)
 
     def test_lyrics_prefers_studio_album_and_elrc_over_karaoke_and_live(self):
         plain_lrc = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))

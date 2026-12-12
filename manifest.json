@@ -5,49 +5,8 @@
   "version": "0.13.0",
   "author": "micro23, Dankestrick and contributors",
   "license": "MIT",
-  "description": "Play Pandora from the Omarchy bar with Pithos, station controls, timed lyrics and seven music-reactive visualizers, including a glass prism and a ringed planet.",
-  "dependencies": [
-    {
-      "name": "Pithos",
-      "package": "pithos",
-      "why": "Play radio and manage stations from Micro-Pandora using a native Pithos installation"
-    },
-    {
-      "name": "python",
-      "package": "python",
-      "why": "Run playback, station, artwork and lyrics helpers"
-    },
-    {
-      "name": "ffmpeg",
-      "package": "ffmpeg",
-      "why": "Read the playback monitor for the visualizers"
-    },
-    {
-      "name": "libpulse",
-      "package": "libpulse",
-      "why": "Locate the PulseAudio-compatible output monitor"
-    },
-    {
-      "name": "imagemagick",
-      "package": "imagemagick",
-      "why": "Generate colors and blurred backdrops from available cover art"
-    },
-    {
-      "name": "jq",
-      "package": "jq",
-      "why": "Read plugin metadata and identify audio outputs"
-    },
-    {
-      "name": "PyGObject",
-      "package": "python-gobject",
-      "why": "Access Pithos settings, stations and playback controls"
-    },
-    {
-      "name": "libsecret",
-      "package": "libsecret",
-      "why": "Use the desktop keyring for the Pandora account"
-    }
-  ],
+  "description": "Play Pandora on stock Omarchy with a mini player, synced lyrics, album colors and seven audio visualizers. No extra packages needed.",
+  "dependencies": [],
   "kinds": [
     "service",
     "bar-widget",
@@ -61,11 +20,10 @@
   },
   "barWidget": {
     "displayName": "Micro-Pandora",
-    "description": "Pandora mini player and station browser with album-cover or Omarchy theme colors.",
+    "description": "Pandora mini player with album-cover or Omarchy theme colors.",
     "category": "Media",
     "aliases": [
       "pandora",
-      "pithos",
       "music",
       "radio"
     ],

@@ -5,8 +5,8 @@ from http.client import HTTPException
 import subprocess
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from cover_art import (cache_image, cover_backdrop_url, cover_cache_dir, cover_decoder,
-                       extract_art_palette, magick, prune_cache)
+from cover_art import (cache_image, cover_backdrop_url, cover_cache_dir,
+                       extract_art_palette, normalized_cover, prune_cache)
 from native_pandora import allowed_host
 
 
@@ -39,8 +39,7 @@ def load_artwork(url, *, opener=None):
                 data = response.read(MAX_COVER_BYTES + 1)
             if len(data) > MAX_COVER_BYTES:
                 return {}
-            rendered = magick(data, cover_decoder(data), "-auto-orient", "-colorspace", "sRGB",
-                              "-thumbnail", "960x960>", "-strip", "PNG32:-").stdout
+            rendered = normalized_cover(data)
             if not rendered:
                 return {}
             cache_image(rendered, target)

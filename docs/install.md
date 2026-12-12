@@ -1,6 +1,6 @@
 # Install Micro-Pandora
 
-Install the native Pithos package or use a build configured by the publisher for Pandora OAuth. The public 0.9.0 release also offered browser playback. [0.9.0 installation guide](https://github.com/micro23/Micro-Pandora/blob/v0.9.0/docs/install.md) [Playback sources and first run](first-run.md)
+Stock Omarchy already includes the tools for Pandora web. The standard installation takes one command. After installation, choose **Open Pandora**, sign in and start a station. [First run](first-run.md)
 
 ## 1. Add the plugin
 
@@ -12,13 +12,13 @@ omarchy plugin add https://github.com/micro23/Micro-Pandora --enable
 
 Open the music note in the bar. Right-click for the full player. The optional app launcher entry can be added from Settings. [First run](first-run.md)
 
-The project site also offers a **Copy install command** for the latest stable GitHub release. Its button verifies the tag’s exact commit and displays the version before you paste. This path adds the app launcher entry during setup. [Latest stable release installer](https://micro23.github.io/Micro-Pandora/#install)
+Older tagged releases may have different playback requirements. The [project site](https://micro23.github.io/Micro-Pandora/#install) also offers a pinned release installer.
 
-Marketplace verification applies to the individual commit shown on the plugin listing. The Marketplace handles the review and availability of its own install button. [Marketplace listing](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora)
+Marketplace verification applies to the individual commit shown on the plugin listing. The Marketplace handles the review and availability of its own install button. [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora)
 
-## 2. Check out the reviewed commit
+## 2. Check out the reviewed commit (optional)
 
-Copy the full 40-character commit SHA for the version you intend to install from the [Omarchy Marketplace verification record](https://omarchyplugins.com/plugin.html?id=io.github.micro23.micro-pandora) or the [release notes](https://github.com/micro23/Micro-Pandora/releases). Use the Marketplace’s verified SHA when you want the reviewed snapshot. The version and SHA can differ from GitHub’s latest branch head.
+Copy the full 40-character commit SHA for the version you intend to install from the [Omarchy Marketplace verification record](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) or the [release notes](https://github.com/micro23/Micro-Pandora/releases). Use the Marketplace’s verified SHA when you want the reviewed snapshot. The version and SHA can differ from GitHub’s latest branch head.
 
 ```bash
 reviewed_commit='PASTE_THE_FULL_COMMIT_SHA_HERE'

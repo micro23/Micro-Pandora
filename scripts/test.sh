@@ -13,8 +13,12 @@ if [[ ! -d $shell_root ]]; then shell_root="$HOME/.local/share/omarchy/shell"; f
 for module in Commons Ui Services; do
   ln -s "$shell_root/$module" "$scratch/$module"
 done
-id=$(jq -er '.id' "$root/manifest.json")
-ui=$(dirname "$(jq -er '.entryPoints.panel' "$root/manifest.json")")
+read -r id ui < <(python3 -IS - "$root/manifest.json" <<'PY'
+import json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
+print(manifest["id"], pathlib.Path(manifest["entryPoints"]["panel"]).parent)
+PY
+)
 # The offscreen Qt tests use software rendering. Compile the actual bundled
 # shaders too when the development tools are installed.
 qsb=$(command -v qsb || echo /usr/lib/qt6/bin/qsb)
@@ -40,7 +44,9 @@ test "$1" = shell
 id=io.github.micro23.micro-pandora
 case "$2" in
   rescanPlugins) ;;
-  listPlugins) jq '[{id}]' "$XDG_CONFIG_HOME/omarchy/plugins/$id/manifest.json" ;;
+  listPlugins)
+    test -f "$XDG_CONFIG_HOME/omarchy/plugins/$id/manifest.json"
+    printf '[{"id":"%s"}]\n' "$id" ;;
   enablePlugin) test "$3" = "$id" && printf 'ok\n' ;;
   *) exit 2 ;;
 esac
@@ -59,14 +65,13 @@ run_shell_test() {
   local input="$1" marker="$2" config="${3:-$scratch}"
   cp "$input" "$config/shell.qml"
   if ! timeout 18 dbus-run-session -- quickshell -p "$config" --no-color >"$scratch/runtime.log" 2>&1 ||
-      ! rg -q "$marker" "$scratch/runtime.log"; then
+      ! grep -Fq "$marker" "$scratch/runtime.log"; then
     cat "$scratch/runtime.log" >&2
     return 1
   fi
 }
 
-# Only the explicit OAuth consent action may open a URL. Normal player actions
-# must work even when a browser is installed and an older web preference is saved.
+# Pithos and native playback must never open a browser for normal controls.
 cat >"$scratch/bin/reject-browser" <<'BROWSER'
 #!/bin/sh
 touch "$XDG_RUNTIME_DIR/unexpected-browser"
@@ -109,17 +114,43 @@ FloatingWindow {
 QML
 run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
-# A fresh machine without native playback or Pithos must stay on the local
-# setup page. Include the browser traps in this deliberately Pithos-free PATH.
+# A desktop missing both a supported browser and Pithos stays on the setup page.
 no_player_bin="$scratch/no-player-bin"
 mkdir "$no_player_bin"
-for command in bash cat cp dbus-daemon dbus-run-session env quickshell rg sh timeout touch \
-    xdg-open sensible-browser chromium google-chrome google-chrome-stable; do
+for command in bash cat cp dbus-daemon dbus-run-session env grep quickshell sh timeout touch \
+    python3 xdg-open sensible-browser; do
   ln -s "$(command -v "$command")" "$no_player_bin/$command"
 done
-PATH="$no_player_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+XDG_STATE_HOME="$scratch/setup-state" PATH="$no_player_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
+
+# Simulate the browser lifecycle and MPRIS metadata, with a trap for any legacy playback call.
+cover_dir=$(cd "$installed/helpers" && python3 -B -c 'from web_media import browser_temp_directory; print(browser_temp_directory())')
+install -d -m 700 "$cover_dir"
+export MICRO_PANDORA_WEB_COVER="$cover_dir/test cover.png"
+magick -size 48x48 gradient:red-blue "$scratch/runtime/first-cover.png"
+magick -size 48x48 gradient:green-yellow "$scratch/runtime/second-cover.png"
+cat >"$installed/helpers/pandora-web" <<'WEB'
+#!/bin/bash
+set -eu
+case "$1" in
+  --status) ;;
+  --open) touch "$XDG_RUNTIME_DIR/test-web-opened" ;;
+  *) exit 1 ;;
+esac
+pid=0
+if [[ -e "$XDG_RUNTIME_DIR/test-web-opened" && -e "$XDG_RUNTIME_DIR/test-web-pid" ]]; then pid=4567; fi
+printf '{"available":true,"pithosInstalled":true,"pid":%s}\n' "$pid"
+WEB
+cat >"$installed/helpers/pithosctl" <<'LEGACY'
+#!/bin/sh
+touch "$XDG_RUNTIME_DIR/unexpected-pithos"
+exit 2
+LEGACY
+# A new listener has no saved playback source from the Pithos fixture.
+XDG_STATE_HOME="$scratch/web-state" run_shell_test "$root/tests/web-runtime.qml" MICRO_PANDORA_WEB_RUNTIME_OK
+test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
 
 # Install the publisher-configured form into a second clean desktop profile.
 mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
@@ -143,10 +174,17 @@ export XDG_STATE_HOME="$scratch/oauth-state" XDG_CACHE_HOME="$scratch/oauth-cach
 omarchy plugin add "$scratch/plugin" --enable --yes
 installed="$XDG_CONFIG_HOME/omarchy/plugins/$id"
 export MICRO_PANDORA_TEST_UI="$installed/$ui"
-MICRO_PANDORA_NATIVE_MANIFEST="$(jq -ce 'select(
-  .nativeSignInUrl == "https://sign-in.example.invalid" and
-  ([.dependencies[].package] | index("libsecret") != null and index("jq") != null)
-)' "$installed/manifest.json")"
+MICRO_PANDORA_NATIVE_MANIFEST="$(python3 -IS - "$installed/manifest.json" "$origin" <<'PY'
+import json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if manifest["nativeSignInUrl"] != sys.argv[2]:
+    sys.exit("Incorrect native sign-in origin")
+packages = {dep["package"] for dep in manifest["dependencies"]}
+if packages != {"python", "ffmpeg"}:
+    sys.exit(f"Unexpected native playback requirements: {sorted(packages)}")
+print(json.dumps(manifest, separators=(",", ":")))
+PY
+)"
 export MICRO_PANDORA_NATIVE_MANIFEST
 export MICRO_PANDORA_NATIVE_FIXTURE="$root/tests/native_runtime_fixture.py"
 export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"

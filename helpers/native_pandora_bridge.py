@@ -206,14 +206,19 @@ class PlaybackBridge:
         return {"results": [{"musicId": key, "title": name, "subtitle": "", "type": "station"}
                             for key, name in self.factories.items()]}
 
+    def _play_station(self, station):
+        if self.item is not None and self.item.source == station:
+            self._transport("resume")
+        else:
+            self._start(self.client.select(station))
+
     def _create(self, value):
         factory = value.get("factory")
         if not isinstance(factory, str) or factory not in self.factories:
             raise PandoraError("Choose a station from the current search results.")
         for station, origin in self.station_origins.items():
             if factory == origin and station in self.stations:
-                if self.item is None or self.item.source != station:
-                    self._start(self.client.select(station))
+                self._play_station(station)
                 return {"station": self.station_row(station, self.stations[station])}
 
         item = self.client.select(factory, create=True)
@@ -283,8 +288,7 @@ class PlaybackBridge:
         elif name == "play":
             if not isinstance(value, str) or value not in self.stations:
                 raise PandoraError("Choose a station in the Pandora collection.")
-            if self.item is None or self.item.source != value:
-                self._start(self.client.select(value))
+            self._play_station(value)
         elif name in ("toggle", "resume", "pause"):
             self._transport(name)
         elif name == "rate":
@@ -350,8 +354,6 @@ class PlaybackBridge:
         elif event == "expired" and not self.started and not self.retried and not self.paused:
             self._start(self.client.renew_audio(self.item), retry=True, refresh_collection=self.refresh_collection)
         else:
-            self.close()
-            self.snapshot()
             raise PandoraError("The native audio stream stopped.")
 
 
@@ -390,15 +392,14 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                     bridge.command(request.get("action"), request.get("value"))
                 else:
                     bridge.audio_event(kind, generation, value)
-            except PandoraError as error:
-                if kind != "input" or isinstance(error, PlaybackInterrupted):
+            except (PandoraError, OSError, ValueError, HTTPException) as error:
+                if isinstance(error, PlaybackInterrupted) or client.session is None:
                     bridge.close()
+                elif kind != "input" and bridge.item is not None:
+                    # Keep the station for an explicit Play retry, never the failed stream.
+                    bridge.close(stopped_station=bridge.item.source)
                 bridge.snapshot()
-                emit("error", {"message": str(error)})
-            except (OSError, ValueError, HTTPException):
-                if kind != "input":
-                    bridge.close()
-                bridge.snapshot()
-                emit("error", {"message": "The native player could not complete that action."})
+                message = str(error) if isinstance(error, PandoraError) else "The native player could not complete that action."
+                emit("error", {"message": message})
     finally:
         bridge.close()

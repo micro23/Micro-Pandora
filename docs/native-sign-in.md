@@ -1,6 +1,6 @@
 # Listen in Micro-Pandora after signing in
 
-The built-in player requires a publisher sign-in service and Pandora-approved application credentials. When **Sign in with Pandora** appears in Settings, you can authorize the player once and close the browser. The standard release uses the installed Pithos client for playback. [First run](first-run.md)
+The built-in player requires a publisher sign-in service and Pandora-approved application credentials. When **Sign in with Pandora** appears in Settings, you can authorize the player once and close the browser. Standard installations use Pandora web. [First run](first-run.md)
 
 ## Sign in and play
 
@@ -11,7 +11,7 @@ The built-in player requires a publisher sign-in service and Pandora-approved ap
 3. After the player connects, close the authorization tab. Choose a station in Micro-Pandora. Press **Esc** from Now Playing to hide the panel and keep listening from the Omarchy bar.
 4. The desktop keyring saves the refresh token so you can return to your stations after restarting. If the keyring is unavailable, the player tells you it can remember this sign-in only for the current session. To disconnect the account, use **Settings → Sign out**.
 
-A saved **Pandora web** preference from an older release selects the available local player. If your updated build enables OAuth, select **Sign in with Pandora** to grant the built-in player its own access. Resuming playback, switching stations, and rating tracks use that authorization inside Micro-Pandora.
+In a configured build, the Pandora source uses native playback. If your updated build enables OAuth, select **Sign in with Pandora** to grant the built-in player its own access. Resuming playback, switching stations, and rating tracks use that authorization inside Micro-Pandora.
 
 The browser keeps its own cookies. The project’s sign-in service receives the refresh token when it renews or revokes the session. Pandora issues a separate OAuth token for Micro-Pandora to read the listener’s stations and request audio. The player sends playback and feedback events to Pandora and respects the actions available for each item.
 

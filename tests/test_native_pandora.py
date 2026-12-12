@@ -227,6 +227,50 @@ class DevicePairingTests(unittest.TestCase):
 
 
 class NativePlaybackTests(unittest.TestCase):
+    def test_selecting_the_paused_station_resumes_without_restarting_the_track(self):
+        client, emit = Mock(), Mock()
+        item = native.read_item(playback_item())
+        client.select.return_value = item
+        bridge = PlaybackBridge(client, emit)
+        bridge.stations = {STATION: "Fixture radio"}
+        with patch("native_pandora_bridge.Thread"):
+            bridge.command("play", STATION)
+            bridge.audio_event("progress", bridge.generation, 400)
+            bridge.command("pause", None)
+            bridge.command("play", STATION)
+            bridge.command("play", STATION)
+        client.select.assert_called_once_with(STATION)
+        self.assertEqual([call.args for call in client.event.call_args_list], [
+            ("started", item, 400), ("paused", item, 400), ("started", item, 400)])
+        self.assertEqual(emit.call_args.args[1]["status"], "Playing")
+        self.assertFalse(bridge.audio.paused)
+
+    def test_stream_failure_keeps_the_station_for_manual_retry(self):
+        client = Mock(session="demo.token", session_notice="", saved_session=False)
+        client.stations.return_value = [(STATION, "Fixture radio")]
+        client.select.side_effect = [native.read_item(playback_item()), native.read_item(playback_item(index=2))]
+        output = io.StringIO()
+        # Drive the real command loop in a fixed order without starting audio or network workers.
+        with (patch("native_pandora_bridge.signal.signal"), patch("native_pandora_bridge.Thread"),
+              patch("native_pandora_bridge.Queue") as queue):
+            queue.return_value.get.side_effect = [
+                ("input", 0, json.dumps({"action": "restore"})),
+                ("input", 0, json.dumps({"action": "play", "value": STATION})),
+                ("progress", 1, 400), ("failed", 1, 0),
+                ("input", 0, json.dumps({"action": "resume"})),
+                ("progress", 1, 900), ("exit", 0, None),
+            ]
+            serve(client, io.StringIO(), output)
+        messages = [json.loads(line) for line in output.getvalue().splitlines()]
+        stopped, error, retried = messages[-3:]
+        self.assertEqual(error["type"], "error")
+        self.assertEqual((stopped["status"], stopped["stationPath"], stopped["trackId"], stopped["artwork"]),
+                         ("Stopped", STATION, "", {}))
+        self.assertEqual([call.args for call in client.select.call_args_list], [(STATION,), (STATION,)])
+        self.assertEqual(retried["stationPath"], STATION)
+        self.assertTrue(retried["trackId"])
+        self.assertEqual(retried["positionMs"], 0)
+
     def test_stopped_station_resumes_with_fresh_audio_and_idempotent_transport(self):
         first = native.read_item(playback_item())
         second = native.read_item(playback_item(index=2, url="https://audio.p-cdn.us/next.mp3"))
@@ -309,6 +353,7 @@ class NativePlaybackTests(unittest.TestCase):
                 self.assertEqual(messages[-1], {"type": "error", "message": expected})
                 self.assertEqual(messages[-2]["status"], "Stopped")
                 self.assertEqual(messages[-2]["trackId"], "")
+                self.assertEqual(messages[-2]["stationPath"], "")
                 self.assertTrue(messages[-2]["connected"])
                 queries = [json.loads(call.args[1])["query"] for call in request.call_args_list]
                 self.assertEqual(len(queries), 3)

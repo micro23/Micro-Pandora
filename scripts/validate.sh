@@ -8,11 +8,14 @@ echo "omarchy plugin validate ok"
 # Every Text item must say how to render its text. Qt's default (AutoText)
 # renders anything that looks like HTML, so Pandora metadata could make the
 # shell load remote images. Plain text only.
-UI="$(dirname "$(jq -er '.entryPoints.panel' "$ROOT/manifest.json")")"
-python3 - "$ROOT/$UI" <<'PY'
-import pathlib, re, sys
+python3 -IS - "$ROOT" <<'PY'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+panel = root / json.loads((root / "manifest.json").read_text())["entryPoints"]["panel"]
+if not panel.is_file() or panel.parent.parent != root or panel.parent.is_symlink() or panel.is_symlink():
+    sys.exit("Invalid or missing panel in manifest.json")
 bad = []
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.qml")):
+for path in sorted(panel.parent.glob("*.qml")):
     lines = path.read_text().split("\n")
     for i, line in enumerate(lines):
         if not re.match(r"^\s*Text\s*\{\s*$", line):

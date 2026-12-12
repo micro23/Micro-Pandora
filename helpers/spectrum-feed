@@ -2,9 +2,12 @@
 """Convert a PipeWire playback monitor to the player's 56 spectrum levels."""
 
 from contextlib import ExitStack, contextmanager
+import cmath
 import math
 import re
+import shutil
 import signal
+import struct
 import subprocess
 import sys
 
@@ -57,6 +60,41 @@ def levels(frame):
     return peaks
 
 
+def pcm_spectra(audio):
+    """Analyze raw stereo audio with a radix-2 FFT when FFmpeg is unavailable."""
+    # Pack both channels into one complex transform. Measuring both frequency
+    # directions keeps anti-phase stereo audible without a second transform.
+    bits = WINDOW.bit_length() - 1
+    order = [int(f"{i:0{bits}b}"[::-1], 2) for i in range(WINDOW)]
+    hann = [0.5 - 0.5 * math.cos(math.tau * i / WINDOW) for i in range(WINDOW)]
+    # Precompute the butterfly indices and rotations once for the entire stream.
+    butterflies = []
+    for power in range(bits):
+        half = 1 << power
+        twiddles = [cmath.exp(-1j * math.pi * i / half) for i in range(half)]
+        for base in range(0, WINDOW, 2 * half):
+            butterflies.extend((i, i + half, rotation) for i, rotation in enumerate(twiddles, base))
+
+    # Half-window hops limit the Python fallback to about 31 frames/sec.
+    hop = WINDOW // 2
+    samples = [0j] * WINDOW
+    while chunk := audio.read(hop * 4):
+        if len(chunk) != hop * 4:
+            break
+        samples = samples[hop:] + [complex(left, right) for left, right in struct.iter_unpack("<hh", chunk)]
+        bins = [samples[i] * hann[i] for i in order]
+        for i, j, rotation in butterflies:
+            even = bins[i]
+            odd = bins[j] * rotation
+            bins[i] = even + odd
+            bins[j] = even - odd
+        # Hann-windowed full-scale sine amplitude, normalized for two channels.
+        scale = 32768 * WINDOW / 4 * math.sqrt(2)
+        peaks = [max(abs(bins[k]), abs(bins[-k])) for k in range(WIDTH)]
+        yield [min(100, round(100 * (max(peaks[start:end]) / scale) ** (1 / 3)))
+               for start, end in BANDS]
+
+
 def interrupt(_signal, _frame):
     raise KeyboardInterrupt
 
@@ -85,11 +123,18 @@ def main(monitor, stream=None):
     try:
         with ExitStack() as children:
             recorder = None
-            if stream is not None:
-                capture = ["parec", "--raw", f"--device={monitor}", f"--monitor-stream={stream}",
-                           "--property=node.dont-fallback=true", "--property=node.dont-reconnect=true",
-                           "--format=s16le", f"--rate={RATE}", "--channels=2", "--latency-msec=20"]
+            use_fft = shutil.which("ffmpeg") is None
+            if stream is not None or use_fft:
+                capture = ["parec", "--raw", f"--device={monitor}", "--format=s16le",
+                           f"--rate={RATE}", "--channels=2", "--latency-msec=20"]
+                if stream is not None:
+                    capture += [f"--monitor-stream={stream}", "--property=node.dont-fallback=true",
+                                "--property=node.dont-reconnect=true"]
                 recorder = children.enter_context(child_process(capture, stdout=subprocess.PIPE))
+                if use_fft:
+                    for peaks in pcm_spectra(recorder.stdout):
+                        print(";".join(map(str, peaks)), flush=True)
+                    return recorder.wait()
                 audio = ["-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
             else:
                 audio = ["-f", "pulse", "-sample_rate", str(RATE), "-channels", "2",
@@ -108,6 +153,9 @@ def main(monitor, stream=None):
             return renderer.wait() or (recorder.poll() if recorder else None) or 0
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
+    except FileNotFoundError as error:
+        print(f"Audio capture unavailable: {error.filename} is missing.", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

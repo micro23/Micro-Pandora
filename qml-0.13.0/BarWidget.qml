@@ -18,6 +18,7 @@ BarWidget {
   readonly property var pandora: bar && bar.shell
     ? bar.shell.serviceFor(moduleName) : null
   readonly property bool nativeMode: !!(pandora && pandora.nativeMode)
+  readonly property bool webMode: !!(pandora && pandora.webMode)
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
   readonly property string displayFamily: "Adwaita Sans"
@@ -329,7 +330,7 @@ BarWidget {
         } else if (event.key === Qt.Key_Down) {
           if (root.pandora) root.pandora.adjustVolume(-0.05)
           event.accepted = true
-        } else if (event.key === Qt.Key_L && root.pandora && root.pandora.canRate !== false) {
+        } else if (event.key === Qt.Key_L && !root.webMode && root.pandora && root.pandora.canRate !== false) {
           if (root.pandora) root.pandora.toggleLove()
           event.accepted = true
         } else if (event.key === Qt.Key_F) {
@@ -379,6 +380,18 @@ BarWidget {
         }
 
         TransportButton {
+          objectName: "miniOpenPandora"
+          visible: root.webMode && popup.connected
+          enabled: !!(root.pandora && root.pandora.browserAvailable && !root.pandora.launching)
+          glyphText: "󰖟"
+          controlSize: Style.space(28)
+          foreground: popup.accentAlt
+          accent: popup.accentAlt
+          tooltipText: "Open Pandora for stations and thumbs"
+          onClicked: root.pandora.openWebPlayer()
+        }
+
+        TransportButton {
           glyphText: "󰒓"
           controlSize: Style.space(28)
           foreground: popup.muted
@@ -420,12 +433,17 @@ BarWidget {
           anchors.centerIn: parent
           objectName: "miniConnectButton"
           text: root.nativeMode ? "Pandora sign-in"
+            : root.webMode && root.pandora.browserAvailable
+            ? (root.pandora.launching ? "Opening Pandora…" : "Open Pandora to sign in or play")
             : root.pandora && root.pandora.launching ? "Connecting…" : "Pandora settings"
           iconText: "󰍂"
           foreground: popup.foreground
           accent: popup.accent
           enabled: root.pandora && !root.pandora.launching
-          onClicked: root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          onClicked: {
+            if (root.webMode && root.pandora.browserAvailable) root.pandora.openWebPlayer()
+            else root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          }
         }
       }
 
@@ -433,7 +451,7 @@ BarWidget {
         width: parent.width
         visible: text !== ""
         textFormat: Text.PlainText
-        text: root.pandora ? (root.nativeMode ? root.pandora.lastError : root.pandora.commandError || root.pandora.statusError) || "" : ""
+        text: root.pandora ? ((root.webMode || root.nativeMode) ? root.pandora.lastError : root.pandora.commandError || root.pandora.statusError) || "" : ""
         font.family: root.displayFamily
         font.pixelSize: Style.font.body
         color: Commons.Color.urgent
@@ -744,7 +762,7 @@ BarWidget {
             Text {
               Layout.preferredWidth: Style.space(33)
               textFormat: Text.PlainText
-              text: root.pandora && !root.pandora.volumeSupported ? "—" : Math.round(Api.clampUnit(miniVolume.value) * 100) + "%"
+              text: root.webMode && !root.pandora.volumeSupported ? "—" : Math.round(Api.clampUnit(miniVolume.value) * 100) + "%"
               color: popup.muted
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
