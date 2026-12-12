@@ -6,10 +6,13 @@ Only the helper handles station tokens, signed stream URLs and playback receipts
 
 from collections import deque
 from dataclasses import replace
+from http.client import HTTPException
 import re
+from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from native_pandora import Item, NoRedirects, PandoraError, STATION_ID, media_url
+from native_pandora import Item, MediaRedirects, PandoraError, STATION_ID, media_url
+from native_pandora_art import supported_url as supported_art_url
 from native_pandora_rest_session import RestSession
 
 
@@ -33,17 +36,50 @@ def _cover(row):
     art = row.get("albumArt")
     if not isinstance(art, list):
         return ""
-    sizes = [(abs(entry["size"] - 640), entry["url"]) for entry in art
-             if isinstance(entry, dict) and type(entry.get("size")) is int
-             and isinstance(entry.get("url"), str) and 0 < len(entry["url"]) <= 8192]
+    # Sizes can come from different hosts. Rank only covers the loader accepts.
+    sizes = []
+    for entry in art:
+        if not isinstance(entry, dict) or type(entry.get("size")) is not int or entry["size"] <= 0:
+            continue
+        try:
+            url = supported_art_url(entry.get("url"))
+        except ValueError:
+            continue
+        sizes.append((abs(entry["size"] - 640), url))
     return min(sizes)[1] if sizes else ""
+
+
+def _enabled(value):
+    # Some playlist fields are encoded as 0/1 or strings rather than booleans.
+    return (value is True or (type(value) is int and value == 1)
+            or (isinstance(value, str) and value.strip().lower() in ("true", "1")))
+
+
+def _skip_url(row):
+    return row.get("audioSkipUrl") or row.get("audioSkipURL")
+
+
+def _can_skip(row):
+    # An explicit restriction always wins. Never infer permission from
+    # "allowSkipAfterLimit", ad rewards or the presence of another song.
+    flags = [row[key] for key in ("allowSkip", "canSkip") if key in row]
+    if flags:
+        return all(_enabled(flag) for flag in flags)
+    if _enabled(row.get("allowSkipTrackWithoutLimit")):
+        return True
+    # If the response only offers an audio skip URL, the server must
+    # acknowledge that request before the local queue can advance.
+    try:
+        return bool(media_url(_skip_url(row)))
+    except PandoraError:
+        return False
 
 
 def _track(source, index, row):
     if not isinstance(row, dict):
         raise PandoraError("Pandora returned an invalid playlist entry.")
     kind = row.get("trackType")
-    ad = kind in ("Ad", "AudioAd", "Advertisement") or row.get("isAd") is True
+    ad = kind in ("Ad", "AudioAd", "Advertisement") or _enabled(row.get("isAd"))
     if not ad and kind not in ("Track", "Song"):
         raise PandoraError("Pandora requested a playback item this player cannot handle.")
     url = media_url(row.get("audioURL") or row.get("audioUrl"))
@@ -54,19 +90,27 @@ def _track(source, index, row):
     length = round(seconds * 1000) if type(seconds) in (int, float) and 0 < seconds < 86400 else 0
     rating = row.get("rating")
     return Item(source, index, url, "Pandora ad" if ad else _text(row.get("songTitle")) or "Pandora track",
-                60, "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
-                not ad and row.get("allowSkip") is True,
-                catalog_id=_text(row.get("pandoraId"), 128),
-                can_rate=not ad and row.get("allowFeedback") is True,
+                "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
+                not ad and _can_skip(row),
+                can_rate=not ad and _enabled(row.get("allowFeedback")),
                 rating="UP" if rating == 1 else "DOWN" if rating == -1 else "",
                 album=_text(row.get("albumTitle")), cover_url=_cover(row))
 
 
 def _receipt(url):
     # Receipts go to signed media URLs, with no API cookies or listener headers.
-    with build_opener(NoRedirects()).open(media_url(url), timeout=5) as response:
-        if response.status not in (200, 204):
-            raise PandoraError("Pandora did not confirm the playback event.")
+    # Follow the same HTTPS-only, Pandora-host redirects as audio playback.
+    try:
+        with build_opener(MediaRedirects()).open(media_url(url), timeout=5) as response:
+            if not 200 <= response.status < 300:
+                raise PandoraError("Pandora did not confirm the playback event.")
+    except HTTPError as error:
+        error.close()
+        if error.code == 429:
+            raise PandoraError("Pandora’s playback request limit has been reached.") from None
+        raise PandoraError(f"Pandora declined the playback request (HTTP {error.code}).") from None
+    except (OSError, HTTPException):
+        raise PandoraError("Could not reach Pandora to confirm playback. Check your connection.") from None
 
 
 class DirectPandora(RestSession):
@@ -177,11 +221,6 @@ class DirectPandora(RestSession):
             self.station_ids[station] = number
         return self._advance(station, start=True)
 
-    def renew_audio(self, item):
-        # REST fragments can advance the queue. Never substitute a different
-        # song or ad for an expired URL without a listener action.
-        raise PandoraError("The audio link expired. Press Play to reconnect to the station.")
-
     def event(self, event, item, milliseconds):
         if item.index != self.index:
             raise PandoraError("This track is no longer current.")
@@ -196,7 +235,8 @@ class DirectPandora(RestSession):
         elif event in ("ended", "skip"):
             if event == "skip" and not item.can_skip:
                 raise PandoraError("Pandora does not allow skipping this item.")
-            url = self.current.get("audioSkipUrl" if event == "skip" else "audioReceiptURL")
+            url = (_skip_url(self.current) if event == "skip" else
+                   self.current.get("audioReceiptURL") or self.current.get("audioReceiptUrl"))
             if url:
                 self.receipt(media_url(url))
             return self._advance(item.source)

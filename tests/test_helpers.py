@@ -10,20 +10,13 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
-from types import SimpleNamespace
 import unittest
 from urllib.parse import unquote, urlsplit
-from unittest.mock import Mock, call, patch
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 import cover_art
-
-loader = importlib.machinery.SourceFileLoader("pithosctl", str(ROOT / "helpers/pithosctl"))
-spec = importlib.util.spec_from_loader(loader.name, loader)
-pithosctl = importlib.util.module_from_spec(spec)
-loader.exec_module(pithosctl)
 
 
 def write_cover(path, width, height, background, patches=()):
@@ -31,46 +24,6 @@ def write_cover(path, width, height, background, patches=()):
     for color, (left, top, right, bottom) in patches:
         command += ["-fill", color, "-draw", f"rectangle {left},{top} {right - 1},{bottom - 1}"]
     subprocess.run([*command, str(path)], check=True)
-
-
-class PlaybackPollingTests(unittest.TestCase):
-    def test_light_poll_reuses_art_and_skips_playlist_listing(self):
-        metadata = {"mpris:artUrl": "file:///cover.jpg", "xesam:title": "Track"}
-        calls = {
-            pithosctl.PLAYER: {"Metadata": metadata},
-            pithosctl.PLAYLISTS: {"ActivePlaylist": (True, ("/station", "Station", ""))},
-        }
-        with patch.object(pithosctl, "get_all", side_effect=lambda _, __, name: calls[name]), \
-                patch.object(pithosctl, "call") as dbus, \
-                patch.object(pithosctl, "cover_backdrop_url") as backdrop, \
-                patch.object(pithosctl, "extract_art_palette") as palette:
-            status = pithosctl.dump_status(None, "pithos", include_stations=False,
-                                           known_art="file:///cover.jpg")
-            self.assertEqual(status["stationName"], "Station")
-            self.assertEqual(status["title"], "Track")
-            self.assertNotIn("stations", status)
-            self.assertNotIn("artPalette", status)
-            dbus.assert_not_called()
-            backdrop.assert_not_called()
-            palette.assert_not_called()
-            metadata["mpris:artUrl"] = "file:///next.jpg"
-            pithosctl.dump_status(None, "pithos", include_stations=False, known_art="file:///cover.jpg")
-            backdrop.assert_called_once_with("file:///next.jpg")
-            palette.assert_called_once_with("file:///next.jpg")
-
-    def test_station_listing_error_omits_stations_instead_of_clearing(self):
-        calls = {
-            pithosctl.PLAYER: {"Metadata": {}},
-            pithosctl.ROOT: {"Identity": "Pithos"},
-            pithosctl.PLAYLISTS: {},
-        }
-        with patch.object(pithosctl, "get_all", side_effect=lambda _, __, name: calls[name]), \
-                patch.object(pithosctl, "call", side_effect=pithosctl.GLib.Error("not ready")), \
-                patch.object(pithosctl, "cover_backdrop_url", return_value=""), \
-                patch.object(pithosctl, "extract_art_palette", return_value={}):
-            status = pithosctl.dump_status(None, "pithos", include_stations=True)
-        self.assertTrue(status["connected"])
-        self.assertNotIn("stations", status)
 
 
 class AlbumPaletteTests(unittest.TestCase):
@@ -83,7 +36,7 @@ class AlbumPaletteTests(unittest.TestCase):
                 (value, (index * 12, 0, (index + 1) * 12, 84))
                 for index, value in enumerate(source)
             ])
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         raw = [(1008, tuple(bytes.fromhex(value[1:]))) for value in source]
         accents, base, surface, text = cover_art.choose_art_swatches(raw, raw[:5])
@@ -105,7 +58,7 @@ class AlbumPaletteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "gray.png"
             write_cover(cover, 20, 20, "#ebebeb")
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         self.assertTrue(all(len(set(bytes.fromhex(value[1:]))) == 1
                             for value in palette.values()))
@@ -117,7 +70,7 @@ class AlbumPaletteTests(unittest.TestCase):
                 ("#f01e54", (75, 0, 96, 96)), ("#f2a21c", (60, 0, 75, 96)),
                 ("#53a633", (51, 0, 60, 96)), ("#8d52aa", (45, 0, 51, 96)),
             ])
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         for role in ("background", "accent"):
             red, green, blue = bytes.fromhex(palette[role][1:])
@@ -135,7 +88,7 @@ class AlbumPaletteTests(unittest.TestCase):
                 ("#eb459c", (16, 16, 28, 35)), ("#29d8f0", (48, 16, 64, 35)),
             ])
 
-            palette = pithosctl.extract_art_palette(cover.as_uri())
+            palette = cover_art.extract_art_palette(cover.as_uri())
 
         accents = [tuple(bytes.fromhex(palette[role][1:])) for role in ("accent", "accentAlt")]
         self.assertTrue(any(red > green and red > blue for red, green, blue in accents))
@@ -147,26 +100,26 @@ class AlbumPaletteTests(unittest.TestCase):
             self.assertGreaterEqual((light + 0.05) / (lightest + 0.05), minimum)
 
     def test_covers_missing_or_outside_the_local_cache_fall_back(self):
-        self.assertEqual(pithosctl.extract_art_palette("file:///nonexistent-pithos-test-cover.png"), {})
-        self.assertEqual(pithosctl.extract_art_palette("https://example.invalid/cover.png"), {})
-        self.assertEqual(pithosctl.extract_art_palette("file://elsewhere/cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("file:///nonexistent-test-cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("https://example.invalid/cover.png"), {})
+        self.assertEqual(cover_art.extract_art_palette("file://elsewhere/cover.png"), {})
 
     def test_cover_processing_rejects_non_raster_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             cover = Path(tmp) / "cover.png"
             cover.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
             with patch.object(cover_art, "magick", side_effect=AssertionError("unexpected decoder")):
-                self.assertEqual(pithosctl.extract_art_palette(cover.as_uri()), {})
-                self.assertEqual(pithosctl.cover_backdrop_url(cover.as_uri()), "")
+                self.assertEqual(cover_art.extract_art_palette(cover.as_uri()), {})
+                self.assertEqual(cover_art.cover_backdrop_url(cover.as_uri()), "")
 
     def test_backdrop_preserves_detail_in_the_source_at_display_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "album with spaces.png"
             write_cover(source, 1500, 1000, "#101d4b", [("#f09449", (600, 0, 1500, 1000))])
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
-                url = pithosctl.cover_backdrop_url(source.as_uri())
+                url = cover_art.cover_backdrop_url(source.as_uri())
                 self.assertTrue(url.startswith(Path(tmp).as_uri()))
-                self.assertEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
+                self.assertEqual(cover_art.cover_backdrop_url(source.as_uri()), url)
                 image_path = unquote(urlsplit(url).path)
                 sample = " ".join(f"%[fx:round(255*p{{{x},320}}.r)]" for x in (250, 375, 380, 387, 392, 600))
                 size, *samples = subprocess.check_output(
@@ -180,212 +133,51 @@ class AlbumPaletteTests(unittest.TestCase):
                 self.assertLess(transition[0], 35)
                 self.assertGreater(transition[-1], 225)
                 write_cover(source, 1500, 1000, "#f09449", [("#101d4b", (900, 0, 1500, 1000))])
-                self.assertNotEqual(pithosctl.cover_backdrop_url(source.as_uri()), url)
-                self.assertEqual(pithosctl.cover_backdrop_url("https://example.invalid/art"), "")
+                self.assertNotEqual(cover_art.cover_backdrop_url(source.as_uri()), url)
+                self.assertEqual(cover_art.cover_backdrop_url("https://example.invalid/art"), "")
 
 
-class PlaylistDeletionTests(unittest.TestCase):
-    def test_only_confident_removals_unpin_stations_and_quickmix_is_protected(self):
-        kept = SimpleNamespace(id="quickmix", isQuickMix=True)
-        removed = SimpleNamespace(id="removed", isQuickMix=False, idToken="pandora-token")
-        uncertain = SimpleNamespace(id="uncertain", isQuickMix=False)
-        client = Mock()
-        client.get_stations.return_value = [kept, removed, uncertain]
-        client.delete_station.side_effect = [None, OSError("Connection lost")]
-        with tempfile.TemporaryDirectory() as directory:
-            pins = Path(directory) / "pins.json"
-            pins.write_text(json.dumps([{"id": station.id} for station in (removed, uncertain)]))
-            with (
-                patch.object(pithosctl, "PINS_FILE", str(pins)),
-                patch.object(pithosctl, "pandora_client", return_value=client),
-                patch.object(pithosctl, "reconnect_pithos", side_effect=SystemExit("Backend unavailable")),
-            ):
-                result = pithosctl.delete_stations(["removed", "removed", "uncertain", "quickmix", "missing"])
-            self.assertEqual(json.loads(pins.read_text()), [{"id": "uncertain"}])
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["deleted"], ["removed"])
-        self.assertEqual(result["unconfirmed"], ["uncertain"])
-        self.assertEqual([error["id"] for error in result["errors"]], ["quickmix", "missing"])
-        self.assertEqual(client.mock_calls, [call.get_stations(), call.delete_station(removed), call.delete_station(uncertain)])
-
-    def test_deadline_keeps_completed_work_and_stops_before_the_next_request(self):
-        stations = [SimpleNamespace(id=value, isQuickMix=False) for value in ("done", "slow", "skipped")]
-        client = Mock()
-        client.get_stations.return_value = stations
-
-        def delete(station):
-            if station.id == "slow":
-                time.sleep(1)
-
-        client.delete_station.side_effect = delete
-        with (
-            patch.object(pithosctl, "PLAYLIST_DELETE_SECONDS", 0.04),
-            patch.object(pithosctl, "PINS_FILE", "/no-such-pins-file"),
-            patch.object(pithosctl, "pandora_client", return_value=client),
-            patch.object(pithosctl, "reconnect_pithos"),
-        ):
-            result = pithosctl.delete_stations(["done", "slow", "skipped"])
-        self.assertEqual(result["deleted"], ["done"])
-        self.assertEqual(result["unconfirmed"], ["slow"])
-        self.assertEqual([error["id"] for error in result["errors"]], ["skipped"])
-        self.assertEqual(client.delete_station.call_args_list, [call(stations[0]), call(stations[1])])
-
-
-class PlayerCommandTests(unittest.TestCase):
-    def test_stop_targets_pithos_without_quitting(self):
-        bus = object()
-        name = "org.mpris.MediaPlayer2.io.github.Pithos"
-        with (patch.object(pithosctl, "session_bus", return_value=bus),
-              patch.object(pithosctl, "find_bus_name", return_value=name),
-              patch.object(pithosctl, "call") as invoke,
-              patch.object(pithosctl, "print_json")):
-            self.assertEqual(pithosctl.main(["pithosctl", "stop"]), 0)
-        invoke.assert_called_once_with(bus, name, pithosctl.PLAYER, "Stop")
-
-    def test_rating_for_a_stale_track_never_reaches_pithos(self):
-        with (
-            patch.object(pithosctl, "session_bus", return_value=object()),
-            patch.object(pithosctl, "find_bus_name", return_value="org.mpris.MediaPlayer2.io.github.Pithos"),
-            patch.object(pithosctl, "get_all", return_value={"Metadata": {"mpris:trackid": "/pithos/new"}}),
-            patch.object(pithosctl, "call") as call,
-            self.assertRaisesRegex(SystemExit, "track changed"),
-        ):
-            pithosctl.main(["pithosctl", "ban", "/pithos/old"])
-        call.assert_not_called()
-
+class PinTests(unittest.TestCase):
     def test_pins_are_private_and_a_corrupt_file_is_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "pins.json"
-            pins = [{"path": "/pithos/station", "name": "Station"}]
-            with patch.object(pithosctl, "PINS_FILE", str(path)):
-                with patch.object(sys, "stdin", io.StringIO(json.dumps(pins))):
-                    self.assertEqual(pithosctl.save_pins()["pins"], 1)
-                self.assertEqual(json.loads(path.read_text()), pins)
-                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-                path.write_text("unreadable")
-                with patch.object(sys, "stdin", io.StringIO("[]")):
-                    with self.assertRaisesRegex(SystemExit, "was not replaced"):
-                        pithosctl.save_pins()
-                self.assertEqual(path.read_text(), "unreadable")
+            path = Path(tmp) / ".config/omarchy/micro-pandora-native-pins.json"
+            command = [ROOT / "helpers/pins_store.py", "--native"]
+            env = {**os.environ, "HOME": tmp}
 
+            def change(number, pinned):
+                pin = {"id": f"ST:{number}", "path": f"ST:{number}", "name": f"Station {number}"}
+                return subprocess.run(command, input=json.dumps(dict(pin, pinned=pinned)), env=env,
+                                      text=True, capture_output=True, timeout=5)
 
-class AccountSetupTests(unittest.TestCase):
-    def test_account_records_email_only_after_password_is_in_keyring(self):
-        settings = Mock()
-        settings.is_writable.return_value = True
-        settings.set_string.return_value = True
-        operations = []
-        settings.set_string.side_effect = lambda key, value: operations.append((key, value)) or True
-        payload = {"email": " listener@example.invalid ", "password": 'dummy \\ " unicode é'}
-        with (
-            patch.object(sys, "stdin", io.StringIO(json.dumps(payload))),
-            patch.object(pithosctl, "pithos_settings", return_value=settings),
-            patch.object(pithosctl, "store_account_secret",
-                         side_effect=lambda email, password: operations.append(("keyring", email, password)) or True),
-        ):
-            result = pithosctl.save_account()
-        self.assertEqual(operations, [
-            ("keyring", "listener@example.invalid", payload["password"]),
-            ("email", "listener@example.invalid"),
-        ])
-        self.assertEqual(result, {"saved": True, "email": "listener@example.invalid"})
-
-    def test_locked_keyring_leaves_account_email_unchanged(self):
-        settings = Mock()
-        settings.is_writable.return_value = True
-        payload = {"email": "listener@example.invalid", "password": "dummy"}
-        with (
-            patch.object(sys, "stdin", io.StringIO(json.dumps(payload))),
-            patch.object(pithosctl, "pithos_settings", return_value=settings),
-            patch.object(pithosctl, "store_account_secret", return_value=False),
-            self.assertRaisesRegex(SystemExit, "Unlock it and try again"),
-        ):
-            pithosctl.save_account()
-        settings.set_string.assert_not_called()
-
-    def test_unconfigured_app_leaves_pithos_unlaunched(self):
-        with (
-            patch.object(pithosctl.os, "access", return_value=True),
-            patch.object(pithosctl, "account_status", return_value={"email": ""}),
-            patch.object(pithosctl.subprocess, "Popen") as launch,
-        ):
-            self.assertTrue(pithosctl.launch_pithos()["needsAccount"])
-        launch.assert_not_called()
-
-    def test_hidden_backend_launch_has_a_non_focusing_workspace_rule(self):
-        with (
-            patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "test"}),
-            patch.object(pithosctl.os, "access", return_value=True),
-            patch.object(pithosctl, "account_status", return_value={"email": "listener@example.invalid"}),
-            patch.object(pithosctl, "backend_visible", return_value=False),
-            patch.object(pithosctl, "session_bus", return_value=object()),
-            patch.object(pithosctl, "find_bus_name", return_value=None),
-            patch.object(pithosctl, "list_names", return_value=[]),
-            patch.object(pithosctl, "launched_pid", return_value=None),
-            patch.object(pithosctl, "dispatch_hyprland") as dispatch,
-        ):
-            self.assertTrue(pithosctl.launch_pithos()["launched"])
-        expression = dispatch.call_args.args[0]
-        self.assertIn("spawn-backend", expression)
-        self.assertIn("special:pithos silent", expression)
-        self.assertIn("no_initial_focus=true", expression)
-
-    def test_backend_visibility_is_private_and_defaults_to_hidden(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "private/settings.json"
-            with patch.object(pithosctl, "STATE_FILE", str(path)):
-                self.assertFalse(pithosctl.backend_visible())
-                pithosctl.set_backend_visible(True)
-                self.assertTrue(pithosctl.backend_visible())
-                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-                pithosctl.set_backend_visible(False)
-                self.assertFalse(pithosctl.backend_visible())
-
-    def test_reconnect_waits_for_the_old_backend_before_launching(self):
-        events = []
-        old = "org.mpris.MediaPlayer2.io.github.Pithos"
-        with (
-            patch.object(pithosctl, "session_bus", return_value=object()),
-            patch.object(pithosctl, "find_bus_name", side_effect=[old, old, None]),
-            patch.object(pithosctl, "list_names", return_value=[]),
-            patch.object(pithosctl, "launched_pid", return_value=None),
-            patch.object(pithosctl.time, "sleep", side_effect=lambda _: events.append("wait")),
-            patch.object(pithosctl, "call", side_effect=lambda *args: events.append(args[3])),
-            patch.object(pithosctl, "launch_pithos", side_effect=lambda: events.append("launch") or {"launched": True}),
-        ):
-            self.assertTrue(pithosctl.reconnect_pithos()["launched"])
-        self.assertEqual(events, ["Quit", "wait", "launch"])
+            self.assertEqual(change(1, True).returncode, 0)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            change(2, True)
+            self.assertEqual(len(json.loads(change(1, True).stdout)["pins"]), 2)
+            remaining = json.loads(change(1, False).stdout)["pins"]
+            self.assertEqual([p["path"] for p in remaining], ["ST:2"])
+            self.assertEqual(json.loads(path.read_text()), remaining)
+            path.write_text("unreadable")
+            result = change(3, True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("was not replaced", result.stderr)
+            self.assertEqual(path.read_text(), "unreadable")
 
 
 class DependencyTests(unittest.TestCase):
-    def test_native_defaults_require_only_python_and_ffmpeg_with_or_without_a_publisher(self):
+    def test_only_python_and_ffmpeg_are_needed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            helpers = root / "helpers"
-            helpers.mkdir()
-            check = helpers / "setup-deps"
-            shutil.copy2(ROOT / "helpers/setup-deps", check)
-            # Isolate the probe from the developer's browser and installed packages.
+            check = ROOT / "helpers/setup-deps"
             env = {"PATH": tmp, "HOME": tmp}
-            for name in ("bash", "python3"):
-                (root / name).symlink_to(shutil.which(name))
-            for name, command in (("pacman", '[ "$3" != pithos ]'), ("gnome-keyring-daemon", "exit 0")):
-                stub = root / name
-                stub.write_text("#!/bin/sh\n" + command + "\n")
-                stub.chmod(0o755)
-            for manifest in ({}, {"nativeSignInUrl": "https://example.invalid"}):
-                with self.subTest(manifest=manifest):
-                    (root / "manifest.json").write_text(json.dumps(manifest))
-                    status = subprocess.check_output([check, "--check"], env=env)
-                    self.assertEqual(json.loads(status)["missing"], ["ffmpeg"])
-                    required = subprocess.run([check, "--require"], env=env, capture_output=True)
-                    self.assertEqual(required.returncode, 1)
-                    (root / "ffmpeg").symlink_to("/bin/true")
-                    self.assertEqual(json.loads(subprocess.check_output([check], env=env))["missing"], [])
-                    subprocess.run([check, "--require"], env=env, check=True)
-                    legacy = subprocess.check_output([check, "--check-pithos"], env=env)
-                    self.assertEqual(json.loads(legacy)["missing"], ["pithos"])
-                    (root / "ffmpeg").unlink()
+            (root / "bash").symlink_to(shutil.which("bash"))
+            for package, program in (("python", "python3"), ("ffmpeg", "ffmpeg")):
+                status = subprocess.check_output([check, "--check"], env=env)
+                self.assertEqual(json.loads(status)["missing"], [package])
+                required = subprocess.run([check, "--require"], env=env, capture_output=True)
+                self.assertEqual(required.returncode, 1)
+                (root / program).symlink_to(shutil.which(program))
+            self.assertEqual(json.loads(subprocess.check_output([check], env=env))["missing"], [])
+            subprocess.run([check, "--require"], env=env, check=True)
 
 
 class LauncherTests(unittest.TestCase):
@@ -422,54 +214,6 @@ class LauncherTests(unittest.TestCase):
             subprocess.run(arguments, env=env, check=True)
             self.assertEqual(entry.read_text(), stock)
 
-    def test_setup_enables_the_native_app_without_package_installation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            binary = root / "bin"
-            binary.mkdir()
-            tools = {
-                "ffmpeg": "#!/bin/sh\nexit 0\n",
-                "pacman": """#!/bin/sh
-echo unexpected-pacman >> "$MICRO_SETUP_QA/events"
-exit 1
-""",
-                "omarchy": """#!/bin/sh
-printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
-[ "$1" != pkg ]
-""",
-                "omarchy-shell": """#!/bin/sh
-printf '%s\n' "$*" >> "$MICRO_SETUP_QA/events"
-""",
-            }
-            for name, source in tools.items():
-                tool = binary / name
-                tool.write_text(source)
-                tool.chmod(0o755)
-            legacy_file = root / "config/omarchy/plugins/io.github.dankestrick.omapandora/local.qml"
-            legacy_file.parent.mkdir(parents=True)
-            legacy_file.write_text("// user customization\n")
-            cache_file = root / "cache/quickshell/qmlcache/other-plugin"
-            cache_file.parent.mkdir(parents=True)
-            cache_file.write_text("shared cache entry")
-            env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
-                   "MICRO_SETUP_QA": tmp, "XDG_DATA_HOME": str(root / "data"),
-                   "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
-            setup = subprocess.run([ROOT / "scripts/setup.sh"], env=env, capture_output=True, text=True)
-            self.assertEqual(setup.returncode, 0, setup.stderr)
-            self.assertEqual((root / "events").read_text().splitlines(), [
-                "plugin validate " + str(ROOT),
-                "shell rescanPlugins",
-                "plugin enable io.github.micro23.micro-pandora",
-            ])
-            self.assertEqual(legacy_file.read_text(), "// user customization\n")
-            self.assertEqual(cache_file.read_text(), "shared cache entry")
-            plugin = root / "config/omarchy/plugins/io.github.micro23.micro-pandora"
-            manifest = json.loads((plugin / "manifest.json").read_text())
-            ui = Path(manifest["entryPoints"]["panel"]).parent
-            self.assertTrue((plugin / ui / "PlayerSettings.qml").exists())
-            self.assertTrue(os.access(plugin / "helpers/spectrum-feed", os.X_OK))
-            self.assertTrue((root / "data/applications/io.github.micro23.MicroPandora.desktop").exists())
-
 
 class VisualizerRouteTests(unittest.TestCase):
     def test_stock_ffmpeg_spectrum_separates_tones_and_ignores_silence(self):
@@ -502,36 +246,11 @@ class VisualizerRouteTests(unittest.TestCase):
             self.assertGreater(max(mixed[start:stop]), 20)
 
     def test_visualizer_rejects_process_ids_as_native_stream_names(self):
-        result = subprocess.run([ROOT / "helpers/cava-run", "--stream-monitor", "4567"],
+        result = subprocess.run([ROOT / "helpers/audio-monitor", "--stream-monitor", "4567"],
                                 capture_output=True)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, b"")
         self.assertEqual(result.stderr, b"")
-
-    def test_prefers_the_playing_pithos_stream_to_the_default_sink(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pactl = Path(tmp) / "pactl"
-            pactl.write_text("""#!/bin/sh
-case "$*" in
-  "-f json list sink-inputs")
-    printf '%s\n' '[{"sink":4,"corked":false,"properties":{"application.name":"Other"}},
-      {"sink":7,"corked":true,"properties":{"application.id":"io.github.Pithos"}},
-      {"index":32,"sink":9,"corked":false,"properties":{"application.name":"Pithos"}}]' ;;
-  "-f json list sinks")
-    printf '%s\n' '[{"index":9,"name":"headphones"},{"index":7,"name":"hdmi"}]' ;;
-  get-default-sink) printf '%s\n' speakers ;;
-esac
-""")
-            pactl.chmod(0o755)
-            env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]}
-            result = subprocess.check_output([ROOT / "helpers/cava-run", "--monitor"], env=env, text=True)
-            self.assertEqual(result.strip(), "headphones.monitor")
-            route = subprocess.check_output([ROOT / "helpers/cava-run", "--playback-route"], env=env, text=True)
-            self.assertEqual(route.strip(), "headphones.monitor 32")
-
-            pactl.write_text("#!/bin/sh\n[ \"$1\" != get-default-sink ] || printf '%s\\n' speakers\n")
-            result = subprocess.check_output([ROOT / "helpers/cava-run", "--monitor"], env=env, text=True)
-            self.assertEqual(result.strip(), "speakers.monitor")
 
 
 class LyricsHelperTests(unittest.TestCase):
@@ -620,6 +339,22 @@ class LyricsHelperTests(unittest.TestCase):
         out, _ = self._run_lyrics(args, responses)
         self.assertIn("<00:01.00>", out)
 
+    def test_lyrics_keeps_recording_qualifiers_when_upgrading_word_timing(self):
+        plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
+        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Word {i}" for i in range(1, 7))
+        exact = {"trackName": "Suite (Part I)", "artistName": "Artist",
+                 "albumName": "Record [Disc 1]", "duration": 175, "syncedLyrics": plain}
+        args = ["Artist", "Suite (Part I)", "Record [Disc 1]", "175"]
+        responses = {"/api/get?": exact, "/api/search?": [
+            {**exact, "trackName": "Suite (Part II)", "syncedLyrics": enhanced},
+            {**exact, "albumName": "Record [Disc 2]", "syncedLyrics": enhanced},
+        ]}
+        out, _ = self._run_lyrics(args, responses)
+        self.assertIn(plain, out)
+        responses["/api/search?"].append({**exact, "trackName": "SUITE (PART I)", "syncedLyrics": enhanced})
+        out, _ = self._run_lyrics(args, responses)
+        self.assertIn(enhanced, out)
+
     def test_lyrics_preserves_non_latin_titles_and_albums_when_matching_word_timing(self):
         plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
         enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Word {i}" for i in range(1, 7))
@@ -696,50 +431,13 @@ class PaletteCacheTests(unittest.TestCase):
             cover = Path(tmp) / "cover.png"
             write_cover(cover, 64, 64, "#cc3344")
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
-                first = pithosctl.extract_art_palette(cover.as_uri())
+                first = cover_art.extract_art_palette(cover.as_uri())
                 self.assertTrue(first)
                 cached_files = list((Path(tmp) / "micro-pandora-cover-backdrops").glob("*.palette.json"))
                 self.assertEqual(len(cached_files), 1)
                 with patch.object(cover_art, "ranked_swatches", side_effect=AssertionError("should hit cache")):
-                    second = pithosctl.extract_art_palette(cover.as_uri())
+                    second = cover_art.extract_art_palette(cover.as_uri())
                 self.assertEqual(first, second)
                 write_cover(cover, 64, 64, "#2277cc")
-                third = pithosctl.extract_art_palette(cover.as_uri())
+                third = cover_art.extract_art_palette(cover.as_uri())
                 self.assertNotEqual(first["accent"], third["accent"])
-
-
-class StationSearchAndCreateTests(unittest.TestCase):
-    def test_search_music_normalizes_artist_song_and_genre_results(self):
-        artist = SimpleNamespace(resultType="artist", musicId="R1", name="Daft Punk", score=100)
-        song = SimpleNamespace(resultType="song", musicId="S2", title="Get Lucky", artist="Daft Punk", score=95)
-        genre = SimpleNamespace(resultType="genre", musicId="G3", stationName="French House Radio", score=88)
-        client = Mock()
-        client.search.return_value = [artist, song, genre]
-        with patch.object(pithosctl, "pandora_client", return_value=client):
-            result = pithosctl.search_music("Daft Punk")
-        self.assertTrue(result["ok"])
-        self.assertEqual([r["type"] for r in result["results"]], ["artist", "song", "genre"])
-        self.assertEqual(result["results"][0], {
-            "musicId": "R1", "type": "artist", "title": "Daft Punk", "subtitle": "Artist", "score": 100
-        })
-        self.assertEqual(result["results"][1]["subtitle"], "Daft Punk")
-        self.assertEqual(result["results"][2]["subtitle"], "Genre station")
-        self.assertEqual(pithosctl.search_music("   ")["results"], [])
-
-    def test_create_station_adds_station_and_rejects_invalid_token(self):
-        client = Mock()
-        client.add_station_by_music_id.return_value = SimpleNamespace(id="12345", name="Daft Punk Radio")
-        with (
-            patch.object(pithosctl, "pandora_client", return_value=client),
-            patch.object(pithosctl, "reconnect_pithos") as reconnect,
-        ):
-            res = pithosctl.create_station("R1")
-        self.assertEqual(client.mock_calls, [call.get_stations(), call.add_station_by_music_id("R1")])
-        reconnect.assert_called_once()
-        self.assertEqual(res["station"], {
-            "id": "12345",
-            "name": "Daft Punk Radio",
-            "path": "/io/github/Pithos/PlaylistId/12345",
-        })
-        with self.assertRaisesRegex(SystemExit, "Invalid station selection"):
-            pithosctl.create_station("bad\ntoken")

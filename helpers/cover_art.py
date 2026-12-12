@@ -79,21 +79,6 @@ def ffmpeg_image(data, decoder, *, sample=False, blur=False):
     return rendered
 
 
-def gstreamer_sample(data, decoder):
-    """Reuse Pithos' GStreamer installation on desktops without FFmpeg."""
-    codecs = {"JPEG": "jpegdec", "PNG": "pngdec", "WEBP": "webpdec"}
-    codec = codecs.get(decoder.split(":")[0])
-    if not codec:
-        return b""
-    # Stretch to a square for sampling only. Letterboxing would bias the palette.
-    return subprocess.run([
-        "gst-launch-1.0", "-q", "fdsrc", "fd=0", "!", codec, "!",
-        "video/x-raw,width=[1,4096],height=[1,4096]", "!", "videoconvert", "!",
-        "videoscale", "add-borders=false", "!", "video/x-raw,format=RGBA,width=96,height=96",
-        "!", "identity", "eos-after=2", "!", "fdsink", "fd=1",
-    ], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, check=True).stdout
-
-
 def normalized_cover(data):
     decoder = cover_decoder(data)
     if not shutil.which("magick"):
@@ -320,10 +305,8 @@ def extract_art_palette(url):
         if shutil.which("magick"):
             rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
                           "-thumbnail", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
-        elif shutil.which("ffmpeg"):
-            rgba = ffmpeg_image(data, decoder, sample=True)
         else:
-            rgba = gstreamer_sample(data, decoder)
+            rgba = ffmpeg_image(data, decoder, sample=True)
         if len(rgba) > 96 * 96 * 4 or len(rgba) % 4:
             return {}
         pixels = [(red, green, blue) for red, green, blue, alpha

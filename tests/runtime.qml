@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
@@ -8,6 +9,19 @@ ShellRoot {
   property var testedPanel
   property var testedService
   property var testedBackdrop
+
+  TestEvent { id: input }
+  TestResult { id: events }
+  function click(item) {
+    check(item && item.visible && item.enabled && item.width > 0 && item.height > 0,
+          "Missing or inactive control " + item)
+    check(input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, 0),
+          "Pointer event failed for " + item)
+  }
+
+  function key(code, modifiers = Qt.NoModifier) {
+    check(input.keyClick(code, modifiers, 0), "Key event failed for " + code)
+  }
 
   function component(name) {
     var url = "file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/" + name + ".qml"
@@ -29,14 +43,15 @@ ShellRoot {
     return null
   }
 
-  Component.onCompleted: root.testedService = root.component("Service").createObject(null, { backendPreference: "pithos" })
+  Component.onCompleted: root.testedService = root.component("Service").createObject(null, { manifest: {version: "1.0.0"} })
 
   Timer {
     interval: 80
     repeat: true
     running: true
     onTriggered: {
-      if (!root.testedService || !root.testedService.legacyActive) return
+      const backend = root.testedService && root.testedService.nativeBackend
+      if (!backend || !backend.ready || backend.restoring) return
       stop()
       try {
         var visualizer = root.component("Visualizer").createObject(null, {
@@ -140,8 +155,8 @@ ShellRoot {
 
         var service = root.testedService
         function snapshot() {
-          return { stations: [{ path: "/jazz", name: "Evening Jazz" },
-                              { path: "/dance", name: "Dance" }],
+          return { connected: true, stations: [{ path: "ST:0:101", name: "Evening Jazz" },
+                              { path: "ST:0:102", name: "Dance" }],
                    artPalette: { background: "#24313b" } }
         }
         service.applyStatus(snapshot())
@@ -156,33 +171,9 @@ ShellRoot {
                    && service.title === "Light poll",
                    "light playback updates preserve cached station rows and artwork")
 
-        service.applyStatus({
-          connected: true,
-          stations: [
-            { id: "1", path: "/io/github/Pithos/PlaylistId/1", name: "QuickMix" },
-            { id: "2", path: "/io/github/Pithos/PlaylistId/2", name: "Jazz" },
-            { id: "3", path: "/io/github/Pithos/PlaylistId/3", name: "Synth" }
-          ]
-        })
-        service.finishPlaylistDeletion(["2"], { ok: true, deleted: ["2"], errors: [], unconfirmed: [] })
-        root.check(service.stations.length === 2 && service.stations[0].id === "1"
-                   && service.stations[1].id === "3",
-                   "playlist deletion prunes only confirmed deleted playlists")
         service.applyStatus({ connected: false, stations: [] })
-        root.check(service.stations.length === 2,
-                   "restarting Pithos during playlist deletion does not clear remaining stations")
-        service.applyStatus({ connected: true, stations: [] })
-        root.check(service.stations.length === 2,
-                   "empty station list while Pithos finishes reconnecting preserves remaining stations")
-        service.applyStatus({
-          connected: true,
-          stations: [
-            { id: "1", path: "/io/github/Pithos/PlaylistId/1", name: "QuickMix" },
-            { id: "3", path: "/io/github/Pithos/PlaylistId/3", name: "Synth" }
-          ]
-        })
-        root.check(service.stations.length === 2 && service.preserveStationsUntil === 0,
-                   "reloaded stations replace the temporary preservation window")
+        root.check(!service.connected && service.stations.length === 0,
+                   "Ending a session clears the previous listener’s stations")
 
         // Privacy / gating: closed panel or disabled lyrics must not query LRCLIB
         service.lyricsPanelVisible = false
@@ -196,7 +187,9 @@ ShellRoot {
         service.lyricsOn = false
         root.check(!service.shouldFetchLyrics && service.lyricState === "none",
                    "disabling lyrics cancels pending lookup and clears loading state")
+        service.applyStatus(Object.assign(snapshot(), { isAd: true, title: "Pandora ad" }))
         service.lyricsOn = true
+        root.check(!service.lyricsKey && !service.shouldFetchLyrics, "ads never trigger lyrics requests")
         service.lyricsPanelVisible = false
 
         var parsedLrc = service.parseLyricsLrc("[offset:+500]\n[00:25.00][00:05.00]Chorus line\n[00:10.00]<00:10.00>Word <00:10.50>two\n")
@@ -225,6 +218,7 @@ ShellRoot {
         root.check(service.parseLyricsLrc(manyLyricRows).length <= service.maxLyricsEntries,
                    "LRC parser caps total line entries")
 
+        service.applyStatus(snapshot())
         Style.reduceMotion = true
         var panel = root.component("Panel").createObject(null, { service: service })
         panel.open("{}")
@@ -296,7 +290,8 @@ ShellRoot {
         var panelOrbit = root.findVisualChild(content, "orbitVisualizer")
         root.check(Math.abs(panelOrbit.mapToItem(panelVisualizer, panelOrbit.originX, 0).x - playCenterX) < 1,
                    "Orbit keeps its own center aligned with the sidebar open")
-        service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing" }))
+        service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing",
+          audioStream: "Micro-Pandora " + "a".repeat(32) }))
         root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Reactor"
                    && panelVisualizer.visualizing,
                    "the fourth picker slot selects the saved Reactor ID")
@@ -329,20 +324,20 @@ ShellRoot {
         service.applyStatus(snapshot())
 
         panel.focusSearch()
-        service.applyStatus({ stations: [
-          { path: "/cafe", name: "Café Jazz Radio" },
-          { path: "/piano", name: "Café Piano" },
-          { path: "/tokyo", name: "東京 Jazz" }
+        service.applyStatus({ connected: true, stations: [
+          { path: "ST:0:103", name: "Café Jazz Radio" },
+          { path: "ST:0:104", name: "Café Piano" },
+          { path: "ST:0:105", name: "東京 Jazz" }
         ] })
         panel.stationFilter = "  JAZZ   cafe "
-        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "/cafe",
+        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "ST:0:103",
                    "station search matches every term in any order, ignoring case and accents")
         panel.stationFilter = "東京"
-        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "/tokyo",
+        root.check(panel.keyboardStations.length === 1 && panel.cursorPath() === "ST:0:105",
                    "station search preserves non-Latin names")
         panel.stationFilter = "cafe"
         panel.moveStation(1)
-        root.check(panel.cursorPath() === "/piano", "matches keep library order")
+        root.check(panel.cursorPath() === "ST:0:104", "matches keep library order")
         panel.stationFilter = "   "
         root.check(panel.keyboardStations.length === 3 && panel.stationCursor === 0,
                    "clearing the filter restores the library and resets selection")
@@ -351,7 +346,7 @@ ShellRoot {
         root.check(panel.currentTab === "stations" && panel.stationMode === "library",
                    "search opens library results")
         root.check(panel.keyboardStations.length === 1
-                   && panel.keyboardStations[0].path === "/jazz", "keyboard navigation uses filtered results")
+                   && panel.keyboardStations[0].path === "ST:0:101", "keyboard navigation uses filtered results")
         root.check(panel.existingStationByName("Evening Jazz") !== null,
                    "existingStationByName detects library stations")
         panel.focusAddStation("")
@@ -363,7 +358,7 @@ ShellRoot {
           account: service.account, updater: service.updater, service: service,
           foreground: "#eee", muted: "#ccc", accent: "#8cf", accentAlt: "#fba", background: "#203243"
         })
-        root.check(settings && !settings.formReady, "sign-in waits for dependency checks")
+        root.check(settings, "Create player settings")
         root.check(root.findVisualChild(settings, "appUpdates").visible, "Settings includes app updates")
         root.check(root.findVisualChild(settings, "lyricsPrivacyCard").visible,
                    "Settings includes synced lyrics privacy control")
@@ -400,7 +395,7 @@ ShellRoot {
                    && !service.updater.isNewer("0.10.0-beta", "0.9.12"),
                    "update availability compares stable version numbers")
         const previousManifest = service.manifest
-        service.manifest = { version: "0.13.0" }
+        service.manifest = { version: "1.0.0" }
         service.updater.latestVersion = "99.0.0"
         root.check(typeof service.updater.install === "undefined"
                    && typeof service.updater.openReleaseNotes === "undefined"
@@ -411,22 +406,6 @@ ShellRoot {
         root.check(!service.updater.releaseUrl, "invalid releases have no link")
         service.updater.latestVersion = ""
         service.manifest = previousManifest
-        settings.togglePlaylist("removed")
-        settings.togglePlaylist("protected")
-        settings.togglePlaylist("uncertain")
-        service.finishPlaylistDeletion(["removed", "protected", "uncertain"], {
-          deleted: ["removed", "unrequested", "removed"],
-          errors: [{ id: "protected" }], unconfirmed: ["uncertain"]
-        })
-        root.check(settings.selectedCount === 2 && !settings.isPlaylistSelected("removed")
-                   && settings.isPlaylistSelected("protected") && settings.isPlaylistSelected("uncertain")
-                   && settings.playlistMessageFailed && settings.playlistMessage.indexOf("Removed 1 playlist.") === 0
-                   && settings.playlistMessage.indexOf("Could not confirm 1.") >= 0,
-                   "partial deletion counts confirmed requests and keeps unresolved selections")
-        service.finishPlaylistDeletion(["uncertain"], null)
-        root.check(settings.playlistMessageFailed && settings.isPlaylistSelected("uncertain")
-                   && settings.playlistMessage.indexOf("Removed 0 playlists.") === 0,
-                   "a lost reply never reports any playlist removed")
         settings.destroy()
 
         var lyricsStageStandalone = root.component("LyricsStage").createObject(null, {
@@ -544,9 +523,7 @@ ShellRoot {
         service.resetLyricsOffset()
         root.check(Math.abs(service.lyricsOffsetSeconds) < 0.001,
                    "Service resets track lyric sync offset")
-        service.applyStatus(snapshot())
-        service.account.missing = ["pithos"]
-        service.account.checked = true
+        service.applyStatus({ connected: false, stations: [] })
         panel.open("{}")
         root.check(panel.currentTab === "setup", "a fresh install opens directly to setup")
         root.testedPanel = panel
@@ -556,6 +533,7 @@ ShellRoot {
           title: "Kush (Main) (feat. Snoop Dogg & Akon) — "
             + "Live from the studio with the original collaborators — ".repeat(8) })
         panel.chooseTab("nowplaying")
+        service.lyricsFetchedKey = service.lyricsKey
         coverCheck.start()
         return
       } catch (error) {
@@ -563,6 +541,75 @@ ShellRoot {
       }
       Qt.quit()
     }
+  }
+
+  function checkInputs(content, picker, visualizer) {
+    const panel = testedPanel
+    const service = testedService
+    function control(name) { return root.findVisualChild(content, name) }
+
+    key(Qt.Key_Slash, Qt.ControlModifier)
+    check(panel.shortcutHelpOpen, "Ctrl+/ opens keyboard shortcuts")
+    key(Qt.Key_S)
+    key(Qt.Key_V)
+    key(Qt.Key_L)
+    check(panel.sidebarCollapsed && picker.currentLabel === "Off" && !service.lyricsOn,
+          "Keyboard help blocks player shortcuts")
+    key(Qt.Key_Escape)
+    check(!panel.shortcutHelpOpen && panel.opened, "Escape dismisses help without closing the player")
+    key(Qt.Key_S)
+    check(!panel.sidebarCollapsed, "S restores the sidebar")
+    click(control("stationSidebarToggle"))
+    check(panel.sidebarCollapsed, "The stations toggle collapses the sidebar")
+
+    for (const name of ["Spectrum", "Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off"]) {
+      key(Qt.Key_V)
+      check(picker.currentLabel === name && visualizer.modeName === name,
+            "V keeps the header and visualizer in sync for " + name)
+    }
+    click(picker)
+    check(picker.popupOpen, "Clicking the visualizer opens the menu")
+    key(Qt.Key_Down)
+    key(Qt.Key_Return)
+    check(!picker.popupOpen && visualizer.modeName === "Spectrum", "The picker wraps from Off to Spectrum")
+
+    for (const choice of ["Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
+      click(picker)
+      const row = findVisualChild(picker, "modeOption_" + choice)
+      for (let i = 0; i < 20 && row && !row.visible; ++i) events.wait(20)
+      click(row)
+      check(!picker.popupOpen && picker.currentLabel === choice && visualizer.modeName === choice,
+            "Clicking a menu row selects " + choice)
+    }
+    click(picker)
+    click(control("headerSettingsButton"))
+    check(!picker.popupOpen && panel.currentTab === "nowplaying", "An outside click only dismisses the picker")
+
+    click(control("headerSettingsButton"))
+    check(panel.currentTab === "setup", "Header settings opens the account page")
+    events.wait(60)
+    click(control("albumThemeOption"))
+    check(!service.useOmarchyTheme && testedBackdrop.showArtwork, "Album theme restores the artwork")
+    click(control("omarchyThemeOption"))
+    check(service.useOmarchyTheme && !testedBackdrop.showArtwork, "Omarchy theme removes the backdrop")
+    key(Qt.Key_Escape)
+    check(panel.currentTab === "nowplaying", "Escape leaves settings")
+
+    key(Qt.Key_F, Qt.ControlModifier)
+    events.wait(60)
+    const search = control("stationSearchField")
+    check(search.visible && search.activeFocus && panel.stationMode === "library", "Ctrl+F focuses the library")
+    key(Qt.Key_S)
+    key(Qt.Key_V)
+    key(Qt.Key_L)
+    check(panel.stationFilter === "svl" && panel.sidebarCollapsed && !service.lyricsOn
+          && visualizer.modeName === "Spectrum", "Typing in search cannot trigger player shortcuts")
+    click(search.children.find(item => item.tooltipText === "Clear search"))
+    check(panel.stationFilter === "" && search.activeFocus, "Clear search resets the filter and preserves focus")
+    click(control("addStationTabButton"))
+    check(panel.stationMode === "discover", "Add station switches search to the catalog")
+    key(Qt.Key_Escape)
+    check(panel.currentTab === "nowplaying" && !search.activeFocus, "Escape leaves catalog search")
   }
 
   Timer {
@@ -573,6 +620,7 @@ ShellRoot {
     onTriggered: {
       try {
         if (!root.testedBackdrop.silhouetteReady && ++attempts < 100) return
+        stop()
         root.check(root.testedBackdrop.silhouetteReady,
                    "the original cover becomes a silhouette")
         var stage = root.findVisualChild(root.testedBackdrop.parent, "stageAtmosphere")
@@ -607,13 +655,13 @@ ShellRoot {
                    "header pills do not overlap with sidebar collapsed")
         var lyrics = root.findVisualChild(stage.parent, "playerLyrics")
         var visualizer = root.findVisualChild(stage.parent, "playerVisualizer")
-        var playButton = root.findVisualChild(root.testedPanel, "playerPlayButton")
+        var playButton = root.findVisualChild(root.testedBackdrop.parent, "playerPlayButton")
         root.testedService.lyricLines = [{ time: 0, text: "First second third", wordTimes: [
           { time: 0, text: "First" }, { time: 0.5, text: "second" }, { time: 1, text: "third" }] }]
         root.testedService.lyricState = "ready"
         root.check(root.testedPanel.lyricsOn && root.testedService.lyricsKey !== "",
                    "the open full player requests lyrics and shows them by default")
-        for (var lyricMode of [0, 1, 2, 3, 4, 5]) {
+        for (var lyricMode of visualizer.modeOrder) {
           root.testedPanel.selectVisualizer(lyricMode)
           root.check(lyrics.visible && visualizer.lyricsBelow && visualizer.clip
                      && Math.abs(lyrics.y - visualizer.y - visualizer.height
@@ -621,14 +669,9 @@ ShellRoot {
                      && lyrics.y + lyrics.height < stage.height,
                      "the lyric row fits directly below the visualizer in every mode")
         }
-        if (playButton) {
-          root.check(Math.abs(lyrics.targetCenterX
-                     - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
-                     "the lyric anchor follows the actual play-button center")
-        } else {
-          root.check(Math.abs(lyrics.scrollAnchorX - lyrics.targetCenterX) < 1,
-                     "the fallback lyric anchor uses the configured stage coordinate")
-        }
+        root.check(playButton && Math.abs(lyrics.targetCenterX
+                   - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
+                   "the lyric anchor follows the actual play-button center")
         var ticker = root.findVisualChild(lyrics, "lyricsTicker")
         var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
         lyrics.cueSlideDuration = 0
@@ -652,7 +695,20 @@ ShellRoot {
                    && Math.abs(activeGlow.x
                      - (lyrics.activeWordCenterX - activeGlow.width / 2)) < 1,
                    "the active word stays centered as the lyrics tape advances left to the next cue")
-        root.testedService.lyricsOn = false
+        root.check(!root.findVisualChild(root.testedBackdrop.parent, "stationSearchField").activeFocus,
+                   "A delayed search focus request cannot swallow player shortcuts")
+        root.key(Qt.Key_BracketRight)
+        root.check(lyrics.syncOffset === 0.05, "Right bracket advances lyric timing by 50 ms")
+        root.key(Qt.Key_BracketLeft)
+        root.key(Qt.Key_BracketLeft)
+        root.check(lyrics.syncOffset === -0.05, "Left bracket delays lyrics by 50 ms")
+        root.key(Qt.Key_Backslash)
+        root.check(lyrics.syncOffset === 0, "Backslash resets lyric timing")
+        root.click(lyricsPill)
+        root.check(!root.testedService.lyricsOn && !lyrics.visible, "The Lyrics pill hides timed lyrics")
+        root.key(Qt.Key_L)
+        root.check(root.testedService.lyricsOn && root.testedService.shouldFetchLyrics, "L restores lyrics")
+        root.key(Qt.Key_L)
         root.check(!visualizer.lyricsBelow && !visualizer.clip, "hiding lyrics restores the visualizer")
         var originalArtUrl = root.testedService.artUrl
         root.testedService.applyStatus({ connected: true, artUrl: "" })
@@ -663,6 +719,7 @@ ShellRoot {
         var frontCover = root.findVisualChild(root.testedBackdrop.parent, "nowPlayingCover")
         root.check(!root.testedBackdrop.silhouetteReady && frontCover.requestedSource === originalArtUrl,
                    "Omarchy mode removes the cover backdrop and keeps the track cover")
+        root.checkInputs(root.testedBackdrop.parent, modePicker, visualizer)
         root.testedPanel.close()
         root.check(!root.testedBackdrop.silhouetteReady, "closing releases the backdrop")
         root.testedPanel.destroy()

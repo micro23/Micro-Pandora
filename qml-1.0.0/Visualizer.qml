@@ -10,7 +10,6 @@ Item {
 
   property bool playing: false
   property bool active: visible
-  property bool nativeCapture: false
   property string streamName: ""
   property bool lyricsBelow: false
   clip: lyricsBelow
@@ -34,8 +33,11 @@ Item {
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
-  readonly property string captureTarget: nativeCapture ? streamName : "output-monitor"
-  readonly property bool shouldCapture: active && playing && visualizing && captureTarget !== ""
+  // Keep the track details above the rear row of Echo and the Reactor filaments.
+  readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
+    ? scene.anchors.bottomMargin + scene.height * (modeIndex === 5 ? 1.14 : 1)
+    : centerHeight * (modeIndex === 2 || modeIndex === 7 ? 1 : lyricsBelow ? 0.85 : 0.72)
+  readonly property bool shouldCapture: active && playing && visualizing && streamName !== ""
   property bool initialized: false
   property string monitor: ""
   property int captureFailures: 0
@@ -53,7 +55,7 @@ Item {
   readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
   readonly property real stageEnergy: animateLevels ? audioEnv.energy : 0
 
-  readonly property string runner: Api.helperPath(Qt.resolvedUrl("../helpers/cava-run"))
+  readonly property string runner: Api.helperPath(Qt.resolvedUrl("../helpers/audio-monitor"))
 
   function nextModeId() {
     return modeOrder[(modeSlot + 1) % modeOrder.length]
@@ -76,25 +78,24 @@ Item {
 
   function refreshMonitor() {
     if (!shouldCapture || monitorProc.running) return
-    monitorProc.target = captureTarget
-    monitorProc.command = nativeCapture ? [runner, "--stream-monitor", streamName] : [runner, "--playback-route"]
+    monitorProc.target = streamName
+    monitorProc.command = [runner, "--stream-monitor", streamName]
     monitorProc.running = true
   }
 
   function stopCapture() {
-    if (!cavaProc.running) return
-    cavaProc.stopping = true
-    cavaProc.running = false
+    if (!spectrumProcess.running) return
+    spectrumProcess.stopping = true
+    spectrumProcess.running = false
   }
 
   function startCapture() {
-    if (!shouldCapture || !monitor || captureRetry.running || cavaProc.running || cavaProc.stopping) return
-    cavaProc.currentMonitor = monitor
-    cavaProc.command = monitor.includes(" ") ? [runner, "--stream-source"].concat(monitor.split(" "))
-      : [runner, "--source", monitor]
-    cavaProc.running = true
+    if (!shouldCapture || !monitor || captureRetry.running || spectrumProcess.running || spectrumProcess.stopping) return
+    spectrumProcess.currentMonitor = monitor
+    spectrumProcess.command = [runner, "--stream-source"].concat(monitor.split(" "))
+    spectrumProcess.running = true
   }
-  onCaptureTargetChanged: {
+  onStreamNameChanged: {
     if (!initialized) return
     captureRetry.stop()
     monitor = ""
@@ -278,14 +279,12 @@ Item {
     stdout: StdioCollector { id: monitorOutput; waitForEnd: true }
     onExited: function(code) {
       if (!root.shouldCapture) return
-      if (target !== root.captureTarget) {
+      if (target !== root.streamName) {
         root.refreshMonitor()
         return
       }
       var next = code === 0 ? monitorOutput.text.trim() : ""
-      if (root.nativeCapture) {
-        if (!/^[A-Za-z0-9_.:-]+\.monitor [0-9]{1,10}$/.test(next)) next = ""
-      } else if (!next) next = "auto"
+      if (!/^[A-Za-z0-9_.:-]+\.monitor [0-9]{1,10}$/.test(next)) next = ""
       if (next !== root.monitor) {
         root.heldLevels = []
         audioEnv.reset()
@@ -300,13 +299,13 @@ Item {
   }
 
   Process {
-    id: cavaProc
+    id: spectrumProcess
     property bool stopping: false
     property string currentMonitor: ""
     stdout: SplitParser {
       splitMarker: "\n"
       onRead: function(line) {
-        if (root.shouldCapture && !cavaProc.stopping && cavaProc.currentMonitor === root.monitor) root.parseFrame(line)
+        if (root.shouldCapture && !spectrumProcess.stopping && spectrumProcess.currentMonitor === root.monitor) root.parseFrame(line)
       }
     }
     onExited: {
@@ -487,7 +486,7 @@ Item {
     objectName: "visualizerScene"
     x: root.targetCenterX - width / 2
     width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
-    height: Math.min(root.height, root.centerHeight * (root.modeIndex === 4 ? 1.46 : 1.38), width * 0.34)
+    height: Math.min(root.height, root.centerHeight, width * 0.34)
     anchors.bottom: parent.bottom
     anchors.bottomMargin: root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
     visible: renderLayer.visible && (root.modeIndex === 4 || root.modeIndex === 5)

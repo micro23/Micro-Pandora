@@ -29,10 +29,8 @@ Item {
   property bool localSidebarCollapsed: false
   Connections { target: root.service; function onVisualizerModeChanged() { if (root.service && root.service.visualizerMode !== undefined) visualizer.selectMode(root.service.visualizerMode) } }
   property bool returnAfterNativeSignIn: false
-  readonly property bool nativeMode: !!(service && service.nativeMode)
-  readonly property bool unavailableMode: !!(service && service.unavailableMode)
-  readonly property bool sidebarCollapsed: unavailableMode || (service && service.stationSidebarCollapsed !== undefined
-    ? service.stationSidebarCollapsed : localSidebarCollapsed)
+  readonly property bool sidebarCollapsed: service && service.stationSidebarCollapsed !== undefined
+    ? service.stationSidebarCollapsed : localSidebarCollapsed
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
@@ -79,7 +77,7 @@ Item {
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
-  readonly property string playbackError: service ? (nativeMode ? service.lastError : service.commandError || service.statusError) || "" : ""
+  readonly property string playbackError: service ? service.lastError || "" : ""
   // Fold only the local filter. Pandora gets the original spelling for catalog searches.
   function stationSearchKey(value) {
     return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -115,7 +113,7 @@ Item {
     closingFromHost = false
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
-    var showStations = !!(options && options.page === "stations" && !unavailableMode)
+    var showStations = !!(options && options.page === "stations")
     shortcutHelpOpen = false
     opened = true
     browseTarget = sidebarCollapsed ? "player" : "nowplaying"
@@ -132,6 +130,7 @@ Item {
     var playingAt = service ? stationIndex(list, service.stationPath) : -1
     stationCursor = playingAt >= 0 ? playingAt : 0
     Qt.callLater(function() {
+      if (!root.opened) return
       root.applyPreferredScreen()
       if (root.service && typeof root.service.pinWindowToPreferredScreen === "function")
         root.service.pinWindowToPreferredScreen()
@@ -163,7 +162,7 @@ Item {
     return ""
   }
 
-  function chooseTab(id) { currentTab = unavailableMode && id === "stations" ? "setup" : id }
+  function chooseTab(id) { currentTab = id }
 
   function toggleLyrics() {
     if (service && service.lyricsOn !== undefined) service.lyricsOn = !service.lyricsOn
@@ -181,7 +180,6 @@ Item {
   }
 
   function toggleSidebar() {
-    if (unavailableMode) return
     var next = !sidebarCollapsed
     if (service && service.stationSidebarCollapsed !== undefined)
       service.stationSidebarCollapsed = next
@@ -202,18 +200,8 @@ Item {
 
   function maybeOpenSetup() {
     if (!opened || connected || currentTab !== "nowplaying") return
-    if (unavailableMode) {
-      currentTab = "setup"
-    } else if (nativeMode) {
-      returnAfterNativeSignIn = true
-      currentTab = "setup"
-    } else if (account && account.checked && (account.missing.length || (account.ready && !account.email))) {
-      currentTab = "setup"
-    }
-  }
-
-  function updateAccountPage() {
-    if (account) account.settingsOpen = !unavailableMode && !nativeMode && opened && currentTab === "setup"
+    returnAfterNativeSignIn = true
+    currentTab = "setup"
   }
 
   function copyStations(src) {
@@ -318,20 +306,21 @@ Item {
     service.activateStation(path)
   }
 
+  function focusStationField() {
+    if (!opened || currentTab !== "stations") return
+    stationSearch.forceActiveFocus()
+    stationSearch.selectAll()
+  }
+
   function focusSearch() {
-    if (unavailableMode) { chooseTab("setup"); return }
     browseTarget = "stations"
     currentTab = "stations"
     stationMode = "library"
     stationCursor = 0
-    Qt.callLater(function() {
-      stationSearch.forceActiveFocus()
-      stationSearch.selectAll()
-    })
+    Qt.callLater(focusStationField)
   }
 
   function focusAddStation(initialQuery) {
-    if (unavailableMode) { chooseTab("setup"); return }
     browseTarget = "stations"
     currentTab = "stations"
     stationMode = "discover"
@@ -340,10 +329,7 @@ Item {
       discoverQuery = q
       if (service) service.searchPandoraMusic(q)
     }
-    Qt.callLater(function() {
-      stationSearch.forceActiveFocus()
-      stationSearch.selectAll()
-    })
+    Qt.callLater(focusStationField)
   }
 
   function submitDiscoverSearch() {
@@ -370,8 +356,7 @@ Item {
   function closeSearch() {
     currentTab = "nowplaying"
     if (sidebarCollapsed) browseTarget = "player"
-    stationSearch.focus = false
-    Qt.callLater(function() { keyRoot.forceActiveFocus() })
+    keyRoot.forceActiveFocus()
   }
 
   function cycleRegion() {
@@ -433,42 +418,16 @@ Item {
   onServiceChanged: {
     if (service && opened) service.lyricsPanelVisible = true
   }
-  onOpenedChanged: {
-    if (service) {
-      service.lyricsPanelVisible = opened
-      service.setUiVisible(root, opened)
-    }
-    updateAccountPage()
-  }
+  onOpenedChanged: if (service) service.lyricsPanelVisible = opened
   onCurrentTabChanged: {
+    if (currentTab !== "stations") stationSearch.focus = false
     if (currentTab !== "setup") returnAfterNativeSignIn = false
-    updateAccountPage()
-  }
-  onNativeModeChanged: {
-    if (!nativeMode) returnAfterNativeSignIn = false
-    updateAccountPage()
-    maybeOpenSetup()
   }
   onConnectedChanged: {
-    if (nativeMode && connected && opened && currentTab === "setup" && returnAfterNativeSignIn)
+    if (connected && opened && currentTab === "setup" && returnAfterNativeSignIn)
       chooseTab("nowplaying")
   }
-  onUnavailableModeChanged: {
-    if (unavailableMode && opened) chooseTab("setup")
-    updateAccountPage()
-  }
-  Component.onDestruction: {
-    if (account) account.settingsOpen = false
-    if (service) {
-      service.lyricsPanelVisible = false
-      service.setUiVisible(root, false)
-    }
-  }
-  Connections {
-    target: root.account
-    function onCheckedChanged() { root.maybeOpenSetup() }
-    function onLoadedChanged() { root.maybeOpenSetup() }
-  }
+  Component.onDestruction: if (service) service.lyricsPanelVisible = false
   onKeyboardStationsChanged: {
     if (stationCursor >= keyboardStations.length)
       stationCursor = Math.max(0, keyboardStations.length - 1)
@@ -552,7 +511,7 @@ Item {
         sequence: "S"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.shortcutHelpOpen && !root.unavailableMode
+        enabled: root.opened && !root.shortcutHelpOpen
           && !(window.activeFocusItem instanceof TextInput || window.activeFocusItem instanceof TextEdit)
         onActivated: root.toggleSidebar()
       }
@@ -595,7 +554,7 @@ Item {
         } else if (!typing && event.key === Qt.Key_Slash) {
           root.focusSearch()
           event.accepted = true
-        } else if (!root.unavailableMode && (event.key === Qt.Key_Tab || event.key === Qt.Key_F6)) {
+        } else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_F6)) {
           root.cycleRegion()
           event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
@@ -605,12 +564,12 @@ Item {
         } else if (!typing && ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
           if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
           event.accepted = true
-        } else if (!root.unavailableMode && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
+        } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
           if (root.currentTab === "stations" && root.stationMode === "discover" && typing)
             return
           root.moveStation(event.key === Qt.Key_Down ? 1 : -1)
           event.accepted = true
-        } else if (!root.unavailableMode && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
           if (root.currentTab === "stations" && root.stationMode === "discover") {
             root.submitDiscoverSearch()
           } else if (root.currentTab === "stations" && root.stationMode === "library"
@@ -634,7 +593,7 @@ Item {
         } else if (event.key === Qt.Key_M) {
           root.toggleMute()
           event.accepted = true
-        } else if (!ctrl && !root.unavailableMode && event.key === Qt.Key_P) {
+        } else if (!ctrl && event.key === Qt.Key_P) {
           root.pinCursorStation()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
@@ -957,7 +916,6 @@ Item {
               TransportButton {
                 id: sidebarToggle
                 objectName: "stationSidebarToggle"
-                visible: !root.unavailableMode
                 Layout.preferredWidth: stationToggleContent.implicitWidth + Style.space(23)
                 Layout.preferredHeight: Style.space(36)
                 controlSize: Style.space(36)
@@ -1156,7 +1114,7 @@ Item {
                   TransportButton {
                     glyphText: "󰍉"
                     controlSize: Style.space(30)
-                    visible: !root.unavailableMode && root.sidebarCollapsed
+                    visible: root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "library"
                       ? root.accentAlt : root.foreground
                     accent: root.accentAlt
@@ -1167,7 +1125,7 @@ Item {
                   TransportButton {
                     glyphText: "󰐕"
                     controlSize: Style.space(30)
-                    visible: !root.unavailableMode && root.sidebarCollapsed
+                    visible: root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "discover"
                       ? root.accent : root.foreground
                     accent: root.accent
@@ -1190,7 +1148,9 @@ Item {
                     controlSize: Style.space(30)
                     foreground: root.foreground
                     accent: root.accentAlt
-                    tooltipText: "Show mini player"
+                    objectName: "showMiniButton"
+                    enabled: !!(root.service && root.service.miniSurface(root.service.preferredScreenName))
+                    tooltipText: enabled ? "Show mini player" : "Enable the mini player in the bar widget settings"
                     onClicked: if (root.service) root.service.enterMini(root.service.preferredScreenName)
                   }
 
@@ -1200,6 +1160,7 @@ Item {
                     controlSize: Style.space(30)
                     foreground: root.foreground
                     accent: root.accentAlt
+                    objectName: "tileWindowButton"
                     tooltipText: tiled ? "Float in the middle" : "Tile with your windows"
                     onClicked: if (root.service) root.service.setWindowTiled(!tiled)
                   }
@@ -1209,6 +1170,7 @@ Item {
                     controlSize: Style.space(30)
                     foreground: root.foreground
                     accent: root.accentAlt
+                    objectName: "showShortcutsButton"
                     tooltipText: "Keyboard shortcuts · Ctrl+/"
                     onClicked: root.shortcutHelpOpen = !root.shortcutHelpOpen
                   }
@@ -1218,8 +1180,10 @@ Item {
                     controlSize: Style.space(30)
                     foreground: root.foreground
                     accent: root.accentAlt
-                    tooltipText: "Refresh"
-                    onClicked: if (root.service) root.service.refresh()
+                    objectName: "refreshStationsButton"
+                    enabled: !!(root.connected && root.service.nativeBackend && !root.service.nativeBackend.refreshingStations)
+                    tooltipText: "Refresh stations"
+                    onClicked: if (root.service) root.service.refreshLibrary()
                   }
 
                   TransportButton {
@@ -1227,6 +1191,7 @@ Item {
                     controlSize: Style.space(30)
                     foreground: root.foreground
                     accent: Commons.Color.urgent
+                    objectName: "closePlayerButton"
                     tooltipText: "Close Micro-Pandora"
                     onClicked: root.stopAndClose()
                   }
@@ -1246,6 +1211,7 @@ Item {
 
               TextField {
                 id: stationSearch
+                objectName: "stationSearchField"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Style.space(44)
                 foreground: root.foreground
@@ -1265,7 +1231,7 @@ Item {
                   borderSpec: Border.flat(Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt,
                     stationSearch.activeFocus ? 0.52 : 0.22), 1)
                 }
-                maximumLength: root.nativeMode && root.stationMode === "discover" ? 128 : 32767
+                maximumLength: root.stationMode === "discover" ? 128 : 32767
                 text: root.stationMode === "discover" ? root.discoverQuery : root.stationFilter
                 onTextEdited: {
                   if (root.stationMode === "discover") root.discoverQuery = text
@@ -1299,6 +1265,7 @@ Item {
               Button {
                 visible: root.stationMode === "discover"
                 Layout.preferredHeight: Style.space(44)
+                objectName: "discoverSearchButton"
                 text: root.service && root.service.musicSearching ? "Searching…" : "Search"
                 iconText: "󰍉"
                 enabled: root.connected && root.discoverQuery.trim() !== ""
@@ -1354,7 +1321,7 @@ Item {
                   anchors.margins: Style.space(28)
                   anchors.topMargin: Style.space(28)
                   anchors.bottomMargin: (visualizer.visualizing
-                      ? visualizer.centerHeight * (lyricsStage.visible ? 0.85 : 0.72)
+                      ? visualizer.reservedHeight
                       : Style.space(6))
                     + (lyricsStage.visible ? lyricsStage.height + Style.space(18) : Style.space(8))
                   contentWidth: width
@@ -1461,9 +1428,7 @@ Item {
                           : (nowPlayingMeta.width - width) / 2
                         objectName: "connectPlayerButton"
                         visible: !root.connected && !!root.service
-                        enabled: !!(root.service && !root.service.launching)
-                        text: root.nativeMode ? "Pandora sign-in"
-                          : root.service && root.service.launching ? "Connecting…" : "Pandora settings"
+                        text: "Pandora sign-in"
                         horizontalPadding: Style.space(14)
                         verticalPadding: Style.space(8)
                         focusable: true
@@ -1516,7 +1481,7 @@ Item {
                           : (nowPlayingMeta.width - width) / 2
                         width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(18))
                         height: Style.space(31)
-                        visible: !root.unavailableMode && root.service && root.service.stationName !== ""
+                        visible: root.service && root.service.stationName !== ""
                         radius: height / 2
                         color: Qt.tint(Util.alpha(root.controlSurface, 0.44), Util.alpha(root.accentAlt, 0.14))
                         borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.28), 1)
@@ -1593,7 +1558,7 @@ Item {
                   visible: root.lyricsOn && !!(root.service && root.service.lyricState === "ready")
                   active: root.opened && root.currentTab === "nowplaying" && visible
                   timedLines: root.service && Array.isArray(root.service.lyricLines) ? root.service.lyricLines : []
-                  reportInterval: root.service && (root.service.nativeMode || root.service.activePlayer?.positionSupported) ? 0.1 : 1.2
+                  reportInterval: 0.1
                   position: root.service ? root.service.positionSeconds : 0
                   syncOffset: root.service ? root.service.lyricsOffsetSeconds : 0
                   playing: !!(root.service && root.service.playing)
@@ -1608,8 +1573,7 @@ Item {
                 Visualizer {
                   id: visualizer
                   objectName: "playerVisualizer"
-                  nativeCapture: root.nativeMode
-                  streamName: root.nativeMode ? root.service.nativeAudioStream : ""
+                  streamName: root.service ? root.service.nativeAudioStream : ""
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
@@ -1779,6 +1743,7 @@ Item {
                         StationTile {
                           Layout.fillWidth: true
                           Layout.preferredHeight: Style.space(41)
+                          objectName: "stationResult_" + searchResult.index
                           text: searchResult.modelData.name || "Station"
                           iconText: "󰐹"
                           foreground: currentStation ? root.accent : root.foreground
@@ -1791,6 +1756,7 @@ Item {
 
                         TransportButton {
                           Layout.alignment: Qt.AlignVCenter
+                          objectName: "stationPin_" + searchResult.index
                           glyphText: root.service && root.service.isPinned(searchResult.modelData.path)
                             ? "󰐃" : "󰤱"
                           foreground: root.accentAlt
@@ -1925,7 +1891,7 @@ Item {
                           readonly property color kindColor: kind === "song" ? root.accentAlt
                             : kind === "genre" ? root.detailAccent : root.accent
                           readonly property var existingStation: root.existingStationByName(modelData.title,
-                            root.nativeMode && kind === "station" ? modelData.musicId : "")
+                            kind === "station" ? modelData.musicId : "")
                           readonly property bool isCreatingThis: !!(root.service
                             && root.service.creatingStation
                             && root.service.creatingMusicId === modelData.musicId)
@@ -2139,6 +2105,7 @@ Item {
                 anchors.fill: parent
                 active: root.opened && root.currentTab === "setup"
                 sourceComponent: PlayerSettings {
+                  objectName: "playerSettings"
                   account: root.account
                   onNativeSignInStarted: root.returnAfterNativeSignIn = true
                   updater: root.updater
@@ -2163,8 +2130,8 @@ Item {
           baseColor: root.useOmarchyTheme ? root.background : Qt.darker(root.background, 1.5)
           accent: Commons.Color.urgent
           emphasized: true
+          objectName: "playbackErrorBanner"
           visible: root.playbackError !== "" && root.currentTab !== "setup"
-            && !(root.currentTab === "nowplaying" && visualizer.visualizing)
           z: 2
 
           Text {
@@ -2313,17 +2280,6 @@ Item {
                     onClicked: if (root.service) root.service.ban()
                   }
 
-                  TransportButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(38)
-                    glyphSize: Style.font.icon * 1.20
-                    glyphText: "󰎆"
-                    foreground: root.muted
-                    accent: root.accentAlt
-                    tooltipText: "Tired of this song (take a break)"
-                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canTire !== false
-                    onClicked: if (root.service) root.service.tired()
-                  }
                 }
 
                 TransportButton {
@@ -2369,7 +2325,7 @@ Item {
                     glyphText: "󰒭"
                     foreground: root.foreground
                     accent: root.accent
-                    tooltipText: "Skip"
+                    tooltipText: root.service && root.service.status && root.service.status.skipReason || "Skip"
                     enabled: root.connected && root.service && root.service.canGoNext
                     onClicked: if (root.service && root.service.canGoNext) root.service.next()
                   }
@@ -2382,7 +2338,7 @@ Item {
                     glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
                     foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
                     accent: Commons.Color.urgent
-                    tooltipText: root.service && root.service.loved ? "Thumbs up (Loved)" : "Thumbs up this song"
+                    tooltipText: root.service && root.service.loved ? "Remove thumbs up" : "Thumbs up this song"
                     enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
                     onClicked: if (root.service) root.service.toggleLove()
                   }
@@ -2453,9 +2409,16 @@ Item {
       }
 
       MouseArea {
+        id: pickerDismiss
         anchors.fill: parent
         z: 20
         visible: visualizerPicker.popupOpen
+        // The picker is nested inside the workspace. Only intercept outside presses.
+        containmentMask: QtObject {
+          function contains(position: point): bool {
+            return !visualizerPicker.popupContains(pickerDismiss, position)
+          }
+        }
         acceptedButtons: Qt.AllButtons
         onPressed: {
           visualizerPicker.close()
@@ -2539,14 +2502,13 @@ Item {
                 spacing: Style.space(7)
 
                 Repeater {
-                  model: (root.unavailableMode ? [] : [
+                  model: [
                     ["Ctrl+F or /", "Search stations"],
                     ["S", "Hide or show the station sidebar"],
                     ["Tab / F6", "Cycle through My list, stations, and the player"],
                     ["↑ / ↓", "Move within the current section"],
                     ["Enter", "Play the highlighted station"],
-                    ["P", "Pin or unpin the highlighted station"]
-                  ]).concat([
+                    ["P", "Pin or unpin the highlighted station"],
                     ["Space", "Play or pause"],
                     ["Media Stop", "Stop playback"],
                     ["Ctrl+→", "Skip to the next song"],
@@ -2556,7 +2518,7 @@ Item {
                     ["L", "Toggle lyrics on or off"],
                     ["[ / ] / \\", "Nudge or reset lyric sync timing"],
                     ["Esc", "Close the active view"]
-                  ])
+                  ]
 
                   RowLayout {
                     required property var modelData

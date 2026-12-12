@@ -1,9 +1,7 @@
 import QtQuick
 import qs.Commons as Commons
 
-// Album art. Pithos downloads the cover itself and reports a file:// path
-// in its own cache, so only local files are loaded: the shell never fetches
-// anything over the network for Micro-Pandora.
+// The playback helper validates artwork and saves a local image before QML loads it.
 Image {
   id: root
 

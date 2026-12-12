@@ -114,43 +114,36 @@ def child_process(command, **kwargs):
                     process.wait()
 
 
-def main(monitor, stream=None):
-    if not MONITOR_NAME.fullmatch(monitor) and (monitor != "@DEFAULT_MONITOR@" or stream is not None):
+def main(monitor, stream):
+    if not MONITOR_NAME.fullmatch(monitor):
         raise SystemExit("A playback monitor is required.")
-    if stream is not None and (not re.fullmatch(r"[0-9]{1,10}", stream) or int(stream) > MAX_INDEX):
+    if not re.fullmatch(r"[0-9]{1,10}", stream) or int(stream) > MAX_INDEX:
         raise SystemExit("A playback stream index is required.")
     signal.signal(signal.SIGTERM, interrupt)
     try:
         with ExitStack() as children:
-            recorder = None
-            use_fft = shutil.which("ffmpeg") is None
-            if stream is not None or use_fft:
-                capture = ["parec", "--raw", f"--device={monitor}", "--format=s16le",
-                           f"--rate={RATE}", "--channels=2", "--latency-msec=20"]
-                if stream is not None:
-                    capture += [f"--monitor-stream={stream}", "--property=node.dont-fallback=true",
-                                "--property=node.dont-reconnect=true"]
-                recorder = children.enter_context(child_process(capture, stdout=subprocess.PIPE))
-                if use_fft:
-                    for peaks in pcm_spectra(recorder.stdout):
-                        print(";".join(map(str, peaks)), flush=True)
-                    return recorder.wait()
-                audio = ["-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
-            else:
-                audio = ["-f", "pulse", "-sample_rate", str(RATE), "-channels", "2",
-                         "-fragment_size", "2048", "-i", monitor]
+            capture = ["parec", "--raw", f"--device={monitor}", "--format=s16le",
+                       f"--rate={RATE}", "--channels=2", "--latency-msec=20",
+                       f"--monitor-stream={stream}", "--property=node.dont-fallback=true",
+                       "--property=node.dont-reconnect=true"]
+            recorder = children.enter_context(child_process(capture, stdout=subprocess.PIPE))
+            if not shutil.which("ffmpeg"):
+                for peaks in pcm_spectra(recorder.stdout):
+                    print(";".join(map(str, peaks)), flush=True)
+                return recorder.wait()
+            audio = ["-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", str(RATE),
+                     "-ac", "2", "-i", "pipe:0"]
             command = ["ffmpeg", "-nostdin", "-loglevel", "error", *audio,
                        "-filter_complex_threads", "1", "-filter_complex", FILTER,
                        "-threads", "1", "-an", "-flush_packets", "1", "-f", "rawvideo", "pipe:1"]
-            renderer = children.enter_context(child_process(command, stdin=recorder.stdout if recorder else None,
+            renderer = children.enter_context(child_process(command, stdin=recorder.stdout,
                                                             stdout=subprocess.PIPE))
-            if recorder:
-                recorder.stdout.close()
+            recorder.stdout.close()
             while frame := renderer.stdout.read(FRAME_BYTES):
                 if len(frame) != FRAME_BYTES:
                     break
                 print(";".join(map(str, levels(frame))), flush=True)
-            return renderer.wait() or (recorder.poll() if recorder else None) or 0
+            return renderer.wait() or recorder.poll() or 0
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
     except FileNotFoundError as error:
@@ -159,6 +152,6 @@ def main(monitor, stream=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit("Usage: spectrum-feed PLAYBACK_MONITOR [STREAM_INDEX]")
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: spectrum-feed PLAYBACK_MONITOR STREAM_INDEX")
     sys.exit(main(*sys.argv[1:]))

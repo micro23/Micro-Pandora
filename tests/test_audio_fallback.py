@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 
-RUNNER = Path(__file__).resolve().parents[1] / "helpers" / "cava-run"
+RUNNER = Path(__file__).resolve().parents[1] / "helpers" / "audio-monitor"
 
 
 class PortableAudioTests(unittest.TestCase):
@@ -26,24 +26,32 @@ class PortableAudioTests(unittest.TestCase):
                               text=True, timeout=10, check=check)
 
     def test_no_pactl_keeps_native_capture_isolated(self):
-        self.assertEqual(self.command("--playback-route").stdout.strip(), "auto")
         native = self.command("--stream-monitor", "Micro-Pandora " + "a" * 32, check=False)
         self.assertNotEqual(native.returncode, 0)
         self.assertEqual(native.stdout, "")
 
-    def test_route_without_jq(self):
+    def test_route_identifies_only_the_matching_native_stream(self):
         pactl = self.bin / "pactl"
         pactl.write_text("""#!/usr/bin/env python3
+import json
 import sys
 if sys.argv[-1] == "sink-inputs":
-    print('[{"sink":3,"index":0,"properties":{"application.name":"Pithos"}}]')
+    print(json.dumps([{"index": 0, "sink": 3, "properties": {
+        "application.name": "Micro-Pandora", "media.name": "Micro-Pandora " + "a" * 32}}]))
 else:
-    print('[{"index":3,"name":"headphones"}]')
+    print('[{"index":3,"monitor_source":"headphones.monitor"}]')
 """)
         pactl.chmod(0o755)
-        self.assertEqual(self.command("--playback-route").stdout.strip(), "headphones.monitor")
-        (self.bin / "parec").symlink_to(sys.executable)
-        self.assertEqual(self.command("--playback-route").stdout.strip(), "headphones.monitor 0")
+        self.assertEqual(self.command("--stream-monitor", "Micro-Pandora " + "a"*32).stdout.strip(),
+                         "headphones.monitor 0")
+        unmatched = self.command("--stream-monitor", "Micro-Pandora " + "b"*32, check=False)
+        self.assertNotEqual(unmatched.returncode, 0)
+        self.assertEqual(unmatched.stdout, "")
+
+    def test_no_unscoped_capture(self):
+        for args in ((), ("--source", "auto"), ("--stream-source", "@DEFAULT_MONITOR@", "1"),
+                     ("--stream-source", "mic", "1"), ("--stream-source", "test.monitor", "-1")):
+            self.assertNotEqual(self.command(*args, check=False).returncode, 0)
 
     def test_pcm_without_ffmpeg(self):
         # Stereo channels are opposite in phase. A mono downmix loses both tones.
@@ -73,7 +81,7 @@ sys.stdout.buffer.write(Path(__file__).with_name("audio").read_bytes())
         self.assertLess(max(bands[5][:20]), 5)
 
     def test_missing_recorder_reports_error_without_traceback(self):
-        result = self.command("--source", "auto", check=False)
+        result = self.command("--stream-source", "test.monitor", "0", check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("parec is missing", result.stderr)
         self.assertNotIn("Traceback", result.stderr)

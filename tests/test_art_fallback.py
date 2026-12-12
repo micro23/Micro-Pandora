@@ -49,12 +49,6 @@ class ArtworkFallbackTests(unittest.TestCase):
         self.assertEqual(load_artwork(COVER, opener=opener), {})
         self.assertFalse(list(cover_art.cover_cache_dir().iterdir()))
 
-    def test_pithos_palette_uses_gstreamer_alone(self):
-        self.use_only("gst-launch-1.0")
-        palette = cover_art.extract_art_palette(ICON.as_uri())
-        self.assertRegex(palette["foreground"], "^#[a-f0-9]{6}$")
-        self.assertEqual(cover_art.cover_backdrop_url(ICON.as_uri()), "")
-
     def test_no_corrupt_derivatives_without_decoders(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {
             "PATH": root, "XDG_RUNTIME_DIR": root,

@@ -51,6 +51,10 @@ Item {
     }
   }
 
+  function popupContains(item, point) {
+    return menuSurface.contains(menuSurface.mapFromItem(item, point.x, point.y))
+  }
+
   function openMenu() {
     highlighted = current
     menuOpen = true
@@ -199,6 +203,7 @@ Item {
 
         Item {
           id: entryWrap
+          objectName: "modeOption_" + modelData
           required property int index
           required property string modelData
           readonly property bool isOffRow: modelData === "Off"

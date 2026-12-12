@@ -12,6 +12,7 @@ Button {
   property color accentAlt: accent
   readonly property color primaryInk: Qt.tint("#111318", Util.alpha(accent, 0.12))
 
+  opacity: enabled ? 1 : 0.42
   Accessible.role: Accessible.Button
   Accessible.name: root.tooltipText
   Accessible.onPressAction: if (root.enabled) root.clicked()

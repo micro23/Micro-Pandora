@@ -1,75 +1,78 @@
 # Micro-Pandora
 
-Listen to Pandora from the Omarchy bar. Left-click the music note for the mini player or right-click for the full player with synced lyrics and seven visualizers.
+**Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
-**Development preview.** This branch adds experimental sign-in inside Micro-Pandora and native FFmpeg playback using stock Omarchy packages. Live playback has yet to be verified. Pandora may change its [unofficial REST interface](https://6xq.net/pandora-apidoc/rest/) or decline access to this client.
+[Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Credits](#credits)
 
-[Install](#install) · [Screenshot gallery](https://micro23.github.io/Micro-Pandora/) · [User guides](docs/README.md) · [Releases](https://github.com/micro23/Micro-Pandora/releases)
-
-[![Prism in the full player, with close-ups of Orbit, Echo and Nebula](preview.webp)](https://micro23.github.io/Micro-Pandora/)
-
-## Features
-
-| Feature | How to use it |
-| --- | --- |
-| Mini player and full player | Left-click the music note for track information and playback controls. Right-click for the full player. Play or pause, stop, skip when available, mute, and adjust volume in either player. |
-| Seven audio visualizers | Press **V** or click the header pill to switch between Spectrum bars, Mirror waveforms, Orbit’s ringed planet, Reactor, Echo’s rows of peaks, Nebula’s aurora, and Prism’s eight frequency ribbons. Choose **Off** to stop capture. |
-| Album or Omarchy colors | In **Settings → Player theme**, choose colors from available artwork or follow your current Omarchy theme live. |
-| Synced lyrics | Press **L** for timed lyrics. Follow individual words when the recording supplies word timestamps, or whole phrases with line timestamps. Use **[** and **]** for 50 ms timing adjustments saved per track. |
-| Stations and feedback | Press **S** to show your stations, **Ctrl+F** to search and **P** to pin a station. Use the thumbs buttons when available. |
-| Existing Pithos integration | Installations with Pithos can continue using in-panel catalog search, **My list** pins, playlist management, ratings, and the desktop keyring. |
+[![Micro-Pandora with the station sidebar open, album art, Prism and playback controls](preview.webp)](docs/screenshots/full-player.webp)
 
 ## Install
 
-For this preview, use the [development branch instructions](docs/install.md#development-preview). The standard Omarchy command follows the repository’s default branch. The [Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) and [release installer](https://micro23.github.io/Micro-Pandora/#install) can each point to a different version with different playback requirements.
+**[Copy the install command](https://micro23.github.io/Micro-Pandora/#install)** or paste it into an Omarchy terminal from here. The player runs on stock Omarchy with **no additional packages**. Sign-in and streaming are built in.
 
-## Start listening
+```bash
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
+```
 
-Right-click the music note, enter your Pandora email and password, then select **Sign in with Pandora**. If Pandora accepts the sign-in, select a station in the full player. This path requires no browser, Pithos or publisher service. A failed sign-in leaves you in the player.
+Review the source when Omarchy prompts you. You need internet access and a Pandora account where the service is available. The [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) shows which commit it has reviewed. See the [installation guide](docs/install.md) for upgrades.
 
-- Existing [Pithos](docs/pithos.md) users can select it under **Settings → Playback source**.
-- Optional [OAuth builds](docs/native-sign-in.md#publisher-configured-oauth) display a device code and an address you can visit on your phone.
+## First listen
 
-[First run](docs/first-run.md) · [Desktop requirements](docs/dependencies.md)
+1. Right-click the music note on the bar. Enter your Pandora email and password and select **Sign in with Pandora**.
+2. Choose a station, or select **Add station** to search Pandora and start a new one.
+3. Press **Esc** from Now Playing to hide the player and keep listening. Left-click the music note for the mini player.
 
-## Performance
+Use **Check connection** to test the connection before entering your account details. Direct sign-in uses an [unofficial Pandora interface](https://6xq.net/pandora-apidoc/rest/). Pandora may change it or ask for verification this client cannot complete.
 
-The visualizers follow bass, midrange, and treble from the playback stream. Peaks rise and settle smoothly. The selected scene stays visible while the next song connects. Switching sources pauses the previous player when it offers pause. The album backdrop uses a reduced working image for the blur while keeping the full-size cover visible. [Changelog](CHANGELOG.md)
-
-## Screenshots
-
-Prism splits white light into colors that grow independently with the music. Orbit wraps the spectrum around a planet, and Echo keeps earlier beats visible in its back rows. The gallery shows all seven modes with a demo recording and fictional stations. [Full-size gallery](https://micro23.github.io/Micro-Pandora/#visualizers)
-
-| Orbit | Echo |
+| Sign in inside Micro-Pandora | Listen from the bar |
 | --- | --- |
-| [![Ringed planet in the Now Playing stage](docs/screenshots/orbit.webp)](docs/screenshots/orbit.webp) | [![Echo spectrum rows receding behind the live row](docs/screenshots/echo.webp)](docs/screenshots/echo.webp) |
+| [![Sign-in form and Check connection](docs/screenshots/sign-in.webp)](docs/screenshots/sign-in.webp) | [![The mini player under the Omarchy music note](docs/screenshots/mini-bar.webp)](docs/screenshots/mini-bar.webp) |
 
-| Timed lyrics | Nebula |
+## Controls
+
+| To do this | Use |
 | --- | --- |
-| [![The active lyric cue above playback](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp) | [![Nebula's colored aurora beneath the cover](docs/screenshots/nebula.webp)](docs/screenshots/nebula.webp) |
+| Pause or resume | **Space**, the play button, or middle-click the bar widget |
+| Skip a song | **Next**, **Ctrl+Right**, or scroll down over the widget. Pandora controls skip availability. |
+| Stop playback | **Stop** releases the audio stream. Press **Play** to reconnect to the selected station. |
+| Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
+| Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
+| Find a station | **Ctrl+F** searches your library. Type words in any order, then use the arrow keys and **Enter**. |
+| Keep a favorite handy | Press **P** on a highlighted station to add it to **My list**. Press again to unpin. |
+| Make more room for artwork | **S** toggles the sidebar. Settings stays at the top right and at the bottom of the open sidebar. |
+| See all shortcuts | **Ctrl+/** or the help button opens the [keyboard guide](docs/keyboard.md) |
 
-| Add station | Player settings |
-| --- | --- |
-| [![Pandora catalog results with Add station buttons](docs/screenshots/add-station.webp)](docs/screenshots/add-station.webp) | [![Settings with Omarchy theme selected and the Pandora account field blank](docs/screenshots/settings.webp)](docs/screenshots/settings.webp) |
+[![Station search and pin controls](docs/screenshots/stations.webp)](docs/screenshots/stations.webp)
 
-## Remove
+## Lyrics and visualizers
 
-Run `omarchy plugin remove io.github.micro23.micro-pandora` to remove the plugin and its bar widget. See the [removal guide](docs/uninstall.md) for removing the launcher and optional local data.
+Press **L** to follow the lyrics. The current word stays over the play button when word timing is available. Other recordings show a line at a time. Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it.
 
-## Controls and privacy
+[![Timed lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-- In the full player, press **V** for the next visualizer, **L** for lyrics, or **Ctrl+/** to view shortcuts. Use `[` or `]` to adjust lyric timing and `\` to reset it.
-- When you enable lyrics, Micro-Pandora looks up the recording over HTTPS using its artist, title, album, and duration. [LRCLIB](https://lrclib.net)
-- Direct sign-in sends your email and password only to `www.pandora.com` over HTTPS. Micro-Pandora never saves your password. If available, the desktop keyring retains a session token. Use **Settings → Sign out** to clear it. [Session details](docs/native-sign-in.md)
-- Optional Pithos uses its own keyring entry for the password. [Remove saved data](docs/uninstall.md)
-- Open **Settings → App updates** to check for a new stable release and copy its release link. [Pinned update instructions](docs/install.md#app-updates)
+Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme.
 
-See the [user guides](docs/README.md) for setup, keyboard shortcuts, and troubleshooting. For source layout and local testing, see [Contributing](CONTRIBUTING.md).
+| [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
+| --- | --- | --- |
+| ![Frequency bars](docs/screenshots/spectrum.webp) | ![Reflected waves](docs/screenshots/mirror.webp) | ![Ringed planet](docs/screenshots/orbit.webp) |
+| **[Reactor](docs/screenshots/reactor.webp)** | **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
+| ![Moving filaments](docs/screenshots/reactor.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
 
-## Contact
+[Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [See all the modes, themes, and player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 
-For problems, feedback, or questions about Micro-Pandora, email [micro23@gmail.com](mailto:micro23@gmail.com). You can also open an issue on [GitHub](https://github.com/micro23/Micro-Pandora/issues).
+## Settings and privacy
+
+- **Account.** The built-in player sends your credentials directly to Pandora over HTTPS. It never saves your password or reads browser cookies. Your desktop keyring can remember a session token. **Sign out** requests removal of the saved session. [Sign-in details](docs/native-sign-in.md)
+- **Lyrics.** Lyrics are on by default. While enabled with the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Closing the player or disabling lyrics cancels lookups.
+- **Desktop.** Choose **Add to app launcher** in Settings. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
+- **Updates.** The player checks GitHub for releases. In Settings you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates) · [Uninstall guide](docs/uninstall.md)
 
 ## Credits
 
-Micro-Pandora is based on [OmaPandora by Dankestrick](https://github.com/Dankestrick/OmaPandora), which was built on [OmaSpotify](https://github.com/jeremylanger/omaspotify). See the [MIT license](LICENSE) for the original copyright notices.
+I created Micro-Pandora for my Omarchy desktop. I built on [Dankestrick’s OmaPandora](https://github.com/Dankestrick/OmaPandora), which grew out of [Jeremy Langer’s OmaSpotify](https://github.com/jeremylanger/omaspotify). Thank you to the original Omarchy Spotify, OmaSpotify, and OmaPandora contributors for the foundation, and to [Pithos](https://github.com/pithos/pithos) for the earlier playback integration.
+
+Micro-Pandora runs inside [Omarchy](https://omarchy.org/) with [Quickshell](https://quickshell.org/). [FFmpeg](https://ffmpeg.org/) handles native playback. The Pandora API documentation community and LRCLIB made the direct client and timed lyrics possible.
+
+This is an independent project, unaffiliated with Pandora. [MIT license and original notices](LICENSE).
+
+[Report an issue](https://github.com/micro23/Micro-Pandora/issues) · [Email micro23](mailto:micro23@gmail.com) · [Contribute and run the tests](CONTRIBUTING.md)

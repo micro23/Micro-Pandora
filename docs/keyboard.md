@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-`Ctrl+/` or **?** in the header opens the list in the player. Press **Ctrl+F** or **/** to search your stations inside the full player. Pithos also offers playlist management. Pandora determines whether you can skip each track.
+`Ctrl+/` or **?** in the header opens the list in the player. Press **Ctrl+F** or **/** to search your stations inside the full player. Pandora determines whether you can skip each track.
 
 | Shortcut | Action |
 | --- | --- |
@@ -27,7 +27,7 @@ Use **Ctrl+F** to filter your library by words in any order. For example, `jazz 
 
 1. **My list** — pinned stations in the top-left frame. Highlight starts on the
    first pin.
-2. **Your stations** — the rest of the station list; arrows scroll it.
+2. **Your stations** — the rest of your library. Use the arrows to scroll.
 3. **Big player** — album art, visualizer, and sound bar. Space pauses here.
 
-Pandora has no previous-track or seek, so those Spotify binds are not used.
+The progress bar shows elapsed time. Pandora radio does not support seeking or going back to a previous song.

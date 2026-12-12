@@ -1,44 +1,33 @@
-# Contributing
+# Contributing to Micro-Pandora
 
-## Source layout
+Start with [manifest.json](manifest.json). It declares the three entry points in [qml-1.0.0](qml-1.0.0/) and the settings exposed in the Omarchy bar editor.
 
-| Path | Contents |
-| --- | --- |
-| [manifest.json](manifest.json) | Plugin ID, bar settings, and the active QML entry points. Keep it at the repository root. |
-| [qml-0.13.0/](qml-0.13.0/) | Active Quickshell bar widget, full player, and playback service. Follow the manifest when the path changes. |
-| [helpers/](helpers/) | Playback, lyrics, visualizer, dependency, and update helpers, plus launcher assets. |
-| [scripts/](scripts/) | Setup, local install and removal, validation, and tests. |
-| [tests/](tests/) | Python helper tests and offscreen Quickshell flows for direct sign-in, optional Pithos playback, and publisher-configured OAuth. |
-| [publisher/](publisher/README.md) | Publisher-operated native OAuth service and deployment instructions. Listeners only install the desktop plugin. |
-| [docs/](docs/README.md) | User guides and the screenshot gallery site. The root [preview.webp](preview.webp) is the Marketplace preview. |
+- [helpers](helpers/) contains the Pandora client, session handling, audio playback and analysis, artwork, lyrics, launcher, and release checks.
+- [tests](tests/) contains offline Python tests and offscreen Quickshell flows for the full player, mini player, sign-in, and upgrades.
+- [docs](docs/README.md) contains the user guides and the GitHub Pages gallery. [preview.webp](preview.webp) is the Marketplace image.
 
-The QML path changes when a release needs a fresh Quickshell cache. Carry the active directory forward with the manifest entry points and use [release tags](https://github.com/micro23/Micro-Pandora/tags) to find older sources.
+## Test a change
 
-## Develop and test
+From the project root on Omarchy, run the suite with a working session bus.
 
-1. Edit in your clone of this repository.
-2. Copy into the live plugin folder:
+```bash
+./scripts/test.sh
+```
 
-   ```bash
-   ./scripts/install.sh
-   ```
+The suite validates the manifest and text rendering, runs the Python tests, and installs an isolated checkout with the Omarchy CLI. A temporary home, simulated shell IPC, test account responses, and synthetic audio keep it separate from your own player. The upgrade case sets an obsolete playback preference and checks that the old player is never invoked.
 
-   Do not symlink. Omarchy rejects a plugin folder that is a symlink.
-3. `omarchy restart shell` if the keepLoaded service looks stale.
-4. Run `./scripts/test.sh` before you push. It checks the helper contracts and runs the QML smoke tests on an isolated D-Bus session.
-
-Test a clean profile without Pithos, an explicit Pithos selection, and a publisher-configured OAuth build. Use fixtures for credentials and audio. Confirm that startup, sign-in, device pairing, and playback never launch a browser. Exercise station selection, feedback, pause, resume and sign-out. Record any live service test separately from the fixture results.
-
-Check both the full-size and compact layout and use the mini and full player on a running Omarchy shell before publishing a release.
+Check the bar, compact and full layouts, station selection, feedback, skip handling, mute, lyrics, and visualizers. Report live listening separately from fixture tests. Keep credentials, tokens, and private listening history out of fixtures and screenshots. Maintain the standard Omarchy install path and the empty dependency list.
 
 ## Publish a release
 
-Update the manifest version, the active QML directory and its entry points, and the changelog. Merge the release into `main` with a commit subject of exactly `Release vMAJOR.MINOR.PATCH`, for example `Release v0.9.0`. The release workflow publishes the tag and GitHub release at that merged commit and takes its notes from the matching changelog entry. The project’s Copy install button resolves that release to its exact commit. Submit the same commit for review to update the Marketplace listing.
+Update the manifest, its versioned QML paths, the screenshot gallery, and [changelog](CHANGELOG.md). Push the release to `main` with the exact subject `Release vMAJOR.MINOR.PATCH`. The release workflow checks the manifest and publishes the matching changelog entry at that commit.
+
+Confirm the release, the Pages install command, and the hosted byte comparisons for the release commit. Include the exact SHA and workflow link in the [Marketplace verification request](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
 
 ## Update visualizer shaders
 
 For visualizer shader changes, regenerate the matching `.frag.qsb`
-from its `.frag` source in the active QML directory:
+from its `.frag` source. Run this in the active QML directory.
 
 ```bash
 for shader in spectrum mirror orbit reactor echo nebula; do

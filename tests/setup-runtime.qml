@@ -1,6 +1,7 @@
 import QtQuick
+import QtTest
 import Quickshell
-import Quickshell.Services.Mpris
+import QtCore as Core
 
 ShellRoot {
   id: root
@@ -8,44 +9,44 @@ ShellRoot {
   property var panel
   property int phase: 0
   property int loginStep: 0
-  readonly property bool expectPithos: Quickshell.env("MICRO_PANDORA_EXPECT_PITHOS") === "1"
-
-  component Player: QtObject {
-    property string dbusName
-    property string trackTitle
-    property string trackArtist: "Fixture artist"
-    property string trackAlbum: "Fixture album"
-    property string trackArtUrl: ""
-    property bool isPlaying: true
-    property bool canPlay: true
-    property bool canPause: true
-    property bool canGoNext: true
-    property bool canControl: true
-    property bool positionSupported: false
-    property bool volumeSupported: false
-    property int playbackState: isPlaying ? MprisPlaybackState.Playing : MprisPlaybackState.Paused
-    property string commands: ""
-    signal postTrackChanged()
-    function play() { commands += "play "; isPlaying = true }
-    function pause() { commands += "pause "; isPlaying = false }
-    function stop() { commands += "stop "; isPlaying = false }
-    function next() { commands += "next " }
+  TestEvent { id: pointer }
+  QtObject {
+    id: mini
+    property bool miniPlayerEnabled: true
+    property bool opened: false
+    function thisScreenName() { return "" }
+    function openMiniPopup() { opened = true }
   }
-  Player { id: browser; dbusName: "org.mpris.MediaPlayer2.chromium.instance12"; trackTitle: "Browser audio" }
-  Player { id: pithos; dbusName: "org.mpris.MediaPlayer2.io.github.Pithos"; trackTitle: "Fixture radio track" }
-
-  function exercisePithos() {
-    check(service.legacyActive && service.pithosPlayer === pithos &&
-          service.resolveBackend("pandora") === "native", "Only an explicit Pithos choice should use Pithos")
-    service.applyStatus({connected: true})
-    check(service.title === pithos.trackTitle && service.artist === pithos.trackArtist, "Read Pithos metadata")
-    const ipc = Array.from(service.data).find(object => object.target === service.pluginId + ".player")
-    check(ipc.pause() === "ok" && ipc.play() === "ok" && ipc.next() === "ok" && ipc.stop() === "ok",
-          "Playback IPC accepts controls after migration")
-    check(pithos.commands === "pause play next stop " && browser.commands === "",
-          "Play, pause, skip and stop must target only Pithos")
-    panel.focusAddStation("")
-    check(panel.currentTab === "stations" && panel.stationMode === "discover", "Use the local station page")
+  function playerControl(name) {
+    const win = Array.from(panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem)
+    return find(win.contentItem, name)
+  }
+  function clickSetting(name) {
+    const settings = playerControl("playerSettings")
+    const item = playerControl(name)
+    check(settings && item, "Missing setting " + name)
+    const y = item.mapToItem(settings.contentItem, 0, item.height / 2).y
+    settings.contentY = Math.max(0, Math.min(settings.contentHeight - settings.height, y - settings.height / 2))
+    click(name)
+  }
+  function click(name) {
+    const item = playerControl(name)
+    check(item && item.visible && item.enabled && pointer.mouseClick(item, item.width / 2, item.height / 2,
+          Qt.LeftButton, Qt.NoModifier, 0), "Cannot click " + name)
+  }
+  readonly property bool upgrade: Quickshell.env("MICRO_PANDORA_UPGRADE") === "1"
+  Core.Settings {
+    id: oldPreferences
+    location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-view.ini")
+    category: "Player"
+  }
+  function checkSettings() {
+    for (const name of ["pithosAccount", "playbackSetup", "checkPlaybackSourcesButton",
+                        "playbackSource_pithos", "playbackSource_pandora", "playlistManager"])
+      check(!playerControl(name), "Retired playback setting remains in the player: " + name)
+  }
+  function key(code, modifiers = Qt.NoModifier) {
+    check(pointer.keyClick(code, modifiers, 0), "Failed to send shortcut " + code)
   }
 
   function find(item, name) {
@@ -71,20 +72,23 @@ ShellRoot {
     onTriggered: {
       try {
         if (root.phase === 0) {
-          root.service = root.load("Service", {players: root.expectPithos ? [browser, pithos] : [browser]})
-          root.check(root.service.preferredSource === "pandora", "Use native playback on a clean desktop")
-          if (root.expectPithos) root.service.backendPreference = "web"
-          root.service.manifest = {}
+          if (root.upgrade) {
+            oldPreferences.setValue("backendPreference", "pithos")
+            oldPreferences.setValue("sidebarCollapsed", true)
+            oldPreferences.sync()
+          }
+          root.service = root.load("Service", {})
+          root.check(root.service.stationSidebarCollapsed === root.upgrade,
+                     "Read the existing view preferences on upgrade")
+          root.service.updater.automaticChecks = false
+          root.service.manifest = { version: "1.0.0" }
           root.panel = root.load("Panel", {service: root.service})
           root.panel.open("{}")
         } else if (root.phase === 1) {
           const backend = root.service.nativeBackend
-          if (!root.service.backendProbeComplete || !backend || !backend.ready || backend.restoring) return
-          root.check(root.service.nativeMode && root.service.pithosInstalled === root.expectPithos &&
-                     !root.service.activePlayer && !root.service.account.active && !root.service.connected,
-                     "A fresh installation and a saved web preference both use the built-in player")
-          root.check(root.service.resolveBackend("auto") === "native" && backend.direct &&
-                     backend.sessionOrigin === "pandora-direct", "Direct sign-in has its own session")
+          if (!backend || !backend.ready || backend.restoring) return
+          root.check(!root.service.connected, "Start signed out on both clean installs and upgrades")
+          root.checkSettings()
           if (root.loginStep === 2 && backend.pairing) return
           root.check(root.panel.currentTab === "setup" && !backend.pairing, "Open the sign-in form without logging in")
           const content = Array.from(root.panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem).contentItem
@@ -94,10 +98,10 @@ ShellRoot {
           root.check(email && email.visible && password && password.visible && password.echoMode === TextInput.Password,
                      "Show the email and masked password fields")
           const checkButton = root.find(content, "checkPandoraConnectionButton")
-          root.check(submit && submit.visible && !submit.enabled && !backend.pair(), "Require credentials for direct login")
+          root.check(submit && submit.visible && !submit.enabled && !backend.login("", ""), "Require credentials for direct login")
           if (root.loginStep === 0) {
             root.check(checkButton && checkButton.visible && checkButton.enabled, "Check connection without credentials")
-            checkButton.clicked()
+            root.clickSetting("checkPandoraConnectionButton")
             root.check(backend.checkingConnection && !checkButton.enabled && !backend.pairing,
                        "Connection check must not start authentication")
             root.loginStep++
@@ -109,7 +113,7 @@ ShellRoot {
                        "Public handshake does not sign in")
             email.text = " listener@example.invalid "
             password.text = "rejected-fixture"
-            submit.clicked()
+            root.clickSetting("nativeSignInButton")
             root.check(!backend.connectionChecked && !password.text, "Clear connection status and password")
             root.loginStep++
             return
@@ -118,38 +122,179 @@ ShellRoot {
                      "Stay signed out and display the verification failure without retrying")
           password.text = "fixture-password"
           root.check(submit.enabled, "Complete credentials should enable sign-in")
-          submit.clicked()
+          root.clickSetting("nativeSignInButton")
           root.check(password.text === "" && !submit.enabled, "Clear the password immediately and prevent duplicate submission")
         } else if (root.phase === 2) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
           if (!root.service.connected || !root.service.stations.length) return
-          root.check(!backend.pairing && !backend.activationCode && root.panel.currentTab === "nowplaying" &&
+          root.check(!backend.pairing && root.panel.currentTab === "nowplaying" &&
                      root.service.stations[0].name === "Fixture radio", "Load the station library after in-app sign-in")
-          root.check(pithos.commands === "" && browser.commands === "", "Leave other media players alone")
+          root.panel.selectVisualizer(0)
           root.service.lyricsOn = false
-          root.panel.playStation(root.service.stations[0].path)
+          root.service.stationSidebarCollapsed = false
+          root.service.registerPlayerSurface(mini)
+          root.click("showMiniButton")
+          root.check(mini.opened, "Show mini player selects the registered bar widget")
+          mini.miniPlayerEnabled = false
+          root.check(!root.playerControl("showMiniButton").enabled, "Disable mini control when the widget is unavailable")
+          root.click("tileWindowButton")
+          root.check(root.service.windowTiled, "Request tiled layout")
+          root.click("showShortcutsButton")
+          root.check(root.panel.shortcutHelpOpen, "Open help from the header")
+          root.check(pointer.keyClick(Qt.Key_Escape, Qt.NoModifier, 0) && !root.panel.shortcutHelpOpen,
+                     "Return from shortcuts")
+          root.panel.focusSearch()
         } else if (root.phase === 3) {
+          if (!root.playerControl("stationPin_0") || root.service.currentPins.state === "loading") return
+          root.click("tileWindowButton")
+          root.check(!root.service.windowTiled, "Request floating layout")
+          root.click("stationPin_0")
+          root.check(root.service.pinnedStations.length === 1, "Pin a station")
+        } else if (root.phase === 4) {
+          root.check(!root.service.commandError, root.service.commandError)
+          if (!root.service.currentPins.pins.length) return
+          root.click("stationPin_0")
+          root.check(root.service.pinnedStations.length === 0, "Unpin a station")
+        } else if (root.phase === 5) {
+          root.check(!root.service.commandError, root.service.commandError)
+          if (root.service.currentPins.pins.length) return
+          root.click("stationResult_0")
+          root.check(root.panel.currentTab === "nowplaying", "Choose station from the library")
+        } else if (root.phase === 6) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
-          if (!root.service.playing) return
+          if (!root.service.playing || root.service.positionSeconds !== 1.25 || !root.service.artUrl) return
+          const spectrum = root.playerControl("playerVisualizer")
+          if (spectrum.monitor !== "headphones.monitor 100" || !spectrum.levels.some(level => level > 0.1)) return
           root.check(root.service.title === "Fixture song" && root.service.stationName === "Fixture radio" &&
-                     root.service.positionSeconds === 1.25 && browser.commands === "" && pithos.commands === "",
-                     "Direct playback uses the built-in player and leaves other players alone")
-          backend.signOut()
-        } else if (root.phase === 4) {
+                     root.service.artist === "Fixture artist" && root.service.album === "Fixture album" &&
+                     root.service.lengthSeconds === 120, "Direct playback uses the selected station and track")
+          root.check(root.service.artUrl.startsWith("file://") && root.service.backdropUrl.startsWith("file://") &&
+                     !!root.service.artPalette.background, "The player renders local cover art and album colors")
+          root.check(/^Micro-Pandora [a-f0-9]{32}$/.test(root.service.nativeAudioStream),
+                     "The visualizer follows only the native audio stream")
+          root.click("refreshStationsButton")
+        } else if (root.phase === 7) {
+          root.check(!root.service.nativeBackend.error, root.service.nativeBackend.error)
+          if (root.service.stations.length < 2) return
+          root.check(root.service.playing && root.service.stations[1].name === "Refreshed station",
+                     "Native library refresh preserves playback")
+          if (!root.service.volumeSupported) return
+          root.click("playerMuteButton")
+        } else if (root.phase === 8) {
+          if (root.service.volume !== 0) return
+          root.click("playerMuteButton")
+        } else if (root.phase === 9) {
+          if (root.service.volume !== 0.5) return
+          root.key(Qt.Key_M)
+        } else if (root.phase === 10) {
+          if (root.service.volume !== 0) return
+          root.check(root.playerControl("playerMuteButton").tooltipText === "Unmute", "Muted stream offers Unmute")
+          root.key(Qt.Key_M)
+        } else if (root.phase === 11) {
+          if (root.service.volume !== 0.5) return
+          root.key(Qt.Key_Up, Qt.ControlModifier)
+        } else if (root.phase === 12) {
+          if (Math.abs(root.service.volume - 0.55) > 0.001) return
+          root.key(Qt.Key_Down, Qt.ControlModifier)
+        } else if (root.phase === 13) {
+          if (root.service.volume !== 0.5) return
+          root.key(Qt.Key_Space)
+        } else if (root.phase === 14) {
+          if (root.service.playing) return
+          root.check(root.service.connected && root.service.positionSeconds === 1.25 &&
+                     root.playerControl("playerPlayButton").tooltipText === "Play", "Pause preserves playback position")
+          root.key(Qt.Key_Space)
+        } else if (root.phase === 15) {
+          if (!root.service.playing) return
+          root.click("playerPlayButton")
+        } else if (root.phase === 16) {
+          if (root.service.playing) return
+          root.click("playerPlayButton")
+        } else if (root.phase === 17) {
+          if (!root.service.playing) return
+          root.check(!root.service.nativeBackend.error, root.service.nativeBackend.error)
+          root.click("playerThumbUpButton")
+        } else if (root.phase === 18) {
+          if (!root.service.loved) return
+          root.click("playerThumbUpButton")
+        } else if (root.phase === 19) {
+          if (root.service.loved) return
+          root.click("playerThumbDownButton")
+        } else if (root.phase === 20) {
+          if (!root.service.thumbedDown) return
+          root.click("playerThumbDownButton")
+        } else if (root.phase === 21) {
+          if (root.service.thumbedDown) return
+          root.key(Qt.Key_Right, Qt.ControlModifier)
+        } else if (root.phase === 22) {
+          if (!root.service.nativeBackend.error) return
+          root.check(root.service.playing && root.service.title === "Fixture song"
+                     && root.playerControl("playbackErrorBanner").visible
+                     && root.panel.playbackError === "Pandora declined this skip.",
+                     "A failed skip keeps the current track and displays the reason over the visualizer")
+          root.click("playerNextButton")
+        } else if (root.phase === 23) {
+          const backend = root.service.nativeBackend
+          root.check(!backend.error, backend.error)
+          if (!root.service.playing || root.service.title !== "Second song") return
+          root.check(!root.playerControl("playerNextButton").enabled && !root.service.canGoNext,
+                     "Respect the next track’s skip restriction")
+          root.check(root.playerControl("playerNextButton").tooltipText.includes("Pandora") &&
+                     !root.playerControl("playerThumbUpButton").enabled, "Explain unavailable skip and respect feedback limits")
+          root.click("playerStopButton")
+        } else if (root.phase === 24) {
+          if (root.service.playing || root.service.title) return
+          root.click("playerPlayButton")
+        } else if (root.phase === 25) {
+          if (!root.service.playing || root.service.title !== "Fixture song") return
+          root.click("addStationSidebarButton")
+        } else if (root.phase === 26) {
+          root.check(root.panel.stationMode === "discover" && root.panel.currentTab === "stations", "Open Add station")
+          root.panel.discoverQuery = "Indie"
+          root.check(root.playerControl("stationSearchField").text === "Indie", "Show the search term")
+          root.click("discoverSearchButton")
+        } else if (root.phase === 27) {
+          root.check(!root.service.musicSearchError, root.service.musicSearchError)
+          if (!root.service.musicSearchResults.length || !root.playerControl("discoverAddStationButton")) return
+          root.click("discoverAddStationButton")
+        } else if (root.phase === 28) {
+          root.check(!root.service.createStationError, root.service.createStationError)
+          if (root.service.creatingStation || !root.service.playing || root.service.title !== "Indie song") return
+          root.check(root.service.stationName === "Indie radio", "Play the new station")
+          root.click("headerSettingsButton")
+        } else if (root.phase === 29) {
+          root.check(root.panel.currentTab === "setup", "Settings opens from search")
+          root.checkSettings()
+          root.clickSetting("registerLauncherButton")
+        } else if (root.phase === 30) {
+          if (root.service.account.registeringLauncher || !root.service.account.message) return
+          root.check(root.playerControl("launcherStatus").visible && !root.service.account.failed,
+                     "Launcher result " + root.service.account.message)
+          root.clickSetting("settingsLyricsButton")
+          root.check(root.service.lyricsOn, "Enable lyrics from settings")
+          root.clickSetting("settingsLyricsButton")
+          root.check(!root.service.lyricsOn, "Disable lyrics from settings")
+          root.clickSetting("automaticUpdatesButton")
+          root.check(root.service.updater.automaticChecks, "Enable automatic release checks")
+          root.clickSetting("automaticUpdatesButton")
+          root.check(!root.service.updater.automaticChecks, "Disable automatic release checks")
+          root.clickSetting("checkUpdatesButton")
+        } else if (root.phase === 31) {
+          if (root.service.updater.busy || (!root.service.updater.failed && !root.service.updater.latestVersion)) return
+          root.check(root.service.updater.updateAvailable, "Manual update result " + root.service.updater.message)
+          root.clickSetting("copyReleaseButton")
+          root.check(root.service.updater.message.includes("Copied"), "Copy the release link")
+          root.clickSetting("nativeSignOutButton")
+        } else if (root.phase === 32) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
           if (backend.signingOut || root.service.connected) return
           root.check(!root.service.playing && !root.service.stations.length, "Sign-out clears the station list")
-          if (root.expectPithos) {
-            root.service.chooseBackend("pithos")
-            root.exercisePithos()
-          } else {
-            root.service.chooseBackend("pithos")
-            root.check(root.service.nativeMode && root.service.nativeBackend === backend,
-                       "Choosing an unavailable source must preserve the current session")
-          }
+          root.click("closePlayerButton")
+          root.check(!root.panel.opened, "Close the full player")
+          root.check(!backend.resumeAllowed, "Sign-out prevents a silent restore on the next launch")
         } else {
           root.panel.close()
           console.log("MICRO_PANDORA_SETUP_RUNTIME_OK")
@@ -157,6 +302,7 @@ ShellRoot {
           Qt.quit()
           return
         }
+        console.log("Setup step", root.phase)
         root.phase++
       } catch (error) {
         console.error("MICRO_PANDORA_SETUP_RUNTIME_FAILURE", error, error.stack)

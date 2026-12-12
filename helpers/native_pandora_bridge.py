@@ -7,7 +7,7 @@ from queue import Empty, Queue
 import signal
 from threading import Thread
 
-from native_pandora import AudioControl, AudioUrlExpired, PandoraError, PlaybackInterrupted, render_audio
+from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
 from native_pandora_art import load_artwork
 from native_pandora_pulse import pulse_volume
 
@@ -36,10 +36,8 @@ class PlaybackBridge:
         self.audio = None
         self.generation = 0
         self.position = 0
-        self.report_at = 0
         self.started = False
         self.paused = False
-        self.retried = False
         self.refresh_collection = False
         self.requested_volume = None
         self.track_volume = None
@@ -74,7 +72,10 @@ class PlaybackBridge:
             "lengthMs": item.length_ms if item else 0,
             "stationPath": station,
             "stationName": self.stations.get(station, ""),
+            "isAd": bool(item and item.kind == "AudioAdItem"),
             "canGoNext": bool(item and item.can_skip),
+            "skipReason": ("Ads cannot be skipped." if item and item.kind == "AudioAdItem"
+                           else "Pandora has not enabled skipping this track." if item and not item.can_skip else ""),
             "canRate": bool(self.started and item and item.can_rate),
             "loved": bool(item and item.rating == "UP"),
             "thumbedDown": bool(item and item.rating == "DOWN"),
@@ -148,14 +149,12 @@ class PlaybackBridge:
         self.cover = {}
         self.cover_changed = True
 
-    def _start(self, item, *, retry=False, refresh_collection=False):
+    def _start(self, item, *, refresh_collection=False):
         self.close()
         if item is not None:
             self.item = item
             self.audio = AudioControl()
-            self.retried = retry
             self.refresh_collection = refresh_collection
-            self.report_at = item.progress_every * 1000
             Thread(target=self._render, daemon=True,
                    args=(item, self.audio, self.generation)).start()
             if item.cover_url:
@@ -167,27 +166,11 @@ class PlaybackBridge:
 
     def _login(self, value):
         if (self.client.session is not None or self.item is not None
-                or not isinstance(value, dict) or not hasattr(self.client, "login")):
+                or not isinstance(value, dict)):
             raise PandoraError("Direct sign-in is unavailable for this session.")
         self.client.login(value.get("email"), value.get("password"))
         self.stations = dict(self.client.stations())
         self.library_changed = True
-        self.snapshot()
-
-    def _pair(self, secret):
-        if not hasattr(self.client, "pair"):
-            raise PandoraError("Device pairing is unavailable for this session.")
-        if self.item is not None:
-            raise PandoraError("Stop playback before changing accounts.")
-        if secret is not None and (not isinstance(secret, str) or not 0 < len(secret) <= 4096):
-            raise PandoraError("Provide an approved Pandora application secret.")
-        self.stopped_station = ""
-        self.stations.clear()
-        self.library_changed = True
-        self.factories.clear()
-        self.station_origins.clear()
-        self.client.pair(secret, lambda url, code: self.emit("pairing", {"url": url, "code": code}))
-        self.stations = dict(self.client.stations())
         self.snapshot()
 
     def _restore(self):
@@ -251,9 +234,6 @@ class PlaybackBridge:
         try:
             result = self._search(value) if name == "search" else self._create(value)
         except PandoraError as error:
-            if isinstance(error, PlaybackInterrupted):
-                self.close()
-                self.snapshot()
             result = {"error": str(error)}
         except (OSError, ValueError, HTTPException):
             result = {"error": "The native player could not complete that station request."}
@@ -285,21 +265,15 @@ class PlaybackBridge:
         rating = value.get("rating")
         if rating == item.rating:
             return
-        updated = self.client.rate(item, rating, self.position)
-        if updated.index != item.index:
-            self._start(updated)
-        else:
-            self.item = updated
-            self.snapshot()
+        self.item = self.client.rate(item, rating, self.position)
+        self.snapshot()
 
     def command(self, name, value):
-        if name == "check-connection" and hasattr(self.client, "check_connection") and value is None:
+        if name == "check-connection" and value is None:
             self.client.check_connection()
             self.emit("authFinished", {"action": "check-connection"})
         elif name == "login":
             self._login(value)
-        elif name == "pair":
-            self._pair(value)
         elif name == "restore":
             self._restore()
         elif name == "sign-out":
@@ -316,7 +290,17 @@ class PlaybackBridge:
             self._rate(value)
         elif name == "volume":
             self._set_volume(value)
+        elif name == "refresh-stations":
+            if self.client.session is None:
+                raise PandoraError("Sign in to Pandora first.")
+            stations = dict(self.client.stations())
+            self.stations = stations
+            self.library_changed = True
+            self.snapshot()
         elif name == "next":
+            # A second click on the same track must not skip the following song.
+            if value is not None and value != self.track_key:
+                return
             if self.item is not None and self.item.can_skip:
                 self._start(self.client.event("skip", self.item, self.position))
         elif name == "stop":
@@ -366,14 +350,12 @@ class PlaybackBridge:
                         if list(collection.items()) != list(self.stations.items()):
                             self.stations = collection
                             self.library_changed = True
-            if self.started and self.position >= self.report_at:
-                self.client.event("progress", self.item, self.position)
-                self.report_at = self.position + self.item.progress_every * 1000
             self.snapshot()
         elif event == "finished" and self.started:
             self._start(self.client.event("ended", self.item, self.position))
-        elif event == "expired" and not self.started and not self.retried and not self.paused:
-            self._start(self.client.renew_audio(self.item), retry=True, refresh_collection=self.refresh_collection)
+        elif event == "expired":
+            # Fetching another fragment could skip a song or ad. Wait for Play.
+            raise PandoraError("The audio link expired. Press Play to reconnect to the station.")
         else:
             raise PandoraError("The native audio stream stopped.")
 
@@ -418,8 +400,8 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                         request = value = None
                 else:
                     bridge.audio_event(kind, generation, value)
-            except (PandoraError, OSError, ValueError, HTTPException) as error:
-                if isinstance(error, PlaybackInterrupted) or client.session is None:
+            except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
+                if client.session is None:
                     bridge.close()
                 elif kind != "input" and bridge.item is not None:
                     # Keep the station for an explicit Play retry, never the failed stream.

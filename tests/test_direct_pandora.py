@@ -7,12 +7,13 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 from native_pandora import PandoraError, render_audio
 from native_pandora_bridge import PlaybackBridge, serve
-from native_pandora_rest import DirectPandora
+from native_pandora_rest import DirectPandora, _track, _receipt
 from test_native_pandora import fixture_audio
 from test_rest_session import head, login, response, PASSWORD, EMAIL, TOKEN
 
@@ -25,7 +26,8 @@ TRACK = {"songTitle": "Example", "artistName": "The Fixtures", "albumTitle": "Te
          "audioReceiptURL": "https://audio.pandora.com/receipt?opaque",
          "audioSkipUrl": "https://audio.pandora.com/skip?opaque",
          "allowSkip": True, "allowFeedback": True, "rating": 0,
-         "albumArt": [{"size": 90, "url": "small"}, {"size": 640, "url": "large"}]}
+         "albumArt": [{"size": 90, "url": "https://cont-1.p-cdn.com/small.jpg"},
+                      {"size": 640, "url": "https://cont-1.p-cdn.com/large.jpg"}]}
 AD = {"trackType": "AudioAd", "allowSkip": True, "allowFeedback": True,
       "audioURL": "https://audio.pandora.com/ad", "trackLength": 10}
 
@@ -63,7 +65,7 @@ class DirectTests(unittest.TestCase):
             bridge.audio_event(*bridge.inbox.get(timeout=8))
         opener.open.assert_called_once_with(TRACK["audioURL"], timeout=10)
         self.assertTrue(any(data.get("status") == "Playing" and data["positionMs"] > 0 for _, data in self.events))
-        self.assertEqual(bridge.item.cover_url, "large")
+        self.assertEqual(bridge.item.cover_url, "https://cont-1.p-cdn.com/large.jpg")
         self.assertEqual(bridge.item.length_ms, 12000)
         self.assertEqual(bridge.item.album, "Test")
         self.assertTrue(bridge.item.can_rate)
@@ -96,6 +98,86 @@ class DirectTests(unittest.TestCase):
         track = self.client.event("ended", ad, 10000)
         self.assertFalse(track.can_skip)
         self.assertFalse(json.loads(self.http.request.call_args.kwargs["body"])["isStationStart"])
+
+    def test_skip_flags_have_priority_over_signed_url_and_rewards(self):
+        song = {k: v for k, v in TRACK.items() if k not in ("allowSkip", "audioSkipUrl")}
+        def can_skip(**fields):
+            return _track("ST:123", 1, {**song, **fields}).can_skip
+        for fields in ({"allowSkip": True}, {"allowSkip": 1}, {"allowSkip": "true"}, {"canSkip": True},
+                       {"allowSkipTrackWithoutLimit": True}, {"audioSkipURL": TRACK["audioSkipUrl"]}):
+            self.assertTrue(can_skip(**fields))
+        for denial in (False, 0, "false", None, "no"):
+            self.assertFalse(can_skip(allowSkip=denial, audioSkipUrl=TRACK["audioSkipUrl"],
+                                      allowSkipTrackWithoutLimit=True))
+        self.assertFalse(can_skip(rights=["allowSkipAfterLimit"]))
+        self.assertFalse(can_skip(audioSkipUrl="https://example.invalid/skip"))
+        self.assertFalse(can_skip(allowSkip=True, isAd=1))
+        self.assertFalse(can_skip(allowSkip=True, canSkip=False))
+
+    def test_only_confirmed_skip_advances_and_stale_clicks_cannot_skip_twice(self):
+        first = {k: v for k, v in TRACK.items() if k not in ("allowSkip", "audioSkipUrl")}
+        first["audioSkipURL"] = TRACK["audioSkipUrl"]
+        second = {**TRACK, "songTitle": "Second", "trackToken": "second"}
+        bridge = self.player({"tracks": [first, second, AD]}, render=lambda *args, **kwargs: None)
+        bridge.command("play", "ST:123")
+        key = bridge.track_key
+        self.assertTrue(self.events[-1][1]["canGoNext"])
+        self.receipt.side_effect = PandoraError("Denied")
+        with self.assertRaisesRegex(PandoraError, "Denied"):
+            bridge.command("next", key)
+        self.assertEqual(bridge.track_key, key)
+        self.assertEqual(bridge.item.name, "Example")
+        self.receipt.side_effect = None
+        bridge.command("next", key)
+        bridge.command("next", key)
+        self.assertEqual(bridge.item.name, "Second")
+        self.assertEqual(self.receipt.call_count, 2)
+        self.receipt.assert_called_with(TRACK["audioSkipUrl"])
+        bridge.command("next", bridge.track_key)
+        self.assertFalse(self.events[-1][1]["canGoNext"])
+        self.assertTrue(self.events[-1][1]["isAd"])
+        self.assertIn("Ads", self.events[-1][1]["skipReason"])
+
+    def test_skip_receipt_accepts_success_and_never_discloses_the_signed_url(self):
+        with patch("native_pandora_rest.build_opener") as factory:
+            opener = factory.return_value
+            for status in (200, 202, 204):
+                reply = io.BytesIO()
+                reply.status = status
+                opener.open.return_value = reply
+                _receipt(TRACK["audioSkipUrl"])
+                self.assertTrue(reply.closed)
+            opener.open.side_effect = HTTPError(TRACK["audioSkipUrl"], 403, "private", {}, io.BytesIO())
+            with self.assertRaisesRegex(PandoraError, "403") as error:
+                _receipt(TRACK["audioSkipUrl"])
+            self.assertNotIn("opaque", str(error.exception))
+            self.assertNotIn("private", str(error.exception))
+
+    def test_refresh_stations_updates_library_without_restarting_audio(self):
+        new = {"stationId": "456", "name": "New Radio"}
+        bridge = self.player({"tracks": [TRACK]}, {"stations": [STATION, new]},
+                             render=lambda *args, **kwargs: None)
+        bridge.command("play", "ST:123")
+        key, audio = bridge.track_key, bridge.audio
+        bridge.command("refresh-stations", None)
+        self.assertEqual(bridge.track_key, key)
+        self.assertIs(bridge.audio, audio)
+        self.assertEqual([x["name"] for x in self.events[-1][1]["stations"]], ["Test radio", "New Radio"])
+
+    def test_cover_uses_nearest_supported_size_or_no_artwork(self):
+        unsupported = [None, {"size": "640", "url": "https://cont-1.p-cdn.com/unknown.jpg"},
+                       {"size": 640, "url": "https://mediaserver-cont-ch1-1-v4v6.pandora.com/album.jpg"},
+                       {"size": 640, "url": "https://cont-1.p-cdn.com.example.invalid/album.jpg"},
+                       {"size": 640, "url": "http://cont-1.p-cdn.com/album.jpg"}]
+        fallback = "https://cont-1.p-cdn.us/large.jpg"
+        mixed = unsupported + [{"size": 130, "url": "https://cont-1.p-cdn.com/small.jpg"},
+                               {"size": 1080, "url": fallback}]
+        self.player({"tracks": [{**TRACK, "albumArt": mixed}]},
+                    {"tracks": [{**TRACK, "albumArt": unsupported}]})
+        with patch("native_pandora_art.build_opener") as opener:
+            self.assertEqual(self.client.select("ST:123").cover_url, fallback)
+            self.assertEqual(self.client.select("ST:123").cover_url, "")
+            opener.assert_not_called()
 
     def test_pause_resume_and_feedback(self):
         self.player({"tracks": [TRACK, AD]}, {}, {}, {}, {"feedbackId": "456"}, {})
@@ -139,7 +221,7 @@ class DirectTests(unittest.TestCase):
             self.client.event("ended", item, 1)
         self.receipt.assert_not_called()
 
-    def test_invalid_login_over_pipe_and_mixed_modes_are_rejected(self):
+    def test_invalid_login_over_pipe_and_unexpected_options_are_rejected(self):
         data = json.dumps({"action": "login", "value": {"email": None, "password": PASSWORD}})
         output = io.StringIO()
         with patch("native_pandora_bridge.signal.signal"):
@@ -147,6 +229,13 @@ class DirectTests(unittest.TestCase):
         self.assertNotIn(PASSWORD, output.getvalue())
         self.assertIn('"type": "error"', output.getvalue())
         self.connection.assert_not_called()
-        result = subprocess.run([str(ROOT / "helpers/native-pandora"), "--direct", "--bridge", "--sign-in-url",
-                                 "https://sign-in.example.invalid"], input=b"", capture_output=True, timeout=5)
+        result = subprocess.run([str(ROOT / "helpers/native-pandora"), "--direct", "--bridge", "--unexpected"], input=b"", capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 2)
+
+    def test_paginated_stations_preserve_order_and_filter_invalid_entries(self):
+        rows = [{"stationId": str(i), "name": f"Radio {i}"} for i in range(51)]
+        with patch.object(self.client, "request", side_effect=[
+                {"stations": rows[:50], "totalStations": 52},
+                {"stations": [None, rows[50]], "totalStations": 52}]) as request:
+            self.assertEqual(self.client.stations(), [(f"ST:{i}", f"Radio {i}") for i in range(51)])
+            self.assertEqual([call.args[1]["startIndex"] for call in request.call_args_list], [0, 50])

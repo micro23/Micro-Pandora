@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Resolve and visualize only the active Micro-Pandora stream."""
+
+import os
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+from native_pandora_pulse import stream_monitor
+
+
+def main(args):
+    match args:
+        case ["--stream-monitor", name]:
+            route = stream_monitor(name)
+            if route is None:
+                return 1
+            print(*route)
+            return 0
+        case ["--stream-source", monitor, index]:
+            # spectrum-feed validates both fields before starting capture.
+            feed = Path(__file__).with_name("spectrum-feed")
+            os.execv(sys.executable, [sys.executable, str(feed), monitor, index])
+        case _:
+            print("Usage: audio-monitor [--stream-monitor STREAM|--stream-source MONITOR INDEX]", file=sys.stderr)
+            return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

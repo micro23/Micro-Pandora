@@ -1,4 +1,4 @@
-"""Keep the native Pandora refresh credential in the desktop keyring."""
+"""Keep the Pandora listener token in the desktop keyring."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -24,7 +24,7 @@ class KeyringError(Exception):
 @dataclass(frozen=True, repr=False)
 class SavedSession:
     device: str
-    refresh_token: str
+    token: str
 
 
 class KeyringSessionStore:
@@ -74,17 +74,19 @@ class KeyringSessionStore:
             if len(raw) > MAX_KEYRING_BYTES:
                 raise ValueError
             value = json.loads(raw)
-            device, refresh = value["device"], value["refresh_token"]
+            # Direct sign-ins from the preview used a different JSON field.
+            device = value["device"]
+            token = value["token"] if "token" in value else value["refresh_token"]
             if not isinstance(device, str) or str(UUID(device)) != device:
                 raise ValueError
-            if not isinstance(refresh, str) or not TOKEN.fullmatch(refresh):
+            if not isinstance(token, str) or not TOKEN.fullmatch(token):
                 raise ValueError
         except (KeyError, TypeError, ValueError, RecursionError):
             raise KeyringError("The saved Pandora session could not be read. Sign in again.") from None
-        return SavedSession(device, refresh)
+        return SavedSession(device, token)
 
-    def save(self, device, refresh):
-        data = json.dumps({"device": device, "refresh_token": refresh}, separators=(",", ":")).encode()
+    def save(self, device, token):
+        data = json.dumps({"device": device, "token": token}, separators=(",", ":")).encode()
         if len(data) > MAX_KEYRING_BYTES:
             raise KeyringError("The Pandora session exceeds the desktop keyring’s input limit.")
         result = self._command(["store", "--label=Micro-Pandora session"], data=data)

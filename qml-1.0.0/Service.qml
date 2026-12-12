@@ -1,0 +1,803 @@
+import QtQuick
+import QtCore as Core
+import Quickshell
+import Quickshell.Io
+import Quickshell.Hyprland
+import "Api.js" as Api
+
+Item {
+  id: root
+
+  property var shell: null
+  property var manifest: null
+  property var settings: ({})
+  readonly property alias nativeBackend: player
+  readonly property alias account: accountController
+  readonly property alias updater: updateController
+
+  property var status: ({})
+  property string commandError: ""
+  readonly property string lastError: commandError || player.error || pinsError
+  property var playerSurfaces: []
+  property var stationRows: []
+  property string stationSnapshot: "[]"
+  property var musicSearchResults: []
+  property string musicSearchQuery: ""
+  property bool musicSearching: false
+  property string musicSearchError: ""
+  property string musicSearchMessage: ""
+  property bool creatingStation: false
+  property string creatingMusicId: ""
+  property string createStationError: ""
+  property int nativeSearchRevision: 0
+  property int nativeSearchInFlight: 0
+  property int nativeCreationRevision: 0
+  signal stationCreated(string stationPath, string stationName)
+  property var paletteColors: ({})
+  property string paletteSnapshot: "{}"
+
+  AccountController { id: accountController }
+
+  UpdateController {
+    id: updateController
+    currentVersion: root.manifest ? String(root.manifest.version || "") : ""
+  }
+
+  property alias stationSidebarCollapsed: viewPreferences.sidebarCollapsed
+  property alias visualizerMode: viewPreferences.visualizerMode
+  property alias lyricsOn: viewPreferences.lyricsOn
+  property alias useOmarchyTheme: viewPreferences.useOmarchyTheme
+
+  Core.Settings {
+    id: viewPreferences
+    location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-view.ini")
+    category: "Player"
+    property bool sidebarCollapsed: false
+    property int visualizerMode: 0
+    property bool lyricsOn: true
+    property bool useOmarchyTheme: false
+    property string lyricsOffsetsJson: "{}"
+  }
+
+  property string preferredScreenName: ""
+  readonly property alias currentPins: nativePinFile
+  readonly property string pinsError: currentPins && currentPins.state === "unreadable"
+    ? "Could not read the station pins at " + currentPins.path + "."
+    : ""
+
+  readonly property string pluginId: manifest && manifest.id
+    ? String(manifest.id) : "io.github.micro23.micro-pandora"
+  readonly property bool connected: !!status.connected
+  readonly property bool playing: status.status === "Playing"
+  readonly property bool hasMedia: connected && (title !== "" || artist !== "")
+  readonly property bool canRate: connected && !!status.canRate
+  readonly property bool thumbedDown: !!status.thumbedDown
+  readonly property string nativeAudioStream: String(status.audioStream || "")
+
+  function cleanTrackTitle(raw) {
+    if (!raw) return ""
+    return String(raw).replace(/\s*[\(\[\{]\s*explicit(\s+version|\s+content)?\s*[\)\]\}]\s*/gi, " ").trim()
+  }
+  readonly property string title: cleanTrackTitle(status.title)
+  readonly property string artist: String(status.artist || "")
+  readonly property string album: cleanTrackTitle(status.album)
+  readonly property string artUrl: String(status.artUrl || "")
+  readonly property string backdropUrl: String(status.backdropUrl || "")
+  readonly property var artPalette: paletteColors
+  readonly property string stationName: String(status.stationName || "")
+  readonly property string stationPath: String(status.stationPath || "")
+  readonly property var stations: stationRows
+  readonly property bool loved: !!status.loved
+  readonly property real volume: Api.clampUnit(status.volume)
+  readonly property bool volumeSupported: !!status.volumeSupported
+  readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
+  readonly property real positionSeconds: {
+    const value = Number(status.positionMs || 0) / 1000
+    return Math.max(0, lengthSeconds > 0 ? Math.min(value, lengthSeconds) : value)
+  }
+
+  // ── Synced lyrics from lrclib.net ────────────
+  readonly property string lyricsHelper: Api.helperPath(Qt.resolvedUrl("../helpers/lyrics"))
+  property var lyricLines: []
+  // LRCLIB output is capped by helpers/lyrics too; these limits also protect
+  // the QML parser if a service or test supplies an oversized response.
+  readonly property int maxLyricsTextChars: 200000
+  readonly property int maxLyricsLines: 1200
+  readonly property int maxLyricsLineChars: 4096
+  readonly property int maxLyricsEntries: 1200
+  readonly property int maxLyricsTimesPerLine: 8
+  readonly property int maxLyricsWordsPerLine: 64
+  readonly property int maxLyricsWords: 6000
+  readonly property int maxLyricsWordChars: 128
+  property string lyricState: "none"
+  property string lyricsFetchedKey: ""
+  property bool lyricsPanelVisible: false
+  readonly property string legacyLyricsKey: title !== "" ? artist + "\u0001" + title : ""
+  readonly property string lyricsKey: title !== "" && !status.isAd
+    ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
+  property int lyricFailures: 0
+  readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+  readonly property real lyricsOffsetSeconds: {
+    var _ver = lyricsOffsetRevision
+    if (!lyricsKey) return 0
+    var map = readLyricsOffsets()
+    var v = Number(map[lyricsKey] === undefined ? map[legacyLyricsKey] : map[lyricsKey])
+    return isFinite(v) ? Math.max(-5.0, Math.min(5.0, v)) : 0
+  }
+  property int lyricsOffsetRevision: 0
+
+  function readLyricsOffsets() {
+    try {
+      var parsed = JSON.parse(viewPreferences.lyricsOffsetsJson || "{}")
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+    } catch (e) {
+      return {}
+    }
+  }
+
+  function setLyricsOffset(seconds) {
+    if (!lyricsKey) return
+    var clamped = Math.round(Math.max(-5.0, Math.min(5.0, Number(seconds) || 0)) * 20) / 20
+    var map = readLyricsOffsets()
+    if (Math.abs(clamped) < 0.01 && map[legacyLyricsKey] === undefined) delete map[lyricsKey]
+    else map[lyricsKey] = clamped
+    var keys = Object.keys(map)
+    if (keys.length > 120) {
+      var trimmed = {}
+      for (var i = keys.length - 120; i < keys.length; i++) trimmed[keys[i]] = map[keys[i]]
+      map = trimmed
+    }
+    viewPreferences.lyricsOffsetsJson = JSON.stringify(map)
+    lyricsOffsetRevision++
+  }
+
+  function nudgeLyricsOffset(delta) {
+    setLyricsOffset(lyricsOffsetSeconds + (Number(delta) || 0))
+  }
+
+  function resetLyricsOffset() {
+    setLyricsOffset(0)
+  }
+
+  function parseLrcTimestamp(minutes, seconds) {
+    var mins = parseInt(minutes, 10)
+    var secs = parseFloat(String(seconds).replace(":", "."))
+    if (isNaN(mins) || isNaN(secs) || mins < 0 || secs < 0) return 0
+    var value = mins * 60 + secs
+    if (!isFinite(value)) return 86400
+    return Math.max(0, Math.min(86400, value))
+  }
+
+  function parseLyricsLrc(rawText) {
+    var source = String(rawText || "").slice(0, maxLyricsTextChars)
+    var rows = source.split(/\r?\n/, maxLyricsLines)
+    var offsetSeconds = 0
+    for (var o = 0; o < rows.length; o++) {
+      var om = rows[o].match(/^\[offset:\s*([+-]?\d+)\s*\]$/i)
+      if (om) {
+        var offsetMs = Math.max(-10000, Math.min(10000, parseInt(om[1], 10)))
+        offsetSeconds = offsetMs / 1000
+      }
+    }
+    var out = []
+    var totalWordTimes = 0
+    var lineTagRe = /^\[(\d+):(\d+(?:[.:]\d+)?)\]/
+    var wordTagRe = /<(\d+):(\d+(?:[.:]\d+)?)>/g
+    for (var i = 0; i < rows.length && out.length < maxLyricsEntries; i++) {
+      var line = String(rows[i] || "").slice(0, maxLyricsLineChars)
+      if (!line || line.charAt(0) === "#") continue
+      var times = []
+      var match = line.match(lineTagRe)
+      while (match && times.length < maxLyricsTimesPerLine) {
+        times.push(Math.max(0, parseLrcTimestamp(match[1], match[2]) - offsetSeconds))
+        line = line.slice(match[0].length)
+        match = line.match(lineTagRe)
+      }
+      if (!times.length) continue
+      // Discard excess repeated line timestamps in one bounded operation.
+      if (match) line = line.replace(/^(?:\[\d+:\d+(?:[.:]\d+)?\])+/, "")
+
+      var body = line.trim().slice(0, maxLyricsLineChars)
+      var wordTimes = null
+      if (/<\d+:\d+(?:[.:]\d+)?>/.test(body) && times.length === 1
+          && totalWordTimes < maxLyricsWords) {
+        var parsedWords = []
+        var lastIdx = 0
+        var pendingTime = times[0]
+        var wordTagCount = 0
+        wordTagRe.lastIndex = 0
+
+        function appendTimedWords(chunk) {
+          var pieces = String(chunk || "").split(/\s+/)
+          for (var p = 0; p < pieces.length
+              && parsedWords.length < maxLyricsWordsPerLine
+              && totalWordTimes + parsedWords.length < maxLyricsWords; p++) {
+            if (pieces[p]) {
+              parsedWords.push({
+                time: pendingTime,
+                text: pieces[p].slice(0, maxLyricsWordChars)
+              })
+            }
+          }
+        }
+
+        var wm = wordTagRe.exec(body)
+        while (wm && wordTagCount < 64
+            && totalWordTimes + parsedWords.length < maxLyricsWords) {
+          var chunk = body.slice(lastIdx, wm.index).trim()
+          if (chunk && pendingTime >= 0) appendTimedWords(chunk)
+          pendingTime = Math.max(0, parseLrcTimestamp(wm[1], wm[2]) - offsetSeconds)
+          lastIdx = wordTagRe.lastIndex
+          wordTagCount++
+          wm = wordTagRe.exec(body)
+        }
+        var tail = body.slice(lastIdx).replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").trim()
+        if (tail) appendTimedWords(tail)
+        else if (parsedWords.length && !wm && pendingTime > parsedWords[parsedWords.length - 1].time
+                 && parsedWords.length < maxLyricsWordsPerLine && totalWordTimes + parsedWords.length < maxLyricsWords)
+          parsedWords.push({ time: pendingTime, text: "", rest: true })
+        if (parsedWords.length) {
+          wordTimes = parsedWords
+          totalWordTimes += parsedWords.length
+        }
+        body = body.replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").replace(/\s+/g, " ").trim()
+      }
+
+      for (var t = 0; t < times.length && out.length < maxLyricsEntries; t++) {
+        var entry = { time: times[t], text: body }
+        if (wordTimes && times.length === 1) entry.wordTimes = wordTimes
+        out.push(entry)
+      }
+    }
+    out.sort(function(a, b) { return a.time - b.time })
+    return out
+  }
+
+  function requestLyricsIfNeeded() {
+    var active = lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+    if (!active) {
+      lyricsDebounce.stop()
+      lyricFailures = 0
+      if (lyricsProc.running) {
+        lyricsProc.cancelled = true
+        lyricsProc.restartPending = false
+        lyricsProc.running = false
+      }
+      if (!lyricsKey) {
+        lyricsFetchedKey = ""
+        lyricLines = []
+        lyricState = "none"
+      } else if (lyricsKey !== lyricsFetchedKey) {
+        lyricLines = []
+        lyricState = "none"
+      }
+      return
+    }
+    if (lyricsKey !== lyricsFetchedKey && !lyricsProc.running) {
+      lyricLines = []
+      lyricState = "loading"
+      lyricsDebounce.interval = 350
+      lyricsDebounce.restart()
+    }
+  }
+
+  onLyricsKeyChanged: {
+    lyricFailures = 0
+    if (lyricsKey !== lyricsFetchedKey) {
+      lyricsFetchedKey = ""
+      if (lyricsProc.running) {
+        lyricsProc.cancelled = true
+        lyricsProc.restartPending = false
+        lyricsProc.running = false
+      }
+    }
+    requestLyricsIfNeeded()
+  }
+  onLyricsPanelVisibleChanged: requestLyricsIfNeeded()
+  onLyricsOnChanged: requestLyricsIfNeeded()
+
+  Timer {
+    id: lyricsDebounce
+    interval: 350
+    onTriggered: {
+      if (!root.shouldFetchLyrics || root.lyricsKey === root.lyricsFetchedKey) return
+      if (lyricsProc.running) {
+        lyricsProc.restartPending = true
+        lyricsProc.cancelled = true
+        lyricsProc.running = false
+        return
+      }
+      lyricsProc.cancelled = false
+      lyricsProc.trackKey = root.lyricsKey
+      var len = root.lengthSeconds > 0 && root.lengthSeconds < 36000 ? Math.round(root.lengthSeconds) : 0
+      lyricsProc.command = ["timeout", "15", root.lyricsHelper, root.artist, root.title, root.album, String(len)]
+      lyricsProc.running = true
+    }
+  }
+
+  readonly property bool canGoNext: connected && !!status.canGoNext
+  readonly property bool canPlay: !playing
+  readonly property bool canPause: playing && hasMedia
+  readonly property bool canTogglePlayback: playing ? canPause : canPlay
+  readonly property bool canStop: connected && !!status.trackId
+  readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
+  readonly property bool showArtistName: Api.settingOn(setting("showArtistName", "Off"), "Off")
+  readonly property bool showPausedTrack: Api.settingOn(setting("showPausedTrack", "On"), "On")
+  readonly property bool scrollBarText: Api.settingOn(setting("scrollBarText", "Off"), "Off")
+  readonly property real maxBarTextWidth: {
+    var value = Number(setting("maxBarTextWidth", "240"))
+    if (!isFinite(value)) return 240
+    if (value <= 0) return 0
+    return Math.max(160, Math.min(560, value))
+  }
+  readonly property var pinnedStations: {
+    if (!connected) return []
+    var saved = currentPins.pins.slice()
+    for (var change of pinSaver.changes) {
+      if (change.pinned) {
+        if (!saved.some(item => Api.stationPath(item) === change.path)) saved.push(change)
+      } else {
+        saved = saved.filter(item => Api.stationPath(item) !== change.path)
+      }
+    }
+    // Only display saved pins that still belong to the signed-in library.
+    const live = new Map(stations.map(station => [station.path, station]))
+    const out = []
+    for (const savedPin of saved) {
+      const path = Api.stationPath(savedPin)
+      const station = live.get(path)
+      if (!station || !Api.isNativeStationPath(path)) continue
+      out.push({ path: path, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "" })
+    }
+    return out
+  }
+  readonly property var unpinnedStations: {
+    var all = stations
+    var out = []
+    for (var i = 0; i < all.length; i++)
+      if (!isPinned(all[i].path)) out.push(all[i])
+    return out
+  }
+
+  function setting(key, fallback) {
+    if (settings && settings[key] !== undefined && settings[key] !== null)
+      return settings[key]
+    return fallback
+  }
+
+  function applySettings(next) {
+    if (next && typeof next === "object") settings = next
+  }
+
+  function registerPlayerSurface(surface) {
+    if (!surface) return
+    if (playerSurfaces.indexOf(surface) === -1)
+      playerSurfaces = playerSurfaces.concat([surface])
+  }
+
+  function unregisterPlayerSurface(surface) {
+    playerSurfaces = playerSurfaces.filter(function(item) { return item !== surface })
+  }
+
+  function applyStatus(parsed) {
+    const nextStations = parsed.connected === false ? [] : parsed.stations
+    if (connected && parsed.connected === false) {
+      clearMusicSearch()
+      nativeSearchInFlight = 0
+      ++nativeCreationRevision
+      creatingStation = false
+      creatingMusicId = ""
+      createStationError = ""
+    }
+    var incomingPalette = parsed.artPalette || ({})
+    var stationKey = Array.isArray(nextStations) ? JSON.stringify(nextStations) : stationSnapshot
+    var paletteKey = parsed.artPalette === undefined || incomingPalette === paletteColors
+      ? paletteSnapshot : JSON.stringify(incomingPalette)
+    if (stationKey !== stationSnapshot) {
+      stationSnapshot = stationKey
+      stationRows = nextStations
+    }
+    if (paletteKey !== paletteSnapshot) {
+      paletteSnapshot = paletteKey
+      paletteColors = incomingPalette
+    }
+    if (parsed.backdropUrl === undefined && parsed.artUrl === status.artUrl)
+      parsed.backdropUrl = status.backdropUrl || ""
+    status = parsed
+  }
+
+  function refreshLibrary() {
+    if (connected) player.refreshStations()
+  }
+
+  function play() {
+    if (!canPlay) return
+    if (connected && (hasMedia || stationPath)) player.resume()
+    else openFullPlayer("", connected ? "stations" : "setup")
+  }
+
+  function pause() { if (canPause) player.pause() }
+  function stopPlayback() { if (canStop) player.stop() }
+  function togglePlayback() { playing ? pause() : play() }
+  function next() { if (canGoNext) player.next() }
+
+  function rate(rating) {
+    if (status.trackId && canRate) player.rate(String(status.trackId), rating)
+  }
+  function toggleLove() { rate(loved ? "" : "UP") }
+  function ban() { rate(thumbedDown ? "" : "DOWN") }
+
+  function setVolume(value) {
+    if (volumeSupported) player.setVolume(Api.clampUnit(value))
+  }
+  function adjustVolume(delta) { setVolume(volume + delta) }
+
+  function activateStation(path) {
+    if (connected && Api.isNativeStationPath(path)) player.play(String(path))
+  }
+
+  function clearMusicSearch() {
+    nativeSearchRevision++
+    musicSearchQuery = ""
+    musicSearchResults = []
+    musicSearchError = ""
+    musicSearchMessage = ""
+    musicSearching = false
+  }
+
+  function searchPandoraMusic(query) {
+    if (!connected) return
+    var needle = String(query || "").trim()
+    if (!needle) {
+      clearMusicSearch()
+      return
+    }
+    musicSearchQuery = needle
+    musicSearchError = ""
+    musicSearchMessage = ""
+    musicSearching = true
+    nativeSearchRevision++
+    musicSearchResults = []
+    startNativeSearch()
+  }
+
+  function startNativeSearch() {
+    if (!connected || nativeSearchInFlight || musicSearchQuery === "") return
+    if (player.search(nativeSearchRevision, musicSearchQuery.slice(0, 128))) {
+      nativeSearchInFlight = nativeSearchRevision
+    } else {
+      musicSearching = false
+      musicSearchError = "Pandora is not connected."
+    }
+  }
+
+  function createPandoraStation(musicId, playAfter) {
+    const token = String(musicId || "").trim()
+    if (!connected || !token || creatingStation) return
+    creatingStation = true
+    creatingMusicId = token
+    createStationError = ""
+    musicSearchMessage = ""
+    if (!playAfter) {
+      finishStationCreation(null, "Pandora adds a station when you start playing it.")
+    } else if (!player.createStation(++nativeCreationRevision, token)) {
+      finishStationCreation(null, "Pandora is not connected.")
+    }
+  }
+
+  function finishStationCreation(station, error) {
+    creatingStation = false
+    creatingMusicId = ""
+    if (error) {
+      createStationError = error
+      return
+    }
+    if (!station || !station.id) {
+      createStationError = "Station was created, but its details were unavailable."
+      refreshLibrary()
+      return
+    }
+    createStationError = ""
+    var name = String(station.name || "")
+    var path = String(station.path || "")
+    musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
+    stationCreated(path, name)
+  }
+
+  function isPinned(path) {
+    var list = pinnedStations
+    var key = String(path || "")
+    for (var i = 0; i < list.length; i++)
+      if (String(list[i].path) === key) return true
+    return false
+  }
+
+  function togglePin(station) {
+    if (!connected || !station || currentPins.state !== "ok") return
+    var path = Api.stationPath(station)
+    if (!path || !Api.isNativeStationPath(path)) return
+    pinSaver.changes = pinSaver.changes.concat([{
+      path: path,
+      name: String(station.name || ""),
+      id: String(station.id || ""),
+      pinned: !isPinned(path)
+    }])
+    if (!pinSaver.running) pinSaver.running = true
+  }
+
+  function stopAndQuit() {
+    if (connected) player.stop()
+  }
+
+  function focusedScreenName() {
+    var monitor = Hyprland.focusedMonitor
+    return monitor ? String(monitor.name || "") : ""
+  }
+
+  function rememberScreen(screenName) {
+    var name = String(screenName || "")
+    if (name) preferredScreenName = name
+    if (!preferredScreenName) preferredScreenName = focusedScreenName()
+    return preferredScreenName
+  }
+
+  function screenByName(name) {
+    var want = String(name || "")
+    if (!want) return null
+    var screens = Quickshell.screens
+    if (!screens) return null
+    for (var i = 0; i < screens.length; i++) {
+      if (screens[i] && String(screens[i].name) === want) return screens[i]
+    }
+    return null
+  }
+
+  function miniSurface(screenName) {
+    var fallback = null
+    for (var i = 0; i < playerSurfaces.length; i++) {
+      var surface = playerSurfaces[i]
+      if (!surface || !surface.miniPlayerEnabled) continue
+      if (surface.thisScreenName() === screenName) return surface
+      if (!fallback) fallback = surface
+    }
+    return fallback
+  }
+
+  function enterMini(screenName) {
+    var surface = miniSurface(screenName)
+    if (!surface) return false
+    rememberScreen(surface.thisScreenName())
+    surface.openMiniPopup()
+    if (shell && typeof shell.hide === "function") shell.hide(pluginId)
+    return true
+  }
+
+  function openFullPlayer(screenName, page) {
+    if (!shell) return
+    rememberScreen(screenName || focusedScreenName())
+    for (var i = 0; i < playerSurfaces.length; i++) {
+      var surface = playerSurfaces[i]
+      if (surface && surface.opened) surface.close()
+    }
+    var payload = JSON.stringify({page: page || ""})
+    if (typeof shell.summon === "function") shell.summon(pluginId, payload)
+    else if (typeof shell.toggle === "function") shell.toggle(pluginId, payload)
+  }
+
+  // Hyprland window dispatch helpers for tile/float and screen pinning.
+  readonly property string windowMatch: "title:^(Micro-Pandora)$"
+  function hyprWindow(call, args) {
+    return "dispatch hl.dsp.window." + call + "({ " + (args ? args + ", " : "")
+      + "window = \"" + windowMatch + "\" })"
+  }
+  function layoutBatch() {
+    if (windowTiled) return [hyprWindow("float", "action = \"unset\"")]
+    return [
+      hyprWindow("float", "action = \"set\""),
+      hyprWindow("resize", "x = 1440, y = 900, relative = false"),
+      hyprWindow("center", "")
+    ]
+  }
+  function runHypr(steps) {
+    pinMonProc.command = ["timeout", "5", "hyprctl", "--batch", steps.join("; ")]
+    pinMonProc.running = true
+  }
+
+  // Tiled or floating full player, remembered in its own small file.
+  property bool windowTiled: false
+  function setWindowTiled(on) {
+    windowTiled = !!on
+    windowFile.setText(JSON.stringify({ tiled: windowTiled }) + "\n")
+    runHypr(layoutBatch())
+  }
+
+  function pinWindowToPreferredScreen() {
+    var name = String(preferredScreenName || "")
+    // Monitor names go into a hyprctl batch string; allow only plain names.
+    if (!name || name === focusedScreenName() || !/^[A-Za-z0-9_.-]+$/.test(name)) return
+    var steps = [hyprWindow("move", "monitor = \"" + name + "\"")]
+    runHypr(steps.concat(windowTiled ? layoutBatch() : [hyprWindow("center", "")]))
+  }
+
+  IpcHandler {
+    target: root.pluginId + ".player"
+    function togglePlayer(): string {
+      if (!root.shell) return "unavailable"
+      if (typeof root.shell.toggle === "function") {
+        root.shell.toggle(root.pluginId, "{}")
+        return "ok"
+      }
+      return "unavailable"
+    }
+    function toggleMiniPlayer(): string {
+      var surface = root.miniSurface(root.focusedScreenName())
+      if (!surface) return "unavailable"
+      if (surface.opened) surface.close()
+      else root.enterMini(surface.thisScreenName())
+      return "ok"
+    }
+    function toggleFullPlayer(): string {
+      root.openFullPlayer()
+      return "ok"
+    }
+    function openFromLauncher(): string {
+      root.openFullPlayer()
+      return "ok"
+    }
+    function setVisualizer(mode: int): string { root.visualizerMode = mode; return "ok" }
+    function toggleLyrics(): string { root.lyricsOn = !root.lyricsOn; return "ok" }
+    function openSettings(): string {
+      root.openFullPlayer("", "setup")
+      return "ok"
+    }
+    function playPause(): string { root.togglePlayback(); return "ok" }
+    function play(): string {
+      if (!root.canPlay) return "unavailable"
+      root.play()
+      return "ok"
+    }
+    function pause(): string {
+      if (!root.canPause) return "unavailable"
+      root.pause()
+      return "ok"
+    }
+    function stop(): string {
+      if (!root.canStop) return "unavailable"
+      root.stopPlayback()
+      return "ok"
+    }
+    function next(): string { root.next(); return "ok" }
+    function love(): string { root.toggleLove(); return "ok" }
+  }
+
+  Process { id: pinMonProc }
+
+  Process {
+    id: lyricsProc
+    property bool cancelled: false
+    property string trackKey: ""
+    property bool restartPending: false
+    stdout: StdioCollector { id: lyricsOut; waitForEnd: true }
+    stderr: StdioCollector { id: lyricsErr; waitForEnd: true }
+    onExited: function(code) {
+      var pending = restartPending
+      restartPending = false
+      if (pending || cancelled || trackKey !== root.lyricsKey) {
+        if (root.shouldFetchLyrics && root.lyricsKey !== root.lyricsFetchedKey) {
+          lyricsDebounce.interval = 350
+          lyricsDebounce.restart()
+        }
+        return
+      }
+      if (!root.shouldFetchLyrics) return
+      if (code !== 0) {
+        root.lyricLines = []
+        root.lyricState = "unavailable"
+        console.warn("Micro-Pandora lyrics lookup failed:", lyricsErr.text.trim() || ("exit " + code))
+        root.lyricFailures++
+        if (root.lyricFailures <= 3) {
+          lyricsDebounce.interval = 1500 * Math.pow(2, root.lyricFailures - 1)
+          lyricsDebounce.restart()
+        }
+        return
+      }
+      root.lyricFailures = 0
+      root.lyricsFetchedKey = trackKey
+      var out = root.parseLyricsLrc(lyricsOut.text)
+      root.lyricLines = out
+      root.lyricState = out.length ? "ready" : "none"
+    }
+  }
+
+  NativePandoraController {
+    id: player
+    onSnapshotChanged: root.applyStatus(snapshot)
+    onReadyChanged: {
+      if (ready) return
+      root.nativeSearchInFlight = 0
+      if (root.musicSearching) {
+        root.musicSearching = false
+        root.musicSearchError = "Pandora is not connected."
+      }
+      if (root.creatingStation) root.finishStationCreation(null, "Pandora is not connected.")
+    }
+    onStationResponse: function(message) {
+      if (message.type === "search" && message.request === root.nativeSearchInFlight) {
+        root.nativeSearchInFlight = 0
+        if (message.request !== root.nativeSearchRevision) {
+          root.startNativeSearch()
+          return
+        }
+        root.musicSearching = false
+        root.musicSearchError = String(message.error || "")
+        root.musicSearchResults = Array.isArray(message.results) ? message.results : []
+      } else if (message.type === "create" && root.creatingStation && message.request === root.nativeCreationRevision) {
+        root.finishStationCreation(message.station, String(message.error || ""))
+      }
+    }
+  }
+
+  Timer {
+    id: errorTimeout
+    interval: 8000
+    onTriggered: root.commandError = ""
+  }
+
+  // Send one change at a time so other pins on disk are preserved.
+  Process {
+    id: pinSaver
+    property var changes: []
+    command: ["timeout", "-k", "5", "10", Api.helperPath(Qt.resolvedUrl("../helpers/pins_store.py")),
+      "--native"]
+    stdinEnabled: true
+    stdout: StdioCollector { id: pinSaverOut; waitForEnd: true }
+    stderr: StdioCollector { id: pinSaverErr; waitForEnd: true }
+    onStarted: {
+      write(JSON.stringify(changes[0]))
+      stdinEnabled = false
+    }
+    onExited: function(code) {
+      stdinEnabled = true
+      var result = code === 0 ? Api.parseStatus(pinSaverOut.text) : null
+      if (result && Array.isArray(result.pins)) {
+        nativePinFile.pins = result.pins
+        root.commandError = ""
+      } else {
+        root.commandError = String(pinSaverErr.text || "Could not save pins.").trim()
+        errorTimeout.restart()
+      }
+      changes = changes.slice(1)
+      if (changes.length) running = true
+      nativePinFile.reload()
+    }
+  }
+
+  FileView {
+    id: nativePinFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/micro-pandora-native-pins.json"
+    property var pins: []
+    property string state: "loading"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      var saved = Api.readPinnedStations(text())
+      pins = saved || []
+      state = saved ? "ok" : "unreadable"
+    }
+    onLoadFailed: function(error) {
+      pins = []
+      state = error === FileViewError.FileNotFound ? "ok" : "unreadable"
+    }
+  }
+
+  FileView {
+    id: windowFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/micro-pandora-window.json"
+    printErrors: false
+    atomicWrites: true
+    onLoaded: {
+      try { root.windowTiled = JSON.parse(text()).tiled === true } catch (e) { root.windowTiled = false }
+    }
+  }
+}

@@ -4,13 +4,13 @@ Micro-Pandora is a Quickshell plugin with three entry points declared in [manife
 
 | Kind | File | Role |
 | --- | --- | --- |
-| Service | `Service.qml` | Playback source, audio controls, lyrics, and saved preferences |
+| Service | `Service.qml` | Pandora session, audio controls, lyrics, and saved preferences |
 | Bar widget | `BarWidget.qml` | Music-note icon and mini player on the Omarchy bar |
 | Panel | `Panel.qml` | Full player, station browser, and settings |
 
 ## Bar
 
-- Default section: **left**
+- The music note appears on the **left** by default.
 - Left-click the music note to open the mini player.
 - Right-click for the full player or middle-click to play and pause.
 
@@ -22,24 +22,24 @@ The header holds the sidebar toggle, visualizer picker, lyrics switch, mini play
 
 ### Stations and settings
 
-Search, create, and switch stations or leave feedback directly in Micro-Pandora. The development preview uses the native player by default. Selecting Pithos also enables playlist management. [Native account and availability](native-sign-in.md)
+Search, create, and switch stations or leave feedback directly in Micro-Pandora. [Sign-in and account details](native-sign-in.md)
 
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)
 - **Your stations** — remaining stations (Tab group 2)
-- **Settings** includes the player theme, Pandora account, Pithos controls, playlist manager, lyrics, and app updates.
+- **Settings** includes the player theme, account, launcher, lyrics, and updates.
 
 Press **S** or click the header’s sidebar icon to give the stage the full window width. Settings stays in the top-right corner and at the bottom of the expanded stations menu. Search and Add station move into the header when the sidebar is hidden.
 
-### Main (right)
+### Now Playing
 
 The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Reactor, Echo, Nebula, Prism, and Off. Lyrics with individual word timestamps scroll through the cue above the play button. A line or phrase with a single timestamp stays together. At shorter window sizes the artist and track move beside the cover.
 
 ### Footer
 
-Use the large **Play/Pause** button in the full or mini player. **Stop** sits beside it, followed by **Skip**. In native mode, Pause keeps your place. Stop releases the audio and clears the current track. Press Play again to start the selected station with a fresh stream.
+Use the large **Play/Pause** button in the full or mini player. **Stop** sits beside it, followed by **Skip**. Pause keeps your place. Stop releases the audio and clears the current track. Press Play again to start the selected station with a fresh stream.
 
-With Pithos, Stop silences playback and Play can resume the same track. Thumbs and skip are available when the source accepts them for the current track. Unavailable controls dim.
+Pandora determines whether you can skip or rate the current track. Unavailable controls dim.
 
 ## Theme
 
@@ -62,7 +62,7 @@ Left-click the music note in the Omarchy bar to see the current track, transport
 
 Right-click the music note or open Micro-Pandora from the app launcher. The full player adds station browsing and the visualizer picker.
 
-[![Full player with coastal artwork, a station sidebar, and transport controls](screenshots/full-player.webp)](screenshots/full-player.webp)
+[![Full player with mountain artwork, a station sidebar, and transport controls](screenshots/full-player.webp)](screenshots/full-player.webp)
 
 ### Synced lyrics
 
@@ -123,7 +123,7 @@ Turns off the visualizer and audio capture while Pandora keeps playing.
 | Station library | Add station |
 | --- | --- |
 | [![Searchable station library with pin controls](screenshots/stations.webp)](screenshots/stations.webp) | [![Pandora catalog search results with Add station buttons](screenshots/add-station.webp)](screenshots/add-station.webp) |
-| **Settings** | **Playlist manager** |
-| [![Settings with Omarchy theme selected and a blank account form](screenshots/settings.webp)](screenshots/settings.webp) | [![Playlist manager with station checkboxes](screenshots/playlist-manager.webp)](screenshots/playlist-manager.webp) |
+| **Settings** | **Pandora sign-in** |
+| [![Settings with Album cover selected and a signed-in Pandora session](screenshots/settings.webp)](screenshots/settings.webp) | [![Pandora account form and Check connection button](screenshots/sign-in.webp)](screenshots/sign-in.webp) |
 | **Omarchy theme** | **Keyboard shortcuts** |
-| [![Full player following a violet Omarchy theme](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay in the full player](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |
+| [![Full player following a blue Omarchy theme](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay in the full player](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |

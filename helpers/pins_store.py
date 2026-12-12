@@ -10,11 +10,7 @@ import sys
 import tempfile
 
 
-PINS_DIRECTORY = Path.home() / ".config/omarchy"
-PINS_FILES = {
-    "--native": PINS_DIRECTORY / "micro-pandora-native-pins.json",
-    "--pithos": PINS_DIRECTORY / "omapandora-pins.json",
-}
+PINS_FILE = Path.home() / ".config/omarchy/micro-pandora-native-pins.json"
 MAX_PINS_BYTES = 256 * 1024
 
 
@@ -62,15 +58,6 @@ def write_pins(path, pins):
         raise
 
 
-def replace_pins(path, pins):
-    """Support callers of the original whole-list save command."""
-    if not isinstance(pins, list):
-        raise ValueError("Pin list must be a JSON array.")
-    with locked(path):
-        read_pins(path)
-        write_pins(path, pins)
-
-
 def pin_path(pin):
     if isinstance(pin, dict):
         return pin.get("path")
@@ -98,21 +85,11 @@ def set_pin(path, change):
         return pins
 
 
-def remove_deleted(path, ids):
-    if not path.is_file():
-        return
-    with locked(path):
-        pins = read_pins(path)
-        kept = [pin for pin in pins if not isinstance(pin, dict) or str(pin.get("id")) not in ids]
-        if kept != pins:
-            write_pins(path, kept)
-
-
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2 or sys.argv[1] not in PINS_FILES:
-            sys.exit("Choose --native or --pithos.")
+        if sys.argv[1:] != ["--native"]:
+            sys.exit("Usage: pins_store.py --native")
         change = read_json(sys.stdin.buffer.read(MAX_PINS_BYTES + 1))
-        print(json.dumps({"pins": set_pin(PINS_FILES[sys.argv[1]], change)}))
+        print(json.dumps({"pins": set_pin(PINS_FILE, change)}))
     except (OSError, ValueError, RecursionError) as error:
         sys.exit(str(error))

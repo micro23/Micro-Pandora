@@ -10,6 +10,15 @@ ShellRoot {
   QtObject {
     id: service
     property bool connected: true
+    property bool canRate: true
+    property var status: ({})
+    property bool loved: false
+    property bool thumbedDown: false
+    property string lastError: ""
+    function toggleLove() { loved = !loved }
+    function ban() { thumbedDown = !thumbedDown }
+    function openFullPlayer(screen, page) { actions += (page || "full") + " " }
+    function stopAndQuit() { actions += "quit " }
     property bool playing: true
     property bool hasMedia: true
     property bool canTogglePlayback: true
@@ -35,7 +44,6 @@ ShellRoot {
     function applySettings(settings) {}
     function registerPlayerSurface(surface) {}
     function unregisterPlayerSurface(surface) {}
-    function setUiVisible(surface, visible) {}
   }
 
   QtObject {
@@ -72,8 +80,8 @@ ShellRoot {
     }
     return null
   }
-  function click(item) {
-    check(pointer.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, 0),
+  function click(item, button = Qt.LeftButton) {
+    check(pointer.mouseClick(item, item.width / 2, item.height / 2, button, Qt.NoModifier, 0),
           "Could not send pointer click to " + item.objectName)
   }
 
@@ -98,7 +106,11 @@ ShellRoot {
         const mute = root.find(content, item => item.tooltipText === "Mute")
         const volume = root.find(content, item => item.Accessible.name === "Volume")
         const love = root.find(content, item => item.tooltipText && item.tooltipText.indexOf("Thumbs up") === 0)
-        for (const button of [play, stop, next, love, mute, volume])
+        const ban = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Thumbs down"))
+        const settings = root.find(content, item => item.tooltipText === "Pandora settings")
+        const expand = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Open full player"))
+        const close = root.find(content, item => item.tooltipText === "Close Micro-Pandora")
+        for (const button of [play, stop, next, love, ban, mute, volume, settings, expand, close])
           root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
                      "Missing or hidden mini player control")
         root.check(Math.abs(play.mapToItem(content, play.width / 2, 0).x - content.width / 2) < 1,
@@ -108,6 +120,13 @@ ShellRoot {
         root.check(play.mapToItem(stop, play.width, 0).x <= 0 && stop.mapToItem(next, stop.width, 0).x <= 0,
                    "Transport buttons overlap or have changed order")
         root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
+        root.click(love)
+        root.check(service.loved && love.tooltipText === "Remove thumbs up", "Mini thumbs up")
+        root.click(love)
+        root.click(ban)
+        root.check(!service.loved && service.thumbedDown, "Mini thumbs down")
+        root.click(ban)
+        root.check(!service.thumbedDown, "Remove mini thumbs down")
         root.click(play)
         root.check(play.tooltipText === "Play", "Paused track should offer Play")
         root.click(next)
@@ -152,7 +171,26 @@ ShellRoot {
         root.check(!mute.enabled && !volume.enabled, "Unsupported volume must disable both controls")
         volume.Accessible.increaseAction()
         root.check(Math.abs(service.volume - level) < 0.001, "Disabled slider changed the volume")
-        root.widget.close()
+        service.actions = ""
+        root.click(settings)
+        root.click(expand)
+        root.widget.wheelNext(120)
+        root.widget.wheelNext(-120)
+        root.click(close)
+        root.check(service.actions === "setup full next quit " && !root.widget.opened,
+                   "Mini settings, full player, scroll to skip and close")
+        service.actions = ""
+        service.canTogglePlayback = true
+        root.click(root.widget, Qt.MiddleButton)
+        root.click(root.widget, Qt.RightButton)
+        root.check(service.actions === "toggle full ", "Middle and right bar clicks")
+        root.click(root.widget)
+        root.check(root.widget.opened, "Left click opens mini player")
+        root.click(root.widget)
+        root.check(!root.widget.opened, "Left click dismisses mini player")
+        root.widget.settings = {showMiniPlayer: "Off"}
+        root.click(root.widget)
+        root.check(!root.widget.opened && service.actions === "toggle full full ", "Mini player opt-out")
         console.log("MICRO_PANDORA_MINI_TRANSPORT_OK")
       } catch (error) {
         console.error("MICRO_PANDORA_MINI_TRANSPORT_FAILURE", error, error.stack)

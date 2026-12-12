@@ -55,6 +55,13 @@ def normalize(value):
     return " ".join(text.split())
 
 
+def recording_key(record):
+    # Fuzzy search strips qualifiers, but an upgrade from an exact match
+    # must distinguish titles like "Suite (Part I)" and "Suite (Part II)".
+    return tuple(unicodedata.normalize("NFC", (record.get(field) or "").strip().translate(PUNCT).casefold())
+                 for field in ("artistName", "trackName", "albumName"))
+
+
 def usable(record):
     if not isinstance(record, dict) or record.get("instrumental"):
         return False
@@ -91,12 +98,13 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
             failed = True
             return None
 
-    def pick(records, hint="", exact_album=None):
+    def pick(records, hint="", exact_record=None):
         if not isinstance(records, list):
             return None
         best, high = None, -math.inf
         target = normalize(clean)
-        source = normalize(exact_album or album)
+        source = normalize(album)
+        expected = recording_key(exact_record) if exact_record else None
         for rec in records:
             if not usable(rec):
                 continue
@@ -112,8 +120,7 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
             lrc = rec["syncedLyrics"]
             enhanced = bool(WORDS.search(lrc))
             penalty = sum(v in name.casefold() and v not in title.casefold() for v in VARIANTS)
-            if exact_album and (diff > 2 or penalty or not enhanced or track != target
-                                or release != source or normalize(performer) != normalize(hint)):
+            if expected and (diff > 2 or not enhanced or recording_key(rec) != expected):
                 continue
             score = 220 if track == target else 90 if track and target and (
                 track in target or target in track) else -120
@@ -134,9 +141,9 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
     exact = query("get", **params)
     if usable(exact):
         if (seconds and not WORDS.search(exact["syncedLyrics"])
-                and exact.get("albumName") and exact.get("artistName")):
+                and exact.get("albumName") and exact.get("artistName") and exact.get("trackName")):
             richer = query("search", artist_name=exact["artistName"], track_name=title)
-            return pick(richer, exact["artistName"], exact["albumName"]) or exact
+            return pick(richer, exact_record=exact) or exact
         return exact
 
     for singer, song in dict.fromkeys([(artist, title), (artist, clean), (primary or artist, clean)]):

@@ -1,30 +1,25 @@
-# Native sign-in
+# Pandora account and privacy
 
-## Experimental direct sign-in
+[![Pandora sign-in and connection test in Micro-Pandora](screenshots/sign-in.webp)](screenshots/sign-in.webp)
 
-The [development preview](install.md#development-preview) uses the built-in player by default. Right-click the music note, enter your Pandora email and password and choose **Sign in with Pandora**. If sign-in succeeds, choose a station. FFmpeg plays the audio locally.
+## Sign in
 
-Direct sign-in uses a [community-documented Pandora REST API](https://6xq.net/pandora-apidoc/rest/). Live compatibility is unverified. Pandora may change the interface or reject unsupported clients. The app shows errors in the panel and does not launch a browser or switch to Pithos.
+Open **Settings → Pandora account**. Enter the email and password for your Pandora account and choose **Sign in with Pandora**. **Check connection** contacts Pandora without submitting your credentials. A successful connection check confirms reachability only.
 
-Select **Check connection** to test the first step without sending your email or password. The player requests its own temporary cookie from Pandora. It never accesses a browser profile. A successful check only confirms that Pandora issued this cookie. [Sign-in troubleshooting](troubleshooting.md#pandora-declined-sign-in-or-playback)
+Micro-Pandora uses an [unofficial Pandora interface](https://6xq.net/pandora-apidoc/rest/). Pandora controls regional availability, account verification, stream access, ratings, and skip limits. If Pandora requests an extra verification step the player cannot complete, follow the account guidance from Pandora. [Troubleshooting](troubleshooting.md)
 
-### Credentials and saved sessions
+## What the player stores
 
-- Micro-Pandora sends your email and password only to `www.pandora.com` over HTTPS. It rejects redirects during sign-in and never saves the password.
-- The optional desktop keyring keeps the session token with a generated device identifier. If the keyring is unavailable, you may need to sign in again after a restart.
-- **Settings → Sign out** asks the keyring to remove the saved session and requests sign-out from Pandora. Check the panel for errors before removing the plugin.
-- [Pithos](pithos.md) has its own account and keyring storage. Select it explicitly under **Settings → Playback source** if you want to use it.
+The player sends your credentials directly to Pandora over HTTPS. It does not save your password or read your browser profile. When the desktop keyring is usable, Micro-Pandora can save a session token and device identifier to resume listening after a restart. Otherwise the session lasts until you sign out or the service exits.
 
-## Publisher-configured OAuth
+**Sign out** stops playback, asks the keyring to forget the saved session, and requests sign-out from Pandora. Read any warning if the keyring is locked or Pandora is unreachable. Local preferences and station pins live on your desktop. See [Uninstall](uninstall.md) for optional cleanup.
 
-[![Publisher-configured account settings](screenshots/native-sign-in.webp)](screenshots/native-sign-in.webp)
+## What goes online
 
-1. Choose **Sign in with Pandora** to display an activation address and device code.
-2. Visit the displayed Pandora address in a browser where you are signed in, for example on your phone. Confirm the account, enter the code and approve Micro-Pandora. Pandora can ask you to authenticate again. The player receives its own authorization through [Pandora’s device flow](https://developer.pandora.com/docs/reference/graphql-api/authentication-using-oauth2/device-flow-grant/).
-3. Once connected, choose a station in the player. Use **Settings → Sign out** to request revocation.
+| Service | When and why |
+| --- | --- |
+| Pandora and its media hosts | Account access, station search and creation, track feedback, artwork, and streaming. |
+| [LRCLIB](https://lrclib.net/) | With lyrics enabled and the full player open, the player sends the artist, title, album, and track duration to find lyrics. Turning lyrics off or closing the player cancels lookups. |
+| GitHub | The app reads the latest public release information during a manual or automatic update check. |
 
-This option uses a publisher-operated sign-in service. The desktop keyring can save the OAuth refresh token. The service receives that token for renewal and revocation.
-
-## Publishing an OAuth-enabled build
-
-Deploy the [sign-in service](../publisher/README.md) with the credentials for an [approved Pandora application](https://developer.pandora.com/docs/key-concepts/applications/). Run `scripts/configure-native-release` with its public HTTPS origin in the release checkout. The script sets the sign-in origin in the manifest. Run `scripts/test.sh`, then verify device pairing, playback, session restore and sign-out against Pandora before publishing.
+Lyrics and automatic release checks are enabled by default. You can disable either in **Settings**. Visualization runs locally on the player’s audio stream.

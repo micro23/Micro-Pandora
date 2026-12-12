@@ -1,21 +1,13 @@
-# First run
+# Your first station
 
-## Development preview
+1. Right-click the music note on the Omarchy bar to open Micro-Pandora. On first use the **Pandora account** form appears in Settings.
+2. Enter the email address and password for your Pandora account. Choose **Sign in with Pandora**. **Check connection** can test service reachability before you enter your details.
+3. Choose a station in **Your stations**. Press **Ctrl+F** to filter the list or use **Add station** to search the Pandora catalog.
+4. Highlight a favorite and press **P** to pin it to **My list**. Pins are stored locally.
+5. Press **Esc** from Now Playing to hide the window and keep listening. Left-click the music note to use the mini player or middle-click to pause and resume.
 
-1. Right-click the music note on the Omarchy bar to open the full player.
-2. Enter your Pandora email and password, then choose **Sign in with Pandora**. [How direct sign-in handles credentials](native-sign-in.md)
-3. If your stations load, select one to play. Press **Esc** from Now Playing to hide the panel and keep listening.
-4. Use **Settings → Sign out** to end the session.
+[![The mini player attached to the Omarchy bar](screenshots/mini-bar.webp)](screenshots/mini-bar.webp)
 
-Direct sign-in is experimental. Pandora may decline access even with a valid account. The app stays on the selected source and never launches a browser for playback. [Troubleshooting](troubleshooting.md)
+Choose **Settings** at the top right or at the bottom of the stations sidebar. You can follow the album cover or your Omarchy colors, add a launcher shortcut, turn lyrics and release checks on or off, and sign out.
 
-## Other playback options
-
-If the player shows a pairing address and code, follow the [OAuth instructions](native-sign-in.md#publisher-configured-oauth). If you already use [Pithos](pithos.md), select it in **Settings → Playback source**.
-
-## Make the player yours
-
-- Choose **Omarchy theme** in **Settings → Player theme** to keep the controls and visualizer in your desktop colors.
-- Press **V** in the full player to cycle through the seven visualizers, or select **Off** to stop visualizer capture.
-- Press **L** for timed lyrics when available. Use **[** or **]** for a 50 ms timing adjustment. Press **S** to open or close the station sidebar.
-- Left-click the bar icon for the mini player. Press **Ctrl+/** in the full player to see its shortcuts.
+[Player tour](layout.md) · [Shortcuts](keyboard.md) · [Account and privacy](native-sign-in.md) · [Troubleshooting](troubleshooting.md)

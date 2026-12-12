@@ -16,6 +16,8 @@ done
 read -r id ui < <(python3 -IS - "$root/manifest.json" <<'PY'
 import json, pathlib, sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if manifest.get("dependencies"):
+    sys.exit("Native playback should not add packages to stock Omarchy")
 print(manifest["id"], pathlib.Path(manifest["entryPoints"]["panel"]).parent)
 PY
 )
@@ -64,24 +66,25 @@ export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 run_shell_test() {
   local input="$1" marker="$2" config="${3:-$scratch}"
   cp "$input" "$config/shell.qml"
-  if ! timeout 18 dbus-run-session -- quickshell -p "$config" --no-color >"$scratch/runtime.log" 2>&1 ||
+  if ! timeout 45 dbus-run-session -- quickshell -p "$config" --no-color >"$scratch/runtime.log" 2>&1 ||
       ! grep -Fq "$marker" "$scratch/runtime.log"; then
     cat "$scratch/runtime.log" >&2
     return 1
   fi
 }
 
-# Playback, startup and device pairing must never launch a browser.
-cat >"$scratch/bin/reject-browser" <<'BROWSER'
+# Detect accidental attempts to hand off sign-in, playback, or credentials.
+cat >"$scratch/bin/reject-external" <<'BROWSER'
 #!/bin/sh
-touch "$XDG_RUNTIME_DIR/unexpected-browser"
+echo "$0" >>"$XDG_RUNTIME_DIR/unexpected-external"
 exit 1
 BROWSER
-chmod +x "$scratch/bin/reject-browser"
-openers=(xdg-open sensible-browser x-www-browser firefox chromium google-chrome google-chrome-stable)
-export BROWSER="$scratch/bin/reject-browser"
+chmod +x "$scratch/bin/reject-external"
+openers=(xdg-open sensible-browser x-www-browser firefox chromium google-chrome google-chrome-stable
+         mpv vlc ffplay playerctl secret-tool)
+export BROWSER="$scratch/bin/reject-external"
 for opener in "${openers[@]}"; do
-  ln -s reject-browser "$scratch/bin/$opener"
+  ln -s reject-external "$scratch/bin/$opener"
 done
 
 # Exercise direct sign-in over the real process pipe without reaching a keyring
@@ -89,14 +92,26 @@ done
 "$installed/helpers/native-pandora" --help >/dev/null
 cat >"$installed/helpers/native-pandora" <<'DIRECT'
 #!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
 import sys
 import time
 from native_pandora import PandoraError
+from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
+from native_pandora_pulse import APPLICATION_NAME
 from native_pandora_rest import DirectPandora
 
 if sys.argv[1:] != ["--direct", "--bridge"]:
-    sys.exit("Expected native playback without a publisher URL")
+    sys.exit("Expected direct native playback")
+
+COVER = "https://dyn-images.p-cdn.com/runtime-fixture-cover.png"
+
+class LocalCover:
+    def open(self, url, timeout):
+        assert url == COVER
+        return Path(__file__).with_name("micro-pandora.png").open("rb")
 
 class Fixture(DirectPandora):
     def _start_session(self):
@@ -110,25 +125,68 @@ class Fixture(DirectPandora):
             return {"authToken": "fixture.token"}
         if token == "fixture.token":
             if endpoint == "/v1/station/getStations":
-                return {"stations": [{"stationId": "123", "name": "Fixture radio"}]}
+                stations = [{"stationId": "123", "name": "Fixture radio"}]
+                if self.index:
+                    stations.append({"stationId": "456", "name": "Refreshed station"})
+                if hasattr(self, "created"):
+                    stations.append(self.created)
+                return {"stations": stations}
             if endpoint == "/v1/playlist/getFragment" and payload["stationId"] == "123":
-                return {"tracks": [{"songTitle": "Fixture song", "trackToken": "fixture",
-                                    "trackType": "Track", "audioURL": "https://audio.pandora.com/fixture"}]}
-            if endpoint in ("/v1/station/trackStarted", "/v1/auth/logout"):
+                return {"tracks": [
+                    {"songTitle": "Fixture song", "trackToken": "fixture", "allowSkip": 1, "allowFeedback": True,
+                     "artistName": "Fixture artist", "albumTitle": "Fixture album", "trackLength": 120,
+                     "albumArt": [{"size": 640, "url": COVER}],
+                     "audioSkipURL": "https://audio.pandora.com/skip",
+                     "trackType": "Track", "audioURL": "https://audio.pandora.com/fixture"},
+                    {"songTitle": "Second song", "trackToken": "second", "allowSkip": False,
+                     "trackType": "Track", "audioURL": "https://audio.pandora.com/second"}]}
+            if endpoint == "/v1/station/addFeedback" and payload["trackToken"] == "fixture":
+                return {"feedbackId": "234" if payload["isPositive"] else "567"}
+            if endpoint == "/v1/station/deleteFeedback" and payload["feedbackId"] in ("234", "567"):
+                return {}
+            if endpoint == "/v1/search/fullSearch" and payload["searchText"] == "Indie":
+                return {"artists": [{"name": "Indie radio", "musicId": "R123"}]}
+            if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcR123":
+                self.created = {"stationId": "789", "name": "Indie radio"}
+                return self.created
+            if endpoint == "/v1/playlist/getFragment" and payload["stationId"] == "789":
+                return {"tracks": [{"trackType": "Track", "songTitle": "Indie song", "trackToken": "third",
+                                    "audioURL": "https://audio.pandora.com/third"}]}
+            if endpoint in ("/v1/station/trackStarted", "/v1/station/playbackPaused",
+                            "/v1/station/playbackResumed", "/v1/auth/logout"):
                 return {}
         raise PandoraError("Unexpected fixture request.")
 
 def render(url, progress, *, control):
+    assert url in {"https://audio.pandora.com/" + name for name in ("fixture", "second", "third")}
+    state = {"index": 100, "sink": 22, "volume": {"mono": {"value": 32768}},
+             "properties": {"application.name": APPLICATION_NAME, "media.name": control.stream_name}}
+    path = Path(os.environ["MICRO_PANDORA_AUDIO_STATE"])
+    stage = path.with_suffix(".tmp")
+    stage.write_text(json.dumps(state))
+    stage.replace(path)
     progress(1250)
     while not control.cancelled:
         time.sleep(0.02)
 
-serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render, volume=lambda *_: 0.5)
+confirmations = iter((False, True))
+def receipt(url):
+    assert url == "https://audio.pandora.com/skip"
+    if not next(confirmations):
+        raise PandoraError("Pandora declined this skip.")
+
+serve(Fixture(session_store=None, receipt=receipt), sys.stdin, sys.stdout, render=render,
+      artwork=lambda url: load_artwork(url, opener=LocalCover()))
 DIRECT
 
-# The existing-player suite needs to exercise the Pithos controls even on machines without Pithos.
-printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/pithos"
-chmod +x "$scratch/bin/pithos"
+# Synthetic metadata stays local during the interface tests.
+printf '#!/bin/sh\nexit 0\n' >"$installed/helpers/lyrics"
+
+# Route native stream detection, volume changes and visualizer capture to synthetic PCM.
+export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"
+ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/pactl"
+ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/parec"
+printf '#!/bin/sh\necho 1.0.1\n' >"$installed/helpers/release-update"
 run_shell_test "$root/tests/runtime.qml" MICRO_PANDORA_RUNTIME_OK
 # Qt's offscreen platform lacks a layer-shell backend. Keep the stock KeyboardPanel
 # content and input handling, giving it a screen-sized window for the click tests.
@@ -158,76 +216,31 @@ FloatingWindow {
 QML
 run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
 
-# Exercise a clean native setup without a publisher URL or a legacy player.
-# Keep the browser traps available, even on machines with no browser installed.
+# Exercise a clean desktop with only the expected local tools available.
 native_bin="$scratch/native-bin"
 mkdir "$native_bin"
-for command in bash cat cp dbus-daemon dbus-run-session dirname env ffmpeg grep python3 quickshell sh timeout touch "${openers[@]}"; do
+printf '#!/bin/sh\nexit 0\n' >"$scratch/bin/notify-send"
+cat >"$scratch/bin/hyprctl" <<'HYPR'
+#!/bin/sh
+[ "$1" = "--batch" ] && echo "$2" >>"$XDG_STATE_HOME/window-requests"
+exit 0
+HYPR
+chmod +x "$scratch/bin/notify-send" "$scratch/bin/hyprctl"
+for command in bash cat cmp cp install mkdir sed notify-send hyprctl dbus-daemon dbus-run-session dirname env fc-match ffmpeg pactl parec grep python3 quickshell sh timeout touch "${openers[@]}"; do
   ln -s "$(command -v "$command")" "$native_bin/$command"
 done
 XDG_STATE_HOME="$scratch/setup-state" PATH="$native_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
-XDG_STATE_HOME="$scratch/legacy-state" MICRO_PANDORA_EXPECT_PITHOS=1 run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
-test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
-
-# Install the publisher-configured form into a second clean desktop profile.
-mkdir -p "$scratch/plugin/scripts" "$scratch/oauth-home"
-cp "$root/scripts/configure-native-release" "$scratch/plugin/scripts/"
-origin=https://sign-in.example.invalid
-for invalid in http://bad.example.invalid https://bad_host.invalid https://gateway.invalid/path; do
-  if "$scratch/plugin/scripts/configure-native-release" "$invalid" >/dev/null 2>&1; then
-    echo "Invalid sign-in URL accepted" >&2
-    exit 1
-  fi
-done
-git -C "$scratch/plugin" diff --exit-code -- manifest.json
-"$scratch/plugin/scripts/configure-native-release" "$origin"
-git -C "$scratch/plugin" add manifest.json scripts/configure-native-release
-git -C "$scratch/plugin" -c user.name=Fixture -c user.email=fixture@example.invalid \
-  -c commit.gpgsign=false commit -qm 'Configure native candidate'
-"$scratch/plugin/scripts/configure-native-release" "$origin"
-git -C "$scratch/plugin" diff --exit-code -- manifest.json
-export HOME="$scratch/oauth-home" XDG_CONFIG_HOME="$scratch/oauth-home/.config" XDG_DATA_HOME="$scratch/oauth-data"
-export XDG_STATE_HOME="$scratch/oauth-state" XDG_CACHE_HOME="$scratch/oauth-cache"
-omarchy plugin add "$scratch/plugin" --enable --yes
-installed="$XDG_CONFIG_HOME/omarchy/plugins/$id"
-export MICRO_PANDORA_TEST_UI="$installed/$ui"
-MICRO_PANDORA_NATIVE_MANIFEST="$(python3 -IS - "$installed/manifest.json" "$origin" <<'PY'
-import json, pathlib, sys
-manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
-if manifest["nativeSignInUrl"] != sys.argv[2]:
-    sys.exit("Incorrect native sign-in origin")
-if manifest.get("dependencies"):
-    sys.exit("Native playback should not add packages to stock Omarchy")
-print(json.dumps(manifest, separators=(",", ":")))
-PY
-)"
-export MICRO_PANDORA_NATIVE_MANIFEST
-export MICRO_PANDORA_NATIVE_FIXTURE="$root/tests/native_runtime_fixture.py"
-export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"
-"$installed/helpers/native-pandora" --help >/dev/null
-cat >"$installed/helpers/native-pandora" <<'NATIVE'
-#!/bin/bash
-set -eu
-test "$#" = 3 && test "$1" = --sign-in-url && test "$3" = --bridge || exit 2
-case "$2" in
-  https://sign-in.example.invalid) ;;
-  https://second.example.invalid)
-    export MICRO_PANDORA_AUDIO_STATE="${MICRO_PANDORA_AUDIO_STATE%/*}/second/native-audio.json"
-    mkdir -p "${MICRO_PANDORA_AUDIO_STATE%/*}" ;;
-  *) exit 2 ;;
-esac
-export PYTHONPATH="$(dirname "$0")"
-exec python3 -B "$MICRO_PANDORA_NATIVE_FIXTURE"
-NATIVE
-cat >"$installed/helpers/pithosctl" <<'LEGACY'
-#!/bin/sh
-touch "$XDG_RUNTIME_DIR/unexpected-pithos"
-exit 2
-LEGACY
-ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/pactl"
-ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/parec"
-run_shell_test "$root/tests/oauth-runtime.qml" MICRO_PANDORA_OAUTH_RUNTIME_OK
-test ! -e "$scratch/fixture-signed-in"
-test ! -e "$XDG_RUNTIME_DIR/unexpected-browser"
-test ! -e "$XDG_RUNTIME_DIR/unexpected-pithos"
+# An upgrade must ignore the retired player even if it is still installed.
+ln -s "$scratch/bin/reject-external" "$native_bin/pithos"
+XDG_DATA_HOME="$scratch/upgrade-data" XDG_STATE_HOME="$scratch/upgrade-state" PATH="$native_bin" MICRO_PANDORA_UPGRADE=1 \
+  run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
+grep -Fq 'action = "unset"' "$scratch/setup-state/window-requests"
+grep -Fq 'action = "set"' "$scratch/setup-state/window-requests"
+test -s "$XDG_DATA_HOME/applications/io.github.micro23.MicroPandora.desktop"
+test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
+if [[ -e "$XDG_RUNTIME_DIR/unexpected-external" ]]; then
+  echo "Unexpected external command during playback tests" >&2
+  cat "$XDG_RUNTIME_DIR/unexpected-external" >&2
+  exit 1
+fi
 echo "Omarchy install and all player and sign-in checks passed."

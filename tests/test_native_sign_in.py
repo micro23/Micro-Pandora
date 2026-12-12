@@ -1,21 +1,18 @@
-"""Exercise native pairing and saved sessions without contacting Pandora or the desktop keyring."""
+"""Direct sign-in, restart, and sign-out with an isolated desktop keyring."""
 
-import io
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from urllib.parse import parse_qs
 
-from test_native_pandora import AUDIO, STATION, device_response, fixture_audio, native, playback_item, token_response
+from test_rest_session import EMAIL, PASSWORD, TOKEN, head, login, response
+from native_pandora import PandoraError
 from native_pandora_bridge import PlaybackBridge
+from native_pandora_rest import DirectPandora
+from native_pandora_rest_session import KEYRING_SCOPE
 from native_pandora_session import KeyringError, KeyringSessionStore
-
-
-ORIGIN = "https://sign-in.example.invalid"
 
 
 class FixtureKeyring:
@@ -44,169 +41,81 @@ class SavedSignInTests(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}))
         self.keyring = FixtureKeyring()
-        self.store = KeyringSessionStore(ORIGIN, run=self.keyring.run)
+        self.store = KeyringSessionStore(KEYRING_SCOPE, run=self.keyring.run)
 
-    def pair(self):
-        request = Mock(side_effect=[(200, {**device_response(), "client_id": "owned-app"}), (200, token_response())])
-        client = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store, clock=lambda: 0)
-        client.pair(None, Mock(), sleep=Mock())
+    def client(self, *replies):
+        connection = Mock()
+        connection.return_value.getresponse.side_effect = [head(), *replies]
+        return DirectPandora(session_store=self.store, connection=connection)
+
+    def login(self):
+        client = self.client(login())
+        client.login(EMAIL, PASSWORD)
         return client
 
-    def test_restart_preserves_the_device_and_rotates_only_the_refresh_credential(self):
-        original = self.pair()
-        self.assertTrue(original.saved_session)
+    def test_restart_keeps_the_listener_session_without_storing_credentials(self):
+        self.login()
         saved = json.loads(next(iter(self.keyring.items.values())))
-        self.assertEqual(saved, {"device": original.device, "refresh_token": "demo.refresh"})
-        self.assertEqual(KeyringSessionStore("https://different.example.invalid", run=self.keyring.run).load(), None)
-        request = Mock(return_value=(200, token_response("restarted.access", "rotated.refresh")))
-        replacement = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store)
-        self.assertTrue(replacement.restore())
-        self.assertEqual(replacement.device, original.device)
-        self.assertEqual(replacement.session, "restarted.access")
-        self.assertEqual(self.store.load().refresh_token, "rotated.refresh")
-        self.assertNotIn("demo.refresh", repr(self.keyring.commands))
-        request.assert_called_once_with(ORIGIN + "/v1/refresh", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
-
-    def test_main_player_plays_after_pairing_window_closes_and_after_restart(self):
-        verification_windows = []
-        gateway_calls = []
-        playback_calls = []
-        screened_url = "https://www.pandora.com/activate?code=TEST1234"
-        opener = Mock()
-        audio = fixture_audio(0.4)
-        opener.open.side_effect = lambda *_args, **_kwargs: io.BytesIO(audio)
-
-        def request(url, data, headers):
-            self.assertNotIn("cookie", {key.lower() for key in headers})
-            if url == ORIGIN + "/v1/device":
-                self.assertEqual((json.loads(data), headers), ({}, native.JSON_HEADERS))
-                gateway_calls.append("device")
-                return 200, {**device_response(), "client_id": "owned-app", "interval": 1,
-                             "verification_uri_complete": screened_url}
-            if url == native.TOKEN_URL:
-                self.assertEqual([window.returncode for window in verification_windows], [0])
-                self.assertEqual(parse_qs(data.decode()), {"grant_type": [native.DEVICE_GRANT],
-                                 "client_id": ["owned-app"], "device_code": ["device-fixture"]})
-                self.assertEqual(headers, native.FORM_HEADERS)
-                gateway_calls.append("exchange")
-                return 200, token_response()
-            if url == ORIGIN + "/v1/refresh":
-                self.assertEqual(json.loads(data), {"refresh_token": "demo.refresh"})
-                self.assertEqual(headers, native.JSON_HEADERS)
-                gateway_calls.append("refresh")
-                return 200, token_response("resumed.access", "rotated.refresh")
-
-            self.assertEqual(url, native.GRAPHQL_URL)
-            self.assertEqual([window.returncode for window in verification_windows], [0])
-            query = json.loads(data)["query"]
-            if "NativeStations" in query:
-                return 200, {"data": {"collection": {"items": [{"id": STATION, "name": "My station"}]}}}
-            for method in ("setSource", "setStarted", "setEnded"):
-                if method + "(" in query:
-                    playback_calls.append((method, headers["Authorization"], query))
-                    result = playback_item() if method == "setSource" else {"status": "OK"}
-                    return 200, {"data": {"playback": {method: result}}}
-            self.fail("Unexpected playback request")
-
-        def render(url, progress, *, control):
-            native.render_audio(url, progress, control=control, opener=opener, output=("null", "-"))
-
-        devices = []
-        for action, token in (("pair", "demo.token"), ("restore", "resumed.access")):
-            states = []
-
-            def emit(kind, payload):
-                if kind == "pairing":
-                    self.assertEqual(payload, {"url": device_response()["verification_uri"], "code": "TEST1234"})
-                    # A separate process accepts the fixture code and closes before the player gets a token.
-                    verification_windows.append(subprocess.run(
-                        [sys.executable, "-c", "raise SystemExit(input() != 'TEST1234')"],
-                        input=payload["code"] + "\n", text=True, check=True, timeout=3))
-                elif kind == "state":
-                    states.append(payload)
-
-            store = KeyringSessionStore(ORIGIN, run=self.keyring.run)
-            client = native.Pandora(sign_in_url=ORIGIN, session_store=store, request=request)
-            player = PlaybackBridge(client, emit, render=render, volume=lambda *_: 1.0)
-            try:
-                player.command(action, None)
-                self.assertTrue(states[-1]["connected"])
-                self.assertTrue(states[-1]["savedSession"])
-                self.assertEqual(states[-1]["stations"][0]["id"], STATION)
-                devices.append(client.device)
-                playback_calls.clear()
-                player.command("play", STATION)
-                while player.item is not None:
-                    player.audio_event(*player.inbox.get(timeout=5))
-                self.assertEqual([method for method, _, _ in playback_calls], ["setSource", "setStarted", "setEnded"])
-                for _, bearer, query in playback_calls:
-                    self.assertEqual(bearer, "Bearer " + token)
-                    self.assertIn(f'deviceUuid:"{client.device}"', query)
-                self.assertTrue(any(state["status"] == "Playing" and state["positionMs"] > 0 for state in states))
-                self.assertEqual(states[-1]["status"], "Stopped")
-            finally:
-                player.close()
-        self.assertEqual(devices[0], devices[1])
-        self.assertEqual(gateway_calls, ["device", "exchange", "refresh"])
-        self.assertEqual(opener.open.call_count, 2)
-        for call in opener.open.call_args_list:
-            self.assertEqual(call.args, (AUDIO,))
-        self.assertEqual(self.store.load().refresh_token, "rotated.refresh")
-
-    def test_signing_out_an_old_player_preserves_a_newly_paired_session(self):
-        old_player = self.pair()
-        new_player = native.Pandora(sign_in_url=ORIGIN, session_store=self.store, request=Mock(
-            side_effect=[(200, {**device_response(), "client_id": "owned-app"}),
-                         (200, token_response("new.access", "new.refresh"))]))
-        new_player.pair(None, Mock(), sleep=Mock())
-        old_player.request = Mock(return_value=(200, {}))
+        self.assertEqual(set(saved), {"device", "token"})
+        self.assertEqual(saved["token"], TOKEN)
+        self.assertNotIn(TOKEN, repr(self.keyring.commands))
+        for secret in (EMAIL, PASSWORD):
+            self.assertNotIn(secret, repr(self.keyring.items))
+        restored = self.client(response({"stations": [{"stationId": "1", "name": "Fixture"}]}))
         events = Mock()
-        PlaybackBridge(old_player, events).command("sign-out", None)
-        events.assert_called_with("authFinished", {"action": "sign-out", "otherSessionSaved": True})
-        old_player.request.assert_called_once_with(
-            ORIGIN + "/v1/revoke", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
-        self.assertEqual(self.store.load().device, new_player.device)
-        self.assertEqual(self.store.load().refresh_token, "new.refresh")
+        bridge = PlaybackBridge(restored, events)
+        bridge.command("restore", None)
+        self.assertTrue(restored.saved_session)
+        self.assertEqual(bridge.stations, {"ST:1": "Fixture"})
+        self.assertEqual(restored.session, TOKEN)
+        self.assertEqual(restored.connection.return_value.request.call_args.args[1],
+                         "/api/v1/station/getStations")
+        self.assertNotIn(TOKEN, repr(events.call_args_list))
 
-    def test_sign_out_erases_the_local_credential_even_if_revocation_is_unavailable(self):
-        client = self.pair()
-        request = Mock(return_value=(503, {}))
-        client.request = request
+    def test_reads_preview_listener_session(self):
+        self.login()
+        key = next(iter(self.keyring.items))
+        record = json.loads(self.keyring.items[key])
+        record["refresh_token"] = record.pop("token")
+        self.keyring.items[key] = json.dumps(record).encode()
+        self.assertEqual(self.store.load().token, TOKEN)
+
+    def test_old_player_sign_out_preserves_new_sign_in(self):
+        previous = self.login()
+        newer = self.client(response({"authToken": "new.session"}))
+        newer.login(EMAIL, PASSWORD)
+        previous.connection.return_value.getresponse.side_effect = [response({})]
+        events = Mock()
+        PlaybackBridge(previous, events).command("sign-out", None)
+        events.assert_called_with("authFinished", {"action": "sign-out", "otherSessionSaved": True})
+        self.assertEqual(self.store.load().token, "new.session")
+        self.assertEqual(previous.connection.return_value.request.call_args.args[1], "/api/v1/auth/logout")
+
+    def test_sign_out_clears_local_session_when_remote_logout_is_unavailable(self):
+        client = self.login()
+        client.connection.return_value.getresponse.side_effect = [response({}, 503)]
         client.sign_out()
-        request.assert_called_once_with(ORIGIN + "/v1/revoke", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
         self.assertIsNone(client.session)
         self.assertIsNone(self.store.load())
         self.assertIn("did not confirm", client.session_notice)
-        later = native.Pandora(request=Mock(), sign_in_url=ORIGIN, session_store=self.store)
-        self.assertFalse(later.restore())
-        later.request.assert_not_called()
+        self.assertFalse(self.client().restore())
 
-    def test_denied_refresh_discards_a_stale_credential_but_transient_errors_retain_it(self):
-        self.pair()
-        request = Mock(side_effect=[(503, {}), (401, {})])
-        client = native.Pandora(request=request, sign_in_url=ORIGIN, session_store=self.store)
-        with self.assertRaisesRegex(native.PandoraError, "could not renew"):
-            client.restore()
-        self.assertEqual(self.store.load().refresh_token, "demo.refresh")
-        with self.assertRaisesRegex(native.PandoraError, "declined the renewal"):
-            client.restore()
+    def test_invalid_token_is_removed_but_transient_errors_preserve_it(self):
+        self.login()
+        client = self.client(response({}, 503), response({}, 401))
+        self.assertTrue(client.restore())
+        with self.assertRaisesRegex(PandoraError, "unavailable"):
+            client.stations()
+        self.assertEqual(self.store.load().token, TOKEN)
+        with self.assertRaisesRegex(PandoraError, "expired"):
+            client.stations()
         self.assertIsNone(self.store.load())
 
     def test_large_secret_is_rejected_before_the_keyring_tool_can_truncate_it(self):
-        client = self.pair()
+        self.login()
+        device = self.store.load().device
         before = len(self.keyring.commands)
         with self.assertRaisesRegex(KeyringError, "exceeds"):
-            self.store.save(client.device, "a" * 8192)
+            self.store.save(device, "a" * 8192)
         self.assertEqual(len(self.keyring.commands), before)
-        self.assertEqual(self.store.load().refresh_token, "demo.refresh")
-
-    def test_unavailable_keyring_makes_local_removal_unconfirmed_but_revocation_still_runs(self):
-        client = self.pair()
-        self.store.run = Mock(return_value=subprocess.CompletedProcess([], 1, b"", b""))
-        client.request = Mock(return_value=(200, {"signed_out": True}))
-        events = Mock()
-        PlaybackBridge(client, events).command("sign-out", None)
-        events.assert_called_with("authFinished", {"action": "sign-out", "otherSessionSaved": False})
-        self.assertIsNone(client.session)
-        self.assertIn("could not remove", client.session_notice)
-        client.request.assert_called_once_with(ORIGIN + "/v1/revoke", b'{"refresh_token": "demo.refresh"}', native.JSON_HEADERS)
+        self.assertEqual(self.store.load().token, TOKEN)

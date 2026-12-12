@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "0.13.0",
-  "author": "micro23, Dankestrick and contributors",
+  "version": "1.0.0",
+  "author": "micro23",
   "license": "MIT",
-  "description": "Experimental native Pandora player for stock Omarchy with in-app sign-in, synced lyrics, album colors and seven audio visualizers.",
+  "description": "Play Pandora from the Omarchy bar with built-in sign-in, station search, synced lyrics and seven visualizers. No extra packages required.",
   "dependencies": [],
   "kinds": [
     "service",
@@ -14,9 +14,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-0.13.0/Service.qml",
-    "barWidget": "qml-0.13.0/BarWidget.qml",
-    "panel": "qml-0.13.0/Panel.qml"
+    "service": "qml-1.0.0/Service.qml",
+    "barWidget": "qml-1.0.0/BarWidget.qml",
+    "panel": "qml-1.0.0/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",

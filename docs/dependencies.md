@@ -1,21 +1,16 @@
 # Desktop requirements
 
-The development preview uses stock Omarchy packages. Direct sign-in needs a Pandora account, internet access and service availability in your region. The experimental client has yet to be verified against live Pandora. [Sign-in details](native-sign-in.md)
+Micro-Pandora runs inside Omarchy. Its [manifest](../manifest.json) declares zero additional package dependencies. A stock desktop already supplies the playback tools. You still need a Pandora account, a network connection, and access to Pandora in your region.
 
-| Tool | What uses it |
+| Desktop component | What it does |
 | --- | --- |
-| Quickshell and Omarchy shell | Bar widget, mini player, full player, menus, and desktop theme. |
-| Python | Run the playback, artwork, station, and lyrics helpers. |
-| PipeWire’s PulseAudio service, `pactl` and `parec` (`libpulse`) | Locate the player stream and capture audio for visualizers. |
-| FFmpeg | Required for native playback. With Pithos, the visualizers can analyze audio in Python when FFmpeg is absent. |
-| ImageMagick (optional) | Extract album colors and blur the backdrop. FFmpeg can handle both tasks. With only GStreamer, compatible covers still supply album colors. |
-| Desktop keyring and `secret-tool` (optional) | Save the native session token across restarts. Without a usable keyring, sign-in lasts for the current session. |
-| Standard desktop tools | Bash, coreutils and Hyprland support launching and window focus. Python’s standard library handles lyrics and metadata. |
+| Omarchy shell and Quickshell | Host the bar widget, panels, theme, and background service. |
+| Python 3 | Run the included Pandora client and helpers with the standard library. No pip packages are required. |
+| FFmpeg and PipeWire’s PulseAudio service | Decode and play the station stream. |
+| `pactl` and `parec` from libpulse | Identify and monitor Micro-Pandora’s own playback stream for visualizers. |
+| ImageMagick or FFmpeg | Read cover colors and prepare the blurred backdrop. |
+| Desktop keyring with `secret-tool`, when available | Remember the Pandora session across restarts. Without it you can sign in for the current session. |
 
-The Omarchy installer adds and enables the plugin. The visualizer and artwork tools are optional for playback. [Install and update guide](install.md)
+The optional launcher entry uses Bash and the desktop’s standard file tools. The shader files ship ready to use. Only developers rebuilding shaders need the Qt shader compiler.
 
-Native audio uses FFmpeg with PulseAudio or PipeWire’s PulseAudio service. Direct sign-in requires no publisher service. Only [OAuth builds](native-sign-in.md#publisher-configured-oauth) use a publisher’s sign-in service.
-
-## Existing Pithos installations
-
-If you have Pithos, Micro-Pandora can continue using its MPRIS, station APIs and stored account. This path uses Pithos’s own dependencies, including PyGObject, libsecret and a desktop Secret Service for credentials. Releases before 0.8.0 require Pithos for all playback. [Pithos guide](pithos.md)
+[Installation](install.md) · [Account and network access](native-sign-in.md) · [Troubleshooting](troubleshooting.md)

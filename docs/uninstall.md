@@ -1,63 +1,18 @@
-# Uninstall Micro-Pandora
+# Remove Micro-Pandora
 
-Before removing the plugin, choose **Settings → Sign out** to remove the native session from the desktop keyring and request sign-out from Pandora. Check for any errors. OAuth builds request token revocation. Pins and the Pithos account live outside the plugin directory.
-
-## 1. Disable the bar widget
-
-```bash
-omarchy plugin disable io.github.micro23.micro-pandora
-```
-
-If that command is not available, edit `~/.config/omarchy/shell.json` and
-delete the `io.github.micro23.micro-pandora` entry from `bar.layout` (usually
-under `left`).
-
-## 2. Remove the plugin files
+Open **Settings → Pandora account → Sign out** first to clear the saved session and request sign-out from Pandora. Resolve any keyring error before removing the player.
 
 ```bash
 omarchy plugin remove io.github.micro23.micro-pandora
-omarchy restart shell
 ```
 
-If you want to erase the saved station pins for both sources as well, remove their files.
-
-```bash
-rm -f -- ~/.config/omarchy/omapandora-pins.json ~/.config/omarchy/micro-pandora-native-pins.json
-```
-
-## 3. Remove the launcher entry and icon
-
-If you installed the launcher, remove the files under your data directory:
+If you used **Add to app launcher**, you can remove the shortcut and its icon separately.
 
 ```bash
 rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.micro23.MicroPandora.desktop"
 rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
 ```
 
-## 4. Optional data from older builds
+If you also want to discard your local **My list** pins, delete `~/.config/omarchy/micro-pandora-native-pins.json`. This leaves your stations on Pandora intact.
 
-If you previously used a build with a dedicated Pandora window, close that window and optionally remove its old profile folder `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.micro23.micro-pandora.web` in your file manager. This step permanently deletes the local browser data for Micro-Pandora.
-
-## 5. Stop Pithos if it is still running
-
-```bash
-gdbus call --session --dest org.mpris.MediaPlayer2.io.github.Pithos --object-path /org/mpris/MediaPlayer2 --method org.mpris.MediaPlayer2.Quit
-```
-
-## 6. Optional window rules
-
-If you added Micro-Pandora / Pithos rules to `~/.config/hypr/hyprland.lua`, delete
-those `o.window(...)` blocks and run `hyprctl reload`.
-
-## 7. Optional packages
-
-```bash
-omarchy pkg drop pithos
-```
-
-This step is only for listeners who separately installed Pithos and want to remove it.
-
-## 8. Optional source checkout
-
-Your git clone of Micro-Pandora is **not** removed by the steps
-above. Delete that folder yourself if you want the source gone too.
+[Install again](install.md)

@@ -13,7 +13,6 @@ from native_pandora_session import KeyringError, KeyringSessionStore, TOKEN
 
 
 HOST = "www.pandora.com"
-# The path distinguishes listener sessions from OAuth sign-in origins.
 KEYRING_SCOPE = "https://www.pandora.com/api/v1/auth/login"
 LOGIN = "/v1/auth/login"
 LOGOUT = "/v1/auth/logout"
@@ -192,7 +191,7 @@ class RestSession:
             return False
         if saved is None:
             return False
-        self._device, self.session = saved.device, saved.refresh_token
+        self._device, self.session = saved.device, saved.token
         self.saved_session = True
         self.session_notice = ""
         return True
@@ -216,7 +215,7 @@ class RestSession:
                 with self.session_store.transaction():
                     current = self.session_store.load()
                     if current and current.device != device:
-                        return True, current.refresh_token != token
+                        return True, current.token != token
                     if current:
                         self.session_store.clear(expect_saved=True)
             except KeyringError:

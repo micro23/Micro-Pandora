@@ -1,69 +1,33 @@
 # Troubleshooting
 
-## The sign-in form is missing
+## I still see the old settings
 
-Check [which build you installed](install.md). The experimental preview uses in-panel email and password sign-in. A publisher-configured build displays a pairing address and code after you select **Sign in with Pandora**. If you previously chose Pithos, select **Settings → Playback source → Micro-Pandora** to return to native playback.
+Check that you installed the current version from the [GitHub repository](install.md#app-updates). The Marketplace can list an earlier reviewed commit. Version 1.0 opens the built-in Pandora account form directly. If the shell kept the previous version loaded after an update, run `omarchy restart shell` when ready to interrupt playback.
 
-## Pandora declined sign-in or playback
+## The music note is missing
 
-In the [direct sign-in preview](native-sign-in.md), select **Check connection** with both fields empty. Micro-Pandora checks whether Pandora issues a fresh sign-in cookie. This sends no account details and cannot verify a login.
+Check that the plugin is enabled and that **Micro-Pandora** is in the bar layout. An existing install can be enabled again with `omarchy plugin enable io.github.micro23.micro-pandora`. Right-click the note to open the full player.
 
-- If the connection check fails, the app could not start a session. Check your network and service availability in your region.
-- If Pandora requests extra verification or denies app access, direct sign-in may fail even with a valid password. Changing your password will not complete an app verification challenge.
-- If you already use Pandora in a browser, the [device approval flow](native-sign-in.md#publisher-configured-oauth) can use that signed-in browser in a publisher-configured build. The direct preview has no approval service.
+## My account details are correct but sign-in fails
 
-When reporting a problem, share the exact error text. Leave out passwords, cookies, tokens, email addresses, pairing codes and audio URLs.
+Use **Settings → Check connection** first. If that fails, check your network and whether Pandora is available in your region. If it succeeds, check the email address, any extra spaces, and the message from Pandora. A verification challenge or temporary service failure can prevent sign-in even with a correct password. Wait before retrying if Pandora asks you to. Never paste your password, cookies, or session tokens into an issue.
 
-For missing playback tools, run `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/setup-deps --check`. The native player needs Python and FFmpeg. If the keyring is locked, unlock it to save a session across restarts. [Desktop requirements](dependencies.md)
+If you need to sign in after every restart, check that your desktop keyring is unlocked and `secret-tool` is available. The player can still run for the current session. [Sign-in details](native-sign-in.md)
 
-## Bar icon does nothing
+## Playback is silent or Next is unavailable
 
-The panel must implement `open()`. Restart the shell:
+Check the player’s own mute state and volume, then the desktop audio output. If playback stopped, press **Play** to open a fresh stream for the selected station. On a customized desktop, check the [audio requirements](dependencies.md).
 
-```bash
-omarchy restart shell
-```
+**Next** and **Ctrl+Right** ask Pandora to skip. The player disables the button while a request is pending or when the track cannot be skipped. If Pandora refuses the skip, the player keeps the current song and shows a message. Ratings also depend on the current track.
 
-Confirm the plugin is enabled:
+## There are no lyrics or the timing is off
 
-```bash
-omarchy plugin list
-```
+Open the full player and press **L** to enable lyrics. Some recordings have no match or only line timing. Use `[` and `]` to adjust the timing by 50 ms per press, or press `\` to reset the correction for this track.
 
-## Hover still says the old tooltip / UI looks stale
+## A visualizer is still
 
-`keepLoaded` services do not always pick up QML until a shell restart. Also
-make sure the panel entry point listed in the installed `manifest.json`
-is **not** zero bytes (that happened during development).
+Play a station in the full player and press **V** to choose an active mode. **Off** stops the stream monitor. On a customized system check `pactl info` and `command -v parec`. The monitor follows the player stream, so other desktop audio should not drive the effect. Rendering can vary with your graphics backend.
 
-## Visualizer is still / not bouncing
+## Report a problem
 
-Start playback, select a visualizer in the full player and check the selected output monitor:
-
-```bash
-~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/cava-run --monitor
-pgrep -af spectrum-feed
-```
-
-## Pithos window keeps popping up
-
-Choose **Settings → Hide Pithos window** in Micro-Pandora. The preference applies the next time Micro-Pandora starts the backend, too. Opening Pithos directly from the desktop can show its window.
-
-## X does not stop Pithos
-
-X calls `stopAndQuit`, which pauses and then quits Pithos only if Micro-Pandora
-started it. A Pithos you opened yourself is paused and left running. To close
-it by hand:
-
-```bash
-gdbus call --session --dest org.mpris.MediaPlayer2.io.github.Pithos --object-path /org/mpris/MediaPlayer2 --method org.mpris.MediaPlayer2.Quit
-```
-
-## Pins do not save
-
-Press **P** on the highlighted row in **My list** or **Your stations**. Pithos saves its pins in `~/.config/omarchy/omapandora-pins.json`. Native builds keep their pins in `~/.config/omarchy/micro-pandora-native-pins.json`. Both files live outside the plugin so upgrades preserve them.
-
-## Plugin folder as a symlink
-
-Omarchy validation fails if the plugin directory is a symlink. Copy or git
-clone into `~/.config/omarchy/plugins/<id>/`.
+[Open an issue](https://github.com/micro23/Micro-Pandora/issues) with the installed version shown in Settings, what you clicked, what you expected, and what happened. Crop account details and personal information out of screenshots.
