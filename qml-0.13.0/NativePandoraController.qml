@@ -21,6 +21,8 @@ Item {
   property string activationUrl: ""
   property string activationCode: ""
   property bool pairing: false
+  property bool checkingConnection: false
+  property bool connectionChecked: false
   property bool restoring: false
   property bool signingOut: false
   readonly property string sessionNotice: String(snapshot.sessionNotice || "")
@@ -51,11 +53,16 @@ Item {
   function send(action, value) {
     if (!ready) return false
     error = ""
+    connectionChecked = false
     backend.write(JSON.stringify({ action: action, value: value }) + "\n")
     return true
   }
 
-  readonly property bool canSignIn: ready && !pairing && !restoring && !signingOut && !snapshot.connected
+  readonly property bool canSignIn: ready && !pairing && !restoring && !signingOut && !checkingConnection && !snapshot.connected
+
+  function checkConnection() {
+    if (direct && canSignIn) checkingConnection = send("check-connection")
+  }
 
   function pair() {
     if (direct || !canSignIn || !send("pair")) return false
@@ -141,12 +148,16 @@ Item {
         } else if (message.type === "search" || message.type === "create") {
           root.stationResponse(message)
         } else if (message.type === "authFinished") {
-          if (message.action === "restore") root.restoring = false
+          if (message.action === "check-connection") {
+            root.checkingConnection = false
+            root.connectionChecked = true
+          } else if (message.action === "restore") root.restoring = false
           else if (message.action === "sign-out") {
             if (message.otherSessionSaved === true) root.updateResumeAllowed(true)
             root.signingOut = false
           }
         } else if (message.type === "error") {
+          root.checkingConnection = false
           root.clearPairing()
           root.error = String(message.message || "The native player could not complete that action.")
         }
@@ -162,6 +173,8 @@ Item {
     }
     onExited: function(code) {
       readyForCommands = false
+      root.connectionChecked = false
+      root.checkingConnection = false
       root.restoring = false
       root.signingOut = false
       volumeUpdate.stop()

@@ -7,6 +7,7 @@ ShellRoot {
   property var service
   property var panel
   property int phase: 0
+  property int loginStep: 0
   readonly property bool expectPithos: Quickshell.env("MICRO_PANDORA_EXPECT_PITHOS") === "1"
 
   component Player: QtObject {
@@ -84,6 +85,7 @@ ShellRoot {
                      "A fresh installation and a saved web preference both use the built-in player")
           root.check(root.service.resolveBackend("auto") === "native" && backend.direct &&
                      backend.sessionOrigin === "pandora-direct", "Direct sign-in has its own session")
+          if (root.loginStep === 2 && backend.pairing) return
           root.check(root.panel.currentTab === "setup" && !backend.pairing, "Open the sign-in form without logging in")
           const content = Array.from(root.panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem).contentItem
           const email = root.find(content, "nativeEmailField")
@@ -91,8 +93,29 @@ ShellRoot {
           const submit = root.find(content, "nativeSignInButton")
           root.check(email && email.visible && password && password.visible && password.echoMode === TextInput.Password,
                      "Show the email and masked password fields")
+          const checkButton = root.find(content, "checkPandoraConnectionButton")
           root.check(submit && submit.visible && !submit.enabled && !backend.pair(), "Require credentials for direct login")
-          email.text = " listener@example.invalid "
+          if (root.loginStep === 0) {
+            root.check(checkButton && checkButton.visible && checkButton.enabled, "Check connection without credentials")
+            checkButton.clicked()
+            root.check(backend.checkingConnection && !checkButton.enabled && !backend.pairing,
+                       "Connection check must not start authentication")
+            root.loginStep++
+            return
+          }
+          if (root.loginStep === 1) {
+            if (backend.checkingConnection) return
+            root.check(backend.connectionChecked && !backend.error && !backend.snapshot.connected,
+                       "Public handshake does not sign in")
+            email.text = " listener@example.invalid "
+            password.text = "rejected-fixture"
+            submit.clicked()
+            root.check(!backend.connectionChecked && !password.text, "Clear connection status and password")
+            root.loginStep++
+            return
+          }
+          root.check(backend.error.includes("extra verification") && !password.text && checkButton.enabled,
+                     "Stay signed out and display the verification failure without retrying")
           password.text = "fixture-password"
           root.check(submit.enabled, "Complete credentials should enable sign-in")
           submit.clicked()

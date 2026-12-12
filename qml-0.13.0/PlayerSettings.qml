@@ -326,10 +326,12 @@ Flickable {
             : root.nativeBackend.signingOut ? "Signing out of Pandora…"
             : root.nativeBackend.restoring ? "Restoring your Pandora session…"
             : root.service.connected ? "Signed in. Choose a station in Micro-Pandora."
+            : root.nativeBackend.checkingConnection ? "Checking Pandora without sending account details…"
+            : root.nativeBackend.connectionChecked ? "Pandora issued a sign-in cookie. This check did not test your account."
             : root.nativeBackend.direct ? (root.nativeBackend.pairing ? "Signing in…" : "Experimental sign-in sends your credentials directly to Pandora. Only the session token is saved in the desktop keyring.")
-            : root.nativeBackend.activationCode ? "On your phone, visit this address and enter the code to approve Micro-Pandora."
+            : root.nativeBackend.activationCode ? "Visit this address on a device signed in to Pandora and enter the code to approve Micro-Pandora."
             : root.nativeBackend.pairing ? "Requesting a sign-in code…"
-            : "Get a code to sign in on your phone. Your stations will appear here after you approve access."
+            : "Get a code to approve this player on a device signed in to Pandora. Your stations will appear here after you approve access."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
@@ -383,22 +385,43 @@ Flickable {
           onVisibleChanged: if (!visible) clear()
         }
 
-        Button {
-          objectName: "nativeSignInButton"
+        Flow {
+          Layout.fillWidth: true
+          Layout.preferredHeight: implicitHeight
           visible: !!(root.nativeBackend && !root.service.connected && !root.nativeBackend.activationCode)
-          enabled: !!(root.nativeBackend && root.nativeBackend.canSignIn &&
-            (!root.directSignIn || (directEmail.text.trim() && directPassword.length > 0)))
-          text: root.nativeBackend && root.nativeBackend.pairing
-            ? (root.directSignIn ? "Signing in…" : "Starting sign-in…") : "Sign in with Pandora"
-          foreground: root.foreground
-          accent: root.accent
-          fontFamily: root.displayFamily
-          radius: Style.space(8)
-          bordered: true
-          focusable: true
-          onClicked: {
-            if (root.directSignIn) root.submitDirect()
-            else if (root.nativeBackend.pair()) root.nativeSignInStarted()
+          spacing: Style.space(10)
+
+          Button {
+            objectName: "nativeSignInButton"
+            enabled: !!(root.nativeBackend && root.nativeBackend.canSignIn &&
+              (!root.directSignIn || (directEmail.text.trim() && directPassword.length > 0)))
+            text: root.nativeBackend && root.nativeBackend.pairing
+              ? (root.directSignIn ? "Signing in…" : "Starting sign-in…") : "Sign in with Pandora"
+            foreground: root.foreground
+            accent: root.accent
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
+            bordered: true
+            focusable: true
+            onClicked: {
+              if (root.directSignIn) root.submitDirect()
+              else if (root.nativeBackend.pair()) root.nativeSignInStarted()
+            }
+          }
+
+          Button {
+            objectName: "checkPandoraConnectionButton"
+            visible: root.directSignIn
+            enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
+            text: root.nativeBackend && root.nativeBackend.checkingConnection ? "Checking…" : "Check connection"
+            foreground: root.foreground
+            accent: root.accentAlt
+            fontFamily: root.displayFamily
+            radius: Style.space(8)
+            bordered: true
+            focusable: true
+            tooltipText: "Check Pandora without sending your email or password"
+            onClicked: root.nativeBackend.checkConnection()
           }
         }
 

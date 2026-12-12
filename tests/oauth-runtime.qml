@@ -59,7 +59,8 @@ ShellRoot {
           root.panel.open("{}")
           root.content = Array.from(root.panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem).contentItem
           root.check(root.panel.currentTab === "setup", "First run should open sign-in")
-          root.check(!backend.direct && !root.find(root.content, "nativePasswordField").visible,
+          root.check(!backend.direct && !root.find(root.content, "nativePasswordField").visible
+                     && !root.find(root.content, "checkPandoraConnectionButton").visible,
                      "Publisher sign-in must never request a password")
           root.check(!backend.pairing && !backend.activationCode, "Opening setup must not start sign-in")
           service.play()

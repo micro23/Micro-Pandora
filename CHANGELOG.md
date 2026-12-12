@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a password-free connection check. The player distinguishes missing sign-in cookies, requests for extra verification and ambiguous access denials. It can request the public page headers when the initial check omits the cookie.
 - Added experimental direct Pandora sign-in and native FFmpeg playback on stock Omarchy. Live service compatibility is unverified. The player opens no browser and uses Pithos only when explicitly selected.
 - Publisher-configured OAuth builds display a pairing address and code for manual approval on another device.
 - Added artwork and audio fallbacks, improved matching for timed lyrics in multiple languages, and fixed delayed volume feedback after muting.

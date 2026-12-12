@@ -293,7 +293,10 @@ class PlaybackBridge:
             self.snapshot()
 
     def command(self, name, value):
-        if name == "login":
+        if name == "check-connection" and hasattr(self.client, "check_connection") and value is None:
+            self.client.check_connection()
+            self.emit("authFinished", {"action": "check-connection"})
+        elif name == "login":
             self._login(value)
         elif name == "pair":
             self._pair(value)

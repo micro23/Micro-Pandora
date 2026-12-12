@@ -99,7 +99,12 @@ if sys.argv[1:] != ["--direct", "--bridge"]:
     sys.exit("Expected native playback without a publisher URL")
 
 class Fixture(DirectPandora):
+    def _start_session(self):
+        self._csrf = "fixture.csrf"
+
     def _post(self, endpoint, payload, token):
+        if endpoint == "/v1/auth/login" and payload.get("password") == "rejected-fixture":
+            raise PandoraError("Pandora requires extra verification.")
         if (endpoint == "/v1/auth/login" and payload.get("username") == "listener@example.invalid"
                 and payload.get("password") == "fixture-password"):
             return {"authToken": "fixture.token"}

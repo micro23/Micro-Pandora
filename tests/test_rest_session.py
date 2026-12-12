@@ -60,7 +60,7 @@ class RestSessionTests(unittest.TestCase):
         start, auth, fetch = self.http.request.call_args_list
         self.assertEqual(start.args, ("HEAD", "/"))
         self.assertIsNone(start.kwargs["body"])
-        self.assertEqual(start.kwargs["headers"], {})
+        self.assertEqual(set(start.kwargs["headers"]), {"User-Agent"})
         self.assertEqual(auth.args, ("POST", "/api/v1/auth/login"))
         self.assertEqual(json.loads(auth.kwargs["body"]), {
             "existingAuthToken": None, "keepLoggedIn": True, "username": EMAIL, "password": PASSWORD})
@@ -130,7 +130,8 @@ class RestSessionTests(unittest.TestCase):
 
     def test_account_errors_are_distinct_from_api_failures(self):
         for status, error, rejected in ((400, "INVALID_REQUEST", False), (403, "FORBIDDEN", False),
-                                        (401, "", True), (400, "INVALID_CREDENTIALS", True)):
+                                        (401, "", False), (400, "INVALID_CREDENTIALS", True),
+                                        (401, "AUTH_INVALID_USERNAME_PASSWORD", True)):
             self.reply(head(), response({"errorString": error, "message": PASSWORD}, status))
             with self.assertRaises(PandoraError) as raised:
                 self.client.login(EMAIL, PASSWORD)
@@ -207,13 +208,69 @@ class RestSessionTests(unittest.TestCase):
             self.assertIsNone(self.client.session)
         self.store.save.assert_not_called()
 
-    def test_no_credentials_sent_when_cookie_is_missing_or_invalid(self):
-        for initial in (response(b"", 302), response(), response(b"", 200, "csrftoken=x\r\nbad")):
-            self.reply(initial)
-            with self.assertRaises(PandoraError):
-                self.client.login(EMAIL, PASSWORD)
-            self.http.request.assert_called_once_with("HEAD", "/", headers={}, body=None)
+    def test_connection_check_never_logs_in_or_touches_keyring(self):
+        self.reply(head(), response(status=403))
+        self.client.check_connection()
+        self.assertIsNone(self.client.session)
+        self.assertIsNone(self.client._csrf)
+        with self.assertRaisesRegex(PandoraError, "HTTP 403"):
+            self.client.check_connection()
+        for call in self.http.request.call_args_list:
+            self.assertEqual(call.args, ("HEAD", "/"))
+            self.assertIsNone(call.kwargs["body"])
+            self.assertEqual(set(call.kwargs["headers"]), {"User-Agent"})
+        self.assertFalse(self.store.mock_calls)
+
+    def test_public_get_when_head_is_unsupported_or_omits_cookie(self):
+        for status in (200, 405, 501):
+            client = RestSession(connection=self.connection, session_store=None)
+            self.reply(response(status=status), head(), login())
+            client.login(EMAIL, PASSWORD)
+            calls = self.http.request.call_args_list
+            self.assertEqual([call.args for call in calls],
+                             [("HEAD", "/"), ("GET", "/"), ("POST", "/api/v1/auth/login")])
+            for call in calls[:2]:
+                self.assertIsNone(call.kwargs["body"])
+                self.assertFalse({"Cookie", "X-AuthToken", "Authorization"} & call.kwargs["headers"].keys())
+            self.assertEqual(calls[2].kwargs["headers"]["X-CsrfToken"], "example.csrf")
+            self.assertEqual(client.session, TOKEN)
             self.http.request.reset_mock()
+
+    def test_no_credentials_sent_when_cookie_is_missing_or_invalid(self):
+        for replies in [(response(b"", 302),), (response(b"", 403),), (response(), response()),
+                        (response(), response(b"", 200, "csrftoken=x\r\nbad")),
+                        (response(), response(b"", 302)), (OSError("private"),)]:
+            self.reply(*replies)
+            with self.assertRaisesRegex(PandoraError, "password was not sent"):
+                self.client.login(EMAIL, PASSWORD)
+            self.assertEqual(len(replies), self.http.request.call_count)
+            for call in self.http.request.call_args_list:
+                self.assertIn(call.args, (("HEAD", "/"), ("GET", "/")))
+                self.assertIsNone(call.kwargs["body"])
+                self.assertNotIn(PASSWORD, str(call))
+            self.http.request.reset_mock()
+
+    def test_verification_is_not_reported_as_bad_password_or_retried(self):
+        for status, detail in [(403, {"errorCode": 1215}), (401, {"errorString": "s2s_high_score"}),
+                               (200, {"blockScript": "https://example.invalid/" + PASSWORD})]:
+            self.reply(head(), response({**detail, "message": PASSWORD}, status))
+            with self.assertRaisesRegex(PandoraError, "extra verification") as failure:
+                self.client.login(EMAIL, PASSWORD)
+            self.assertNotIn(PASSWORD, str(failure.exception))
+            self.assertEqual(self.http.request.call_count, 2)
+            self.http.request.reset_mock()
+            self.assertIsNone(self.client.session)
+        self.store.save.assert_not_called()
+
+    def test_ambiguous_denial_has_safe_status_without_blame_or_retries(self):
+        for status in (400, 401, 403, 404, 410):
+            self.reply(head(), response(PASSWORD.encode(), status))
+            with self.assertRaisesRegex(PandoraError, f"HTTP {status}") as failure:
+                self.client.login(EMAIL, PASSWORD)
+            self.assertNotIn("password", str(failure.exception))
+            self.assertEqual(self.http.request.call_count, 2)
+            self.http.request.reset_mock()
+        self.store.save.assert_not_called()
 
     def test_rejects_external_paths_and_login_through_generic_request(self):
         self.store.load.return_value = SavedSession("device", TOKEN)

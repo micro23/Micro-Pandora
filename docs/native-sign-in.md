@@ -6,6 +6,8 @@ The [development preview](install.md#development-preview) uses the built-in play
 
 Direct sign-in uses a [community-documented Pandora REST API](https://6xq.net/pandora-apidoc/rest/). Live compatibility is unverified. Pandora may change the interface or reject unsupported clients. The app shows errors in the panel and does not launch a browser or switch to Pithos.
 
+Select **Check connection** to test the first step without sending your email or password. The player requests its own temporary cookie from Pandora. It never accesses a browser profile. A successful check only confirms that Pandora issued this cookie. [Sign-in troubleshooting](troubleshooting.md#pandora-declined-sign-in-or-playback)
+
 ### Credentials and saved sessions
 
 - Micro-Pandora sends your email and password only to `www.pandora.com` over HTTPS. It rejects redirects during sign-in and never saves the password.
@@ -18,7 +20,7 @@ Direct sign-in uses a [community-documented Pandora REST API](https://6xq.net/pa
 [![Publisher-configured account settings](screenshots/native-sign-in.webp)](screenshots/native-sign-in.webp)
 
 1. Choose **Sign in with Pandora** to display an activation address and device code.
-2. Visit the displayed address manually, for example on your phone. Enter the code and approve Micro-Pandora. The app opens no browser.
+2. Visit the displayed Pandora address in a browser where you are signed in, for example on your phone. Confirm the account, enter the code and approve Micro-Pandora. Pandora can ask you to authenticate again. The player receives its own authorization through [Pandora’s device flow](https://developer.pandora.com/docs/reference/graphql-api/authentication-using-oauth2/device-flow-grant/).
 3. Once connected, choose a station in the player. Use **Settings → Sign out** to request revocation.
 
 This option uses a publisher-operated sign-in service. The desktop keyring can save the OAuth refresh token. The service receives that token for renewal and revocation.

@@ -6,7 +6,13 @@ Check [which build you installed](install.md). The experimental preview uses in-
 
 ## Pandora declined sign-in or playback
 
-Check your credentials, network connection and service availability in your region. The [experimental interface](native-sign-in.md) may change or reject unsupported clients. The player stays on the selected source. If you report an error, omit passwords, tokens, pairing codes and audio URLs.
+In the [direct sign-in preview](native-sign-in.md), select **Check connection** with both fields empty. Micro-Pandora checks whether Pandora issues a fresh sign-in cookie. This sends no account details and cannot verify a login.
+
+- If the connection check fails, the app could not start a session. Check your network and service availability in your region.
+- If Pandora requests extra verification or denies app access, direct sign-in may fail even with a valid password. Changing your password will not complete an app verification challenge.
+- If you already use Pandora in a browser, the [device approval flow](native-sign-in.md#publisher-configured-oauth) can use that signed-in browser in a publisher-configured build. The direct preview has no approval service.
+
+When reporting a problem, share the exact error text. Leave out passwords, cookies, tokens, email addresses, pairing codes and audio URLs.
 
 For missing playback tools, run `~/.config/omarchy/plugins/io.github.micro23.micro-pandora/helpers/setup-deps --check`. The native player needs Python and FFmpeg. If the keyring is locked, unlock it to save a session across restarts. [Desktop requirements](dependencies.md)
 
