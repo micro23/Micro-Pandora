@@ -22,6 +22,12 @@ If Next reports HTTP 403 while songs change normally on their own, [update to 1.
 
 **Next** and **Ctrl+Right** ask Pandora to skip. The player disables the button while a request is pending or when the track cannot be skipped. If Pandora refuses the skip, the player keeps the current song and shows a message. Ratings also depend on the current track.
 
+## The keyboard controls another app
+
+Start a station and press **Shift+Play** to switch the media source to Micro-Pandora. Try **Play/Pause**, then **Next** on a song with the skip button enabled. On keyboards without Next, use **Alt+Play**. Desktop volume keys affect all apps. **Ctrl+Up**, **Ctrl+Down** and **M** in the player affect only Micro-Pandora.
+
+If the player never appears as a media source, reload the shell after updating and start a station again. On a customized desktop, check that the [stock desktop components](dependencies.md) are available. The player registers as `org.mpris.MediaPlayer2.micro_pandora` on the session bus when a station is selected and releases the name when you sign out.
+
 ## There are no lyrics or the timing is off
 
 Open the full player and press **L** to enable lyrics. Some recordings have no match or only line timing. Use `[` and `]` to adjust the timing by 50 ms per press, or press `\` to reset the correction for this track.

@@ -156,6 +156,34 @@ class NativePlaybackTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[1]["status"], "Playing")
         self.assertFalse(bridge.audio.paused)
 
+    def test_desktop_skip_denial_preserves_stream_and_stale_repeats_are_ignored(self):
+        client = Mock(session="demo.token", session_notice="", saved_session=False)
+        client.stations.return_value = [(STATION, "Fixture radio")]
+        client.select.return_value = playback_item()
+        client.event.side_effect = [None, native.PandoraError("Pandora declined this skip."), playback_item(index=2)]
+        output, desktop = io.StringIO(), Mock()
+        with (patch("native_pandora_bridge.signal.signal"), patch("native_pandora_bridge.Thread"),
+              patch.dict(sys.modules, {"native_pandora_mpris": desktop}),
+              patch("native_pandora_bridge.Queue") as queue):
+            queue.return_value.get.side_effect = [
+                ("input", 0, json.dumps({"action": "restore"})),
+                ("input", 0, json.dumps({"action": "play", "value": STATION})),
+                ("progress", 1, 400),
+                ("media", 0, ("next", "native-1")),
+                ("media", 0, ("next", "native-1")),
+                ("media", 0, ("next", "native-1")),
+                ("exit", 0, None),
+            ]
+            serve(client, io.StringIO(), output, media_keys=True)
+        messages = [json.loads(line) for line in output.getvalue().splitlines()]
+        error = next(i for i, msg in enumerate(messages) if msg["type"] == "error")
+        self.assertEqual(messages[error]["message"], "Pandora declined this skip.")
+        self.assertEqual(messages[error - 1]["status"], "Playing")
+        self.assertEqual(messages[error - 1]["trackId"], "native-1")
+        self.assertEqual([call.args[0] for call in client.event.call_args_list], ["started", "skip", "skip"])
+        self.assertEqual(desktop.MediaKeys.return_value.update.call_args.args[0]["trackId"], "native-2")
+        desktop.MediaKeys.return_value.close.assert_called_once()
+
     def test_stream_failure_keeps_the_station_for_manual_retry(self):
         client = Mock(session="demo.token", session_notice="", saved_session=False)
         client.stations.return_value = [(STATION, "Fixture radio")]

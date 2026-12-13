@@ -179,4 +179,4 @@ def main():
 
     from native_pandora_bridge import serve
     from native_pandora_rest import DirectPandora
-    serve(DirectPandora(), sys.stdin, sys.stdout)
+    serve(DirectPandora(), sys.stdin, sys.stdout, media_keys=True)

@@ -30,6 +30,8 @@ Use **Check connection** to test the connection before entering your account det
 
 ## Controls
 
+Once a station is playing, use your keyboard’s **Play/Pause** and **Next** keys even with both players hidden. If several apps are playing, press **Shift+Play** to switch media sources in Omarchy. The volume and mute keys control desktop sound.
+
 | To do this | Use |
 | --- | --- |
 | Pause or resume | **Space**, the play button, or middle-click the bar widget |

@@ -23,6 +23,39 @@ function clampUnit(value) {
   return Math.max(0, Math.min(1, Number(value) || 0))
 }
 
+// Omarchy consumes global media keys. Handle any that the compositor sends
+// directly to the focused player, without installing desktop shortcuts.
+function handleMediaKey(event, player, toggleMute) {
+  if (!player || event.modifiers !== Qt.NoModifier) return false
+  switch (event.key) {
+  case Qt.Key_MediaNext:
+    if (!event.isAutoRepeat && player.canGoNext) player.next()
+    break
+  case Qt.Key_MediaPlay:
+    if (!event.isAutoRepeat) player.play()
+    break
+  case Qt.Key_MediaPause:
+    if (!event.isAutoRepeat) player.pause()
+    break
+  case Qt.Key_MediaTogglePlayPause:
+    if (!event.isAutoRepeat) player.togglePlayback()
+    break
+  case Qt.Key_MediaStop:
+    if (!event.isAutoRepeat && player.canStop) player.stopPlayback()
+    break
+  case Qt.Key_VolumeUp:
+  case Qt.Key_VolumeDown:
+    if (player.volumeSupported) player.adjustVolume(event.key === Qt.Key_VolumeUp ? 0.05 : -0.05)
+    break
+  case Qt.Key_VolumeMute:
+    if (!event.isAutoRepeat) toggleMute()
+    break
+  default:
+    return false
+  }
+  return true
+}
+
 function parseStatus(text) {
   try {
     var data = JSON.parse(String(text || "{}"))

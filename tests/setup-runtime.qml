@@ -9,6 +9,7 @@ ShellRoot {
   property var panel
   property int phase: 0
   property int loginStep: 0
+  property int mediaStep: 0
   TestEvent { id: pointer }
   QtObject {
     id: mini
@@ -231,6 +232,18 @@ ShellRoot {
           root.click("playerThumbDownButton")
         } else if (root.phase === 21) {
           if (root.service.thumbedDown) return
+          if (root.mediaStep === 0) {
+            root.key(Qt.Key_MediaPause)
+            root.mediaStep++
+            return
+          }
+          if (root.mediaStep === 1) {
+            if (root.service.playing) return
+            root.key(Qt.Key_MediaPlay)
+            root.mediaStep++
+            return
+          }
+          if (!root.service.playing) return
           root.key(Qt.Key_Right, Qt.ControlModifier)
         } else if (root.phase === 22) {
           if (!root.service.nativeBackend.error) return
@@ -238,7 +251,8 @@ ShellRoot {
                      && root.playerControl("playbackErrorBanner").visible
                      && root.panel.playbackError === "Pandora declined this skip.",
                      "A failed skip keeps the current track and displays the reason over the visualizer")
-          root.click("playerNextButton")
+          if (Quickshell.env("MICRO_PANDORA_UPGRADE") === "1") root.click("playerNextButton")
+          else root.key(Qt.Key_MediaNext)
         } else if (root.phase === 23) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
@@ -247,6 +261,7 @@ ShellRoot {
                      "Respect the next track’s skip restriction")
           root.check(root.playerControl("playerNextButton").tooltipText.includes("Pandora") &&
                      !root.playerControl("playerThumbUpButton").enabled, "Explain unavailable skip and respect feedback limits")
+          root.key(Qt.Key_MediaNext)
           root.click("playerStopButton")
         } else if (root.phase === 24) {
           if (root.service.playing || root.service.title) return

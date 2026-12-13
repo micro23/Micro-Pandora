@@ -1,5 +1,21 @@
 # Keyboard shortcuts
 
+## Desktop media keys
+
+Choose a station, then press **Esc** to hide the player. Omarchy can still control Micro-Pandora while you work in another window.
+
+| Key | Action on stock Omarchy |
+| --- | --- |
+| Play or Pause | Toggle playback |
+| Next or Alt+Play | Skip when Pandora allows it |
+| Shift+Play | Switch between media sources if more than one app is open |
+| Volume Up / Down | Adjust desktop volume |
+| Mute | Mute or restore desktop audio |
+
+To change just Micro-Pandora’s volume, use the slider or the player shortcuts below. Desktop controllers can also send a Stop command. The keyboard’s Stop key works when the player has focus.
+
+## Inside the player
+
 `Ctrl+/` or **?** in the header opens the list in the player. Press **Ctrl+F** or **/** to search your stations inside the full player. Pandora determines whether you can skip each track.
 
 | Shortcut | Action |

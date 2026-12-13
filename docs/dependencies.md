@@ -6,6 +6,7 @@ Micro-Pandora runs inside Omarchy. Its [manifest](../manifest.json) declares zer
 | --- | --- |
 | Omarchy shell and Quickshell | Host the bar widget, panels, theme, and background service. |
 | Python 3 | Run the included Pandora client and helpers with the standard library. No pip packages are required. |
+| Omarchy’s Python GIO bindings (`python-gobject`) and session D-Bus | Connect the player to the desktop media keys through MPRIS. Playback and in-player controls also work without these bindings. |
 | FFmpeg and PipeWire’s PulseAudio service | Decode and play the station stream. |
 | `pactl` and `parec` from libpulse | Identify and monitor Micro-Pandora’s own playback stream for visualizers. |
 | ImageMagick or FFmpeg | Read cover colors and prepare the blurred backdrop. |

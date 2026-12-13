@@ -171,7 +171,7 @@ def render(url, progress, *, control):
         time.sleep(0.02)
 
 confirmations = iter((False, True))
-serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render,
+serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render, media_keys=True,
       artwork=lambda url: load_artwork(url, opener=LocalCover()))
 DIRECT
 

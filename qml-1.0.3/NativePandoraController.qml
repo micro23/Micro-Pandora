@@ -127,6 +127,8 @@ Item {
             root.updateResumeAllowed(true)
             root.pairing = false
           }
+        } else if (message.type === "mediaCommand") {
+          root.error = ""
         } else if (message.type === "search" || message.type === "create") {
           root.stationResponse(message)
         } else if (message.type === "authFinished") {

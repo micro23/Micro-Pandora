@@ -38,6 +38,9 @@ ShellRoot {
     property real lengthSeconds: 120
     property real positionSeconds: 25
     function togglePlayback() { actions += "toggle "; playing = !playing; hasMedia = true }
+    function play() { actions += "play "; playing = true; hasMedia = true }
+    function pause() { actions += "pause "; playing = false }
+    function adjustVolume(delta) { setVolume(volume + delta) }
     function next() { actions += "next " }
     function stopPlayback() { actions += "stop "; playing = false; hasMedia = false }
     function setVolume(value) { if (!deferVolume) volume = value }
@@ -120,6 +123,27 @@ ShellRoot {
         root.check(play.mapToItem(stop, play.width, 0).x <= 0 && stop.mapToItem(next, stop.width, 0).x <= 0,
                    "Transport buttons overlap or have changed order")
         root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
+        if (!content.activeFocus && interval === 500) {
+          content.Window.window.requestActivate()
+          content.forceActiveFocus()
+          interval = 100
+          restart()
+          return
+        }
+        root.check(content.activeFocus, "Mini player did not receive keyboard focus")
+        for (const key of [Qt.Key_MediaPause, Qt.Key_MediaPlay, Qt.Key_MediaTogglePlayPause,
+                           Qt.Key_MediaNext, Qt.Key_MediaStop, Qt.Key_MediaNext, Qt.Key_MediaPlay])
+          root.check(pointer.keyClick(key, Qt.NoModifier, 0), "Could not send media key " + key)
+        root.check(service.actions === "pause play toggle next stop play " && service.playing,
+                   "Mini media controls or disabled Next failed: " + service.actions)
+        service.actions = ""
+        pointer.keyClick(Qt.Key_VolumeUp, Qt.NoModifier, 0)
+        root.check(Math.abs(service.volume - 0.7) < 0.001, "Mini volume key should move one step")
+        pointer.keyClick(Qt.Key_VolumeDown, Qt.NoModifier, 0)
+        pointer.keyClick(Qt.Key_VolumeMute, Qt.NoModifier, 0)
+        root.check(service.volume === 0, "Mini volume key did not mute")
+        pointer.keyClick(Qt.Key_VolumeMute, Qt.NoModifier, 0)
+        root.check(service.volume === 0.65, "Mini volume key did not restore volume")
         root.click(love)
         root.check(service.loved && love.tooltipText === "Remove thumbs up", "Mini thumbs up")
         root.click(love)

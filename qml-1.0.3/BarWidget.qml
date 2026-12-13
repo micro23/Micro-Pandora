@@ -306,11 +306,10 @@ BarWidget {
       focus: true
 
       Keys.onPressed: function(event) {
-        if (event.key === Qt.Key_Escape) {
-          root.close()
+        if (Api.handleMediaKey(event, root.pandora, root.toggleMute)) {
           event.accepted = true
-        } else if (event.key === Qt.Key_MediaStop) {
-          if (root.pandora && root.pandora.canStop) root.pandora.stopPlayback()
+        } else if (event.key === Qt.Key_Escape) {
+          root.close()
           event.accepted = true
         } else if (event.key === Qt.Key_Space) {
           if (root.pandora) root.pandora.togglePlayback()

@@ -518,6 +518,10 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
+        if (Api.handleMediaKey(event, root.service, root.toggleMute)) {
+          event.accepted = true
+          return
+        }
         var ctrl = !!(event.modifiers & Qt.ControlModifier)
         var typing = stationSearch.activeFocus
 
@@ -581,9 +585,6 @@ Item {
           event.accepted = true
         } else if (typing) {
           return
-        } else if (event.key === Qt.Key_MediaStop) {
-          if (root.service && root.service.canStop) root.service.stopPlayback()
-          event.accepted = true
         } else if (event.key === Qt.Key_Space) {
           if (root.service) root.service.togglePlayback()
           event.accepted = true
@@ -2509,11 +2510,15 @@ Item {
                     ["↑ / ↓", "Move within the current section"],
                     ["Enter", "Play the highlighted station"],
                     ["P", "Pin or unpin the highlighted station"],
+                    ["Play/Pause", "Play or pause from any window"],
+                    ["Next / Alt+Play", "Skip when Pandora allows it"],
+                    ["Shift+Play", "Switch media sources in Omarchy"],
+                    ["Volume / Mute", "Adjust or mute desktop audio"],
                     ["Space", "Play or pause"],
-                    ["Media Stop", "Stop playback"],
+                    ["Media Stop", "Stop playback in the player"],
                     ["Ctrl+→", "Skip to the next song"],
-                    ["Ctrl+↑ / Ctrl+↓", "Adjust volume"],
-                    ["M", "Mute or restore volume"],
+                    ["Ctrl+↑ / Ctrl+↓", "Adjust Micro-Pandora volume"],
+                    ["M", "Mute or restore Micro-Pandora"],
                     ["V", "Cycle visualizers"],
                     ["L", "Toggle lyrics on or off"],
                     ["[ / ] / \\", "Nudge or reset lyric sync timing"],

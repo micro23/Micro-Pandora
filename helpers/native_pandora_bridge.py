@@ -365,9 +365,28 @@ class PlaybackBridge:
             raise PandoraError("The native audio stream stopped.")
 
 
-def serve(client, source, output, *, render=render_audio, artwork=load_artwork, volume=pulse_volume):
+def serve(client, source, output, *, render=render_audio, artwork=load_artwork, volume=pulse_volume,
+          media_keys=False):
+    desktop = None
+
     def emit(kind, payload):
+        nonlocal desktop, media_keys
         print(json.dumps({"type": kind, **payload}), file=output, flush=True)
+        if kind != "state":
+            return
+        if media_keys and payload["stationPath"]:
+            # Load stock GIO only on first playback. A minimal desktop without
+            # its bindings can still play through the panel.
+            media_keys = False
+            with suppress(ImportError, ValueError):
+                from native_pandora_mpris import MediaKeys
+                desktop = MediaKeys(media_command)
+        if desktop:
+            desktop.update(payload)
+
+    def media_command(action, value):
+        # Only the bridge thread may touch Pandora or change the audio stream.
+        bridge.inbox.put_nowait(("media", 0, (action, value)))
 
     def receive():
         try:
@@ -403,12 +422,15 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                     finally:
                         # A login command contains a password. Drop it before waiting for more input.
                         request = value = None
+                elif kind == "media":
+                    emit("mediaCommand", {})
+                    bridge.command(*value)
                 else:
                     bridge.audio_event(kind, generation, value)
             except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
                 if client.session is None:
                     bridge.close()
-                elif kind != "input" and bridge.item is not None:
+                elif kind not in ("input", "media") and bridge.item is not None:
                     # Keep the station for an explicit Play retry, never the failed stream.
                     bridge.close(stopped_station=bridge.item.source)
                 bridge.snapshot()
@@ -416,3 +438,5 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                 emit("error", {"message": message})
     finally:
         bridge.close()
+        if desktop:
+            desktop.close()

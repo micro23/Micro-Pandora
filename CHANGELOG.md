@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.3] - 2026-12-13
+
+**Your keyboard can control Micro-Pandora again.** Choose a station, hide the player and use **Play/Pause** or **Next** from another window. Omarchy can also show the song, artist and album art.
+
+- Press **Alt+Play** if your keyboard has no Next key. If another app gets the command, use **Shift+Play** to switch media sources.
+- Volume and mute keys control desktop audio. In the player, **Ctrl+Up**, **Ctrl+Down** and **M** change just Micro-Pandora’s volume.
+- Next respects Pandora’s skip limits. A denied skip leaves the current song playing.
+
+### Update an existing installation
+
+```bash
+omarchy plugin update io.github.micro23.micro-pandora
+```
+
+If the previous player is still running, use `omarchy restart shell` when ready to interrupt playback, then pick a station. No extra packages are needed on stock Omarchy. [Keyboard shortcuts](docs/keyboard.md) · [Install guide](docs/install.md)
+
 ## [1.0.2] - 2026-12-13
 
 The new Marketplace preview shows the mini player and full player side by side, with close-ups of synced lyrics, Orbit, Echo, and Spectrum. The expanded description explains how to open both players, create stations, pin favorites, and match the colors to your desktop.

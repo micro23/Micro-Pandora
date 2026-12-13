@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "micro23",
   "license": "MIT",
-  "description": "Play Pandora from your Omarchy bar. Left-click the music note to pause, skip or rate songs in the mini player. Right-click for the full player, where you can create stations from artists, songs or genres and pin your favorites. Follow synced lyrics and fine-tune the timing for each track. Switch between seven visualizers that move with the music. Match the colors to your album art or Omarchy theme. Sign in with your Pandora account. No extra packages required on stock Omarchy.",
+  "description": "Play Pandora from your Omarchy bar. Use Play/Pause and Next on your keyboard while the player is hidden. Left-click the music note to pause, skip or rate songs in the mini player. Right-click to create and pin stations in the full player. Follow synced lyrics and fine-tune the timing for each track. Switch between seven visualizers that move with the music. Match the colors to your album art or Omarchy theme. Sign in with your Pandora account. No extra packages required on stock Omarchy.",
   "dependencies": [],
   "kinds": [
     "service",
@@ -14,9 +14,9 @@
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "qml-1.0.0/Service.qml",
-    "barWidget": "qml-1.0.0/BarWidget.qml",
-    "panel": "qml-1.0.0/Panel.qml"
+    "service": "qml-1.0.3/Service.qml",
+    "barWidget": "qml-1.0.3/BarWidget.qml",
+    "panel": "qml-1.0.3/Panel.qml"
   },
   "barWidget": {
     "displayName": "Micro-Pandora",
