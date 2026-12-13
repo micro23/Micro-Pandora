@@ -4,7 +4,7 @@
 
 [Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
-[![Micro-Pandora with the station sidebar open, album art, Prism and playback controls](preview.webp)](docs/screenshots/full-player.webp)
+[![Micro-Pandora with the station sidebar open, album art, Prism and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
 
 ## Install
 

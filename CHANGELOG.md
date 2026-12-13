@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.2] - 2026-12-13
+
+The new Marketplace preview shows the mini player and full player side by side, with close-ups of synced lyrics, Orbit, Echo, and Spectrum. The expanded description explains how to open both players, create stations, pin favorites, and match the colors to your desktop.
+
+[Copy the install command](https://micro23.github.io/Micro-Pandora/#install) or paste it into an Omarchy terminal.
+
+```bash
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
+```
+
+Playback, sign-in, and package requirements are unchanged from 1.0.1. [See all seven visualizers](docs/layout.md#screenshots) · [Update an existing install](docs/install.md#app-updates)
+
 ## [1.0.1] - 2026-12-12
 
 Fixed a problem where pressing **Next** could return HTTP 403 while songs still advanced normally at the end.
