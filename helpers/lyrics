@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fetch synced lyrics from LRCLIB using only the Python standard library."""
 
+from bisect import bisect_right
+from collections import defaultdict
 from http.client import HTTPException
 import json
 import math
@@ -16,7 +18,9 @@ MAX_LYRICS = 200_000
 # Match only complete timestamp tags understood by Service.qml's parseLyricsLrc().
 TIMESTAMP = r"[0-9]+:[0-9]+(?:[.:][0-9]+)?"
 TIMED = re.compile(r"^\[" + TIMESTAMP + r"\]", re.MULTILINE)
-WORDS = re.compile("<" + TIMESTAMP + ">")
+LINE_TAG = re.compile(r"\[(" + TIMESTAMP + r")\]")
+WORDS = re.compile("<(" + TIMESTAMP + ")>")
+OFFSET = re.compile(r"^\[offset:\s*([+-]?\d{1,8})\s*\]$", re.I)
 SURROGATE = re.compile(r"[\ud800-\udfff]")
 PUNCT = str.maketrans("’‘“”–—", "''\"\"--")
 VARIANTS = ("karaoke", "instrumental", "tribute", "made famous", "8-bit", "ringtone",
@@ -77,6 +81,85 @@ def usable(record):
             and len(TIMED.findall(lrc)) >= 6)
 
 
+def cue_seconds(stamp):
+    minutes, _, seconds = stamp.partition(":")
+    return min(86400, float(minutes) * 60 + float(seconds.replace(":", ".")))
+
+
+def timing_profile(lrc, duration):
+    """Collect lyric anchors and check for usable timing changes within sung rows."""
+    rows = lrc.splitlines()[:1200]
+    offset = 0
+    for row in rows:
+        match = OFFSET.fullmatch(row.strip())
+        if match:
+            offset = max(-10, min(10, int(match[1]) / 1000))
+    anchors = defaultdict(set)
+    timing = {}
+    starts = set()
+    for row in rows:
+        row = row[:4096].strip()
+        times = []
+        tag = LINE_TAG.match(row)
+        while tag and len(times) < 8:
+            times.append(cue_seconds(tag[1]))
+            row = row[tag.end():]
+            tag = LINE_TAG.match(row)
+        if not times or tag:
+            continue
+        starts.update(times)
+        start = times[0]
+        body = row
+        text = WORDS.sub("", body)
+        # Preserve all scripts and combining marks while ignoring punctuation and spacing.
+        label = "".join(c for c in unicodedata.normalize("NFC", text.casefold())
+                        if unicodedata.category(c)[0] in "LMN")
+        if label:
+            anchors[label].update(max(0, at - offset) for at in times)
+        if "<" not in body:
+            continue
+        segments = WORDS.split(body)
+        sung = [start] if segments[0].strip() else []
+        tags = [cue_seconds(stamp) for stamp in segments[1::2]]
+        sung.extend(at for at, part in zip(tags, segments[2::2]) if part.strip())
+        if tags:
+            ordered = (len(tags) <= 64 and tags[0] >= start
+                       and all(a <= b for a, b in zip(tags, tags[1:]))
+                       and not re.search(r"<\d+:", text))
+            for at in times:
+                timing[(at, label)] = ([at + (word - start) for word in sung], ordered)
+    starts = sorted(starts)
+    useful, invalid = 0, 0
+    for (start, _), (sung, ordered) in timing.items():
+        next_index = bisect_right(starts, start)
+        end = duration + offset + 0.5 if duration else math.inf
+        if next_index < len(starts):
+            end = min(end, starts[next_index])
+        if not ordered or (sung and sung[-1] >= end):
+            invalid += 1
+        elif len(set(sung)) > 1:
+            useful += 1
+    return anchors, useful >= 2 and invalid <= useful // 5
+
+
+def follows_recording(anchors, reference):
+    # Count identical lyric text sung at almost the same position, including repeated choruses.
+    matched = aligned = 0
+    for label, times in anchors.items():
+        originals = reference.get(label)
+        if not originals:
+            continue
+        originals = sorted(originals)
+        for at in times:
+            index = bisect_right(originals, at)
+            nearby = originals[max(0, index - 1):index + 1]
+            matched += 1
+            aligned += any(abs(candidate - at) <= 1.5 for candidate in nearby)
+    # A few matching chorus lines do not establish that the remaining verses agree.
+    longer = max(sum(map(len, anchors.values())), sum(map(len, reference.values())))
+    return matched >= max(3, longer * 0.5) and aligned >= matched * 0.75
+
+
 def lookup(artist, title, album="", duration="", *, request=fetch):
     artist, title, album = (s.translate(PUNCT).strip() for s in (artist, title, album))
     if not title:
@@ -98,7 +181,7 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
             failed = True
             return None
 
-    def pick(records, hint="", exact_record=None):
+    def pick(records, hint="", exact_record=None, reference=None):
         if not isinstance(records, list):
             return None
         best, high = None, -math.inf
@@ -118,9 +201,12 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
             track = normalize(name)
             release = normalize(rec.get("albumName") or "")
             lrc = rec["syncedLyrics"]
-            enhanced = bool(WORDS.search(lrc))
+            if expected and (diff > 2 or recording_key(rec) != expected
+                             or abs(rec.get("duration", 0) - exact_record.get("duration", 0)) > 2):
+                continue
+            anchors, enhanced = timing_profile(lrc, seconds) if WORDS.search(lrc) else ({}, False)
             penalty = sum(v in name.casefold() and v not in title.casefold() for v in VARIANTS)
-            if expected and (diff > 2 or not enhanced or recording_key(rec) != expected):
+            if expected and (not enhanced or not follows_recording(anchors, reference)):
                 continue
             score = 220 if track == target else 90 if track and target and (
                 track in target or target in track) else -120
@@ -140,10 +226,11 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
         params["duration"] = seconds
     exact = query("get", **params)
     if usable(exact):
-        if (seconds and not WORDS.search(exact["syncedLyrics"])
-                and exact.get("albumName") and exact.get("artistName") and exact.get("trackName")):
-            richer = query("search", artist_name=exact["artistName"], track_name=title)
-            return pick(richer, exact_record=exact) or exact
+        if seconds and all(exact.get(field) for field in ("albumName", "artistName", "trackName")):
+            reference, enhanced = timing_profile(exact["syncedLyrics"], seconds)
+            if not enhanced:
+                richer = query("search", artist_name=exact["artistName"], track_name=title)
+                return pick(richer, exact_record=exact, reference=reference) or exact
         return exact
 
     for singer, song in dict.fromkeys([(artist, title), (artist, clean), (primary or artist, clean)]):

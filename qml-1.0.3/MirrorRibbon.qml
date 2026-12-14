@@ -4,7 +4,8 @@ import qs.Commons as Commons
 
 Item {
   id: root
-  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
+  property var litTones: tones
+  property var glintTones: litTones
   required property var paletteTexture
 
   required property var tones
@@ -34,11 +35,13 @@ Item {
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real axis: height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
+  readonly property real vocalDrive: Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
+  readonly property real target: Math.min(0.9, Math.max(0.1, targetCenterX / Math.max(1, width)))
+  readonly property real voiceCenter: target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * vocalDrive : 0)
   ShaderEffect {
     objectName: "mirrorShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0
-    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, height)
     readonly property vector4d geom: Qt.vector4d(root.protectedCenterX, root.protectedWidth,
       root.centerHeight, root.axis)
@@ -73,24 +76,24 @@ Item {
     }
     const ribbons = [[], [], []]
     const count = Math.max(40, Math.min(144, Math.ceil(width / 6)))
-    const drive = Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
-    const target = Math.min(0.9, Math.max(0.1, targetCenterX / width))
-    const voiceCenter = target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * drive : 0)
+    const drive = vocalDrive
     for (let j = 0; j <= count; ++j) {
       const u = j / count, x = width * u
       const across = Math.abs(u - target) / Math.max(target, 1 - target)
       const voiceU = (u - voiceCenter) / Math.max(target, 1 - target)
       const limit = playing ? Math.min(axis * 0.78, heightLimit(x, 0) * 0.68) : centerHeight * 0.24
-      const env = playing ? 0.9 * bandAt(u) + 0.1 * bandAt(1 - u) : 0.12 + 0.05 * Math.sin(u * 12.56)
+      const reverseBand = bandAt(1 - u)
+      const env = playing ? 0.9 * bandAt(u) + 0.1 * reverseBand : 0.12 + 0.05 * Math.sin(u * 12.56)
       const main = Math.max(3, limit * (0.08 + env * 0.92) *
         (0.84 + 0.16 * Math.sin(u * 11 - phase * 1.25) * Math.cos(across * 3.5 + phase * 0.5) + 0.14 * flash))
       const anchored = 0.68 + 0.32 * Math.sin(Math.abs(voiceU) * 14 - phase * 2.2)
-      const traveling = 0.69 + 0.31 * Math.cos(voiceU * 12.3 - phase * 1.35 + 0.42 * bandAt(1 - u))
+      const traveling = 0.69 + 0.31 * Math.cos(voiceU * 12.3 - phase * 1.35 + 0.42 * reverseBand)
       const ripple = 0.56 * anchored + 0.44 * traveling + 0.06 * Math.exp(-across * across * 3.2) * drive
       const knot = Math.exp(-Math.pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2))
       const voice = Math.max(2, limit * (0.05 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
         ripple) + (playing ? limit * 0.145 * knot * drive : 0)
-      const treble = Math.max(1.5, limit * (0.04 + (high * 0.65 + env * 0.35) * 0.48) * (0.65 + 0.35 * Math.sin(u * 32 - phase * 2.8)))
+      const trebleBand = 0.66 * high + 0.34 * (playing ? reverseBand : env)
+      const treble = Math.max(1.5, limit * (0.04 + trebleBand * (0.56 + 0.22 * highAccent)) * (0.60 + 0.40 * Math.sin(u * 25 - phase * 2.8)))
       const fold = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
       const twist = 0.5 + 0.5 * Math.cos(u * 20 + phase * 0.65)
       const reflect = Math.min(0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
@@ -109,9 +112,11 @@ Item {
     visible: root.software && root.visible
     property var folds: root.folds
     property var colors: root.tones
-    property color glint: root.coverLight
-    onGlintChanged: if (visible) requestPaint()
+    property var highlights: root.glintTones
+    property var rims: root.litTones
+    onHighlightsChanged: if (visible) requestPaint()
     onFoldsChanged: if (visible) requestPaint()
+    onRimsChanged: if (visible) requestPaint()
     onColorsChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
     onPaint: {
@@ -122,13 +127,15 @@ Item {
       const brush = ctx.createLinearGradient(0, 0, width, 0)
       const lit = ctx.createLinearGradient(0, 0, width, 0)
       const reflectedLit = ctx.createLinearGradient(0, 0, width, 0)
+      const voiceShine = ctx.createLinearGradient(0, 0, width, 0)
       reflectedLit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       lit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       brush.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       for (let i = 0; i < colors.length; ++i) {
         const u = (i + 0.5) / colors.length
         const fade = Math.min(1, u * 15, (1 - u) * 15)
-        const tint = Qt.tint(colors[i], Commons.Util.alpha(glint, 0.16 + 0.22 * Math.sin(u * Math.PI)))
+        const glint = highlights[i] || colors[i]
+        const tint = Qt.tint(rims[i] || colors[i], Commons.Util.alpha(glint, 0.16 + 0.22 * Math.sin(u * Math.PI)))
         brush.addColorStop(u, Commons.Util.alpha(colors[i], fade))
         const main = folds[2]
         const j = Math.min(main.length - 2, Math.floor(u * (main.length - 1)))
@@ -136,6 +143,7 @@ Item {
         const faceLight = 0.84 + 0.16 * slope / Math.sqrt(1 + slope * slope)
         const depth = main[j][1] * main[j][3] / Math.max(1, height - root.axis)
         lit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight))
+        voiceShine.addColorStop(u, Commons.Util.alpha(glint, main[j][4] * fade))
         reflectedLit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight *
           (0.73 + 0.24 * Math.sin(u * Math.PI)) * Math.exp(-0.27 * depth)))
       }
@@ -147,7 +155,7 @@ Item {
       ctx.lineJoin = "round"
 
       function ribbon(points, reflected, intensity, main) {
-        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.57 : 1)
+        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.62 : 1)
         function y(p, depth) {
           return root.axis - (p[1] - depth * p[2]) * (reflected ? -p[3] : 1)
         }
@@ -199,9 +207,9 @@ Item {
           ctx.globalAlpha = strength * 0.16
           ctx.fill()
         }
-        face(1, 0.20)
-        face(0.60, 0.16)
-        face(0.24, 0.15)
+        face(1, 0.12)
+        for (let i = 1; i <= 7; i++)
+          face(i / 8, 0.11 * (1 - i / 9))
         ctx.strokeStyle = reflected ? reflectedLit : lit
         trace(1)
         ctx.lineWidth = 1.05
@@ -231,7 +239,7 @@ Item {
               if (i === 0) ctx.moveTo(p[0], ypos)
               else ctx.lineTo(p[0], ypos)
             }
-            ctx.globalAlpha = strength * (reflected ? 0.09 : 0.23)
+            ctx.globalAlpha = strength * (reflected ? 0.07 : 0.14)
             ctx.lineWidth = 1.1
             ctx.stroke()
           }
@@ -244,6 +252,40 @@ Item {
       }
       ctx.globalAlpha = 0.40 + 0.38 * root.bass
       ctx.fillRect(0, root.axis, width, 1)
+      if (root.playing) {
+        // The midrange crest passes in front where the folds cross. Paint
+        // its soft shoulder, then its narrow seam over the translucent face.
+        ctx.strokeStyle = voiceShine
+        for (const reflected of [true, false]) {
+          ctx.beginPath()
+          for (let i = 0; i < folds[1].length; ++i) {
+            const p = folds[1][i]
+            const y = root.axis - p[1] * (reflected ? -p[3] : 1)
+            if (i === 0) ctx.moveTo(p[0], y)
+            else ctx.lineTo(p[0], y)
+          }
+          const strength = (0.72 + 0.28 * root.vocalDrive) * (reflected ? 0.53 : 1)
+          ctx.lineWidth = 6
+          ctx.globalAlpha = 0.15 * strength
+          ctx.stroke()
+          ctx.lineWidth = 1.65
+          ctx.globalAlpha = strength
+          ctx.stroke()
+        }
+        // The vocal fold and its reflection meet in a narrow pool of light.
+        const x = root.voiceCenter * width
+        const reach = width * (0.034 + 0.025 * root.vocalDrive)
+        const glint = highlights[Math.max(0, Math.min(highlights.length - 1, Math.floor(root.voiceCenter * highlights.length)))]
+        const shine = ctx.createLinearGradient(x - reach, 0, x + reach, 0)
+        shine.addColorStop(0, Commons.Util.alpha(glint, 0))
+        shine.addColorStop(0.5, glint)
+        shine.addColorStop(1, Commons.Util.alpha(glint, 0))
+        ctx.fillStyle = shine
+        ctx.globalAlpha = 0.27
+        ctx.fillRect(x - reach, root.axis - 1.5, 2 * reach, 4)
+        ctx.globalAlpha = 0.55 + 0.35 * root.bass
+        ctx.fillRect(x - reach, root.axis, 2 * reach, 1.25)
+      }
     }
   }
 }

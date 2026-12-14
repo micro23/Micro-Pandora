@@ -117,6 +117,7 @@ class PlaybackSessionTests(unittest.TestCase):
 
         def play(url, progress, *, control):
             render(control)
+            control.output_delay_ms = 360
             progress(725)
             while not control.cancelled:
                 time.sleep(0.02)
@@ -143,6 +144,7 @@ class PlaybackSessionTests(unittest.TestCase):
             self.assertEqual(snapshot["status"], "Playing")
             self.assertEqual(snapshot["audioStream"], current["audioStream"])
             self.assertEqual(snapshot["positionMs"], 725)
+            self.assertEqual(snapshot["outputDelayMs"], 360)
             self.assertEqual(snapshot["stations"][0]["id"], STATION)
             self.assertIn("artwork", snapshot)
             self.assertNotIn("private-session", json.dumps(snapshot))

@@ -45,7 +45,40 @@ Item {
     return best
   }
   readonly property var linearTones: Api.gradientSamples(colorStops, barCount, "color")
-  readonly property var litTones: Api.gradientSamples(colorStops, barCount, "ink")
+  readonly property var litTones: Api.gradientSamples(materialStops, barCount, "edge")
+  // The cover supplies the strength of a specular reflection. Keep its hue
+  // in the local ink so a rare teal or orange never lights the entire stage.
+  readonly property var materialStops: {
+    const lamp = Math.max(coverLight.r, coverLight.g, coverLight.b)
+    const background = Api.luma(backdropColor)
+    const minimum = 1.055 * Math.pow((background + 0.05) * 2.15 - 0.05, 1 / 2.4) - 0.055
+    function illuminate(c, value) {
+      const peak = Math.max(c.r, c.g, c.b)
+      if (value <= peak) return c
+      // Grazing light on charcoal remains neutral. Multiplying a one-code
+      // RGB difference in near-black pigment would create a colored rim.
+      if (Api.chroma(c) < 0.09)
+        return Qt.rgba(c.r + value - peak, c.g + value - peak, c.b + value - peak, 1)
+      return Qt.rgba(c.r * value / peak, c.g * value / peak, c.b * value / peak, 1)
+    }
+    return colorStops.map(stop => {
+      const c = stop.ink, level = Api.luma(c)
+      const contrast = (Math.max(level, background) + 0.05) / (Math.min(level, background) + 0.05)
+      const edge = background < 0.12 && contrast < 2.15 ? illuminate(c, minimum) : c
+      const value = Math.max(edge.r, edge.g, edge.b)
+      const shine = illuminate(edge, Math.min(lamp, value + 0.24))
+      const glass = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.18))
+      const silk = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.33))
+      const terrain = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.52))
+      return {at: stop.at, edge, shine, glass, silk, terrain}
+    })
+  }
+  // A continuous canvas gradient has no relation to the number of audio bins.
+  // Retain the midpoint and narrow color regions between discrete meters.
+  readonly property int canvasSamples: 129
+  readonly property var canvasTones: Api.gradientSamples(colorStops, canvasSamples, "color")
+  readonly property var canvasEdges: Api.gradientSamples(materialStops, canvasSamples, "edge")
+  readonly property var canvasGlints: Api.gradientSamples(materialStops, canvasSamples, "shine")
   // Persisted IDs stay stable independently of the picker order.
   readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism"]
   readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
@@ -56,7 +89,8 @@ Item {
   // Leave room below the track details for the flock and the rear row of Echo.
   readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
     ? scene.anchors.bottomMargin + scene.height + (modeIndex === 5 ? scene.echoSkyPad : 0)
-    : centerHeight * (modeIndex === 2 || modeIndex === 7 ? 1 : lyricsBelow ? 0.85 : 0.72)
+    : modeIndex === 7 ? centerHeight + prism.fanClearance * canvasScale
+    : centerHeight * (modeIndex === 2 ? 1 : lyricsBelow ? 0.85 : 0.72)
   readonly property bool shouldCapture: active && playing && visualizing && streamName !== ""
   property bool initialized: false
   property string monitor: ""
@@ -320,8 +354,7 @@ Item {
     }
   }
 
-  // Two smoothly filtered rows share one texture. Shaders sample the cover
-  // gradient for surfaces and the contrast-aware gradient for illuminated edges.
+  // Three rows carry the same weighted positions for pigment, outline and glint.
   Image {
     id: strip
     objectName: "visualizerPaletteStrip"
@@ -332,9 +365,9 @@ Item {
       if (root.software || !root.colorStops.length) return ""
       const width = 1024
       const tones = Api.gradientSamples(root.colorStops, width, "color")
-        .concat(Api.gradientSamples(root.colorStops, width, "ink"))
+        .concat(Api.gradientSamples(root.materialStops, width, "edge"), Api.gradientSamples(root.materialStops, width, "shine"))
       const pixels = tones.map(c => [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" "))
-      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 2\n255\n" + pixels.join("\n") + "\n")
+      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 3\n255\n" + pixels.join("\n") + "\n")
     }
   }
 
@@ -360,14 +393,14 @@ Item {
     }
 
     SpectrumField {
-      coverLight: root.coverLight
+      glintTones: Api.gradientSamples(root.materialStops, bands, "shine")
       paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
       levels: visible ? root.displayLevels : []
       peaks: visible ? root.peakLevels : []
-      tones: root.linearTones
-      litTones: root.litTones
+      tones: Api.gradientSamples(root.materialStops, bands, "glass")
+      litTones: Api.gradientSamples(root.materialStops, bands, "edge")
       heightLimit: renderLayer.heightLimit
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -393,7 +426,7 @@ Item {
     }
 
     MirrorRibbon {
-      coverLight: root.coverLight
+      glintTones: root.canvasGlints
       paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
@@ -420,7 +453,8 @@ Item {
       bands3: audioEnv.bands3
       opacity: root.modeIndex === 1 ? 1 : 0
       visible: root.modeIndex === 1 || opacity > 0.01
-      tones: root.litTones
+      tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "silk")
+      litTones: root.canvasEdges
       playing: root.playing
 
       Behavior on opacity {
@@ -440,8 +474,8 @@ Item {
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
-      tones: root.linearTones
-      litTones: root.litTones
+      tones: root.canvasTones
+      litTones: root.canvasEdges
       envelope: audioEnv
 
       Behavior on opacity {
@@ -452,7 +486,8 @@ Item {
     NebulaVisualizer {
       paletteTexture: strip
       anchors.fill: parent
-      tones: root.litTones
+      tones: root.canvasTones
+      litTones: root.canvasEdges
       playing: root.playing
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -474,6 +509,9 @@ Item {
 
     PrismVisualizer {
       id: prism
+      fanClearance: Math.max(0, Math.min(height * 0.20,
+        (renderLayer.height - height) / 2))
+      anchors.bottomMargin: fanClearance
       motionEnabled: root.modeIndex === 7 && root.animateLevels
       anchors.bottom: parent.bottom
       x: renderLayer.targetCenterX - width / 2
@@ -507,8 +545,9 @@ Item {
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 4
       sourceComponent: StarlingVisualizer {
-        tones: root.linearTones
-        litTones: root.litTones
+        backdropColor: root.backdropColor
+        tones: root.canvasTones
+        litTones: root.canvasEdges
         envelope: audioEnv
       }
     }
@@ -518,12 +557,13 @@ Item {
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
-        coverLight: root.coverLight
         id: echo
         skyPad: scene.echoSkyPad
-        pillarTones: Api.gradientSamples(root.colorStops, rearBands, "ink")
+        pillarTones: Api.gradientSamples(root.materialStops, rearBands, "glass")
+        pillarEdges: Api.gradientSamples(root.materialStops, rearBands, "shine")
         paletteTexture: strip
-        tones: Api.gradientSamples(root.colorStops, bands, "ink")
+        tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "terrain")
+        crestTones: root.canvasGlints
         running: root.shouldCapture && !Commons.Style.reduceMotion
         phase: audioEnv.phase
         flash: audioEnv.flash

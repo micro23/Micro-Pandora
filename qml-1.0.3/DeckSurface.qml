@@ -11,6 +11,7 @@ BorderSurface {
   property bool emphasized: false
   property bool litEdge: false
   property color secondaryAccent: accent
+  property real materialOpacity: 0.88
   readonly property bool lightSurface: baseColor.hslLightness > 0.55
 
   radius: Style.space(11)
@@ -20,9 +21,9 @@ BorderSurface {
 
   Gradient {
     id: wash
-    GradientStop { position: 0; color: Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.19 : 0.125)) }
-    GradientStop { position: 0.33; color: Qt.tint(root.baseColor, Util.alpha(root.accent, 0.039)) }
-    GradientStop { position: 1; color: Qt.tint(Qt.darker(root.baseColor, root.lightSurface ? 1.05 : 1.20), Util.alpha(root.secondaryAccent, 0.035)) }
+    GradientStop { position: 0; color: Util.alpha(Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.21 : 0.12)), root.materialOpacity) }
+    GradientStop { position: 0.40; color: Util.alpha(Qt.tint(root.baseColor, Util.alpha(root.accent, 0.028)), root.materialOpacity) }
+    GradientStop { position: 1; color: Util.alpha(Qt.tint(Qt.darker(root.baseColor, root.lightSurface ? 1.025 : 1.22), Util.alpha(root.secondaryAccent, 0.05)), root.materialOpacity) }
   }
 
   Rectangle {
@@ -37,7 +38,7 @@ BorderSurface {
     gradient: Gradient {
       orientation: Gradient.Horizontal
       GradientStop { position: 0; color: Util.alpha(root.accent, 0) }
-      GradientStop { position: 0.21; color: Util.alpha(root.accent, 0.33) }
+      GradientStop { position: 0.21; color: Util.alpha(root.accent, 0.46) }
       GradientStop { position: 0.75; color: Util.alpha(root.secondaryAccent, 0.26) }
       GradientStop { position: 1; color: Util.alpha(root.secondaryAccent, 0) }
     }

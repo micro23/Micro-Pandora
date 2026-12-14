@@ -9,7 +9,6 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
-    vec4 glintColor;
     vec4 geom;    // protectedCenterPx, protectedWidthPx, centerHeightPx, floorYPx
     vec4 motion;  // targetCenterPx, phase, flash, playing
     vec4 wave;    // waveAge, beatStrength, bass, high
@@ -32,8 +31,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 p7;
 };
 
-vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
-vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.5)); }
+vec4 shineAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 5.0 / 6.0)); }
 
 float bandAt(int idx)
 {
@@ -106,7 +106,7 @@ void main()
     float peakH = max(barH, colLimit * peak);
     float halfW = max(1.6, slotWidth * (0.235 + level * 0.125));
 
-    float barU = (idx == 15 || idx == 16) ? 0.5 : (float(idx) + 0.5) / 32.0;
+    float barU = (float(idx) + 0.5) / 32.0;
     vec4 colTone = paletteAt(barU);
     vec4 envTone = paletteAt(qt_TexCoord0.x);
     vec4 tipHighlight = inkAt(barU);
@@ -144,14 +144,8 @@ void main()
     float plate = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, downFace)).r;
     float polish = clamp(0.065 + 1.5 * plate, 0.0, 1.0) * (1.0 - 0.46 * downFace * (1.0 - downFace));
     float facet = 0.32 * smoothstep(0.62, 0.91, plate) + 0.26 * smoothstep(0.84, 1.0, plate);
-    vec4 pigment = mix(colTone, tipHighlight, 0.60);
-    // The leading edge reflects light through the pigment. A saturated blue
-    // cover still reads blue along the edge, including under a warm key light.
-    float value = max(pigment.r, max(pigment.g, pigment.b));
-    float lightValue = max(glintColor.r, max(glintColor.g, glintColor.b));
-    float chroma = (value - min(pigment.r, min(pigment.g, pigment.b))) / max(value, 0.01);
-    float transmission = smoothstep(0.10, 0.42, chroma) * smoothstep(0.0, 0.22, lightValue - value);
-    vec4 coloredGlint = mix(glintColor, vec4(pigment.rgb * lightValue / max(value, 0.01), 1.0), 0.63 * transmission);
+    vec4 pigment = mix(colTone, tipHighlight, 0.18);
+    vec4 coloredGlint = shineAt(barU);
     float sideDistance = abs(faceU - 0.088) * 2.0 * halfW;
     float leadingEdge = (1.0 - smoothstep(0.22, 1.12, sideDistance))
                       * (0.27 + 0.24 * abs(2.0 * downFace - 1.0));
@@ -163,7 +157,7 @@ void main()
     float crestDist = length(vec2(max(0.0, abs(cellX) - halfW), px.y - crownY));
     float bloomRadius = 2.5 + min(slotWidth * 0.30, barH * 0.08);
     float warmBloom = exp(-crestDist / bloomRadius) * (0.11 + 0.21 * level);
-    light += mix(pigment, glintColor, 0.19) * warmBloom * playing;
+    light += mix(pigment, coloredGlint, 0.19) * warmBloom * playing;
 
     // The peak keeps the previous attack visible as its column falls.
     if (playing > 0.5 && level > 0.045) {
@@ -171,7 +165,7 @@ void main()
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), px.y - peakY));
         float cap = 1.0 - smoothstep(0.65, 1.9, pd);
         float separated = smoothstep(2.0, 6.0, peakH - barH);
-        light += mix(tipHighlight, glintColor, 0.31) * separated * (cap * 0.95 + exp(-pd * 0.36) * 0.30);
+        light += mix(tipHighlight, coloredGlint, 0.31) * separated * (cap * 0.95 + exp(-pd * 0.36) * 0.30);
     }
 
     if (px.y > floorY) {
@@ -180,7 +174,7 @@ void main()
         float spread = 0.60 + depth * 0.14;
         float mask = 1.0 - smoothstep(-spread, spread, abs(cellX) - halfW);
         float foot = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, clamp(depth / refMax, 0.0, 1.0))).g;
-        vec4 reflection = mix(pigment, glintColor, 0.20 * smoothstep(0.45, 0.8, foot));
+        vec4 reflection = mix(pigment, coloredGlint, 0.20 * smoothstep(0.45, 0.8, foot));
         light += reflection * mask * foot * (1.0 - smoothstep(0.78, 1.0, depth / refMax))
                * (0.57 + 0.30 * level) * mix(0.28, 1.0, playing);
     }

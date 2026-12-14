@@ -88,6 +88,7 @@ class AudioControl:
         self.paused = False
         self.cancelled = False
         self.source_bytes = 0
+        self.output_delay_ms = 0
         self.last_progress = None
         self.longest_gap_ms = 0
 
@@ -179,6 +180,10 @@ def render_audio(url, progress, *, opener=None, output=("pulse", "default"), con
         # Pulse already blocks when the output buffer is full. An additional
         # input clock prevents the player from promptly refilling after stalls.
         pacing = []
+        if control is not None:
+            # AAC and MP3 onsets reached a PipeWire sink monitor about 60 ms
+            # beyond the requested buffer when compared to FFmpeg progress.
+            control.output_delay_ms = OUTPUT_BUFFER_MS + 60
         stream = control.stream_name if control is not None else APPLICATION_NAME
         output = ("pulse", "-name", APPLICATION_NAME, "-stream_name", stream,
                   "-buffer_duration", str(OUTPUT_BUFFER_MS), *output[1:])

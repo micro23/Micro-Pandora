@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Starling.js" as Flight
+import "Api.js" as Api
 
 Item {
   id: root
@@ -8,6 +9,8 @@ Item {
   required property var tones
   required property var litTones
   required property AudioEnvelope envelope
+  property color backdropColor: "transparent"
+  readonly property real underwingOpacity: 0.38 + 0.30 * Math.min(1, Api.luma(backdropColor) / 0.48)
 
   // The display clock drives the flock only while the selected mode has audio.
   // Keep its last pose on pause, including across a resize or palette change.
@@ -85,8 +88,9 @@ Item {
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
       if (!root.bellyTones.length) return
-      // The shaded side follows the actual feather contour, including when
-      // a bird banks over a similarly colored patch of the album cover.
+      // Rows four through seven store feather coverage separately from the
+      // illustrated light in rows zero through three. The extra pigment on a
+      // bright cover keeps the shaded side continuous down to the wing tips.
       for (const near of [false, true]) {
         const birds = near ? root.flight.foreground : root.flight.middle
         for (const bird of birds) {
@@ -95,8 +99,8 @@ Item {
           const ca = Math.cos(bird.angle), sa = Math.sin(bird.angle)
           const edge = Math.max(0.55, Math.min(1.55, 0.017 * span))
           ctx.setTransform(ca, sa, -sa, ca, bird.x * width, bird.y * height)
-          ctx.globalAlpha = near ? 0.74 * bird.fade : 0.49 * bird.light
-          ctx.drawImage(root.atlas, Math.round(bird.frame) * 96, bird.pose * 96, 96, 96,
+          ctx.globalAlpha = root.underwingOpacity * (near ? bird.fade : 0.76 * bird.light)
+          ctx.drawImage(root.atlas, Math.round(bird.frame) * 96, (bird.pose + 4) * 96, 96, 96,
                         -span * (near ? 0.5 : 0.49), -span * (near ? 0.5 : 0.52) + edge, span, span)
         }
       }

@@ -17,8 +17,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 b3;
 };
 
-vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
-vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.5)); }
+vec4 shineAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 5.0 / 6.0)); }
 
 float band(int index) {
     vec4 v = index < 4 ? b0 : index < 8 ? b1 : index < 12 ? b2 : b3;
@@ -70,11 +71,11 @@ void main() {
     vec3 edgeInk = inkAt(beltU).rgb;
     vec3 grain = mix(pigment, edgeInk, 0.44 + 0.46 * density);
     grain *= (0.50 + 0.50 * sunlight) * (0.80 + 0.23 * density);
-    grain = mix(grain, inkAt(0.40).rgb, 0.21 * frontScatter);
+    grain = mix(grain, shineAt(beltU).rgb, 0.21 * frontScatter);
     float relief = max(0.0, density - texture(dustProfile,
         vec2(clamp((phase - 0.409) / 0.65, 0.0, 1.0), 0.5)).a);
     float scattered = 0.23 * density * density + 0.65 * innerEdge + 0.30 * wake;
-    grain = mix(grain, inkAt(0.49).rgb, clamp(scattered * (0.36 + 0.64 * frontScatter), 0.0, 0.86));
+    grain = mix(grain, shineAt(beltU).rgb, clamp(scattered * (0.36 + 0.64 * frontScatter), 0.0, 0.86));
     grain += inkAt(beltU).rgb * (0.52 * relief + 0.19 * outerEdge);
     // Forward scattering is strongest at the shoulders of the dust bands.
     // Concentrate the brightest pigment in these thin arcs, leaving clear
@@ -83,7 +84,7 @@ void main() {
                    + 0.43 * exp(-abs(q - 0.625) / (0.010 + pixel))
                    + 0.24 * exp(-abs(q - 0.895) / (0.009 + pixel));
     grain *= 1.12 + 0.22 * density;
-    grain = mix(grain, inkAt(0.48).rgb, clamp(0.49 * shoulder, 0.0, 0.62));
+    grain = mix(grain, shineAt(beltU).rgb, clamp(0.49 * shoulder, 0.0, 0.62));
     ringAlpha = min(0.96, ringAlpha + shoulder * 0.18);
     vec4 rings = vec4(grain * ringAlpha, ringAlpha);
 
@@ -104,16 +105,15 @@ void main() {
     vec3 pigmentBands = (paletteAt(materialU - 0.025).rgb + 2.0 * paletteAt(materialU).rgb
                        + paletteAt(materialU + 0.025).rgb) * 0.25;
     vec3 mineral = mix(pigmentBands, inkAt(materialU).rgb, 0.34);
-    mineral = mix(mineral, paletteAt(0.32).rgb, 0.13);
     mineral *= 0.75 + 0.31 * cloud;
     float ridge = clamp((cloud - (1.0 - texture(weatherMap, uv - vec2(0.0013, 0.0035)).a)) * 2.2, 0.0, 0.24);
-    mineral = mix(mineral, inkAt(0.5).rgb, ridge);
+    mineral = mix(mineral, shineAt(materialU).rgb, ridge);
     float day = dot(normal, sunDir);
     float diffuse = smoothstep(-0.37, 0.75, day);
     float limb = pow(1.0 - normal.z, 2.1);
     vec3 lit = mineral * (0.23 + diffuse * 0.96)
-             + (1.0 - diffuse) * paletteAt(0.19).rgb * 0.065;
-    lit = mix(lit, inkAt(0.5).rgb, limb * smoothstep(-0.04, 0.68, day) * 0.95);
+             + (1.0 - diffuse) * paletteAt(materialU).rgb * 0.065;
+    lit = mix(lit, shineAt(materialU).rgb, limb * smoothstep(-0.04, 0.68, day) * 0.95);
     // The rings also cast a narrow shadow on the globe, just behind the near band.
     float planeSlope = sqrt(1.0 - flatten * flatten) / flatten;
     vec3 onSphere = radius * normal;
@@ -122,7 +122,7 @@ void main() {
     float shadowR = length(vec2(crossing.x, crossing.y / flatten));
     lit *= 1.0 - 0.39 * step(0.0, rayT) * smoothstep(0.70, 0.78, shadowR) * (1.0 - smoothstep(1.28, 1.48, shadowR));
     float glow = exp(-abs(dist - radius) / 0.026) * (0.07 + 0.37 * smoothstep(0.2, 0.9, day));
-    vec4 halo = inkAt(0.5) * glow;
+    vec4 halo = shineAt(materialU) * glow;
     // The moon follows a second inclined ellipse. Its tapered trail follows the
     // same path, with each fragment occluded independently on the far side.
     float moonAngle = motion.w * 0.88 + 0.70;
@@ -146,7 +146,7 @@ void main() {
     float moonSun = clamp(dot(moonNormal, vec3(-0.60, -0.69, 0.40)), 0.0, 1.0);
     vec4 moonInk = inkAt(0.5 + 0.44 * cos(moonAngle));
     vec3 moonRGB = mix(moonInk.rgb * 0.14, moonInk.rgb, moonSun);
-    moonRGB = mix(moonRGB, inkAt(0.5).rgb, pow(1.0 - moonNormal.z, 2.0) * moonSun * 0.90);
+    moonRGB = mix(moonRGB, shineAt(0.5 + 0.44 * cos(moonAngle)).rgb, pow(1.0 - moonNormal.z, 2.0) * moonSun * 0.90);
     float moonGlow = exp(-abs(moonDist - moonRadius) / 0.024) * (0.11 + 0.22 * attacks.z);
     vec4 moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow;
 

@@ -15,14 +15,7 @@ Item {
     id: face
     readonly property url material: Qt.resolvedUrl("meter-glass.png")
     readonly property color pigment: root.pigment
-    readonly property color glint: {
-      const v = Math.max(pigment.r, pigment.g, pigment.b)
-      const k = Math.max(root.glint.r, root.glint.g, root.glint.b)
-      if (!root.beveled || v < 0.01 || k <= v) return root.glint
-      const chroma = (v - Math.min(pigment.r, pigment.g, pigment.b)) / v
-      const f = 0.63 * Math.min(1, Math.max(0, (chroma - 0.10) / 0.32)) * Math.min(1, (k - v) / 0.22)
-      return Qt.tint(root.glint, Qt.rgba(pigment.r * k / v, pigment.g * k / v, pigment.b * k / v, f))
-    }
+    readonly property color glint: root.glint
     readonly property bool reflected: root.reflected
     width: 48
     height: 120

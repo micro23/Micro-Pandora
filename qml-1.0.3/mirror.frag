@@ -8,7 +8,6 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
-    vec4 glintColor;
     vec4 geom;    // protectedCenterPx, protectedWidthPx, centerHeightPx, axisYPx
     vec4 motion;  // targetCenterPx, phase, flash, playing
     vec4 audio;   // bass, mid, high, midAccent
@@ -20,8 +19,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 b3;
 };
 
-vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
-vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.5)); }
+vec4 shineAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 5.0 / 6.0)); }
 
 float bandAt(int idx)
 {
@@ -80,11 +80,9 @@ vec4 silk(float y, float crest, float span, vec4 tone, vec4 ink, float strength)
                * (1.0 - smoothstep(-1.0, 1.0, (distance - span) * normalY));
     float top = abs(distance) * normalY;
     float lower = abs(distance - span) * normalY;
-    float filament = abs(distance - span * 0.19) * normalY;
-    float material = mask * (0.085 + (0.32 + 0.17 * facing) * pow(1.0 - face, 1.9)
+    float material = mask * (0.06 + (0.27 + 0.22 * facing) * pow(1.0 - face, 2.3)
                           + 0.13 * (1.0 - facing) * face * face);
-    float rim = (0.70 + 0.38 * facing) * softLine(top, 1.35) + (0.12 + 0.15 * (1.0 - facing)) * softLine(lower, 1.15)
-              + 0.10 * softLine(filament, 1.00);
+    float rim = (0.70 + 0.38 * facing) * softLine(top, 1.35) + (0.12 + 0.15 * (1.0 - facing)) * softLine(lower, 1.15);
     return strength * (mix(tone, ink, 0.33) * material
                      + ink * (rim + (0.14 + 0.14 * facing) * exp(-top / 4.0)));
 }
@@ -130,7 +128,10 @@ void main()
     float ampVocal = max(2.0, limit * (0.05 + (mid * 0.42 + vocalDrive * 0.58) * (0.45 + 0.55 * vocalFocus)) * vocalRipple);
     float voiceKnot = exp(-pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2.0));
     ampVocal += limit * 0.145 * voiceKnot * vocalDrive * playing;
-    float ampHigh = max(1.5, limit * (0.04 + (high * 0.65 + env * 0.35) * 0.48) * (0.65 + 0.35 * sin(u * 32.0 - phase * 2.8)));
+    // A high note lifts a separate, fine silk edge through the midrange fold.
+    float trebleBand = mix(high, specMir, 0.34);
+    float ampHigh = max(1.5, limit * (0.04 + trebleBand * (0.56 + 0.22 * highAccent))
+                  * (0.60 + 0.40 * sin(u * 25.0 - phase * 2.8)));
 
     float dy = px.y - axisY;
     float absDy = abs(dy);
@@ -143,6 +144,7 @@ void main()
 
     vec4 colA = paletteAt(u);
     vec4 edge = inkAt(u);
+    vec4 glint = shineAt(u);
 
     float fold = 0.5 + 0.5 * sin(u * 14.0 - phase * 0.78);
     float twist = 0.5 + 0.5 * cos(u * 20.0 + phase * 0.65);
@@ -156,7 +158,7 @@ void main()
     float inside = clamp((hMain - absDy) / max(1.0, hMain), 0.0, 1.0);
     float veil = smoothstep(0.0, 0.08, inside) * (1.0 - smoothstep(0.48, 1.0, inside));
     float gloss = exp(-pow((inside - 0.21 - 0.18 * fold) * 2.8, 2.0)) * veil;
-    vec4 reflectedLight = mix(edge, glintColor, 0.15 + 0.24 * vocalFocus);
+    vec4 reflectedLight = mix(edge, glint, 0.15 + 0.24 * vocalFocus);
     vec4 light = mix(colA, reflectedLight, 0.33)
                * (veil * (0.10 + 0.10 * env) + gloss * (0.075 + 0.10 * vocalDrive));
     // The upper and vocal folds share a translucent field near their crossing.
@@ -182,15 +184,17 @@ void main()
     float strandA = absDy - (hMain - widthMain * weaveA);
     float strandB = absDy - mix(hMain - widthMain * weaveB, hVocal - widthVocal * 0.20,
                                0.23 + 0.15 * sin(voiceU * 6.0 - phase * 0.73));
-    float threads = exp(-abs(strandA) / 1.25) * (0.20 + 0.10 * env)
-                  + exp(-abs(strandB) / 1.60) * (0.12 + 0.12 * vocalDrive);
+    float threads = exp(-abs(strandA) / 1.65) * (0.09 + 0.08 * env)
+                  + exp(-abs(strandB) / 2.10) * (0.06 + 0.09 * vocalDrive);
     light += reflectedLight * threads * smoothstep(3.0, 11.0, widthMain) * mix(1.0, 0.38, isBelow);
     float voiceSlope = dFdx(hVocal);
     float vocalDist = abs(absDy - hVocal) * inversesqrt(1.0 + voiceSlope * voiceSlope);
-    float litSeam = (1.0 - smoothstep(0.45, 1.70, vocalDist)) * voiceKnot
-                  * (0.58 + 0.32 * vocalDrive) * mix(1.0, 0.52, isBelow);
-    light = mix(light, mix(edge, glintColor, 0.80), litSeam);
-    float reflection = (0.35 + 0.24 * exp(-absDy / max(4.0, maxDown * 0.64)))
+    float litSeam = (1.0 - smoothstep(0.55, 2.10, vocalDist)) * voiceKnot
+                  * (0.72 + 0.28 * vocalDrive);
+    float shoulder = exp(-vocalDist / max(2.2, limit * 0.055)) * voiceKnot * (0.16 + 0.24 * vocalDrive);
+    light += reflectedLight * shoulder;
+    light = mix(light, mix(edge, glint, 0.90), litSeam);
+    float reflection = (0.38 + 0.20 * exp(-absDy / max(4.0, maxDown * 0.64)) + 0.13 * litSeam)
                      * (0.84 + 0.17 * vocalFocus + 0.06 * env);
     light *= mix(1.0, reflection, isBelow) * mix(0.38, 1.0, playing);
 
@@ -202,7 +206,9 @@ void main()
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
     light += edge * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
     light += edge * shock * 0.85 * playing;
-    light += reflectedLight * exp(-absDy / 3.7) * voiceKnot * (0.10 + 0.16 * vocalDrive) * playing;
+    float caustic = exp(-pow((u - voiceCenter) / (0.034 + 0.025 * vocalDrive), 2.0));
+    light += reflectedLight * exp(-absDy / 3.7) * voiceKnot * (0.12 + 0.18 * vocalDrive) * playing;
+    light = mix(light, glint, caustic * exp(-absDy / 1.6) * (0.55 + 0.35 * bass) * playing);
 
     light *= edgeFade;
     fragColor = light / max(1.0, light.a) * qt_Opacity;

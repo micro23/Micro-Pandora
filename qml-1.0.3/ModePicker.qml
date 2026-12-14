@@ -15,6 +15,7 @@ Item {
   property color controlSurface: "#05070a"
   property real slotWidth: Style.space(74)
   property bool menuOpen: false
+  property bool returnToTrigger: false
   property int highlighted: current
   readonly property bool isOff: currentLabel === "Off"
   readonly property string currentLabel: current >= 0 && current < modes.length
@@ -55,14 +56,17 @@ Item {
     return menuSurface.contains(menuSurface.mapFromItem(item, point.x, point.y))
   }
 
-  function openMenu() {
+  function openMenu(fromKeyboard) {
+    returnToTrigger = !!fromKeyboard
     highlighted = current
     menuOpen = true
     menuColumn.forceActiveFocus()
   }
 
   function close() {
+    if (!menuOpen) return
     menuOpen = false
+    if (returnToTrigger) pill.forceActiveFocus(Qt.TabFocusReason)
   }
 
   onVisibleChanged: if (!visible) menuOpen = false
@@ -72,14 +76,20 @@ Item {
 
   BorderSurface {
     id: pill
+    objectName: "visualizerMenuTrigger"
+    activeFocusOnTab: true
+    Keys.onReturnPressed: root.openMenu(true)
+    Keys.onEnterPressed: root.openMenu(true)
+    Keys.onSpacePressed: root.openMenu(true)
+    Keys.onDownPressed: root.openMenu(true)
     anchors.fill: parent
     radius: Style.space(12)
     color: !root.isOff
       ? Qt.tint(Util.alpha(root.controlSurface, 0.62), Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.24 : 0.14))
       : Util.alpha(root.controlSurface, triggerHover.hovered || root.menuOpen ? 0.72 : 0.62)
     borderSpec: Border.flat(
-      root.menuOpen || !root.isOff
-        ? Util.alpha(root.accent, root.menuOpen ? 0.58 : 0.36)
+      pill.activeFocus || root.menuOpen || !root.isOff
+        ? Util.alpha(root.accent, pill.activeFocus ? 0.85 : root.menuOpen ? 0.58 : 0.36)
         : Util.alpha(root.foreground, triggerHover.hovered ? 0.26 : 0.15), 1)
 
     Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
@@ -135,13 +145,13 @@ Item {
 
     Accessible.role: Accessible.ComboBox
     Accessible.name: "Visualizer: " + root.currentLabel
-    Accessible.onPressAction: root.menuOpen ? root.close() : root.openMenu()
+    Accessible.onPressAction: root.menuOpen ? root.close() : root.openMenu(true)
 
     PanelToolTip {
       visible: triggerHover.hovered && !root.menuOpen
       text: root.currentLabel === "Nebula"
         ? "Bass widens the cloud, mids lift its folds, treble stretches the stars · V to cycle"
-        : (root.isOff ? "Visualizer off" : root.currentLabel + " visualizer") + " · Click to choose · V to cycle"
+        : (root.isOff ? "Visualizer off" : root.currentLabel + " visualizer") + " · Alt+V to choose · V to cycle"
       fontFamily: Style.font.family
     }
   }
@@ -151,7 +161,7 @@ Item {
     z: 100
     x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)
     y: root.height + Style.space(6)
-    width: Style.space(277)
+    width: Style.space(329)
     height: menuColumn.implicitHeight + Style.space(12)
     radius: Style.space(13)
     color: Qt.tint(Util.alpha(root.controlSurface, 0.96), Util.alpha(root.accent, 0.06))
@@ -211,6 +221,14 @@ Item {
           readonly property bool isOffRow: modelData === "Off"
           readonly property bool selected: index === root.current
           readonly property bool hot: rowHover.hovered || index === root.highlighted
+          Accessible.role: Accessible.MenuItem
+          Accessible.name: modelData
+          Accessible.description: root.modeHint(modelData)
+          Accessible.selected: selected
+          Accessible.onPressAction: {
+            root.chosen(index)
+            root.close()
+          }
           Layout.fillWidth: true
           Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + Style.space(39)
 
@@ -256,7 +274,7 @@ Item {
               }
 
               Text {
-                Layout.fillWidth: true
+                Layout.minimumWidth: implicitWidth
                 textFormat: Text.PlainText
                 text: entryWrap.modelData
                 color: entryWrap.selected ? root.foreground : entryWrap.isOffRow ? root.muted : root.foreground
@@ -268,11 +286,15 @@ Item {
 
               Text {
                 textFormat: Text.PlainText
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: root.modeHint(entryWrap.modelData)
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 color: root.muted
-                opacity: entryWrap.selected ? 0.94 : 0.84
+                opacity: 1
                 font.family: "Adwaita Sans"
-                font.pixelSize: Style.font.body
+                font.pixelSize: Style.font.title
               }
 
               Text {

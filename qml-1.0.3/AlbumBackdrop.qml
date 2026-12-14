@@ -42,7 +42,7 @@ Rectangle {
       decodeSize: 960
       fillMode: Image.PreserveAspectCrop
       clip: true
-      artworkOpacity: 0.86
+      artworkOpacity: 0.93
       holdUntilReplaced: true
       requestedSource: root.silhouetteSource
       onSourceFailed: function(source) {
@@ -108,8 +108,8 @@ Rectangle {
     radius: root.radius
     gradient: Gradient {
       GradientStop { position: 0; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.34 : root.fullWindow ? 0.52 : 0.24) }
-      GradientStop { position: 0.36; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.18 : root.fullWindow ? 0.19 : 0.08) }
-      GradientStop { position: 0.73; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.24 : 0.33) }
+      GradientStop { position: 0.36; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.11 : root.fullWindow ? 0.19 : 0.08) }
+      GradientStop { position: 0.73; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.20 : 0.33) }
       GradientStop { position: 1; color: Qt.rgba(0, 0, 0, root.silhouetteReady ? 0.47 : 0.72) }
     }
   }

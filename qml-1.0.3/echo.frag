@@ -9,11 +9,10 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
-    vec4 glintColor;
     float skyPad;
     vec4 motion;   // progress, phase, bass, playing
     vec4 wave;     // high, flash, waveAge, beatStrength
-    vec4 lyric;    // lyricPulse, lyricPresence, vocal, 0
+    vec4 lyric;    // lyricPulse, lyricPresence, vocal, recorded row mask
     vec4 rear0;
     vec4 rear1;
     vec4 rear2;
@@ -52,8 +51,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 s6d;
 };
 
-vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
-vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.5)); }
+vec4 shineAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 5.0 / 6.0)); }
 
 float sliceBand(int slice, int bin)
 {
@@ -133,14 +133,14 @@ void main()
         float cellAA = clamp(32.0 / max(1.0, fieldSize.x * 0.78), 0.02, 0.22);
         float pillar = (1.0 - smoothstep(0.28 - cellAA, 0.28 + cellAA, abs(face)))
                      * (1.0 - smoothstep(bH - 1.0, bH + 1.0, horizonY - px.y));
-        float barU = (bi == 15 || bi == 16) ? 0.5 : (float(bi) + 0.5) / 32.0;
+        float barU = (float(bi) + 0.5) / 32.0;
         float faceU = clamp(face / 0.56 + 0.5, 0.0, 1.0);
         float downFace = clamp((px.y - horizonY + bH) / bH, 0.0, 1.0);
         float plate = texture(glassMap, vec2((0.5 + 47.0 * (bi < 16 ? faceU : 1.0 - faceU)) / 192.0, downFace)).r;
         float polish = clamp(0.09 + 1.42 * plate, 0.0, 1.0);
         float facet = 0.34 * smoothstep(0.60, 0.91, plate) + 0.25 * smoothstep(0.85, 1.0, plate);
-        vec4 pigment = mix(paletteAt(barU), inkAt(barU), 0.58);
-        light += mix(pigment, glintColor, facet) * pillar * polish * mix(0.30, 1.0, playing);
+        vec4 pigment = mix(paletteAt(barU), inkAt(barU), 0.18);
+        light += mix(pigment, shineAt(barU), facet) * pillar * polish * mix(0.30, 1.0, playing);
         float crestDist = length(vec2(max(0.0, abs(face) - 0.28) * fieldSize.x * 0.78 / 32.0,
                                      px.y - horizonY + bH));
         light += pigment * exp(-crestDist / max(2.5, fieldSize.y * 0.018)) * (0.05 + 0.13 * bVal) * playing;
@@ -152,18 +152,19 @@ void main()
     if (px.y >= horizonY) {
         float railCoord = worldX * 8.0;
         float railDist = abs(fract(railCoord) - 0.5) / max(0.001, fwidth(railCoord));
-        float railLine = (1.0 - smoothstep(0.4, 1.6, railDist)) * inGrid;
+        float railLine = (1.0 - smoothstep(0.25, 1.05, railDist)) * inGrid;
         float depthCoord = sqrt(vDepth) * 8.0 - progress;
         float crossDist = abs(fract(depthCoord) - 0.5) / max(0.001, fwidth(depthCoord));
-        float crossLine = (1.0 - smoothstep(0.4, 1.6, crossDist)) * inGrid;
+        float crossLine = (1.0 - smoothstep(0.25, 1.05, crossDist)) * inGrid;
         float gridFade = smoothstep(0.0, 0.14, vDepth) * (1.0 - 0.16 * smoothstep(0.85, 1.0, vDepth));
         vec4 gridCol = mix(paletteAt(worldX), inkAt(worldX), 0.55);
-        gridLight = gridCol * (railLine * 0.31 + crossLine * 0.21) * gridFade * mix(0.32, 1.0, playing);
+        gridLight = gridCol * (railLine * 0.25 + crossLine * 0.17) * gridFade * mix(0.32, 1.0, playing);
     }
 
     // 7 scrolling 3D mountain ridges painted back-to-front with crisp album hues & lyric highlight
     float ridgeAlpha = 0.0;
     for (int i = 0; i < 7; i++) {
+        if (mod(floor(lyric.w / exp2(float(i))), 2.0) < 0.5) continue;
         float d = clamp((float(i) + progress) / 7.0, 0.0, 1.0);
         float pPersp = pow(d, 1.35);
         float baseY = horizonY + floorH * (0.055 + 0.85 * pPersp);
@@ -209,7 +210,7 @@ void main()
         float shoulder = exp(-pow(belowRim / browWidth, 2.0));
         float shade = (0.16 + 0.33 * facing) * pow(1.0 - descent, 1.18)
                     + shoulder * (0.15 + 0.22 * facing) + 0.075 * lip;
-        vec4 litRim = mix(rInk, glintColor, 0.19 + 0.42 * crown);
+        vec4 litRim = mix(rInk, shineAt(rowU), 0.19 + 0.42 * crown);
         vec4 slopeCol = mix(mix(rTone, rInk, 0.52), litRim, 0.12 * shoulder * crown) * shade;
         float localBloom = exp(-abs(normalDist) / max(1.5, floorH * 0.032)) * crown * 0.25;
         vec4 ridgeGlow = litRim * (line * (0.78 + 0.28 * smoothedAmp + 0.16 * vocalWave)

@@ -6,6 +6,7 @@ Item {
   required property var paletteTexture
   objectName: "nebulaVisualizer"
 
+  property var litTones: tones
   required property var tones
   required property bool playing
   required property real centerHeight
@@ -61,7 +62,9 @@ Item {
     onPhaseChanged: if (visible) requestPaint()
     property bool playing: root.playing
     onPlayingChanged: if (visible) requestPaint()
-    property var colors: root.tones
+    property var colors: root.litTones
+    property var pigments: root.tones
+    onPigmentsChanged: if (visible) requestPaint()
     readonly property url dustUrl: Qt.resolvedUrl("nebula-dust.png")
     Component.onCompleted: if (visible) loadImage(dustUrl)
     onImageLoaded: requestPaint()
@@ -150,7 +153,7 @@ Item {
         const r = Math.max(5, cH * size)
         const depth = hash(j + 33)
         const cy = p.far * depth + p.near * (1 - depth) + (hash(j + 3) - 0.54) * cH * 0.19
-        const c = colors[Math.min(colors.length - 1, Math.floor(u * colors.length))]
+        const c = pigments[Math.min(pigments.length - 1, Math.floor(u * pigments.length))]
         const side = Math.min(1, 11 * u, 11 * (1 - u))
         const fog = ctx.createRadialGradient(p.x, cy, 0, p.x, cy, r)
         fog.addColorStop(0, Qt.rgba(c.r, c.g, c.b, 0.23))

@@ -41,6 +41,7 @@ Item {
   // display state and controls, keeping account and backend access in the service.
   QtObject {
     id: miniControls
+    readonly property alias sessionPending: root.sessionPending
     readonly property alias connected: root.connected
     readonly property alias playing: root.playing
     readonly property alias hasMedia: root.hasMedia
@@ -56,6 +57,7 @@ Item {
     readonly property alias artist: root.artist
     readonly property alias album: root.album
     readonly property alias stationName: root.stationName
+    readonly property alias backdropUrl: root.backdropUrl
     readonly property alias artUrl: root.artUrl
     readonly property alias artPalette: root.artPalette
     readonly property alias lastError: root.lastError
@@ -122,6 +124,8 @@ Item {
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property bool connected: !!status.connected
+  readonly property bool sessionPending: !connected && player.resumeAllowed && !player.shuttingDown
+    && !player.error && (!player.ready || player.restoring || player.snapshot.connected === undefined)
   readonly property bool playing: status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   readonly property bool canRate: connected && !!status.canRate
@@ -151,6 +155,11 @@ Item {
   }
 
   // ── Synced lyrics from lrclib.net ────────────
+  readonly property real lyricPositionSeconds: {
+    // A player that survived a shell upgrade still uses the 300 ms Pulse buffer.
+    const delay = Number.isFinite(status.outputDelayMs) ? status.outputDelayMs : (nativeAudioStream ? 360 : 0)
+    return positionSeconds - Math.max(0, delay) / 1000
+  }
   readonly property string lyricsHelper: Api.helperPath(Qt.resolvedUrl("../helpers/lyrics"))
   property var lyricLines: []
   // LRCLIB output is capped by helpers/lyrics too; these limits also protect
@@ -223,8 +232,11 @@ Item {
   }
 
   function parseLyricsLrc(rawText) {
-    var source = String(rawText || "").slice(0, maxLyricsTextChars)
+    var input = String(rawText || "")
+    var source = input.slice(0, maxLyricsTextChars)
     var rows = source.split(/\r?\n/, maxLyricsLines)
+    if (input.length > source.length && rows.length < maxLyricsLines
+        && !source.endsWith("\n") && !/[\r\n]/.test(input.charAt(source.length))) rows.pop()
     var offsetSeconds = 0
     for (var o = 0; o < rows.length; o++) {
       var om = rows[o].match(/^\[offset:\s*([+-]?\d+)\s*\]$/i)
@@ -251,60 +263,93 @@ Item {
       // Discard excess repeated line timestamps in one bounded operation.
       if (match) line = line.replace(/^(?:\[\d+:\d+(?:[.:]\d+)?\])+/, "")
 
-      var body = line.trim().slice(0, maxLyricsLineChars)
+      var body = line.trim()
       var wordTimes = null
-      if (/<\d+:\d+(?:[.:]\d+)?>/.test(body) && times.length === 1
-          && totalWordTimes < maxLyricsWords) {
+      wordTagRe.lastIndex = 0
+      var wm = wordTagRe.exec(body)
+      // Drop damaged numeric tags from the display; a damaged row still has line timing.
+      var cleanBody = body.replace(/<\d+:[^<>\s]*>?/g, "").replace(/\s+/g, " ").trim()
+      if (wm && totalWordTimes < maxLyricsWords) {
         var parsedWords = []
         var lastIdx = 0
         var pendingTime = times[0]
+        var ordered = true
         var wordTagCount = 0
-        wordTagRe.lastIndex = 0
 
         function appendTimedWords(chunk) {
-          var pieces = String(chunk || "").split(/\s+/)
-          for (var p = 0; p < pieces.length
-              && parsedWords.length < maxLyricsWordsPerLine
-              && totalWordTimes + parsedWords.length < maxLyricsWords; p++) {
-            if (pieces[p]) {
-              parsedWords.push({
-                time: pendingTime,
-                text: pieces[p].slice(0, maxLyricsWordChars)
-              })
-            }
+          var pieces = chunk.trim().split(/\s+/)
+          for (var p = 0; p < pieces.length && parsedWords.length < maxLyricsWordsPerLine; p++) {
+            if (pieces[p]) parsedWords.push({time: pendingTime, text: pieces[p].slice(0, maxLyricsWordChars)})
           }
         }
 
-        var wm = wordTagRe.exec(body)
-        while (wm && wordTagCount < 64
-            && totalWordTimes + parsedWords.length < maxLyricsWords) {
-          var chunk = body.slice(lastIdx, wm.index).trim()
-          if (chunk && pendingTime >= 0) appendTimedWords(chunk)
-          pendingTime = Math.max(0, parseLrcTimestamp(wm[1], wm[2]) - offsetSeconds)
+        while (wm && wordTagCount < maxLyricsWordsPerLine) {
+          var chunk = body.slice(lastIdx, wm.index)
+          if (/<\d+:/.test(chunk)) ordered = false
+          appendTimedWords(chunk)
+          var at = Math.max(0, parseLrcTimestamp(wm[1], wm[2]) - offsetSeconds)
+          if (at < pendingTime) ordered = false
+          pendingTime = at
           lastIdx = wordTagRe.lastIndex
           wordTagCount++
           wm = wordTagRe.exec(body)
         }
-        var tail = body.slice(lastIdx).replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").trim()
-        if (tail) appendTimedWords(tail)
-        else if (parsedWords.length && !wm && pendingTime > parsedWords[parsedWords.length - 1].time
-                 && parsedWords.length < maxLyricsWordsPerLine && totalWordTimes + parsedWords.length < maxLyricsWords)
-          parsedWords.push({ time: pendingTime, text: "", rest: true })
-        if (parsedWords.length) {
-          wordTimes = parsedWords
-          totalWordTimes += parsedWords.length
+        if (!wm) {
+          var tail = body.slice(lastIdx).trim()
+          if (/<\d+:/.test(tail)) ordered = false
+          if (tail) appendTimedWords(tail)
+          else if (parsedWords.length && pendingTime > parsedWords[parsedWords.length - 1].time
+                   && parsedWords.length < maxLyricsWordsPerLine)
+            parsedWords.push({time: pendingTime, text: "", rest: true})
         }
-        body = body.replace(/<\d+:\d+(?:[.:]\d+)?>/g, " ").replace(/\s+/g, " ").trim()
+        if (ordered && parsedWords.length) wordTimes = parsedWords
       }
 
       for (var t = 0; t < times.length && out.length < maxLyricsEntries; t++) {
-        var entry = { time: times[t], text: body }
-        if (wordTimes && times.length === 1) entry.wordTimes = wordTimes
+        var entry = {time: times[t], text: cleanBody, order: out.length}
+        if (wordTimes && totalWordTimes + wordTimes.length <= maxLyricsWords) {
+          // Repeated chorus timestamps share the first occurrence's relative word offsets.
+          var shift = times[t] - times[0]
+          entry.wordTimes = shift === 0 ? wordTimes : wordTimes.map(function(word) {
+            return Object.assign({}, word, {time: Math.max(0, Math.min(86400, word.time + shift))})
+          })
+          totalWordTimes += wordTimes.length
+        }
         out.push(entry)
       }
     }
-    out.sort(function(a, b) { return a.time - b.time })
-    return out
+    out.sort(function(a, b) { return a.time - b.time || a.order - b.order })
+
+    var result = []
+    for (var first = 0; first < out.length;) {
+      var end = first + 1
+      while (end < out.length && out[end].time === out[first].time) end++
+      var nextTime = end < out.length ? out[end].time : lengthSeconds > 0 ? lengthSeconds + 0.5 : Infinity
+      var groupStart = result.length
+      var rest = null
+      var unique = new Map()
+      for (var j = first; j < end; j++) {
+        var row = out[j]
+        delete row.order
+        if (!row.text) { rest = row; continue }
+        var cues = row.wordTimes
+        if (cues) {
+          var last = cues[cues.length - 1]
+          if (last.rest && last.time >= nextTime) cues = cues.slice(0, -1)
+          if (!cues.length || cues[cues.length - 1].time >= nextTime) delete row.wordTimes
+          else row.wordTimes = cues
+        }
+        var duplicate = unique.get(row.text)
+        if (!duplicate) {
+          unique.set(row.text, row)
+          result.push(row)
+        } else if (!duplicate.wordTimes && row.wordTimes) duplicate.wordTimes = row.wordTimes
+      }
+      // A blank simultaneous marker ends a preceding phrase. A new vocal takes priority.
+      if (result.length === groupStart && rest) result.push(rest)
+      first = end
+    }
+    return result
   }
 
   function requestLyricsIfNeeded() {

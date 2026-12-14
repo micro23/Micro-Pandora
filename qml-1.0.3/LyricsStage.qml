@@ -1,12 +1,12 @@
 import QtQuick
 import qs.Commons as Commons
+import "LyricPhrases.js" as Phrases
 
-// Highlight each cue at the granularity supplied by the recording.
 Item {
   id: stage
-
-  property var timedLines: []              // [{ time, text, wordTimes? }] from the service
-  property real position: 0                // play position the service reports, seconds
+  property var timedLines: []
+  property real position: 0
+  property real trackDuration: 0
   property bool playing: false
   property bool active: visible
   property color background: "#10121a"
@@ -17,73 +17,49 @@ Item {
   property real targetCenterX: width / 2
   property real syncOffset: 0
   property real reportInterval: 0.1
-  readonly property real fastCueInterval: 0.28
-  property int cueSlideDuration: Commons.Style.duration(240)
-
   signal nudgeRequested(real delta)
   signal resetRequested()
 
-  implicitHeight: Math.max(Commons.Style.space(44), metrics.height + Commons.Style.space(12))
+  readonly property real sidePad: Commons.Style.space(14)
+  readonly property real phraseWidth: Math.max(1, Math.min(width - 2 * sidePad, Commons.Style.space(820)))
+  readonly property real phraseCenter: Math.max(sidePad + phraseWidth / 2,
+    Math.min(width - sidePad - phraseWidth / 2, targetCenterX))
+  readonly property real typeSize: Commons.Style.space(width < Commons.Style.space(550) ? 23 : 31)
+  FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: Font.DemiBold }
+  readonly property int layoutWidth: Math.max(96, Math.floor(phraseWidth / 24) * 24)
+  readonly property var score: Phrases.build(timedLines, trackDuration, layoutWidth,
+    text => metrics.advanceWidth(text))
+  readonly property var words: score.words
+  readonly property var cue: current >= 0 ? words[current] : null
+  readonly property var page: cue && cue.page >= 0 ? score.pages[cue.page] : null
+  readonly property int nextPage: !cue ? 0 : cue.rest ? cue.nextPage : cue.page + 1
+  readonly property string preview: nextPage >= 0 && nextPage < score.pages.length ? score.pages[nextPage].text : ""
+  readonly property bool singingNow: active && playing && !!page
+    && (current < words.length - 1 || lyricTime - cue.time < Math.max(2.4, cue.text.length * 0.12))
+  readonly property bool highlight: !!page && page.first !== page.last
+  readonly property real lineHeight: Math.ceil(metrics.height)
+  readonly property int singingRows: Math.min(4, Math.max(2, Math.ceil(score.widest / (layoutWidth * 0.92))))
+  readonly property int previewRows: score.widest > layoutWidth ? 2 : 1
+  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: Commons.Style.space(20) }
+  readonly property int secondsUntilEntry: !page && nextPage >= 0 && nextPage < score.pages.length
+    ? Math.ceil(score.pages[nextPage].time - lyricTime) : 0
+  // Reserve space once per track, so wrapping a line never shifts the album or transport.
+  implicitHeight: singingRows * lineHeight + previewRows * Math.ceil(previewMetrics.height) + Commons.Style.space(15)
   height: implicitHeight
   clip: true
 
-  readonly property int maxTimedLines: 1200
-  readonly property int maxInputChars: 200000
-  readonly property int maxLineChars: 4096
-  readonly property int maxWordsPerLine: 128
-  readonly property int maxWordChars: 128
-  readonly property int maxWords: 4096
-  readonly property real overscan: Math.max(Commons.Style.space(280), width * 0.45)
-  readonly property real wordSpacing: Commons.Style.space(16)
-  property var words: []
+  onTimedLinesChanged: syncClock()
+  onActiveChanged: if (active) syncClock()
 
-  onTimedLinesChanged: {
-    rebuildWords()
-    resetTickerGeometry()
-    syncClock()
-  }
-  onActiveChanged: if (active) { syncClock(); updateTickerScroll() }
+  property real smooth: 0
+  property real sinceReport: 0
+  property real previousReport: 0
 
   function syncClock() {
     smooth = position
     sinceReport = 0
+    previousReport = position
   }
-
-  function rebuildWords() {
-    const entries = timedLines || []
-    const cues = []
-    let chars = 0
-    function append(raw, at, line, lineStart) {
-      const text = String(raw || "").trim().slice(0, Math.min(maxLineChars, maxInputChars - chars))
-      chars += text.length
-      const time = Math.max(0, Math.min(86400, Number(at) || 0))
-      const previous = cues[cues.length - 1]
-      if (previous && previous.line === line && previous.time === time && text) {
-        previous.text += " " + text
-      } else {
-        cues.push({ text: text || "♪", time: time, line: line, lineStart: lineStart, rest: !text })
-      }
-    }
-    for (let i = 0; i < Math.min(entries.length, maxTimedLines) && cues.length < maxWords
-         && chars < maxInputChars; ++i) {
-      const entry = entries[i]
-      if (!entry) continue
-      if (!Array.isArray(entry.wordTimes) || !entry.wordTimes.length) {
-        append(entry.text, entry.time, i, true)
-        continue
-      }
-      for (let w = 0; w < Math.min(entry.wordTimes.length, maxWordsPerLine)
-           && cues.length < maxWords && chars < maxInputChars; ++w) {
-        const word = entry.wordTimes[w]
-        if (word && (word.text || word.rest))
-          append(String(word.text || "").slice(0, maxWordChars), word.time, i, w === 0)
-      }
-    }
-    words = cues.sort((a, b) => a.time - b.time)
-  }
-
-  property real smooth: 0
-  property real sinceReport: 0
 
   function advanceClock(seconds) {
     if (!playing || !active || !words.length) return
@@ -92,17 +68,17 @@ Item {
     sinceReport = Math.min(reportInterval * 1.5 + 0.05, sinceReport + elapsed)
     const target = position + sinceReport
     const predicted = smooth + elapsed
-    smooth = Math.min(position + reportInterval * 1.5 + 0.05,
-      predicted + (target - predicted) * (1 - Math.exp(-elapsed / 0.055)))
+    smooth = Math.max(smooth, Math.min(position + reportInterval * 1.5 + 0.05,
+      predicted + (target - predicted) * (1 - Math.exp(-elapsed / 0.055))))
   }
 
   onPositionChanged: {
     sinceReport = 0
-    if (!playing || !active || Math.abs(position - smooth) > 0.12) syncClock()
+    if (!playing || !active || position < previousReport || position - smooth > 0.12) syncClock()
+    previousReport = position
   }
   onPlayingChanged: {
     syncClock()
-    updateTickerScroll()
   }
   FrameAnimation {
     running: stage.active && stage.playing && stage.words.length > 0
@@ -111,9 +87,6 @@ Item {
 
   readonly property real lyricTime: smooth + syncOffset
   readonly property int current: wordIndexAt(lyricTime)
-  readonly property bool singingNow: active && playing && current >= 0
-    && current < words.length && !words[current].rest && (lyricTime - words[current].time) < 2.4
-
   function wordIndexAt(target) {
     var list = words
     var count = list.length
@@ -129,291 +102,74 @@ Item {
     return lo
   }
 
-  readonly property real scrollAnchorX: Math.max(Commons.Style.space(40),
-    Math.min(width - Commons.Style.space(40), targetCenterX))
-  property var wordGeometry: []
-  property var activeWordLayout: null
-  property real stripOffset: 0
-  property int firstRendered: 0
-  property bool tickerReady: false
-  readonly property real activeWordCenterX: activeWordLayout
-    ? activeWordLayout.center - stripOffset : scrollAnchorX
 
-  readonly property bool phraseActive: current >= 0 && /\s/.test(words[current].text)
-
-  TextMetrics {
-    id: metrics
-    font.family: stage.fontFamily
-    font.pixelSize: Commons.Style.space(27)
-    font.weight: Font.DemiBold
-    onFontChanged: if (stage) stage.resetTickerGeometry()
-  }
-
-  ListModel { id: visibleWords }
-
-  // Measure each word once, as it approaches the viewport. Its X never
-  // changes when other words enter or leave the overscan area.
-  function measureThrough(index, rightEdge) {
-    const layout = wordGeometry
-    let x = layout.length ? layout[layout.length - 1].end + wordSpacing : 0
-    while (layout.length < words.length && (layout.length <= index || x < rightEdge)) {
-      const i = layout.length
-      const word = words[i]
-      metrics.text = word.text
-      const textWidth = Math.ceil(Math.max(metrics.advanceWidth, metrics.boundingRect.width))
-      const dot = !!word.lineStart && i > 0
-      const padding = dot ? Commons.Style.space(14) : 0
-      const width = textWidth + padding * 2
-      layout.push({ wordIndex: i, label: word.text, showBreakDot: dot,
-        start: x, end: x + width, center: x + width / 2, labelWidth: textWidth, padding: padding })
-      x += width + wordSpacing
-    }
-  }
-
-  function wordAtX(x) {
-    let lo = 0
-    let hi = wordGeometry.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (wordGeometry[mid].end < x) lo = mid + 1
-      else hi = mid
-    }
-    return lo
-  }
-
-  function updateWordWindow(x) {
-    const left = x - overscan
-    const right = x + width + overscan
-    const count = visibleWords.count
-    if (count) {
-      const last = firstRendered + count - 1
-      if ((firstRendered === 0 || wordGeometry[firstRendered].start <= x - overscan / 2)
-          && (last === words.length - 1 || wordGeometry[last].end >= x + width + overscan / 2))
-        return
-    }
-    measureThrough(-1, right)
-    const first = wordAtX(left)
-    const end = Math.min(wordGeometry.length, wordAtX(right) + 1)
-    if (first >= firstRendered + count || end <= firstRendered) {
-      visibleWords.clear()
-      firstRendered = first
-    } else {
-      const trailing = Math.max(0, firstRendered + count - end)
-      if (trailing) visibleWords.remove(count - trailing, trailing)
-      if (first > firstRendered) {
-        visibleWords.remove(0, first - firstRendered)
-        firstRendered = first
-      }
-    }
-    while (firstRendered > first) {
-      firstRendered--
-      visibleWords.insert(0, wordGeometry[firstRendered])
-    }
-    while (firstRendered + visibleWords.count < end)
-      visibleWords.append(wordGeometry[firstRendered + visibleWords.count])
-  }
-
-  function nextDistinctCue(index) {
-    let next = index + 1
-    while (next + 1 < words.length && words[next + 1].time === words[next].time) next++
-    return next
-  }
-
-  // Adjacent rapid cues share the same velocity at the join. A slower
-  // phrase still stops at the center between glides.
-  function glideProgress(index, next, t, span, distance) {
-    if (span <= 0 || distance <= 0) return t
-    const interval = words[next].time - words[index].time
-    let startSlope = 0
-    let endSlope = 0
-    if (interval <= fastCueInterval) {
-      let prev = index - 1
-      while (prev >= 0 && words[prev].time === words[index].time) prev--
-      const prevInterval = prev >= 0 ? words[index].time - words[prev].time : 0
-      if (prevInterval > 0 && prevInterval <= fastCueInterval)
-        startSlope = Math.min(1, (wordGeometry[index].center - wordGeometry[prev].center)
-          / prevInterval * span / distance)
-      if (next + 1 < words.length) {
-        const after = nextDistinctCue(next)
-        const nextInterval = words[after].time - words[next].time
-        if (nextInterval > 0 && nextInterval <= fastCueInterval) {
-          measureThrough(after, 0)
-          endSlope = Math.min(1, (wordGeometry[after].center - wordGeometry[next].center)
-            / nextInterval * span / distance)
-        }
-      }
-    }
-    const t2 = t * t
-    const t3 = t2 * t
-    return t2 * (3 - 2 * t) + (t3 - 2 * t2 + t) * startSlope + (t3 - t2) * endSlope
-  }
-
-  function updateTickerScroll() {
-    if (!tickerReady || !active || !words.length) return
-    const liveIndex = wordIndexAt(lyricTime)
-    const index = Math.max(0, liveIndex)
-    measureThrough(index, 0)
-    const word = wordGeometry[index]
-    activeWordLayout = liveIndex >= 0 ? word : null
-    let center = word.center
-    if (playing && liveIndex >= 0 && index + 1 < words.length && cueSlideDuration > 0) {
-      const nextIndex = nextDistinctCue(index)
-      const nextTime = words[nextIndex].time
-      const interval = nextTime - words[index].time
-      const span = interval <= fastCueInterval ? interval : Math.min(interval, cueSlideDuration / 1000)
-      if (span > 0 && lyricTime > nextTime - span) {
-        measureThrough(nextIndex, 0)
-        const distance = wordGeometry[nextIndex].center - center
-        const t = Math.min(1, 1 - (nextTime - lyricTime) / span)
-        center += distance * glideProgress(index, nextIndex, t, span, distance)
-      }
-    }
-
-    const x = center - scrollAnchorX
-    updateWordWindow(x)
-    stripOffset = x
-  }
-
-  function resetTickerGeometry() {
-    if (!tickerReady) return
-    visibleWords.clear()
-    firstRendered = 0
-    wordGeometry = []
-    activeWordLayout = null
-    updateTickerScroll()
-  }
-
-  Component.onCompleted: {
-    tickerReady = true
-    resetTickerGeometry()
-  }
-
-  onWidthChanged: updateTickerScroll()
-  onWordSpacingChanged: resetTickerGeometry()
-  onScrollAnchorXChanged: updateTickerScroll()
-  onLyricTimeChanged: updateTickerScroll()
-  onCueSlideDurationChanged: updateTickerScroll()
-
-  Item {
-    id: stripViewport
+  Rectangle {
     anchors.fill: parent
-
-    Rectangle {
-      anchors.fill: parent
-      radius: Commons.Style.space(9)
-      color: Commons.Util.alpha(stage.background, 0.65)
+    radius: Commons.Style.space(10)
+    gradient: Gradient {
+      GradientStop { position: 0; color: Commons.Util.alpha(Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.12)), 0.94) }
+      GradientStop { position: 1; color: Commons.Util.alpha(stage.background, 0.94) }
     }
+  }
 
-    Rectangle {
-      objectName: "lyricsThemeRail"
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: Commons.Style.space(1)
-      opacity: 0.62
-      gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: "transparent" }
-        GradientStop { position: 0.18; color: Commons.Util.alpha(stage.accentAlt, 0.38) }
-        GradientStop { position: 0.50; color: Commons.Util.alpha(stage.accent, 0.78) }
-        GradientStop { position: 0.82; color: Commons.Util.alpha(stage.accentAlt, 0.38) }
-        GradientStop { position: 1.0; color: "transparent" }
-      }
+  TextEdit {
+    id: phrase
+    objectName: "lyricPhrase"
+    x: stage.phraseCenter - width / 2
+    width: stage.phraseWidth
+    y: Math.max(0, (stage.height - height - previewLabel.implicitHeight - Commons.Style.space(2)) / 2)
+    height: Math.min(stage.singingRows * stage.lineHeight, Math.max(stage.lineHeight, contentHeight))
+    text: stage.page ? stage.page.text : stage.preview || "♪"
+    textFormat: TextEdit.PlainText
+    readOnly: true
+    activeFocusOnPress: false
+    selectByMouse: false
+    selectByKeyboard: false
+    persistentSelection: true
+    cursorVisible: false
+    wrapMode: TextEdit.Wrap
+    horizontalAlignment: TextEdit.AlignHCenter
+    verticalAlignment: TextEdit.AlignVCenter
+    font.family: stage.fontFamily
+    font.weight: Font.DemiBold
+    font.pixelSize: stage.typeSize
+    color: stage.page ? stage.foreground : stage.accentAlt
+    selectionColor: Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.46))
+    selectedTextColor: stage.foreground
+    Accessible.role: Accessible.StaticText
+    Accessible.name: text
+
+    function markCue() {
+      if (stage.highlight) select(stage.cue.from, stage.cue.to)
+      else deselect()
     }
-
-    Rectangle {
-      id: activeWordGlow
-      objectName: "lyricsActiveWordGlow"
-      visible: !stage.phraseActive && stage.activeWordLayout !== null
-      readonly property real padX: Commons.Style.space(9)
-      readonly property real markerHeight: Commons.Style.space(34)
-      x: stage.activeWordCenterX - width / 2
-      y: Math.round((stage.height - height) / 2)
-      width: stage.activeWordLayout ? stage.activeWordLayout.labelWidth + padX * 2 : 0
-      height: Math.min(stage.height - Commons.Style.space(2), markerHeight)
-      radius: Commons.Style.space(10)
-      color: Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.42))
-      border.width: 1
-      border.color: Commons.Util.alpha(stage.accentAlt, 0.92)
+    onTextChanged: Qt.callLater(markCue)
+    Connections {
+      target: stage
+      function onCueChanged() { phrase.markCue() }
+      function onHighlightChanged() { phrase.markCue() }
     }
+  }
 
-    Text {
-      objectName: "lyricsTimedPhrase"
-      visible: stage.phraseActive
-      anchors.verticalCenter: parent.verticalCenter
-      x: stage.scrollAnchorX - width / 2
-      width: Math.max(1, 2 * Math.min(stage.scrollAnchorX, stage.width - stage.scrollAnchorX) - Commons.Style.space(12))
-      height: parent.height - Commons.Style.space(4)
-      text: stage.phraseActive ? stage.words[stage.current].text : ""
-      textFormat: Text.PlainText
-      font: metrics.font
-      minimumPixelSize: Commons.Style.space(12)
-      fontSizeMode: Text.Fit
-      wrapMode: Text.Wrap
-      maximumLineCount: 2
-      elide: Text.ElideRight
-      horizontalAlignment: Text.AlignHCenter
-      verticalAlignment: Text.AlignVCenter
-      color: stage.foreground
-      style: Text.Raised
-      styleColor: "#aa000000"
-    }
-
-    Item {
-      id: tape
-      visible: stage.current >= 0 && !stage.phraseActive
-      objectName: "lyricsTicker"
-      x: -stage.stripOffset
-      height: stage.height
-
-      Repeater {
-        model: visibleWords
-
-        Item {
-          id: lyricWord
-          objectName: "lyricWord"
-          required property int wordIndex
-          required property string label
-          required property real start
-          required property real end
-          required property real labelWidth
-          required property real padding
-          required property bool showBreakDot
-          readonly property bool singing: wordIndex === stage.current
-          x: start
-          width: end - start
-          height: tape.height
-
-          Text {
-            x: lyricWord.padding
-            width: lyricWord.labelWidth
-            horizontalAlignment: Text.AlignHCenter
-            anchors.verticalCenter: parent.verticalCenter
-            text: lyricWord.label
-            textFormat: Text.PlainText
-            color: lyricWord.singing ? stage.foreground
-              : Qt.tint(stage.foreground, Commons.Util.alpha(
-                  lyricWord.wordIndex > stage.current ? stage.accentAlt : stage.accent,
-                  lyricWord.wordIndex > stage.current ? 0.42 : 0.24))
-            opacity: lyricWord.singing ? 1
-              : (lyricWord.wordIndex < stage.current ? 0.70 : 0.92)
-            style: Text.Raised
-            styleColor: "#aa000000"
-            font: metrics.font
-          }
-
-          Rectangle {
-            visible: lyricWord.showBreakDot
-            width: Commons.Style.space(4)
-            height: width
-            radius: width / 2
-            x: Commons.Style.space(3)
-            anchors.verticalCenter: parent.verticalCenter
-            color: Commons.Util.alpha(stage.accentAlt, 0.72)
-          }
-        }
-      }
-    }
+  Text {
+    id: previewLabel
+    objectName: "nextLyricPhrase"
+    x: stage.phraseCenter - width / 2
+    anchors.top: phrase.bottom
+    anchors.topMargin: Commons.Style.space(2)
+    width: stage.phraseWidth
+    text: stage.page ? stage.preview : !stage.preview ? ""
+      : stage.secondsUntilEntry > 0 && stage.secondsUntilEntry <= 5 ? "♪  " + stage.secondsUntilEntry : "♪"
+    textFormat: Text.PlainText
+    font.family: stage.fontFamily
+    font.pixelSize: Commons.Style.space(20)
+    font.weight: Font.Medium
+    color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.34))
+    opacity: 0.91
+    horizontalAlignment: Text.AlignHCenter
+    wrapMode: Text.Wrap
+    maximumLineCount: stage.previewRows
+    elide: Text.ElideRight
   }
 
   HoverHandler { id: stageHover }
@@ -437,7 +193,7 @@ Item {
     width: nudgeRow.implicitWidth + Commons.Style.space(12)
     height: Commons.Style.space(28)
     radius: height / 2
-    color: Commons.Util.alpha("#05070a", 0.76)
+    color: Commons.Util.alpha(stage.background, 0.96)
     border.width: 1
     border.color: Commons.Util.alpha(stage.accentAlt, 0.32)
     opacity: (stageHover.hovered || nudgeHover.hovered || stage.nudgeFlash) && stage.words.length > 0 ? 1 : 0

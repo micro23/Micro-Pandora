@@ -192,7 +192,7 @@ Item {
       arcLayer(false)
       ctx.globalAlpha = 1
       const haze = ctx.createRadialGradient(0, 0, radius * 0.94, 0, 0, radius * 1.09)
-      haze.addColorStop(0, tone(0.50, true))
+      haze.addColorStop(0, tone(0.36, true))
       haze.addColorStop(1, "transparent")
       ctx.globalAlpha = 0.23
       ctx.fillStyle = haze
@@ -250,7 +250,7 @@ Item {
       ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
       ctx.restore()
       const rim = ctx.createLinearGradient(-radius, -radius * 0.68, radius * 0.35, radius * 0.28)
-      rim.addColorStop(0, tone(0.50, true))
+      rim.addColorStop(0, tone(0.36, true))
       rim.addColorStop(0.45, Qt.tint(tone(0.45, true), Qt.rgba(0, 0, 0, 0.12)))
       rim.addColorStop(0.66, "transparent")
       rim.addColorStop(1, "transparent")

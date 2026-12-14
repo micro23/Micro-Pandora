@@ -358,9 +358,34 @@ class LyricsHelperTests(unittest.TestCase):
         out, _ = self._run_lyrics(args, responses)
         self.assertIn("<00:01.00>", out)
 
+    def test_enhancement_must_follow_the_same_lyrics_and_recording_clock(self):
+        plain = "\n".join(f"[00:{i:02}]春の歌 {i}" for i in range(1, 9))
+        def enhanced(shift=0, tail=0.5, label="春の歌"):
+            return "\n".join(f"[00:{i+shift:02}]<00:{i+shift:02}>{label} "
+                             f"<00:{i+shift+tail:05.2f}>{i}" for i in range(1, 9))
+        exact = {"trackName": "春", "artistName": "Artist", "albumName": "Album",
+                 "duration": 120, "syncedLyrics": plain}
+        args = ["Artist", "春", "Album", "120"]
+        for lyrics in (enhanced(shift=7), enhanced(tail=-0.3), enhanced(tail=8),
+                       enhanced(label="違う歌"), enhanced(tail=0)):
+            with self.subTest(lyrics=lyrics):
+                text, _ = self._run_lyrics(args, {"/api/get?": exact,
+                    "/api/search?": [{**exact, "syncedLyrics": lyrics}]})
+                self.assertIn(plain, text)
+        shifted = "[offset:+1000]\n" + enhanced(shift=1)
+        text, _ = self._run_lyrics(args, {"/api/get?": exact,
+            "/api/search?": [{**exact, "syncedLyrics": shifted}]})
+        self.assertIn(shifted, text)
+        repeated_plain = "\n".join(f"[00:{i:02}][00:{i+20:02}]Chorus {i}" for i in range(1, 7))
+        repeated_words = "\n".join(f"[00:{i:02}][00:{i+20:02}]<00:{i:02}>Chorus <00:{i:02}.5>{i}"
+                                   for i in range(1, 7))
+        text, _ = self._run_lyrics(args, {"/api/get?": {**exact, "syncedLyrics": repeated_plain},
+            "/api/search?": [{**exact, "syncedLyrics": repeated_words}]})
+        self.assertIn(repeated_words, text)
+
     def test_lyrics_keeps_recording_qualifiers_when_upgrading_word_timing(self):
         plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
-        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Word {i}" for i in range(1, 7))
+        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Line <00:0{i}.40>{i}" for i in range(1, 7))
         exact = {"trackName": "Suite (Part I)", "artistName": "Artist",
                  "albumName": "Record [Disc 1]", "duration": 175, "syncedLyrics": plain}
         args = ["Artist", "Suite (Part I)", "Record [Disc 1]", "175"]
@@ -376,7 +401,7 @@ class LyricsHelperTests(unittest.TestCase):
 
     def test_lyrics_preserves_non_latin_titles_and_albums_when_matching_word_timing(self):
         plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
-        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Word {i}" for i in range(1, 7))
+        enhanced = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Line <00:0{i}.40>{i}" for i in range(1, 7))
         exact = {"trackName": "दिन", "artistName": "歌手", "albumName": "夏",
                  "duration": 175, "syncedLyrics": plain}
         responses = {"/api/get?": exact, "/api/search?": [

@@ -50,11 +50,13 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 
 ## Lyrics and visualizers
 
-Press **L** to follow the lyrics. The current word stays over the play button when word timing is available. Other recordings show a line at a time. Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it.
+Press **L** to follow the lyrics. The phrase you’re singing stays in place, with the next phrase underneath. When the recording has word timestamps, the highlight follows each word. For line-timed recordings, short lines can share a page and long lines wrap or turn at a phrase break. Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it.
 
-[![Timed lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
+[Watch the singalong timing demo](https://micro23.github.io/Micro-Pandora/screenshots/singalong.mp4)
 
-Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Each half shows the same colors in order of their share of the cover. A 60% green cover gives green the outer 30% on each side. The rarest shade meets in the middle. Bars that match the background pick up a contrasting edge from the same palette. In Orbit, a moon circles the planet’s marbled surface while bass hits travel through the dust rings. Prism keeps its rainbow. Bass opens the red end of the fan, treble opens the violet end, and a new note sends a pulse down its own ray.
+[![Current and upcoming lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
+
+Press **V** to cycle through scenes or **Alt+V** to choose one. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Each half shows the same colors in order of their share of the cover. A 60% green cover gives green the outer 30% on each side. The rarest shade meets in the middle. Dark bars use an edge from a nearby album shade. Charcoal covers keep their neutral tones even when there is a bright accent elsewhere in the art. In Orbit, a moon circles the planet’s marbled surface while bass hits travel through the dust rings. Prism keeps its rainbow. Bass opens the red end of the fan, treble opens the violet end, a new note sends a pulse down its own ray, and loud chords open the whole rainbow vertically.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |

@@ -130,9 +130,9 @@ ShellRoot {
         for (const count of [1, 31, 32, 56]) {
           visualizer.barCount = count
           const samples = visualizer.linearTones
-          root.check(samples.length === count && Qt.colorEqual(samples[Math.floor(count / 2)], "#cc55dd")
+          root.check(samples.length === count && Qt.colorEqual(samples[Math.floor(count / 2)], count % 2 ? "#cc55dd" : "#116633")
                      && samples.every((c, i) => Qt.colorEqual(c, samples[count - 1 - i])),
-                     "Even a sub-bar accent stays in the middle with " + count + " samples")
+                     "Sub-bar accents occupy their true mirrored position with " + count + " samples")
         }
         visualizer.swatches = [{color: "#10204c", weight: 90}, {color: "#4389ee", weight: 5},
                                {color: "#ffc953", weight: 5}]
@@ -144,11 +144,28 @@ ShellRoot {
                                {color: "#ffffff", weight: 1}]
         visualizer.backdropColor = "#000000"
         const dark = visualizer.colorStops.find(s => String(s.color) === "#000000")
-        root.check(String(dark.ink) === "#3db659" && String(visualizer.litTones[0]) === "#3db659",
-                   "Black bars keep their base and pick up a visible green edge from the artwork")
+        root.check(String(dark.ink) === "#ffffff" && String(visualizer.litTones[0]) === "#ffffff",
+                   "Black bars keep their base and use a neutral outline from the artwork")
+        visualizer.swatches = [{color: "#000000", weight: 1}]
+        const blackEdge = visualizer.materialStops[0].edge
+        root.check(String(visualizer.colorStops[0].color) === "#000000" && blackEdge.r > 0.2
+                   && blackEdge.r === blackEdge.g && blackEdge.g === blackEdge.b,
+                   "A black-only cover retains black pigment with a visible neutral edge")
+        const charcoalCover = [{color: "#101010", weight: 68}, {color: "#343434", weight: 23},
+                               {color: "#ab1376", weight: 4}, {color: "#d44f24", weight: 3},
+                               {color: "#777777", weight: 2}]
+        visualizer.swatches = charcoalCover
+        visualizer.barCount = 100
+        for (const role of [visualizer.linearTones, visualizer.litTones, visualizer.canvasEdges, visualizer.canvasGlints]) {
+          root.check(role.slice(0, Math.floor(role.length * 0.44)).every(c => c.r === c.g && c.g === c.b),
+                     "Charcoal retains neutral pigment, edges and highlights across the outer bars")
+        }
+        visualizer.swatches = [{color: "#000000", weight: 95}, {color: "#3db659", weight: 4},
+                               {color: "#ffffff", weight: 1}]
         visualizer.backdropColor = "#ffffff"
         root.check(String(visualizer.colorStops[0].ink) === "#000000",
                    "Black bars retain black edges on a light stage")
+        visualizer.barCount = 56
         visualizer.selectMode(6)
         visualizer.levels = Array(56).fill(1)
         visualizer.displayLevels = visualizer.blankLevels()
@@ -173,6 +190,15 @@ ShellRoot {
         root.check(highRay.reach > quietReach + 0.65 && lowRay.reach === quietReach
                    && highRay.trebleSpread > highRay.bassSpread,
                    "A treble note opens the cool fan and extends the violet ray independently")
+        const soloSpan = lowRay.tip.y - highRay.tip.y
+        prismAudio.present(Array(56).fill(0.91), 1/60, true)
+        const chordLow = lowRay.tip.y, chordHigh = highRay.tip.y
+        root.check(prism.fanOpening > 0.95 && chordLow - chordHigh > soloSpan
+                   && chordHigh >= -prism.fanClearance && chordLow <= prism.height + prism.fanClearance,
+                   "a loud chord spreads the whole rainbow within the stage")
+        prismAudio.present(Array(56).fill(0.18), 1/60, true)
+        root.check(lowRay.tip.y < chordLow && highRay.tip.y > chordHigh && prism.fanOpening < 0.05,
+                   "both warm and cool ends of the rainbow retract in a quiet passage")
         prism.motionEnabled = true
         const rawBassFrame = Array(7).fill(90).concat(Array(49).fill(0)).join(";")
         visualizer.parseFrame(rawBassFrame)
@@ -484,6 +510,8 @@ ShellRoot {
         var omarchyTheme = root.findVisualChild(settings, "omarchyThemeOption")
         root.check(albumTheme.selected && root.testedBackdrop.showArtwork
                    && Qt.colorEqual(panel.background, "#24313b"), "album colors and backdrops are the default")
+        root.check(panel.visualizerSwatches.length === 1 && String(panel.visualizerSwatches[0].color) === "#808080",
+                   "Album mode stays neutral while cover swatches are pending")
         omarchyTheme.clicked()
         root.check(service.useOmarchyTheme && omarchyTheme.selected && !albumTheme.selected
                    && !root.testedBackdrop.showArtwork
@@ -495,7 +523,7 @@ ShellRoot {
         Commons.Color.background = "#f2eee5"
         Commons.Color.foreground = "#232323"
         Commons.Color.accent = "#275a76"
-        service.applyStatus({ artPalette: { background: "#804030", accent: "#fa972a", swatches: fixtureSwatches } })
+        service.applyStatus({ connected: true, artPalette: { background: "#804030", accent: "#fa972a", swatches: fixtureSwatches } })
         root.check(Qt.colorEqual(panel.background, "#f2eee5")
                    && Qt.colorEqual(panel.foreground, "#232323")
                    && Qt.colorEqual(panel.accent, "#275a76"),
@@ -580,59 +608,39 @@ ShellRoot {
         for (var flood = 0; flood < 5000; flood++)
           abusiveLyrics.push({ time: flood, text: abusiveLine })
         lyricsStageStandalone.timedLines = abusiveLyrics
-        var boundedTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
-        root.check(lyricsStageStandalone.words.length <= lyricsStageStandalone.maxWords
-                   && boundedTicker.children.length < 100,
-                   "LyricsStage bounds generated words and virtualizes the rendered ticker")
-        var windowLines = []
-        for (var lineIndex = 0; lineIndex < 100; lineIndex++)
-          windowLines.push({ time: lineIndex, text: "word" })
-        lyricsStageStandalone.timedLines = windowLines
+        root.check(lyricsStageStandalone.words.length <= 4096
+                   && root.findVisualChild(lyricsStageStandalone, "lyricPhrase") !== null,
+                   "large inputs have bounded cue counts and a single phrase renderer")
         lyricsStageStandalone.syncOffset = 0
-        var standaloneTicker = root.findVisualChild(lyricsStageStandalone, "lyricsTicker")
-        lyricsStageStandalone.cueSlideDuration = 240
-        lyricsStageStandalone.smooth = 27.72
-        var startX = lyricsStageStandalone.stripOffset
-        var previousWord = standaloneTicker.children.find(item => item.wordIndex === 27)
-        var nextWord = standaloneTicker.children.find(item => item.wordIndex === 28)
-        var nextCenter = nextWord.x + nextWord.width / 2
-        root.check(lyricsStageStandalone.current === 27
-                   && Math.abs(lyricsStageStandalone.activeWordCenterX
-                     - lyricsStageStandalone.scrollAnchorX) < 1
-                   && nextCenter - startX > lyricsStageStandalone.scrollAnchorX,
-                   "the live word holds the center before the glide")
-        lyricsStageStandalone.smooth = 27.88
-        var middleX = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 27.99
-        var nearingCue = lyricsStageStandalone.stripOffset
-        lyricsStageStandalone.smooth = 28.00001
-        root.check(lyricsStageStandalone.current === 28
-                   && startX < middleX && middleX < nearingCue
-                   && Math.abs(lyricsStageStandalone.stripOffset - nearingCue) < 2
-                   && Math.abs(lyricsStageStandalone.activeWordCenterX
-                     - lyricsStageStandalone.scrollAnchorX) < 1
-                   && standaloneTicker.children.find(item => item.wordIndex === 27) === previousWord,
-                   "the tape moves left into the next cue without popping or dropping its previous delegate")
-        lyricsStageStandalone.targetCenterX -= 100
-        lyricsStageStandalone.updateTickerScroll()
-        root.check(Math.abs(lyricsStageStandalone.activeWordCenterX
-                   - lyricsStageStandalone.scrollAnchorX) < 2,
-                   "the active word follows an asymmetric play-button anchor")
-        lyricsStageStandalone.timedLines = [{ time: 0, text: "One two three four",
-          wordTimes: [{ time: 0, text: "One" }, { time: 0, text: "two" },
-            { time: 0.32, text: "three" }, { time: 0.48, text: "four" }] }]
-        root.check(lyricsStageStandalone.words[0].text === "One two" && lyricsStageStandalone.words[1].time === 0.32,
-                   "words sharing one tag stay together on its timestamp")
-        lyricsStageStandalone.timedLines = [{ time: 0, text: "One two three four",
-          wordTimes: [{ time: 0, text: "One" }, { time: 0.16, text: "two" },
-            { time: 0.32, text: "three" }, { time: 0.48, text: "four" }] }]
-        var inFastRun = []
-        for (var step = 0; step < 5; step++) {
-          lyricsStageStandalone.smooth = 0.14 + step * 0.01
-          inFastRun.push(lyricsStageStandalone.stripOffset)
-        }
-        root.check(inFastRun.every((x, i) => i === 0 || x > inFastRun[i - 1] + 0.4),
-                   "an uninterrupted fast phrase keeps sliding through adjacent cue boundaries")
+        lyricsStageStandalone.timedLines = [{time: 0, text: "One two three four",
+          wordTimes: [{time: 0, text: "One"}, {time: 0, text: "two"},
+            {time: 0.32, text: "three"}, {time: 0.48, text: "four"}]},
+          {time: 3, text: "A new phrase"}]
+        lyricsStageStandalone.smooth = 0.1
+        var currentPage = lyricsStageStandalone.page
+        root.check(lyricsStageStandalone.cue.text === "One two" && currentPage.text === "One two three four"
+                   && lyricsStageStandalone.preview === "A new phrase",
+                   "simultaneous words stay together and the next phrase is shown ahead")
+        lyricsStageStandalone.smooth = 0.32
+        root.check(lyricsStageStandalone.page === currentPage && lyricsStageStandalone.cue.text === "three"
+                   && currentPage.text.slice(lyricsStageStandalone.cue.from, lyricsStageStandalone.cue.to) === "three",
+                   "the highlight moves on its source timestamp without moving the phrase")
+        lyricsStageStandalone.smooth = -0.1
+        root.check(!lyricsStageStandalone.singingNow && lyricsStageStandalone.preview === currentPage.text,
+                   "the first lyric is ready to read before the singer enters")
+        lyricsStageStandalone.timedLines = [{time: 2, text: "Hold"}, {time: 2.4, text: "on"},
+          {time: 2.8, text: "for one more beat"}, {time: 5, text: ""}, {time: 9, text: "Back again"}]
+        lyricsStageStandalone.smooth = 2.5
+        root.check(lyricsStageStandalone.page.text === "Hold on for one more beat"
+                   && lyricsStageStandalone.cue.text === "on", "short lines stay on screen through a fast run")
+        lyricsStageStandalone.smooth = 5.5
+        root.check(!lyricsStageStandalone.page && !lyricsStageStandalone.singingNow
+                   && lyricsStageStandalone.preview === "Back again", "rests prepare the next entry")
+        lyricsStageStandalone.timedLines = [{time: 12, text: "Take the long way around, follow the turning road and wait by the old stand of silver trees"}, {time: 20, text: "Home"}]
+        var groups = lyricsStageStandalone.score.pages
+        root.check(groups.length > 2 && groups[0].time === 12 && groups[groups.length - 1].time === 20
+                   && groups.slice(0, -1).map(g => g.text).join(" ") === lyricsStageStandalone.timedLines[0].text,
+                   "long line-timed passages use readable pages inside their original interval")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
@@ -675,6 +683,15 @@ ShellRoot {
 
     key(Qt.Key_Slash, Qt.ControlModifier)
     check(panel.shortcutHelpOpen, "Ctrl+/ opens keyboard shortcuts")
+    const firstCategory = control("shortcutCategory_0")
+    const stationCategory = control("shortcutCategory_1")
+    check(firstCategory.activeFocus, "The shortcut guide focuses its first category")
+    key(Qt.Key_Right)
+    check(stationCategory.activeFocus && stationCategory.Accessible.selected, "Arrow keys select a guide category")
+    key(Qt.Key_Tab)
+    check(control("closeShortcutGuide").activeFocus, "Tab stays inside the shortcut guide")
+    key(Qt.Key_Backtab)
+    check(stationCategory.activeFocus, "Backtab returns to the current category")
     key(Qt.Key_S)
     key(Qt.Key_V)
     key(Qt.Key_L)
@@ -692,8 +709,12 @@ ShellRoot {
       check(picker.currentLabel === name && visualizer.modeName === name,
             "V keeps the header and visualizer in sync for " + name)
     }
-    click(picker)
-    check(picker.popupOpen, "Clicking the visualizer opens the menu")
+    key(Qt.Key_V, Qt.AltModifier)
+    check(picker.popupOpen, "Alt+V opens the visualizer chooser")
+    key(Qt.Key_Escape)
+    check(control("visualizerMenuTrigger").activeFocus, "Dismissing the chooser restores keyboard focus")
+    key(Qt.Key_Return)
+    check(picker.popupOpen, "The keyboard-focused trigger reopens its menu")
     key(Qt.Key_Down)
     key(Qt.Key_Return)
     check(!picker.popupOpen && visualizer.modeName === "Spectrum", "The picker wraps from Off to Spectrum")
@@ -724,6 +745,11 @@ ShellRoot {
     events.wait(60)
     const search = control("stationSearchField")
     check(search.visible && search.activeFocus && panel.stationMode === "library", "Ctrl+F focuses the library")
+    const selectedSearch = search.selectedText
+    key(Qt.Key_Slash, Qt.ControlModifier)
+    check(panel.shortcutHelpOpen, "A search field can open the shortcut guide")
+    key(Qt.Key_Escape)
+    check(search.activeFocus && search.selectedText === selectedSearch, "Dismissing help restores search focus and selection")
     key(Qt.Key_S)
     key(Qt.Key_V)
     key(Qt.Key_L)
@@ -786,6 +812,23 @@ ShellRoot {
         root.testedService.lyricState = "ready"
         root.check(root.testedPanel.lyricsOn && root.testedService.lyricsKey !== "",
                    "the open full player requests lyrics and shows them by default")
+        const priorStatus = root.testedService.status
+        const legacyPlayer = Object.assign({}, priorStatus, {audioStream: "Micro-Pandora fixture", positionMs: 1359})
+        root.testedService.applyStatus(legacyPlayer)
+        lyrics.syncClock()
+        root.check(lyrics.cue.text === "second" && Math.abs(lyrics.position - 0.999) < 0.00001
+                   && root.testedService.positionSeconds === 1.359,
+                   "a reattached older player delays the lyric cue until its audible onset")
+        root.testedService.nudgeLyricsOffset(0.05)
+        root.check(lyrics.cue.text === "third", "the saved recording adjustment adds to the output correction")
+        root.testedService.resetLyricsOffset()
+        root.testedService.applyStatus(Object.assign({}, legacyPlayer, {positionMs: 1201, outputDelayMs: 200}))
+        lyrics.syncClock()
+        root.check(lyrics.cue.text === "third" && Math.abs(lyrics.lyricTime - 1.001) < 0.00001,
+                   "a player's reported output delay takes precedence over the legacy estimate")
+        root.testedService.applyStatus(Object.assign({}, legacyPlayer, {positionMs: 100, outputDelayMs: 0}))
+        root.check(lyrics.position === 0.1, "an explicit zero-latency output preserves its own clock")
+        root.testedService.applyStatus(priorStatus)
         for (var lyricMode of visualizer.modeOrder) {
           root.testedPanel.selectVisualizer(lyricMode)
           root.check(lyrics.visible && visualizer.lyricsBelow && visualizer.clip
@@ -797,29 +840,16 @@ ShellRoot {
         root.check(playButton && Math.abs(lyrics.targetCenterX
                    - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
                    "the lyric anchor follows the actual play-button center")
-        var ticker = root.findVisualChild(lyrics, "lyricsTicker")
-        var activeGlow = root.findVisualChild(lyrics, "lyricsActiveWordGlow")
-        lyrics.cueSlideDuration = 0
+        var activePhrase = root.findVisualChild(lyrics, "lyricPhrase")
         lyrics.smooth = lyrics.words[1].time
-        lyrics.updateTickerScroll()
-        var activeWord = ticker.children.find(item => item.singing)
-        var activeLabel = activeWord.children.find(child => child.text !== undefined)
-        root.check(activeWord && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1,
-                   "the active lyric word remains directly over the play-button center")
-        root.check(activeLabel && activeLabel.color === lyrics.foreground,
-                   "the singing word uses the high contrast theme foreground")
         var cueIndex = lyrics.current
-        var cueEnd = lyrics.words[cueIndex + 1].time
-        var earlierX = lyrics.stripOffset
-        lyrics.smooth = cueEnd
-        lyrics.updateTickerScroll()
-        var nextActiveWord = ticker.children.find(item => item.singing)
-        root.check(activeWord && nextActiveWord && nextActiveWord.singing && activeGlow.visible
-                   && lyrics.current === cueIndex + 1 && lyrics.stripOffset > earlierX
-                   && Math.abs(lyrics.activeWordCenterX - lyrics.scrollAnchorX) < 1
-                   && Math.abs(activeGlow.x
-                     - (lyrics.activeWordCenterX - activeGlow.width / 2)) < 1,
-                   "the active word stays centered as the lyrics tape advances left to the next cue")
+        var shownText = activePhrase.text
+        root.check(shownText === "First second third" && activePhrase.color === lyrics.foreground,
+                   "the entire singing phrase remains legible on the album surface")
+        lyrics.smooth = lyrics.words[cueIndex + 1].time
+        root.check(lyrics.current === cueIndex + 1 && activePhrase.text === shownText
+                   && activePhrase.selectedText === lyrics.cue.text,
+                   "the active word changes on time without shifting the text")
         root.check(!root.findVisualChild(root.testedBackdrop.parent, "stationSearchField").activeFocus,
                    "A delayed search focus request cannot swallow player shortcuts")
         root.key(Qt.Key_BracketRight)

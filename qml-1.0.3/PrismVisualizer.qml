@@ -8,6 +8,8 @@ Item {
   id: root
   objectName: "prismVisualizer"
   required property AudioEnvelope envelope
+  // The player reserves the same space above and below the fan.
+  property real fanClearance: 0
   property bool motionEnabled: false
   property var previousBands: []
   onMotionEnabledChanged: if (!motionEnabled) previousBands = []
@@ -25,6 +27,15 @@ Item {
   readonly property var bands: [envelope.lowerBands.x, envelope.lowerBands.y,
     envelope.lowerBands.z, envelope.lowerBands.w, envelope.upperBands.x,
     envelope.upperBands.y, envelope.upperBands.z, envelope.upperBands.w]
+
+  // Subtract the loudest band so a solo can extend its own ray without
+  // opening the whole fan. The other seven bands describe a fuller sound.
+  readonly property real fanOpening: {
+    const body = (bands.reduce((sum, v) => sum + v, 0) - Math.max(...bands)) / 7
+    const transient = Math.max(envelope.flash, envelope.midAccent, envelope.highAccent)
+    const t = Api.clampUnit((body - 0.18) * (1 + 0.65 * transient) / 0.38)
+    return t * t * (3 - 2 * t)
+  }
 
   // Detect attacks from capture frames before display smoothing. A sustained
   // pitch keeps its ray extended and does not continuously relaunch pulses.
@@ -210,8 +221,11 @@ Item {
       readonly property real reach: 0.18 + 0.82 * drive
       readonly property real bassSpread: Math.min(1, root.envelope.bass * 1.30 + 0.26 * root.envelope.flash)
       readonly property real trebleSpread: Math.min(1, root.envelope.high * 1.30 + 0.24 * root.envelope.highAccent)
-      readonly property real fanEnd: 0.5 + (0.5 - fraction)
-        * (0.28 + 0.64 * (fraction < 0.5 ? bassSpread : trebleSpread))
+      readonly property bool warm: fraction < 0.5
+      readonly property real fanRadius: Math.min(root.height * 0.48 + root.fanClearance,
+        root.height * (0.14 + 0.32 * (warm ? bassSpread : trebleSpread) + 0.28 * root.fanOpening))
+      readonly property real fanEndY: root.height * 0.5 + (1 - 2 * fraction) * fanRadius
+      readonly property real visibleReach: reach + 0.32 * root.fanOpening * (1 - reach)
       // Reflect the internal ray across the normal of the exit facet. Its
       // weak second image lands on the foot separately for each wavelength.
       readonly property real footX: {
@@ -219,9 +233,9 @@ Item {
         const angle = 2 * Math.atan2(0.83, 0.48) - Math.atan(slope)
         return exitPoint.x + (root.baseY - exitPoint.y) / Math.tan(angle)
       }
-      readonly property point tip: Qt.point(exitPoint.x + (root.width * 0.99 - exitPoint.x) * reach,
-        exitPoint.y + (root.height * fanEnd - exitPoint.y) * reach)
-      readonly property real tipHalf: (exitPoint.y - upperEdge.y) * (1 - reach) + root.height * (0.28 + 0.64 * (fraction < 0.5 ? bassSpread : trebleSpread)) / 14 * reach
+      readonly property point tip: Qt.point(exitPoint.x + (root.width * 0.99 - exitPoint.x) * visibleReach,
+        exitPoint.y + (fanEndY - exitPoint.y) * visibleReach)
+      readonly property real tipHalf: (exitPoint.y - upperEdge.y) * (1 - visibleReach) + fanRadius / 7 * visibleReach
 
       // Each ribbon shares an edge with its neighbor where it leaves the glass.
       Shape {

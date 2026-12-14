@@ -21,7 +21,7 @@ Button {
   opacity: enabled ? 1 : 0.42
   Accessible.role: Accessible.Button
   Accessible.name: root.tooltipText
-  Accessible.onPressAction: if (root.enabled) root.clicked()
+  Accessible.onPressAction: if (root.enabled && root.visible) root.clicked()
 
   implicitWidth: controlSize
   implicitHeight: controlSize
@@ -37,12 +37,13 @@ Button {
     radius: width / 2
     color: "transparent"
     border.width: Math.max(1, Style.space(2))
-    border.color: Util.alpha(root.accentAlt, root.enabled ? 0.88 : 0.28)
+    border.color: root.activeFocus ? root.foreground : Util.alpha(Qt.tint(root.accentAlt, Util.alpha(root.primaryInk, 0.17)), root.enabled ? 0.96 : 0.28)
   }
 
   Gradient {
     id: ringSurface
-    GradientStop { position: 0; color: Qt.tint("#181721", Util.alpha(root.accentAlt, root.hot ? 0.34 : 0.22)) }
+    GradientStop { position: 0; color: Qt.tint("#24202b", Util.alpha(root.accentAlt, root.hot ? 0.40 : 0.29)) }
+    GradientStop { position: 0.42; color: Qt.tint("#211e29", Util.alpha(root.accentAlt, 0.17)) }
     GradientStop { position: 1; color: Qt.tint("#151521", Util.alpha(root.accent, 0.10)) }
   }
 
@@ -57,11 +58,11 @@ Button {
     anchors.fill: parent
     anchors.margins: -Style.space(3)
     radius: width / 2
-    color: "transparent"
+    color: root.ringed ? Util.alpha(root.accentAlt, 0.16) : "transparent"
     border.width: 1
-    border.color: Util.alpha(root.accentAlt, 0.56)
+    border.color: root.activeFocus ? root.foreground : Util.alpha(root.accentAlt, root.ringed ? 0.39 : 0.56)
     visible: root.primary && root.enabled
-    opacity: root.hot ? 0.84 : 0.40
+    opacity: root.activeFocus ? 1 : root.hot ? 0.84 : root.ringed ? 0.64 : 0.40
     scale: root.hot ? 1 : 0.96
     z: -1
 

@@ -172,25 +172,28 @@ function paletteStops(swatches, backdrop) {
   const total = ranked.reduce((sum, s) => sum + s.weight, 0)
   const background = luma(backdrop)
   const contrast = c => (Math.max(background, luma(c)) + 0.05) / (Math.min(background, luma(c)) + 0.05)
-  let rim, best = -1
+  // Give low-contrast pigment an edge from the same part of the palette.
+  // A tiny warm accent on a charcoal cover must never outline every bar.
   const colors = ranked.map(s => s.color)
-  const readable = colors.filter(c => contrast(c) >= 3 && chroma(c) >= 0.11)
-  for (const c of colors) {
-    const score = Math.min(contrast(c) / 5, 1) * (1 + 0.65 * chroma(c))
-    if (score > best) { best = score; rim = c }
+  function edgeFor(color) {
+    if (contrast(color) >= 3) return color
+    const neutral = chroma(color) < 0.09
+    let edge = color, best = Infinity
+    for (const candidate of colors) {
+      const ch = chroma(candidate)
+      if (neutral !== (ch < 0.09)) continue
+      const distance = neutral ? ch : hueDistance(color, candidate)
+      if (!neutral && distance > 0.085) continue
+      // Prefer a readable, nearby lightness. When none reaches the target,
+      // keep the most visible shade in the same family.
+      const score = 4 * Math.max(0, 3 - contrast(candidate)) + 2 * distance
+                  + Math.abs(color.hslLightness - candidate.hslLightness)
+      if (score < best) { best = score; edge = candidate }
+    }
+    return edge
   }
   function stop(at, color) {
-    const lift = clampUnit((3.5 - contrast(color)) / 2.5)
-    let edge = rim
-    if (lift > 0 && chroma(color) >= 0.11) {
-      let closest = 0.17
-      for (const candidate of readable) {
-        const distance = hueDistance(color, candidate) + 0.04 * Math.abs(color.hslLightness - candidate.hslLightness)
-        if (distance < closest) { closest = distance; edge = candidate }
-      }
-    }
-    const ink = Qt.tint(color, Qt.rgba(edge.r, edge.g, edge.b, lift))
-    return {at, color, ink}
+    return {at, color, ink: edgeFor(color)}
   }
   const stops = [stop(0, ranked[0].color)]
   let boundary = 0
@@ -199,7 +202,7 @@ function paletteStops(swatches, backdrop) {
     boundary += current.weight / (2 * total)
     // Center each blend on the true boundary. Equal amounts blend in each
     // direction, so even a very narrow neighbor retains its full share.
-    const feather = 0.45 * next.weight / (2 * total)
+    const feather = Math.min(0.025, 0.45 * next.weight / (2 * total))
     stops.push(stop(boundary - feather, current.color), stop(boundary + feather, next.color))
   }
   stops.push(stop(0.5, ranked[ranked.length - 1].color))
@@ -212,9 +215,9 @@ function gradientSamples(stops, count, role) {
   const samples = []
   let right = 0
   for (let i = 0; i < half; i++) {
-    // Even bar counts straddle the midpoint. Give the innermost pair the
-    // center shade even when that swatch is narrower than a single bar.
-    const t = i === half - 1 ? 0.5 : (i + 0.5) / count
+    // Sample each bar at its physical center. Forcing an even pair to 0.5
+    // can turn a fraction-of-a-percent accent into two full bars.
+    const t = (i + 0.5) / count
     while (right + 1 < stops.length && stops[right].at < t) right++
     const a = stops[Math.max(0, right - 1)], b = stops[right]
     const f = a === b ? 0 : clampUnit((t - a.at) / (b.at - a.at))

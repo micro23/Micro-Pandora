@@ -4,7 +4,8 @@ import "Api.js" as Api
 
 Item {
   id: root
-  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
+  property var pillarEdges: pillarTones
+  property var crestTones: tones
   required property var paletteTexture
   objectName: "echoVisualizer"
 
@@ -90,12 +91,14 @@ Item {
     anchors.fill: parent
     anchors.topMargin: -root.skyPad
     visible: !root.software && width > 0 && height > 0
-    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, root.height)
     readonly property real skyPad: root.skyPad
     readonly property vector4d motion: Qt.vector4d(root.progress, root.phase, root.bass, root.running ? 1 : 0)
     readonly property vector4d wave: Qt.vector4d(root.highLevel, root.flash, root.waveAge, root.beatStrength)
-    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
+    // Empty slices represent rests in the waterfall. Preserve that distinction
+    // in the shader, where an absent row's sixteen amplitudes are all zero.
+    readonly property int recordedRows: root.contours.reduce((mask, row, i) => row ? mask | (1 << i) : mask, 0)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, recordedRows)
     readonly property vector4d rear0: root.group(root.rearLevels, 0)
     readonly property vector4d rear1: root.group(root.rearLevels, 4)
     readonly property vector4d rear2: root.group(root.rearLevels, 8)
@@ -147,8 +150,8 @@ Item {
       height: 2 + Math.max(0, root.horizonY + root.skyPad - 5) * level * (2 - level)
       x: (root.width - root.crownWidth) * 0.5 + (index + 0.22) * pitch
       y: root.horizonY - height
-      pigment: root.pillarTones[index] || root.coverLight
-      glint: root.coverLight
+      pigment: root.pillarTones[index] || "transparent"
+      glint: root.pillarEdges[index] || pigment
       mirrored: index >= root.rearBands / 2
       opacity: root.running ? 1 : 0.32
     }
@@ -163,8 +166,8 @@ Item {
     property real progress: root.progress
     property var rows: root.contours
     property var pigments: root.tones
-    property color glint: root.coverLight
-    onGlintChanged: if (visible) requestPaint()
+    property var highlights: root.crestTones
+    onHighlightsChanged: if (visible) requestPaint()
     onProgressChanged: if (visible) requestPaint()
     onRowsChanged: if (visible) requestPaint()
     onPigmentsChanged: if (visible) requestPaint()
@@ -196,7 +199,7 @@ Item {
       ctx.globalAlpha = activity * (0.54 + root.bass * 0.30)
       ctx.fillRect(crownLeft, horizon, root.crownWidth, 1.4)
       ctx.strokeStyle = fieldBrush
-      ctx.globalAlpha = activity * 0.28
+      ctx.globalAlpha = activity * 0.21
       ctx.lineWidth = 1
       ctx.beginPath()
       for (let i = 0; i < 8; ++i) {
@@ -212,7 +215,7 @@ Item {
       }
       ctx.stroke()
 
-      const crestPigments = pigments.map(c => Qt.tint(c, Qt.rgba(glint.r, glint.g, glint.b, 0.32)))
+      const crestPigments = highlights
       for (let row = 0; row < rows.length; ++row) {
         const slice = rows[row]
         if (!slice) continue
@@ -262,19 +265,22 @@ Item {
         ctx.clip()
         ctx.globalCompositeOperation = "destination-out"
         const pitch = span / steps
-        for (let j = 0; j < steps; ++j) {
+        // Two contour segments share a face gradient. The measured crest
+        // keeps its full resolution while the broad shading changes slowly.
+        for (let j = 0; j < steps; j += 2) {
+          const end = Math.min(steps, j + 2)
           const x = left + j * pitch, y = base - elevations[j]
-          const slope = (elevations[j] - elevations[j + 1]) / pitch
-          const vertical = (elevations[j] + elevations[j + 1]) * 0.5 / (1 + slope * slope)
+          const slope = (elevations[j] - elevations[end]) / ((end - j) * pitch)
+          const vertical = (elevations[j] + elevations[end]) * 0.5 / (1 + slope * slope)
           const shade = ctx.createLinearGradient(x, y, x - slope * vertical, y + vertical)
           shade.addColorStop(0, "rgba(0,0,0,0)")
           shade.addColorStop(0.38, "rgba(0,0,0,0.42)")
           shade.addColorStop(1, "rgba(0,0,0,0.97)")
           ctx.fillStyle = shade
-          const u = (j + 0.5) / steps
+          const u = (j + end) * 0.5 / steps
           ctx.globalAlpha = fade * 0.72 * Math.min(1, u * 14, (1 - u) * 14)
           const start = Math.floor(x)
-          ctx.fillRect(start, 0, Math.floor(left + (j + 1) * pitch) - start, base + 1)
+          ctx.fillRect(start, 0, Math.floor(left + end * pitch) - start, base + 1)
         }
         ctx.restore()
         trace(0)

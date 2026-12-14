@@ -5,7 +5,7 @@ import "Api.js" as Api
 
 Item {
   id: root
-  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
+  property var glintTones: litTones
   required property var paletteTexture
 
   required property var levels
@@ -53,7 +53,6 @@ Item {
     objectName: "spectrumShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0
-    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, height)
     readonly property vector4d geom: Qt.vector4d(root.protectedCenterX, root.protectedWidth,
       root.centerHeight, root.floorY)
@@ -146,11 +145,9 @@ Item {
     Item {
       id: band
       required property int index
-      readonly property int swatch: index === 15 || index === 16 ? Math.floor(root.tones.length / 2)
-        : Math.min(root.tones.length - 1, Math.floor((index + 0.5) * root.tones.length / root.bands))
-      readonly property color tone: root.tones[swatch] || root.mid
-      readonly property color rim: root.litTones[swatch] || tone
-      readonly property color glint: Qt.tint(rim, Commons.Util.alpha(root.coverLight, 0.56))
+      readonly property color tone: root.tones[index] || root.mid
+      readonly property color rim: root.litTones[index] || tone
+      readonly property color glint: root.glintTones[index] || rim
       readonly property real level: root.b32[index] || 0
       readonly property real limit: root.headroom[index] || 0
       readonly property real stemHeight: Math.max(2, limit * level)
@@ -168,8 +165,8 @@ Item {
         opacity: root.playing ? 1 : 0.30
         mirrored: band.index >= root.bands / 2
         beveled: true
-        pigment: Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.60))
-        glint: root.coverLight
+        pigment: band.tone
+        glint: band.glint
       }
 
       MeterGlass {
@@ -178,8 +175,8 @@ Item {
         y: root.floorY + 1
         mirrored: band.index >= root.bands / 2
         reflected: true
-        pigment: Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.60))
-        glint: root.coverLight
+        pigment: band.tone
+        glint: band.glint
         opacity: (0.57 + band.level * 0.30) * (root.playing ? 1 : 0.30)
       }
 

@@ -82,6 +82,7 @@ class PlaybackBridge:
             "artist": item.artist if item else "",
             "album": item.album if item else "",
             "positionMs": self.position,
+            "outputDelayMs": self.audio.output_delay_ms if self.audio else 0,
             "lengthMs": item.length_ms if item else 0,
             "stationPath": station,
             "stationName": self.stations.get(station, ""),

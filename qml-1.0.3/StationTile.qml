@@ -16,17 +16,20 @@ Button {
 
   leftAlign: true
   height: Style.space(41)
-  fontSize: Style.font.title * 1.08
+  fontSize: Style.font.title * 1.22
   radius: Style.space(8)
-  horizontalPadding: Style.space(11)
+  // The shell button subtracts horizontalPadding once when fitting its label.
+  // Give the playing indicator a separate trailing slot inside that allowance.
+  horizontalPadding: leftPadding + (playingStation ? Style.space(26) : Style.space(8))
+  leftPadding: Style.space(11)
   verticalPadding: Style.space(4)
-  iconSize: Style.font.title * 1.05
+  iconSize: Style.font.title * 1.16
   fontFamily: "Adwaita Sans"
   background: currentStation ? Util.alpha(accent, 0.30)
     : active ? Util.alpha(accent, 0.10) : "transparent"
   color: hot ? Util.alpha(accent, 0.20) : background
-  borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.52 : active || bordered ? 0.18 : 0), 1)
-  rightPadding: playingStation ? Style.space(24) : horizontalPadding
+  borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.55 : active ? 0.55 : bordered ? 0.27 : 0), 1)
+  rightPadding: playingStation ? Style.space(26) : Style.space(8)
 
   Rectangle {
     anchors.left: parent.left

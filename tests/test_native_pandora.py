@@ -157,6 +157,7 @@ class NativeVolumeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "fixture output stopped"):
                 native.render_audio(AUDIO, Mock(), opener=opener, control=control)
         self.assertNotIn("-re", spawn.call_args.args[0])
+        self.assertEqual(control.output_delay_ms, 360)
         self.assertEqual(spawn.call_args.args[0][-9:],
                          ["-f", "pulse", "-name", APPLICATION_NAME, "-stream_name", control.stream_name,
                           "-buffer_duration", "300", "default"])

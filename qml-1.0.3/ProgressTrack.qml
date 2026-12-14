@@ -12,7 +12,10 @@ Item {
   required property color accent
   required property color accentAlt
   property bool inlineTimes: true
-  readonly property real fraction: duration > 0 ? Api.clampUnit(position / duration) : 0
+  // These are the range properties read by Qt's accessibility bridge.
+  readonly property real minimumValue: 0
+  readonly property real maximumValue: 100
+  readonly property real value: duration > 0 ? 100 * Api.clampUnit(position / duration) : 0
 
   implicitHeight: inlineTimes ? Style.space(17) : times.implicitHeight + Style.space(10)
   Accessible.role: Accessible.ProgressBar
@@ -32,7 +35,7 @@ Item {
     color: Util.alpha(root.foreground, 0.15)
 
     Rectangle {
-      width: parent.width * root.fraction
+      width: parent.width * root.value / root.maximumValue
       height: parent.height
       radius: height / 2
       gradient: Gradient {

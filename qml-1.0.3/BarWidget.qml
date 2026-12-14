@@ -114,6 +114,7 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   onSettingsChanged: syncSettings()
+  onPopupOpenChanged: if (popupOpen) shortcutFocus.focus = true
   onPandoraChanged: {
     syncSettings()
     if (pandora) pandora.registerPlayerSurface(root)
@@ -140,16 +141,37 @@ BarWidget {
     active: root.pandora && root.pandora.playing
     foreground: root.bar ? root.bar.barForeground : root.foreground
     activeColor: foreground
-    tooltipText: ""
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: "Micro-Pandora"
+    Accessible.description: root.barText
+    Accessible.onPressAction: root.toggle()
+    Keys.onReturnPressed: root.toggle()
+    Keys.onEnterPressed: root.toggle()
+    Keys.onSpacePressed: root.toggle()
+    tooltipText: !root.popupOpen && (root.iconOnly || barLabel.implicitWidth > scrollClip.width)
+      ? (root.barText || "Micro-Pandora") : ""
+
+    Rectangle {
+      anchors.fill: parent
+      visible: button.activeFocus
+      radius: Style.space(5)
+      color: "transparent"
+      border.width: 1
+      border.color: button.foreground
+    }
 
     readonly property real fittedWidth: Math.ceil(barGlyph.width
       + barContent.spacing + barLabel.implicitWidth + scaledHorizontalMargin * 2)
     readonly property real barTextCap: root.pandora ? root.pandora.maxBarTextWidth : 240
 
+    readonly property real screenWidth: root.QsWindow.window && root.QsWindow.window.screen
+      ? root.QsWindow.window.screen.width : fittedWidth
+
     fixedWidth: root.vertical ? root.barSize
       : (root.iconOnly ? Style.bar.iconSlot
         : Api.barSlotWidth(barTextCap > 0 ? Style.space(barTextCap) : 0,
-          fittedWidth, root.barSize))
+          Math.min(fittedWidth, screenWidth), root.barSize))
     fixedHeight: root.vertical && root.iconOnly ? Style.bar.iconSlot : -1
     clip: true
 
@@ -188,15 +210,25 @@ BarWidget {
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           renderType: Text.NativeRendering
+          readonly property bool shouldScroll: !Style.reduceMotion && !!root.pandora && root.pandora.scrollBarText
+            && implicitWidth > scrollClip.width && !root.popupOpen && !root.iconOnly
+          width: shouldScroll ? implicitWidth : scrollClip.width
+          elide: shouldScroll ? Text.ElideNone : Text.ElideRight
+          onTextChanged: if (marquee.running) marquee.restart()
 
-          XAnimator on x {
-            running: !Style.reduceMotion && root.pandora && root.pandora.scrollBarText
-              && implicitWidth > scrollClip.width && !root.popupOpen && !root.vertical
+          SequentialAnimation {
+            id: marquee
+            running: barLabel.shouldScroll
             loops: Animation.Infinite
-            duration: Math.round(Math.max(6000, implicitWidth * 25))
-            from: scrollClip.width
-            to: -implicitWidth
-            easing.type: Easing.Linear
+            PropertyAction { target: barLabel; property: "x"; value: 0 }
+            PauseAnimation { duration: 1200 }
+            XAnimator {
+              target: barLabel
+              from: 0
+              to: scrollClip.width - barLabel.implicitWidth
+              duration: Math.max(1600, Math.round((barLabel.implicitWidth - scrollClip.width) * 28))
+            }
+            PauseAnimation { duration: 900 }
             onStopped: barLabel.x = 0
           }
         }
@@ -205,7 +237,7 @@ BarWidget {
 
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) {
-        if (root.pandora) root.pandora.togglePlayback()
+        if (root.pandora && root.pandora.connected && root.pandora.canTogglePlayback !== false) root.pandora.togglePlayback()
       } else if (mouseButton === Qt.RightButton) {
         root.openFullPanel()
       } else root.toggle()
@@ -224,7 +256,7 @@ BarWidget {
     owner: root
     open: root.popupOpen
     focusTarget: miniKeyRoot
-    contentWidth: fittedContentWidth(Style.space(450))
+    contentWidth: fittedContentWidth(Style.space(472))
     contentHeight: fittedContentHeight(contentColumn.implicitHeight, Style.space(560))
 
     // The mini player is a full-screen overlay that forwards bar clicks but
@@ -276,6 +308,7 @@ BarWidget {
       ? Qt.tint(artPalette.background, Qt.rgba(0, 0, 0, 0.35))
       : !useOmarchyTheme && lightTheme ? "#15171d" : Commons.Color.background
     readonly property bool connected: !!(root.pandora && root.pandora.connected)
+    readonly property bool sessionPending: !connected && !!(root.pandora && root.pandora.sessionPending)
     readonly property bool playing: !!(root.pandora && root.pandora.playing)
 
     Behavior on surface { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
@@ -295,7 +328,8 @@ BarWidget {
       baseColor: popup.surface
       secondaryColor: Qt.tint(popup.surface, Util.alpha(popup.artPalette.backgroundAlt || popup.accent, 0.28))
       showArtwork: !popup.useOmarchyTheme
-      artSource: root.popupOpen && root.pandora ? root.pandora.artUrl : ""
+      artSource: root.popupOpen && root.pandora && root.pandora.artUrl
+        ? root.pandora.backdropUrl || root.pandora.artUrl : ""
       radius: Math.max(0, Style.cornerRadius - Style.space(1))
       z: -1
     }
@@ -305,39 +339,63 @@ BarWidget {
       anchors.fill: parent
       focus: true
 
+      // Reopening the card starts in shortcut mode, even after tabbing to a control.
+      Item { id: shortcutFocus; focus: true }
+
       Keys.onPressed: function(event) {
-        if (Api.handleMediaKey(event, root.pandora, root.toggleMute)) {
+        if (popup.connected && Api.handleMediaKey(event, root.pandora, root.toggleMute)) {
           event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
           root.close()
           event.accepted = true
-        } else if (event.key === Qt.Key_Space) {
-          if (root.pandora) root.pandora.togglePlayback()
+        } else if (event.key === Qt.Key_Space && event.modifiers === Qt.NoModifier) {
+          if (!event.isAutoRepeat && miniPlayButton.enabled && popup.connected) root.pandora.togglePlayback()
           event.accepted = true
-        } else if (event.key === Qt.Key_M) {
+        } else if (event.key === Qt.Key_M && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
           root.toggleMute()
           event.accepted = true
         } else if (event.key === Qt.Key_Right && (event.modifiers & Qt.ControlModifier)) {
-          if (root.pandora && root.pandora.canGoNext) root.pandora.next()
+          if (!event.isAutoRepeat && popup.connected && root.pandora.canGoNext) root.pandora.next()
           event.accepted = true
         } else if (event.key === Qt.Key_Up) {
-          if (root.pandora) root.pandora.adjustVolume(0.05)
+          if (popup.connected && root.pandora.volumeSupported) root.pandora.adjustVolume(0.05)
           event.accepted = true
         } else if (event.key === Qt.Key_Down) {
-          if (root.pandora) root.pandora.adjustVolume(-0.05)
+          if (popup.connected && root.pandora.volumeSupported) root.pandora.adjustVolume(-0.05)
           event.accepted = true
-        } else if (event.key === Qt.Key_L && root.pandora && root.pandora.canRate !== false) {
+        } else if (event.key === Qt.Key_L && event.modifiers === Qt.NoModifier && !event.isAutoRepeat && popup.connected && root.pandora.hasMedia && root.pandora.canRate !== false) {
           if (root.pandora) root.pandora.toggleLove()
           event.accepted = true
-        } else if (event.key === Qt.Key_F) {
+        } else if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
           root.openFullPanel()
           event.accepted = true
         }
       }
 
+      Flickable {
+        id: miniScroll
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: contentColumn.implicitHeight
+        interactive: contentHeight > height
+        clip: interactive
+        boundsBehavior: Flickable.StopAtBounds
+
+        Connections {
+          target: miniKeyRoot.Window.window
+          function onActiveFocusItemChanged() {
+            const item = target.activeFocusItem
+            if (!miniScroll.interactive || !item || !item.activeFocusOnTab) return
+            const top = item.mapToItem(contentColumn, 0, 0).y
+            if (top < miniScroll.contentY) miniScroll.contentY = Math.max(0, top)
+            else if (top + item.height > miniScroll.contentY + miniScroll.height)
+              miniScroll.contentY = Math.min(miniScroll.contentHeight - miniScroll.height, top + item.height - miniScroll.height)
+          }
+        }
+
       Column {
         id: contentColumn
-        anchors.fill: parent
+        width: miniScroll.width
         spacing: Style.space(11)
 
       RowLayout {
@@ -345,6 +403,7 @@ BarWidget {
         spacing: Style.space(5)
 
         Rectangle {
+          visible: miniKeyRoot.width >= Style.space(330)
           Layout.preferredWidth: Style.space(31)
           Layout.preferredHeight: Style.space(31)
           radius: Style.space(8)
@@ -376,6 +435,7 @@ BarWidget {
         }
 
         TransportButton {
+          focusable: true
           glyphText: "󰒓"
           controlSize: Style.space(35)
           glyphSize: Style.font.icon * 1.26
@@ -386,6 +446,7 @@ BarWidget {
         }
 
         TransportButton {
+          focusable: true
           glyphText: "󰘖"
           controlSize: Style.space(35)
           glyphSize: Style.font.icon * 1.26
@@ -397,6 +458,7 @@ BarWidget {
         }
 
         TransportButton {
+          focusable: true
           glyphText: "󰅖"
           controlSize: Style.space(35)
           glyphSize: Style.font.icon * 1.26
@@ -409,14 +471,27 @@ BarWidget {
 
       DeckSurface {
         width: parent.width
-        height: setupPrompt.implicitHeight + Style.space(22)
+        height: Math.max(setupPrompt.implicitHeight, connectingLabel.implicitHeight) + Style.space(22)
         visible: !popup.connected
         baseColor: popup.surface
         accent: popup.accentAlt
         themed: true
 
-        Button {
+        Text {
+          id: connectingLabel
+          anchors.centerIn: parent
+          visible: popup.sessionPending
+          text: "Connecting to Pandora…"
+          textFormat: Text.PlainText
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          color: popup.foreground
+        }
+
+        PlayerButton {
           id: setupPrompt
+          visible: !popup.sessionPending
+          focusable: true
           anchors.centerIn: parent
           objectName: "miniConnectButton"
           text: "Pandora sign-in"
@@ -443,11 +518,12 @@ BarWidget {
 
       DeckSurface {
         width: parent.width
-        height: miniDetails.implicitHeight + Style.space(26)
+        height: miniDetails.implicitHeight + Style.space(18)
         visible: popup.connected
         baseColor: Qt.tint(popup.surface, Util.alpha(popup.accentAlt, 0.07))
         accent: popup.accentAlt
         secondaryAccent: popup.artAccent
+        clip: true
         themed: true
         litEdge: true
 
@@ -456,7 +532,7 @@ BarWidget {
           anchors.fill: parent
           anchors.leftMargin: Style.space(15)
           anchors.rightMargin: Style.space(15)
-          spacing: Style.space(18)
+          spacing: Math.max(Style.space(12), Math.min(Style.space(60), miniKeyRoot.width - Style.space(378)))
 
           AlbumFrame {
             Layout.preferredWidth: Math.min(Style.space(128), parent.width * 0.37)
@@ -467,8 +543,8 @@ BarWidget {
             accent: popup.accent
             accentAlt: popup.artAccent
             tinted: true
-            glow: false
-            lightLevel: popup.playing ? 0.28 : 0
+            glow: !popup.useOmarchyTheme && miniArt.hasArtwork
+            lightLevel: popup.playing ? 0.33 : 0
 
             CoverTransition {
               id: miniArt
@@ -494,6 +570,13 @@ BarWidget {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
             spacing: Style.space(5)
+
+            HoverHandler { id: metadataHover }
+            PanelToolTip {
+              visible: metadataHover.hovered && (miniTitle.truncated || miniArtist.truncated || miniAlbum.truncated || stationText.truncated)
+              text: root.pandora ? [root.pandora.stationName, miniTitle.text, miniArtist.text, miniAlbum.text].filter(Boolean).join("\n") : ""
+              width: Math.min(implicitWidth, Math.max(1, popup.contentWidth - Style.space(24)))
+            }
 
             TrackFade {
               trackKey: miniTitle.text + "\n" + (root.pandora ? root.pandora.artist : "")
@@ -526,7 +609,8 @@ BarWidget {
                 }
 
                 Text {
-                  width: Math.min(implicitWidth, miniMetadata.width - Style.space(36))
+                  id: stationText
+                  width: Math.max(0, Math.min(implicitWidth, miniMetadata.width - Style.space(36)))
                   textFormat: Text.PlainText
                   text: root.pandora ? root.pandora.stationName : ""
                   color: popup.accentAlt
@@ -547,7 +631,7 @@ BarWidget {
               text: root.pandora && root.pandora.title ? root.pandora.title : "Nothing playing"
               color: popup.foreground
               font.family: root.displayFamily
-              font.pixelSize: Style.font.title * 1.48
+              font.pixelSize: Style.font.title * (miniKeyRoot.width >= Style.space(330) ? 1.68 : 1.38)
               font.weight: Font.Bold
               font.letterSpacing: -Style.spaceReal(0.4)
               wrapMode: Text.Wrap
@@ -556,6 +640,7 @@ BarWidget {
             }
 
             Text {
+              id: miniArtist
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
               visible: text !== ""
@@ -568,6 +653,7 @@ BarWidget {
             }
 
             Text {
+              id: miniAlbum
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
               visible: text !== ""
@@ -584,7 +670,7 @@ BarWidget {
 
       DeckSurface {
         width: parent.width
-        height: miniControls.implicitHeight + Style.space(26)
+        height: miniControls.implicitHeight + Style.space(20)
         visible: popup.connected
         baseColor: popup.surface
         accent: popup.accentAlt
@@ -598,7 +684,7 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
           anchors.leftMargin: Style.space(12)
           anchors.rightMargin: Style.space(12)
-          spacing: Style.space(7)
+          spacing: Style.space(5)
 
           ProgressTrack {
             Layout.fillWidth: true
@@ -618,17 +704,26 @@ BarWidget {
             Layout.fillWidth: true
             Layout.preferredHeight: miniPlayButton.height
 
+            // Keep play centered until the three controls that follow it need the room.
+            readonly property real playInset: Math.min((width - miniPlayButton.width) / 2,
+              width - miniPlayButton.width - trailingTransport.width - gap)
+            readonly property real gap: Math.min(Style.space(9), Math.max(Style.space(3), (width - Style.space(200)) / 9))
+            readonly property real secondarySize: Math.max(0, Math.min(Style.space(36), (width - miniPlayButton.width - gap * 4) / 4))
+
             Row {
               anchors.right: miniPlayButton.left
-              anchors.rightMargin: Style.space(9)
+              anchors.rightMargin: Math.max(miniTransportRow.gap, Math.min(Style.space(42), miniTransportRow.playInset - width))
               anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(9)
+              spacing: miniTransportRow.gap
 
               TransportButton {
+                focusable: true
+                controlSize: miniTransportRow.secondarySize
+                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
                 glyphText: "󰔒"
-                foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
-                accent: Commons.Color.urgent
+                foreground: root.pandora && root.pandora.thumbedDown ? popup.volumeAccent : popup.muted
+                accent: popup.volumeAccent
                 tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
                 enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
                 onClicked: if (root.pandora) root.pandora.ban()
@@ -637,11 +732,14 @@ BarWidget {
 
             TransportButton {
               id: miniPlayButton
-              anchors.centerIn: parent
+              focusable: true
+              anchors.left: parent.left
+              anchors.leftMargin: miniTransportRow.playInset
+              anchors.verticalCenter: parent.verticalCenter
               objectName: "miniPlayButton"
               glyphText: popup.playing ? "󰏤" : "󰐊"
               glyphSize: Style.font.iconLarge * 1.44
-              controlSize: Style.space(56)
+              controlSize: Math.min(Style.space(54), miniTransportRow.width * 0.23)
               foreground: popup.foreground
               accent: popup.accent
               accentAlt: popup.volumeAccent
@@ -653,12 +751,16 @@ BarWidget {
             }
 
             Row {
+              id: trailingTransport
               anchors.left: miniPlayButton.right
-              anchors.leftMargin: Style.space(9)
+              anchors.leftMargin: miniTransportRow.gap
               anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(9)
+              spacing: miniTransportRow.gap
 
               TransportButton {
+                focusable: true
+                controlSize: miniTransportRow.secondarySize
+                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 objectName: "miniStopButton"
                 anchors.verticalCenter: parent.verticalCenter
                 glyphText: "󰓛"
@@ -670,6 +772,9 @@ BarWidget {
               }
 
               TransportButton {
+                focusable: true
+                controlSize: miniTransportRow.secondarySize
+                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
                 objectName: "miniNextButton"
                 glyphText: "󰒭"
@@ -681,10 +786,13 @@ BarWidget {
               }
 
               TransportButton {
+                focusable: true
+                controlSize: miniTransportRow.secondarySize
+                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
                 glyphText: root.pandora && root.pandora.loved ? "󰔓" : "󰔔"
-                foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
-                accent: Commons.Color.urgent
+                foreground: root.pandora && root.pandora.loved ? popup.volumeAccent : popup.muted
+                accent: popup.volumeAccent
                 tooltipText: root.pandora && root.pandora.loved ? "Remove thumbs up" : "Thumbs up this song"
                 enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
                 onClicked: if (root.pandora) root.pandora.toggleLove()
@@ -703,6 +811,7 @@ BarWidget {
             spacing: Style.space(6)
 
             TransportButton {
+              focusable: true
               glyphText: miniVolume.value <= 0.001 ? "󰝟" : "󰕾"
               controlSize: Style.space(24)
               glyphSize: Style.font.icon
@@ -717,6 +826,20 @@ BarWidget {
               id: miniVolume
               Layout.fillWidth: true
               Accessible.name: "Volume"
+              activeFocusOnTab: true
+              Keys.onLeftPressed: released(value - step)
+              Keys.onRightPressed: function(event) {
+                if (event.modifiers === Qt.NoModifier) released(value + step)
+                else event.accepted = false
+              }
+              Rectangle {
+                anchors.fill: parent
+                radius: Style.space(5)
+                color: "transparent"
+                border.width: 1
+                border.color: popup.foreground
+                visible: miniVolume.activeFocus
+              }
               bar: root.bar
               trackHeight: Style.space(4)
               knobSize: Style.space(12)
@@ -743,6 +866,7 @@ BarWidget {
             }
           }
         }
+      }
       }
       }
     }

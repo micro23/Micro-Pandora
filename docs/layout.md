@@ -33,7 +33,7 @@ Press **S** or click the header’s sidebar icon to give the stage the full wind
 
 ### Now Playing
 
-The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, and Off. Lyrics with individual word timestamps scroll through the cue above the play button. A line or phrase with a single timestamp stays together. At shorter window sizes the artist and track move beside the cover.
+The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, and Off. The current lyric phrase sits above the play button, with the next phrase just below it. At shorter window sizes the artist and track move beside the cover.
 
 ### Footer
 
@@ -66,9 +66,9 @@ Right-click the music note or open Micro-Pandora from the app launcher. The full
 
 ### Synced lyrics
 
-The lyrics ticker highlights the current word when word timing is available.
+Read the upcoming phrase during a rest. As the singing starts, the current phrase holds its position. Recordings with word timestamps highlight each word. When only line timestamps are available, the player groups quick lines and estimates page turns within longer passages. Press **[** or **]** to adjust a recording in 50 ms steps. [Watch the singalong demo](screenshots/singalong.mp4)
 
-[![Lyrics ticker with the active word centered above the play button](screenshots/lyrics.webp)](screenshots/lyrics.webp)
+[![Current phrase, word highlight and next phrase above the play button](screenshots/lyrics.webp)](screenshots/lyrics.webp)
 
 ### Spectrum
 
@@ -108,7 +108,7 @@ Follow the illuminated edge of the cloud. Sustained bass spreads it sideways. Mi
 
 ### Prism
 
-One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Low notes open the fan at the red end and high notes open it at the violet end. Each ray follows its own frequency band. A new note sends a bright pulse along that ray, and the ray draws back as the note fades.
+One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Low notes open the fan at the red end and high notes open it at the violet end. Each ray follows its own frequency band. A new note sends a bright pulse along that ray. A loud chord pushes both ends of the rainbow apart vertically, and the fan narrows as the chord fades.
 
 [![A white beam enters the glass prism and spreads into eight colored ribbons](screenshots/prism.webp)](screenshots/prism.webp)
 
