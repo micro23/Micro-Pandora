@@ -1,12 +1,26 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "Api.js" as Api
 
 Item {
   id: root
   required property var paletteTexture
   objectName: "nebulaVisualizer"
 
+  required property var swatches
   required property var tones
+  // The light and shadow of a passing front come from this cover, including
+  // neutral artwork for which a change of hue alone carries little contrast.
+  readonly property var lightRange: {
+    let low = 2, high = -1, shadow = "transparent", glint = "transparent"
+    for (const entry of swatches) {
+      const c = Qt.color(entry.color)
+      const value = Api.luma(c)
+      if (value < low) { low = value; shadow = c }
+      if (value > high) { high = value; glint = c }
+    }
+    return {shadow, glint}
+  }
   required property bool playing
   required property real centerHeight
   required property real protectedCenterX
@@ -46,6 +60,8 @@ Item {
     readonly property vector4d wave: root.wave
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
+    readonly property color shadowTone: root.lightRange.shadow
+    readonly property color glintTone: root.lightRange.glint
     property var paletteStrip: root.paletteTexture
     fragmentShader: "nebula.frag.qsb"
   }
@@ -64,6 +80,8 @@ Item {
     property vector2d onsets: Qt.vector2d(root.midAccent, root.highAccent)
     onWaveChanged: if (visible) requestPaint()
     onOnsetsChanged: if (visible) requestPaint()
+    property var lightRange: root.lightRange
+    onLightRangeChanged: if (visible) requestPaint()
     property var colors: root.tones
     onColorsChanged: if (visible) requestPaint()
     onDriveChanged: if (visible) requestPaint()
@@ -76,7 +94,7 @@ Item {
       if (!colors.length) return
       function kick(distance, age, strength) {
         const delta = (distance - 1.38 * age) / (0.065 + 0.065 * age)
-        return Math.exp(-delta * delta) * strength * (1 - age)
+        return Math.exp(-delta * delta) * Math.sqrt(strength) * (1 - age)
       }
       const energies = [root.bass, root.mid, root.high]
       const count = Math.min(16, colors.length)
@@ -91,8 +109,10 @@ Item {
         const r = Math.max(40, width * (0.12 + energy * 0.07))
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
         const tone = colors[Math.min(colors.length - 1, Math.floor(u * colors.length))]
+        const glint = lightRange.glint
+        const lit = Qt.tint(tone, Qt.rgba(glint.r, glint.g, glint.b, hit * 0.78))
         const strength = root.playing ? 0.10 + energy * 0.22 + 0.51 * hit : 0.05
-        grad.addColorStop(0, Qt.rgba(tone.r, tone.g, tone.b, strength))
+        grad.addColorStop(0, Qt.rgba(lit.r, lit.g, lit.b, Math.min(1, strength)))
         grad.addColorStop(0.5, Qt.rgba(tone.r, tone.g, tone.b, strength * 0.38))
         grad.addColorStop(1, Qt.rgba(tone.r, tone.g, tone.b, 0))
         ctx.fillStyle = grad
@@ -113,6 +133,13 @@ Item {
         if (i === 0) ctx.moveTo(left, y)
         else ctx.lineTo(left + span * u, y)
       }
+      ctx.save()
+      ctx.translate(0, Math.max(2, root.centerHeight * 0.024))
+      ctx.strokeStyle = lightRange.shadow
+      ctx.lineWidth = Math.max(4, root.centerHeight * 0.035)
+      ctx.globalAlpha = root.playing ? 0.14 * root.mid : 0
+      ctx.stroke()
+      ctx.restore()
       ctx.strokeStyle = fold
       ctx.lineJoin = "round"
       for (let layer = 3; layer >= 1; layer--) {
@@ -121,14 +148,15 @@ Item {
         ctx.stroke()
       }
       // Fixed star positions make a treble onset readable against the drifting fog.
-      ctx.globalAlpha = root.playing ? Math.min(1, 0.035 + 0.18 * root.high + 1.7 * onsets.y) : 0
+      const attack = 1 - Math.exp(-5 * onsets.y)
+      ctx.globalAlpha = root.playing ? Math.min(1, 0.035 + 0.22 * root.high + 1.3 * attack) : 0
       for (let i = 0; i < 44; i++) {
         const u = (i * 0.61803399 + 0.17) % 1
         const v = (i * 0.41421356 + 0.42) % 1
         const x = width * (0.06 + 0.88 * u)
         const y = height - root.centerHeight * (0.18 + 0.82 * v)
-        const r = 0.7 + 1.6 * onsets.y
-        ctx.fillStyle = colors[Math.floor(u * colors.length)]
+        const r = 0.9 + 2.1 * attack
+        ctx.fillStyle = i % 3 === 0 ? lightRange.glint : colors[Math.floor(u * colors.length)]
         ctx.fillRect(x - r, y - 0.6, r * 2, 1.2)
         ctx.fillRect(x - 0.6, y - r, 1.2, r * 2)
       }

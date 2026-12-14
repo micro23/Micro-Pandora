@@ -433,6 +433,7 @@ Item {
     }
 
     NebulaVisualizer {
+      swatches: root.swatches
       paletteTexture: strip
       anchors.fill: parent
       tones: root.litTones

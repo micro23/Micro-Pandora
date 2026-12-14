@@ -15,6 +15,8 @@ layout(std140, binding = 0) uniform Params {
     vec4 wave;       // current and previous bass onset, age/strength pairs
     vec4 lowerBands;
     vec4 upperBands;
+    vec4 shadowTone;
+    vec4 glintTone;
 };
 
 vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
@@ -89,7 +91,7 @@ float stageEnvelope(vec2 px, float breathReach)
 
 float shock(float distance, vec2 event) {
     float delta = (distance - 1.38 * event.x) / (0.065 + 0.065 * event.x);
-    return exp(-delta * delta) * event.y * (1.0 - event.x);
+    return exp(-delta * delta) * sqrt(event.y) * (1.0 - event.x);
 }
 
 void main()
@@ -152,10 +154,12 @@ void main()
     light += colA * halo * cloud * (0.45 * bass + 0.10 * flash);
 
     // The moving front lights the existing wisps as it travels out from the lower center.
-    light += inkAt(u) * kick * (0.48 + 1.45 * curtainA + 0.70 * cloud);
+    vec4 waveLight = mix(inkAt(u), glintTone, 0.67);
+    light += waveLight * kick * (0.63 + 1.45 * curtainA + 0.75 * cloud);
     float foldY = 0.84 - 0.17 * mid - 0.09 * midAccent + (n2 - 0.48) * 0.27;
     float fold = exp(-abs(qt_TexCoord0.y - foldY) / 0.030);
-    light += colB * fold * curtainB * (0.14 + 0.82 * mid + 0.36 * midAccent) * playing;
+    light += mix(colB, glintTone, 0.36) * fold * (0.35 + 0.65 * curtainB)
+           * (0.12 + 0.95 * mid + 0.48 * midAccent) * playing;
 
     // Stars stay in place as the curtain passes behind them.
     vec2 starGrid = uv * 14.0;
@@ -165,19 +169,25 @@ void main()
     vec2 offset = (vec2(rnd, hash21(cell + 17.3)) - 0.5) * 0.65;
     float starDist = length(f - offset);
     float twinkle = 0.84 + 0.16 * sin(t * 0.8 + rnd * 40.0);
+    float trebleHit = 1.0 - exp(-5.0 * highAccent);
     float bright = smoothstep(0.56, 0.94, rnd);
-    float star = exp(-starDist * starDist * (120.0 - 50.0 * highAccent)) * bright
-               * (0.035 + 0.18 * high + 2.0 * highAccent) * twinkle;
+    float star = exp(-starDist * starDist * (120.0 - 60.0 * trebleHit)) * bright
+               * (0.035 + 0.22 * high + 1.75 * trebleHit) * twinkle;
     vec2 rays = abs(f - offset);
     float glint = exp(-min(rays.x, rays.y) * 80.0 - max(rays.x, rays.y) * 9.0);
-    star += glint * bright * highAccent * 1.7;
+    star += glint * bright * trebleHit * 1.8;
     // Fine folds catch the sibilants and cymbals across the curtain.
     float fringe = exp(-abs(n2 - 0.52) * 35.0);
-    light += colB
-           * (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
+    light += (mix(colB, glintTone, 0.70) * star + colB * fringe * (0.55 * high + 0.17 * highAccent)) * playing;
 
     // Preserve deep album cover saturation
     light = light / (1.0 + light.a * 0.45);
     light *= mask * mix(0.26, 1.0, playing);
-    fragColor = light / max(1.0, light.a) * qt_Opacity;
+    vec4 cloudColor = light / max(1.0, light.a);
+    // A soft shadow behind the front keeps a sepia or pale cloud distinct
+    // from the enlarged cover, without putting a panel behind the visualizer.
+    float wake = max(shock(distance + 0.14, wave.xy), 0.70 * shock(distance + 0.14, wave.zw));
+    float foldShadow = exp(-abs(qt_TexCoord0.y - foldY - 0.040) / 0.040);
+    float shadow = mask * playing * (0.46 * wake * (1.0 - kick) + 0.18 * mid * foldShadow);
+    fragColor = mix(cloudColor, shadowTone, clamp(shadow, 0.0, 0.62)) * qt_Opacity;
 }
