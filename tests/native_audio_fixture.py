@@ -34,7 +34,9 @@ def pactl(arguments):
         stage.replace(path)
     elif arguments == ["--format=json", "list", "sinks"]:
         print(json.dumps([{"index": 12, "monitor_source": "speakers.monitor"},
-                          {"index": 22, "monitor_source": "headphones.monitor"}]))
+                          {"index": 22, "monitor_source": "headphones.monitor",
+                           "properties": {"api.bluez5.codec": "sbc_xq"},
+                           "sample_specification": "s16le 2ch 44100Hz"}]))
     else:
         sys.exit(1)
 

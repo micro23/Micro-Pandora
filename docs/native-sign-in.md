@@ -10,9 +10,11 @@ Micro-Pandora uses an [unofficial Pandora interface](https://6xq.net/pandora-api
 
 ## What the player stores
 
-The player sends your credentials directly to Pandora over HTTPS. It does not save your password or read your browser profile. When the desktop keyring is usable, Micro-Pandora can save a session token and device identifier to resume listening after a restart. Otherwise the session lasts until you sign out or the service exits.
+Micro-Pandora sends your credentials directly to Pandora over HTTPS. It does not read your browser profile. By default, the desktop keyring stores a session token and device identifier. The player tries the saved token first after a restart.
 
-**Sign out** stops playback, asks the keyring to forget the saved session, and requests sign-out from Pandora. Read any warning if the keyring is locked or Pandora is unreachable. Local preferences and station pins live on your desktop. See [Uninstall](uninstall.md) for optional cleanup.
+**Keep me signed in** is on by default. While it is checked, the player also saves your email and password in the same keyring entry. When Pandora rejects the session, the player can then sign in again automatically, including between songs. Uncheck it before signing in to store only the temporary session token. If the keyring is unavailable, you can still listen for the current session. The player never saves a copy of your login in a settings file.
+
+**Sign out** stops playback, asks the keyring to forget both the session and any saved login, and requests sign-out from Pandora. Read any warning if the keyring is locked or Pandora is unreachable. Local preferences and station pins live on your desktop. See [Uninstall](uninstall.md) for optional cleanup.
 
 ## What goes online
 

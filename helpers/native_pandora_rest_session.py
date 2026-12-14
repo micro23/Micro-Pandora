@@ -6,16 +6,23 @@ import json
 import re
 from shutil import which
 from ssl import SSLCertVerificationError
+from time import monotonic, sleep
 from uuid import uuid4
 
 from native_pandora import MAX_JSON, PandoraError
-from native_pandora_session import KeyringError, KeyringSessionStore, TOKEN
+from native_pandora_session import InvalidSession, KeyringError, KeyringSessionStore, Login, TOKEN
 
 
 HOST = "www.pandora.com"
 KEYRING_SCOPE = "https://www.pandora.com/api/v1/auth/login"
 LOGIN = "/v1/auth/login"
 LOGOUT = "/v1/auth/logout"
+STATIONS = "/v1/station/getStations"
+# Never submit a skip, rating or station creation twice. Only resume reads
+# and playback when Pandora has rejected the original request for authentication.
+RESUMABLE = (STATIONS, "/v1/search/fullSearch", "/v1/playback/current", "/v1/playback/source",
+             "/v1/playlist/getFragment", "/v1/event/started", "/v1/event/ended",
+             "/v1/station/trackStarted", "/v1/station/playbackResumed")
 DEFAULT_STORE = object()
 CLIENT = {"User-Agent": "Micro-Pandora (https://github.com/micro23/Micro-Pandora)"}
 REJECTED = ("AUTH_INVALID_USERNAME_PASSWORD", "INVALID_CREDENTIALS", "INVALID_PASSWORD", "INVALID_LOGIN")
@@ -26,6 +33,22 @@ class SourceUnavailable(PandoraError):
     """This API deployment does not offer playback/source."""
 
 
+class FormatUnavailable(PandoraError):
+    """The server rejected the requested station encoding."""
+
+
+class SessionExpired(PandoraError):
+    """Pandora explicitly rejected the listener token."""
+
+
+class Unauthorized(PandoraError):
+    """A bare 401 may be specific to one request or an old CSRF cookie."""
+
+
+class LoginRejected(PandoraError):
+    """Pandora rejected the login details. Don't submit them again."""
+
+
 class RestSession:
     def __init__(self, *, session_store=DEFAULT_STORE, connection=HTTPSConnection):
         if session_store is DEFAULT_STORE:
@@ -34,6 +57,11 @@ class RestSession:
         self.connection = connection
         self.session = self._device = self._csrf = None
         self.saved_session = False
+        self.keep_signed_in = False
+        self.restore_retryable = False
+        self._next_renewal = 0
+        self.high_quality_available = None
+        self.high_quality_enabled = None
         self.session_notice = ""
 
     def _update_cookie(self, headers):
@@ -136,6 +164,10 @@ class RestSession:
         if code in (1215, "1215") or error == "s2s_high_score" or reply.get("blockScript"):
             raise PandoraError("Pandora requires extra verification that Micro-Pandora cannot complete. "
                                "Changing your password won’t resolve this verification step.")
+        if endpoint != LOGIN and (code in (1001, "1001") or error in ("INVALID_AUTH_TOKEN", "AUTH_TOKEN_EXPIRED")):
+            if endpoint == LOGOUT:
+                return {}  # The server already considers this token invalid.
+            raise SessionExpired("The Pandora session expired. Sign in again.")
         if endpoint == "/v1/action/skip":
             if error in ("SKIP_LIMIT_REACHED", "STATION_LIMIT_REACHED", "DAILY_SKIP_LIMIT_REACHED"):
                 raise PandoraError("Pandora’s skip limit has been reached. The song will keep playing.")
@@ -150,10 +182,10 @@ class RestSession:
             raise PandoraError("Pandora is unavailable in this region.")
         if endpoint == LOGIN:
             if error in REJECTED:
-                raise PandoraError("Pandora declined sign-in. If your email and password work in Pandora, "
-                                   "this app’s sign-in method may be unsupported.")
+                raise LoginRejected("Pandora declined sign-in. If your email and password work in Pandora, "
+                                    "this app’s sign-in method may be unsupported.")
             if error == "LISTENER_SUSPENDED":
-                raise PandoraError("Pandora reports a suspended account. Contact Pandora support.")
+                raise LoginRejected("Pandora reports a suspended account. Contact Pandora support.")
             if status in (401, 403):
                 raise PandoraError(f"Pandora denied this app’s sign-in request (HTTP {status}). "
                                    "This can happen even with a valid account.")
@@ -161,54 +193,120 @@ class RestSession:
                 raise PandoraError(f"Pandora’s direct sign-in endpoint is unavailable (HTTP {status}).")
             raise PandoraError(f"Pandora could not complete direct sign-in (HTTP {status}). "
                                "The service may no longer support this request.")
-        if status == 401 or code == 1001 or error in ("INVALID_AUTH_TOKEN", "AUTH_TOKEN_EXPIRED"):
+        if status == 401:
             if endpoint == LOGOUT:
-                return {}  # The server already considers this token invalid.
-            self._forget()
-            raise PandoraError("The Pandora session expired. Sign in again.")
+                return {}
+            raise Unauthorized("Pandora could not verify this request. Try again.")
+        if (payload.get("audioFormat") == "mp3-hifi" and status in (400, 422)
+                and (not reply or error in ("INVALID_AUDIO_FORMAT", "UNSUPPORTED_AUDIO_FORMAT",
+                                            "INVALID_ARGUMENT", "INVALID_PARAMETER"))):
+            raise FormatUnavailable("Pandora did not accept the high quality format.")
         raise PandoraError("Pandora could not complete the request. Try again later.")
 
-    def login(self, email, password):
-        if self.session is not None:
-            raise PandoraError("Sign out before changing Pandora accounts.")
-        if (not isinstance(email, str) or not 0 < len(email.strip()) <= 320
-                or not isinstance(password, str) or not 0 < len(password) <= 4096):
-            raise PandoraError("Enter your Pandora email and password.")
+    def _authenticate(self, login):
         self._csrf = None
-        reply = self._post(LOGIN, {"username": email.strip(), "password": password,
+        reply = self._post(LOGIN, {"username": login.email.strip(), "password": login.password,
                                    "existingAuthToken": None, "keepLoggedIn": True}, "")
         token = reply.get("authToken")
         if not isinstance(token, str) or not TOKEN.fullmatch(token):
             raise PandoraError("Pandora did not return a valid session.")
-        self.session = token
+        config = reply.get("config")
+        flags = config.get("flags") if isinstance(config, dict) else None
+        enabled = reply.get("highQualityStreamingEnabled")
+        self.high_quality_enabled = enabled if isinstance(enabled, bool) else None
+        self.high_quality_available = (("highQualityStreamingAvailable" in flags or enabled is True)
+                                       if isinstance(flags, list)
+                                       else (True if enabled is True else None))
+        return token
+
+    def login(self, email, password, keep_signed_in=False):
+        if self.session is not None:
+            raise PandoraError("Sign out before changing Pandora accounts.")
+        try:
+            login = Login(email, password)
+        except ValueError:
+            raise PandoraError("Enter your Pandora email and password.") from None
+        self.session = self._authenticate(login)
         self._device = str(uuid4())
         self.session_notice = ""
+        self.restore_retryable = False
+        self._next_renewal = 0
         if self.session_store:
             try:
                 with self.session_store.transaction():
-                    self.session_store.save(self._device, token)
+                    self.session_store.save(self._device, self.session, login=login if keep_signed_in is True else None)
                 self.saved_session = True
+                self.keep_signed_in = keep_signed_in is True
                 return
             except KeyringError:
                 pass
-        self.session_notice = "Signed in for this session. The desktop keyring is unavailable."
+        self.session_notice = "Signed in for this session. The desktop keyring could not save your sign-in."
 
     def restore(self):
         """The bridge fetches stations immediately after restore to validate the token."""
         if not self.session_store or self.session is not None:
             return False
-        try:
-            with self.session_store.transaction():
-                saved = self.session_store.load()
-        except KeyringError:
-            self.session_notice = "The desktop keyring could not read the saved Pandora session."
-            return False
+        self.restore_retryable = False
+        # On desktop startup the keyring service or a previous player may
+        # still be starting or releasing the lock. Don't repeat slow prompts.
+        started = monotonic()
+        for delay in (0.5, 2, 0):
+            try:
+                with self.session_store.transaction():
+                    saved = self.session_store.load()
+                break
+            except InvalidSession:
+                self.session_notice = "The saved Pandora session could not be read. Sign in again."
+                return False
+            except KeyringError:
+                if not delay or monotonic() - started > 3:
+                    self.restore_retryable = True
+                    self.session_notice = "The desktop keyring could not read the saved Pandora session."
+                    return False
+                sleep(delay)
         if saved is None:
             return False
         self._device, self.session = saved.device, saved.token
         self.saved_session = True
+        self.keep_signed_in = saved.login is not None
+        self.restore_retryable = False
         self.session_notice = ""
         return True
+
+    def _renew(self):
+        """Read credentials only on demand. Keep the device and current station intact."""
+        if not self.keep_signed_in:
+            return False
+        if monotonic() < self._next_renewal:
+            raise PandoraError("Pandora could not renew your session. Wait a minute and try again.")
+        try:
+            with self.session_store.transaction():
+                saved = self.session_store.load()
+            if not saved or saved.device != self._device or not saved.login:
+                return False
+            if saved.token != self.session:
+                # Another instance already renewed this device.
+                self.session = saved.token
+                return True
+            self._next_renewal = monotonic() + 60
+            token = self._authenticate(saved.login)
+            with self.session_store.transaction():
+                # Sign-out or a new account may have won while HTTPS was in flight.
+                # If another process renewed this same device, adopt its token.
+                current = self.session_store.load()
+                if current is None or current.device != self._device or current.login != saved.login:
+                    return False
+                if current.token != saved.token:
+                    self.session = current.token
+                    return True
+                self.session_store.save(self._device, token, login=saved.login)
+            self.session = token
+            return True
+        except LoginRejected:
+            self._forget()
+            raise
+        except KeyringError:
+            raise PandoraError("Unlock the desktop keyring and try again to renew your Pandora session.") from None
 
     def request(self, endpoint, payload):
         if not self.session:
@@ -216,19 +314,51 @@ class RestSession:
         if (not isinstance(endpoint, str) or not ENDPOINT.fullmatch(endpoint)
                 or not isinstance(payload, dict) or "password" in payload):
             raise PandoraError("Invalid Pandora request.")
-        return self._post(endpoint, payload, self.session)
+        try:
+            return self._post(endpoint, payload, self.session)
+        except Unauthorized:
+            # Check the saved token with a fresh cookie and a read-only call.
+            # Never use a skip, rating or station creation as a probe.
+            self._csrf = None
+            try:
+                probe = self._post(STATIONS, payload if endpoint == STATIONS else {"pageSize": 1}, self.session)
+            except (SessionExpired, Unauthorized):
+                pass
+            else:
+                if endpoint == STATIONS:
+                    return probe
+                return self._resume_request(endpoint, payload)
+        except SessionExpired:
+            pass
+        if not self._renew():
+            self._forget()
+            raise SessionExpired("The Pandora session expired. Sign in again.")
+        return self._resume_request(endpoint, payload)
+
+    def _resume_request(self, endpoint, payload):
+        if endpoint not in RESUMABLE:
+            raise PandoraError("Reconnected to Pandora. Try that action again.")
+        # Use _post directly to bound recovery to one attempt.
+        try:
+            return self._post(endpoint, payload, self.session)
+        except (SessionExpired, Unauthorized):
+            raise PandoraError("Pandora could not confirm the session. Wait a minute and try again.") from None
 
     def _forget(self):
         """Clear our saved token without deleting a newer sign-in from another player."""
         device, token, saved = self._device, self.session, self.saved_session
         self.session = self._device = self._csrf = None
+        self.high_quality_available = self.high_quality_enabled = None
         self.saved_session = False
+        self.keep_signed_in = False
+        self.restore_retryable = False
+        self._next_renewal = 0
         self.session_notice = ""
         if saved:
             try:
                 with self.session_store.transaction():
                     current = self.session_store.load()
-                    if current and current.device != device:
+                    if current and (current.device != device or current.token != token):
                         return True, current.token != token
                     if current:
                         self.session_store.clear(expect_saved=True)

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Micro-Pandora retries a busy keyring at startup, recovers automatically when the keyring unlocks or the network comes up after boot, and checks ambiguous session failures before signing you out. **Keep me signed in** is on by default and saves your Pandora email and password in the desktop keyring so the player can renew expired sessions. Signing out removes the saved login.
+
+Music keeps playing while the Omarchy shell restarts. The new bar reconnects to the existing audio stream within a 90-second window. Paused and stopped stations keep their state.
+
+The player buffers more of the current song in memory and sends updates to the shell independently. A busy panel can catch up without holding up playback or media keys.
+
+Micro-Pandora requests high quality when available. Settings shows the current song’s bitrate and the active output format when the system reports them.
+
 ## [1.0.3] - 2026-12-13
 
 **Your keyboard can control Micro-Pandora again.** Choose a station, hide the player and use **Play/Pause** or **Next** from another window. Omarchy can also show the song, artist and album art.

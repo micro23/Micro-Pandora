@@ -13,7 +13,7 @@ from urllib.request import build_opener
 
 from native_pandora import Item, MediaRedirects, PandoraError, STATION_ID, media_url
 from native_pandora_art import supported_url as supported_art_url
-from native_pandora_rest_session import RestSession, SourceUnavailable
+from native_pandora_rest_session import FormatUnavailable, RestSession, SourceUnavailable
 
 
 def _text(value, limit=512):
@@ -75,6 +75,31 @@ def _can_skip(row):
         return False
 
 
+def _bitrate(row):
+    rate = str(row.get("bitrate") or row.get("bitRate") or "")
+    if not re.fullmatch("[0-9]{1,6}", rate):
+        return 0
+    value = int(rate)
+    if value >= 10000:
+        value = round(value / 1000)
+    return value if 8 <= value <= 999 else 0
+
+
+def _audio_source(row, ad):
+    # Use only signed URLs offered for this item. Ads keep their original URL.
+    variants = row.get("audioUrlMap")
+    high = variants.get("highQuality") if isinstance(variants, dict) and not ad else None
+    rate = _bitrate(row)
+    if isinstance(high, dict):
+        high_rate = _bitrate(high)
+        if not rate or not high_rate or high_rate >= rate:
+            try:
+                return media_url(_https(high.get("audioUrl") or high.get("audioURL"))), high_rate
+            except PandoraError:
+                pass
+    return media_url(_https(row.get("audioURL") or row.get("audioUrl"))), rate
+
+
 def _track(source, index, row):
     if not isinstance(row, dict):
         raise PandoraError("Pandora returned an invalid playlist entry.")
@@ -82,7 +107,7 @@ def _track(source, index, row):
     ad = kind in ("Ad", "AudioAd", "Advertisement") or _enabled(row.get("isAd"))
     if not ad and kind not in ("Track", "Song"):
         raise PandoraError("Pandora requested a playback item this player cannot handle.")
-    url = media_url(row.get("audioURL") or row.get("audioUrl"))
+    url, bitrate = _audio_source(row, ad)
     token = row.get("trackToken", "")
     if not isinstance(token, str) or len(token) > 4096 or (not ad and not token):
         raise PandoraError("Pandora returned an invalid track identifier.")
@@ -94,7 +119,7 @@ def _track(source, index, row):
                 not ad and _can_skip(row),
                 can_rate=not ad and _enabled(row.get("allowFeedback")),
                 rating="UP" if rating == 1 else "DOWN" if rating == -1 else "",
-                album=_text(row.get("albumTitle")), cover_url=_cover(row))
+                album=_text(row.get("albumTitle")), cover_url=_cover(row), bitrate_kbps=bitrate)
 
 
 def _https(url):
@@ -129,13 +154,14 @@ def _playback_item(station, generation, row):
     except ValueError:
         cover = _cover(row)
     rating = row.get("feedbackValue")
-    return Item(station, generation, media_url(_https(row.get("audioUrl"))),
+    url, bitrate = _audio_source(row, ad)
+    return Item(station, generation, url,
                 "Pandora ad" if ad else _text(row.get("songName") or row.get("name")) or "Pandora track",
                 "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
                 can_skip=not ad and skip,
                 can_rate=not ad and rate and bool(token and _text(row.get("pandoraId"))),
                 rating=rating if rating in ("UP", "DOWN") else "",
-                album=_text(row.get("albumName")), cover_url=cover)
+                album=_text(row.get("albumName")), cover_url=cover, bitrate_kbps=bitrate)
 
 
 def _receipt(url):
@@ -224,10 +250,20 @@ class DirectPandora(RestSession):
                 names[key] = title
         return list(names.items())[:50]
 
+    def _station_audio(self, endpoint, payload):
+        # Restored sessions have no login flags. Request the preferred format
+        # and let Pandora enforce the listener's plan. Never replay an action.
+        if self.high_quality_available is not False:
+            try:
+                return self.request(endpoint, {**payload, "audioFormat": "mp3-hifi"})
+            except FormatUnavailable:
+                self.high_quality_available = False
+        return self.request(endpoint, payload)
+
     def _fragment(self, station, start):
         if station not in self.station_ids:
             raise PandoraError("Choose a station from your Pandora library.")
-        result = self.request("/v1/playlist/getFragment", {
+        result = self._station_audio("/v1/playlist/getFragment", {
             "stationId": self.station_ids[station], "isStationStart": start,
             "fragmentRequestReason": "Normal", "audioFormat": "aacplus",
             "startingAtTrackId": None, "onDemandArtistMessageArtistUidHex": None,
@@ -254,7 +290,7 @@ class DirectPandora(RestSession):
         # A mutation may return only an acknowledgement. Read the current
         # server position once. Repeating the skip could consume two songs.
         if result.get("item") is None:
-            result = self.request("/v1/playback/current", {
+            result = self._station_audio("/v1/playback/current", {
                 "sourceId": source, "deviceUuid": self._device, "includeItem": True, "includeSource": True,
             })
         row = result.get("item")
@@ -319,7 +355,7 @@ class DirectPandora(RestSession):
         # a Pandora source ID, including its station subtype.
         source = station if station.count(":") >= 2 else "ST:0:" + self.station_ids[station]
         try:
-            result = self.request("/v1/playback/source", {
+            result = self._station_audio("/v1/playback/source", {
                 "sourceId": source, "deviceUuid": self._device, "index": 0,
                 "includeItem": True, "includeSource": True,
             })

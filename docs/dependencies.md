@@ -12,6 +12,12 @@ Micro-Pandora runs inside Omarchy. Its [manifest](../manifest.json) declares zer
 | ImageMagick or FFmpeg | Read cover colors and prepare the blurred backdrop. |
 | Desktop keyring with `secret-tool`, when available | Remember the Pandora session across restarts. Without it you can sign in for the current session. |
 
+## Playback during shell restarts
+
+The shell talks to a single native player through private named pipes in `$XDG_RUNTIME_DIR/micro-pandora-player`. Commands and playback state travel in memory. The player waits up to 90 seconds for a replacement shell, then exits. This does not install a system service, add a startup entry or save a listening history.
+
+The player queues up to 256 KiB of compressed audio from the current track in memory and requests a 300 ms output buffer. The desktop audio service sets the playback pace. While the shell is busy, pending position updates collapse to the latest state. The current song’s decoder timings stay in memory and reset when the song changes.
+
 ## Optional launcher entry
 
 Only **Settings → Add to app launcher** calls [the launcher helper](../helpers/setup-deps) with `--launcher`. It uses Bash and standard desktop tools to create the following files under `$XDG_DATA_HOME`, which defaults to `~/.local/share`.

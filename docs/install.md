@@ -26,7 +26,7 @@ Micro-Pandora 1.0 handles playback itself. Older playback preferences are ignore
 
 In **Settings → App updates**, use **Check for updates** to check the latest GitHub release. **Copy release link** lets you read the notes. Automatic checks are on by default and can be turned off. Checks never replace plugin files.
 
-If an older interface is still in memory after updating, restart the shell when you’re ready to interrupt playback.
+If an older interface is still in memory after updating, restart the shell. The first restart from 1.0.3 or earlier interrupts playback. Start a station once in the updated player and [future shell restarts can reconnect](troubleshooting.md#restarting-the-shell-while-listening).
 
 ```bash
 omarchy restart shell

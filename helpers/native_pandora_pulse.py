@@ -39,7 +39,7 @@ def valid_index(index):
     return type(index) is int and 0 <= index <= MAX_INDEX
 
 
-def stream_monitor(stream_name, *, run=subprocess.run):
+def stream_route(stream_name, run):
     if not STREAM_NAME.fullmatch(stream_name):
         return None
     try:
@@ -49,12 +49,62 @@ def stream_monitor(stream_name, *, run=subprocess.run):
         for sink in pulse_objects(run, "sinks"):
             if sink.get("index") != stream["sink"]:
                 continue
-            monitor = sink.get("monitor_source")
-            if isinstance(monitor, str) and MONITOR_NAME.fullmatch(monitor):
-                return monitor, stream["index"]
+            return stream, sink
     except PULSE_ERRORS:
         pass
     return None
+
+
+def stream_monitor(stream_name, *, run=subprocess.run):
+    route = stream_route(stream_name, run)
+    if route:
+        stream, sink = route
+        monitor = sink.get("monitor_source")
+        if isinstance(monitor, str) and MONITOR_NAME.fullmatch(monitor):
+            return monitor, stream["index"]
+    return None
+
+
+def silent_level(entry):
+    channels = entry.get("volume")
+    return isinstance(channels, dict) and bool(channels) and all(
+        isinstance(channel, dict) and channel.get("value") == 0 for channel in channels.values())
+
+
+def output_quality(stream_name, *, run=subprocess.run):
+    """Describe the sink actually playing this song, even if the default differs."""
+    route = stream_route(stream_name, run)
+    if not route:
+        return ""
+    stream, sink = route
+    props = sink.get("properties")
+    codec = props.get("api.bluez5.codec") if isinstance(props, dict) else None
+    labels = []
+    device = sink.get("description")
+    if isinstance(device, str) and device.strip():
+        labels.append(" ".join(device.split())[:80])
+    if isinstance(codec, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", codec):
+        labels.append(codec.upper().replace("_", "-"))
+    rate = re.search(r"\b([0-9]{4,6})\s*Hz\b", str(sink.get("sample_specification", "")), re.I)
+    if rate:
+        labels.append(f"{int(rate[1]) / 1000:g} kHz")
+    notices = []
+    if stream.get("mute") is True or silent_level(stream):
+        notices.append("Micro-Pandora is muted or at zero volume.")
+    if sink.get("mute") is True or silent_level(sink):
+        notices.append("The desktop output is muted or at zero volume.")
+    if sink.get("name") == "auto_null":
+        notices.append("No audio device is available. Select an output in Omarchy.")
+    elif sink.get("state") == "SUSPENDED" and stream.get("corked") is False:
+        notices.append("The desktop output is suspended.")
+    if sink.get("name"):
+        try:
+            default = pulse_command(run, "get-default-sink").decode("utf-8").strip()
+            if default and default != sink["name"]:
+                notices.append("This song is using a different output from the desktop default.")
+        except PULSE_ERRORS:
+            pass
+    return "\n".join(filter(None, [" · ".join(labels), *notices]))
 
 
 def pulse_volume(stream_name, target, *, run=subprocess.run):
@@ -85,6 +135,9 @@ def pulse_volume(stream_name, target, *, run=subprocess.run):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--quality":
+        print(output_quality(sys.argv[2]))
+        sys.exit(0)
     route = stream_monitor(sys.argv[1]) if len(sys.argv) == 2 else None
     if route is None:
         sys.exit(1)

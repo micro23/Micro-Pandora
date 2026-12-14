@@ -1,13 +1,18 @@
 """Exercise the signed-in station API, including the transport HTTP request."""
 
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from test_native_sign_in import FixtureKeyring
 from test_rest_session import EMAIL, PASSWORD, TOKEN, head, login, response
 from native_pandora import PandoraError
 from native_pandora_bridge import PlaybackBridge
 from native_pandora_rest import DirectPandora
+from native_pandora_rest_session import KEYRING_SCOPE
+from native_pandora_session import KeyringSessionStore
 
 
 STATION = "ST:0:123"
@@ -47,6 +52,76 @@ class StationPlaybackTests(TestCase):
 
     def paths(self):
         return [call.args[1] for call in self.requests()]
+
+    def test_expired_session_between_songs_renews_without_losing_playback(self):
+        store = KeyringSessionStore(KEYRING_SCOPE, run=FixtureKeyring().run)
+        store.path = Path(self.enterContext(TemporaryDirectory())) / "lock"
+        self.client.session_store = store
+        self.http.return_value.getresponse.side_effect = [
+            head(), login(), response({"stations": [{"stationId": "123", "name": "Example"}]}),
+            response({"item": TRACK}), response({}), response({"errorString": "AUTH_TOKEN_EXPIRED"}, 401),
+            head(), response({"authToken": "replacement"}), response({"item": NEXT}), response({})]
+        self.bridge.command("login", {"email": EMAIL, "password": PASSWORD, "keepSignedIn": True})
+        device = store.load().device
+        self.bridge.command("play", "ST:123")
+        self.bridge.audio_event("progress", self.bridge.generation, 12345)
+        self.bridge.audio_event("finished", self.bridge.generation, 0)
+        self.bridge.audio_event("progress", self.bridge.generation, 500)
+        self.assertEqual(self.bridge.item.name, NEXT["songName"])
+        self.assertTrue(self.bridge.started)
+        self.assertEqual(store.load().token, "replacement")
+        self.assertEqual(store.load().device, device)
+        self.assertEqual(self.paths()[-5:], ["/api/v1/event/ended", "/", "/api/v1/auth/login",
+                                             "/api/v1/event/ended", "/api/v1/event/started"])
+        rejected, _, _, resumed, started = self.requests()[-5:]
+        self.assertEqual(rejected.kwargs["body"], resumed.kwargs["body"])
+        self.assertEqual(json.loads(resumed.kwargs["body"])["deviceUuid"], device)
+        self.assertEqual(started.kwargs["headers"]["X-AuthToken"], "replacement")
+        self.assertTrue(all(state["connected"] for kind, state in self.events if kind == "state"))
+        for secret in (EMAIL, PASSWORD, TOKEN, "replacement"):
+            self.assertNotIn(secret, json.dumps(self.events))
+
+    def test_prefer_high_quality_without_rewriting_or_exposing_signed_urls(self):
+        high = {"audioUrl": "https://audio.pandora.com/hifi?token=secret", "bitrate": "192"}
+        row = {**TRACK, "bitrate": 64, "audioUrlMap": {"highQuality": high}}
+        self.play(response({"item": {**NEXT, "audioUrlMap": {"highQuality": high}}}), track=row)
+        self.assertEqual(json.loads(self.requests()[3].kwargs["body"])["audioFormat"], "mp3-hifi")
+        self.assertEqual(self.bridge.item.url, high["audioUrl"])
+        self.assertEqual(self.events[-1][1]["sourceKbps"], 192)
+        self.assertFalse(self.events[-1][1]["sourceKbpsEstimated"])
+        self.bridge.audio_event("finished", self.bridge.generation, 0)
+        self.assertEqual(self.bridge.item.url, high["audioUrl"])
+        self.assertNotIn("token=secret", json.dumps(self.events))
+
+    def test_untrusted_high_quality_url_falls_back_to_the_same_song(self):
+        self.play(track={**TRACK, "audioUrlMap": {"highQuality": {"audioUrl": "https://other.test/song"}}})
+        self.assertEqual(self.bridge.item.url, TRACK["audioUrl"])
+        self.assertEqual(self.bridge.item.bitrate_kbps, 0)
+
+    def test_high_quality_map_without_explicit_bitrate_still_preferred_over_standard(self):
+        high = {"audioUrl": "https://audio.pandora.com/hifi?token=secret"}
+        row = {**TRACK, "bitrate": 64, "audioUrlMap": {"highQuality": high}}
+        self.play(track=row)
+        self.assertEqual(self.bridge.item.url, high["audioUrl"])
+        self.assertEqual(self.bridge.item.bitrate_kbps, 0)
+
+    def test_high_quality_enabled_without_flags_marks_available(self):
+        self.http.return_value.getresponse.side_effect = [
+            head(), response({"authToken": TOKEN, "highQualityStreamingEnabled": True})]
+        self.client.login(EMAIL, PASSWORD)
+        self.assertTrue(self.client.high_quality_available)
+        self.assertTrue(self.client.high_quality_enabled)
+
+    def test_unsupported_station_format_retries_only_the_initial_selection(self):
+        self.http.return_value.getresponse.side_effect = [
+            head(), login(), response({"stations": [{"stationId": "123", "name": "Example"}]}),
+            response({"errorString": "INVALID_AUDIO_FORMAT"}, 400), response({"item": TRACK})]
+        self.bridge.command("login", {"email": EMAIL, "password": PASSWORD})
+        self.bridge.command("play", "ST:123")
+        requests = [json.loads(call.kwargs["body"]) for call in self.requests()[3:]]
+        self.assertEqual(requests[0], {**requests[1], "audioFormat": "mp3-hifi"})
+        self.assertNotIn("audioFormat", requests[1])
+        self.assertFalse(self.events[-1][1]["highQualityAvailable"])
 
     def test_skip_uses_authenticated_action_and_preserves_song_on_403(self):
         key = self.play(response(b"forbidden private data", 403), response({"item": NEXT}))

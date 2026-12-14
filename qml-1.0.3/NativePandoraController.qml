@@ -7,7 +7,7 @@ import "Api.js" as Api
 Item {
   id: root
 
-  readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/native-pandora"))
+  readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/native_pandora_link.py"))
   property bool shuttingDown: false
   readonly property bool ready: backend.readyForCommands && !shuttingDown
   property var snapshot: ({})
@@ -57,9 +57,9 @@ Item {
     if (canSignIn) checkingConnection = send("check-connection")
   }
 
-  function login(email, password) {
+  function login(email, password, keepSignedIn = false) {
     if (!canSignIn || !email.trim() || !password) return false
-    pairing = send("login", {email: email.trim(), password: password})
+    pairing = send("login", {email: email.trim(), password: password, keepSignedIn: keepSignedIn === true})
     return pairing
   }
 
@@ -70,10 +70,14 @@ Item {
     return signingOut
   }
 
-  // Stop the audio renderer when the plugin unloads.
+  // Only the UI link belongs to this shell. The player waits for a new link.
   function shutdown() {
     if (shuttingDown) return
     shuttingDown = true
+    restoreRetryTimer.stop()
+    stationRetryTimer.stop()
+    backendRestartTimer.stop()
+    volumeUpdate.stop()
     if (backend && backend.running) backend.signal(15)
   }
   Component.onDestruction: shutdown()
@@ -103,10 +107,59 @@ Item {
     onTriggered: root.send("volume", value)
   }
 
+  Timer {
+    id: restoreRetryTimer
+    interval: 2000
+    onTriggered: {
+      if (!root.ready || root.snapshot.connected || root.snapshot.restoreRetryable !== true
+          || !root.resumeAllowed || root.pairing || root.signingOut || root.restoring || root.checkingConnection)
+        return
+      root.restoring = root.send("restore")
+      interval = Math.min(30000, interval * 2)
+    }
+  }
+
+  Timer {
+    id: stationRetryTimer
+    interval: 3000
+    onTriggered: {
+      if (!root.ready || !root.snapshot.connected || root.snapshot.stationsPending !== true
+          || root.refreshingStations || root.signingOut)
+        return
+      root.refreshingStations = root.send("refresh-stations")
+      interval = Math.min(30000, interval * 2)
+    }
+  }
+
+  Timer {
+    id: backendRestartTimer
+    interval: 1000
+    onTriggered: {
+      if (root.shuttingDown || backend.running) return
+      backend.running = true
+      interval = Math.min(15000, interval * 2)
+    }
+  }
+
+  function scheduleRecoveryTimers() {
+    if (snapshot.connected || snapshot.restoreRetryable !== true || !resumeAllowed || pairing || signingOut) {
+      restoreRetryTimer.stop()
+      restoreRetryTimer.interval = 2000
+    } else if (ready && !restoring && !checkingConnection && !restoreRetryTimer.running) {
+      restoreRetryTimer.start()
+    }
+    if (!snapshot.connected || snapshot.stationsPending !== true || signingOut) {
+      stationRetryTimer.stop()
+      stationRetryTimer.interval = 3000
+    } else if (ready && !refreshingStations && !stationRetryTimer.running) {
+      stationRetryTimer.start()
+    }
+  }
+
   Process {
     id: backend
     property bool readyForCommands: false
-    command: [root.helper, "--direct", "--bridge"]
+    command: ["python3", "-ISB", root.helper]
     running: true
     stdinEnabled: true
     stdout: SplitParser {
@@ -114,6 +167,7 @@ Item {
         var message = Api.parseStatus(line)
         if (!message) return
         if (message.type === "state") {
+          backendRestartTimer.interval = 1000
           if (Array.isArray(message.stations)) root.refreshingStations = false
           if (message.artwork !== undefined) {
             root.cover = {
@@ -124,9 +178,11 @@ Item {
           }
           root.snapshot = Object.assign(message, root.cover)
           if (message.connected && root.pairing) {
-            root.updateResumeAllowed(true)
+            // A failed keyring write may have left a previous account there.
+            root.updateResumeAllowed(message.savedSession === true)
             root.pairing = false
           }
+          root.scheduleRecoveryTimers()
         } else if (message.type === "mediaCommand") {
           root.error = ""
         } else if (message.type === "search" || message.type === "create") {
@@ -135,16 +191,20 @@ Item {
           if (message.action === "check-connection") {
             root.checkingConnection = false
             root.connectionChecked = true
-          } else if (message.action === "restore") root.restoring = false
-          else if (message.action === "sign-out") {
+          } else if (message.action === "restore") {
+            root.restoring = false
+            root.scheduleRecoveryTimers()
+          } else if (message.action === "sign-out") {
             if (message.otherSessionSaved === true) root.updateResumeAllowed(true)
             root.signingOut = false
+            root.scheduleRecoveryTimers()
           }
         } else if (message.type === "error") {
           root.refreshingStations = false
           root.checkingConnection = false
           root.pairing = false
           root.error = String(message.message || "The native player could not complete that action.")
+          root.scheduleRecoveryTimers()
         }
       }
     }
@@ -164,10 +224,13 @@ Item {
       root.restoring = false
       root.signingOut = false
       volumeUpdate.stop()
+      restoreRetryTimer.stop()
+      stationRetryTimer.stop()
       root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
       root.snapshot = Object.assign({ connected: false, stations: [] }, root.cover)
       root.pairing = false
       if (code !== 0) root.error = "The native Pandora backend stopped."
+      if (!root.shuttingDown && !backendRestartTimer.running) backendRestartTimer.start()
     }
   }
 }

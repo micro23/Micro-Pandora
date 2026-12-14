@@ -100,11 +100,12 @@ import time
 from native_pandora import PandoraError
 from native_pandora_art import load_artwork
 from native_pandora_bridge import serve
+from native_pandora_link import PlayerSession
 from native_pandora_pulse import APPLICATION_NAME
 from native_pandora_rest import DirectPandora
 
-if sys.argv[1:] != ["--direct", "--bridge"]:
-    sys.exit("Expected direct native playback")
+if sys.argv[1:3] != ["--direct", "--session-fd"]:
+    sys.exit("Expected detached native playback")
 
 COVER = "https://dyn-images.p-cdn.com/runtime-fixture-cover.png"
 
@@ -132,6 +133,7 @@ class Fixture(DirectPandora):
                     stations.append(self.created)
                 return {"stations": stations}
             if endpoint == "/v1/playback/source" and payload["sourceId"] == "ST:0:123":
+                assert payload.get("audioFormat") == "mp3-hifi"
                 return {"item": {"songName": "Fixture song", "trackToken": "fixture", "pandoraId": "TR:1",
                                  "artistName": "Fixture artist", "albumName": "Fixture album", "duration": 120,
                                  "index": 17, "interactions": ["SKIP", "THUMB"], "artUrl": COVER,
@@ -152,7 +154,7 @@ class Fixture(DirectPandora):
                 self.created = {"stationId": "789", "name": "Indie radio"}
                 return self.created
             if endpoint == "/v1/playback/source" and payload["sourceId"] == "ST:0:789":
-                return {"item": {"type": "Track", "songName": "Indie song", "trackToken": "third",
+                return {"item": {"type": "Track", "songName": "Indie song", "trackToken": "third", "bitrate": 192,
                                  "index": 0, "audioUrl": "https://audio.pandora.com/third"}}
             if endpoint in ("/v1/event/started", "/v1/action/pause", "/v1/auth/logout"):
                 return {}
@@ -166,12 +168,39 @@ def render(url, progress, *, control):
     stage = path.with_suffix(".tmp")
     stage.write_text(json.dumps(state))
     stage.replace(path)
+    if os.environ.get("MICRO_PANDORA_RELOAD"):
+        from native_pandora import render_audio
+        class LocalAudio:
+            def open(self, url, timeout):
+                return (path.parent / "fixture.mp3").open("rb")
+        return render_audio(url, progress, opener=LocalAudio(), output=("null", "-"), control=control)
+    if url.endswith("/third"):
+        control.longest_gap_ms = 1200
     progress(1250)
     while not control.cancelled:
         time.sleep(0.02)
 
+store = None
+if os.environ.get("MICRO_PANDORA_UPGRADE"):
+    # The upgrade case can remember a login. The clean install has no keyring.
+    from contextlib import nullcontext
+    from native_pandora_session import SavedSession
+    class MemoryStore:
+        transaction = nullcontext
+        saved = None
+        def load(self):
+            return self.saved
+        def save(self, device, token, *, login):
+            assert login and login.email == "listener@example.invalid" and login.password == "fixture-password"
+            self.saved = SavedSession(device, token, login)
+        def clear(self, *, expect_saved):
+            assert expect_saved and self.saved
+            self.saved = None
+    store = MemoryStore()
+
 confirmations = iter((False, True))
-serve(Fixture(session_store=None), sys.stdin, sys.stdout, render=render, media_keys=True,
+serve(Fixture(session_store=store), sys.stdin, sys.stdout, render=render, media_keys=True,
+      session=PlayerSession(int(sys.argv[3]), timeout=10 if os.environ.get("MICRO_PANDORA_RELOAD") else 4),
       artwork=lambda url: load_artwork(url, opener=LocalCover()))
 DIRECT
 
@@ -228,15 +257,35 @@ done
 XDG_STATE_HOME="$scratch/setup-state" PATH="$native_bin" run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 # An upgrade must ignore the retired player even if it is still installed.
 ln -s "$scratch/bin/reject-external" "$native_bin/pithos"
-XDG_DATA_HOME="$scratch/upgrade-data" XDG_STATE_HOME="$scratch/upgrade-state" PATH="$native_bin" MICRO_PANDORA_UPGRADE=1 \
+mkdir -m 700 "$scratch/upgrade-runtime"
+XDG_RUNTIME_DIR="$scratch/upgrade-runtime" XDG_DATA_HOME="$scratch/upgrade-data" XDG_STATE_HOME="$scratch/upgrade-state" PATH="$native_bin" MICRO_PANDORA_UPGRADE=1 \
   run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 grep -Fq 'action = "unset"' "$scratch/setup-state/window-requests"
 grep -Fq 'action = "set"' "$scratch/setup-state/window-requests"
 test -s "$XDG_DATA_HOME/applications/io.github.micro23.MicroPandora.desktop"
 test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
-if [[ -e "$XDG_RUNTIME_DIR/unexpected-external" ]]; then
+(
+  export XDG_RUNTIME_DIR="$scratch/reload-runtime" XDG_STATE_HOME="$scratch/reload-state"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=25 "$scratch/fixture.mp3"
+  for stage in start playing paused stopped; do
+    export MICRO_PANDORA_RELOAD="$stage"
+    run_shell_test "$root/tests/shell-reload.qml" MICRO_PANDORA_RELOAD_OK
+    if [[ $stage == start ]]; then
+      MICRO_PANDORA_PREVIOUS_STREAM="$(sed -n 's/.*STREAM \(Micro-Pandora [a-f0-9]*\) POSITION .*/\1/p' "$scratch/runtime.log")"
+      MICRO_PANDORA_PREVIOUS_POSITION="$(sed -n 's/.*POSITION \([0-9]*\).*/\1/p' "$scratch/runtime.log")"
+      test -n "$MICRO_PANDORA_PREVIOUS_STREAM"
+      test -n "$MICRO_PANDORA_PREVIOUS_POSITION"
+      export MICRO_PANDORA_PREVIOUS_STREAM MICRO_PANDORA_PREVIOUS_POSITION
+      sleep 4.2
+    fi
+  done
+  echo "Native audio survived shell restarts. Pause, resume, stop and sign-out passed."
+)
+if [[ -e "$XDG_RUNTIME_DIR/unexpected-external" || -e "$scratch/upgrade-runtime/unexpected-external" ||
+      -e "$scratch/reload-runtime/unexpected-external" ]]; then
   echo "Unexpected external command during playback tests" >&2
-  cat "$XDG_RUNTIME_DIR/unexpected-external" >&2
+  cat "$scratch"/*runtime/unexpected-external >&2
   exit 1
 fi
 echo "Omarchy install and all player and sign-in checks passed."

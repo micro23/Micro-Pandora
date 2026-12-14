@@ -4,6 +4,22 @@
 
 Check that you installed the current version from the [GitHub repository](install.md#app-updates). The Marketplace can list an earlier reviewed commit. Version 1.0 opens the built-in Pandora account form directly. If the shell kept the previous version loaded after an update, run `omarchy restart shell` when ready to interrupt playback.
 
+## Restarting the shell while listening
+
+While you edit the desktop or restart the shell, the native player keeps playing independently. When the bar returns it reconnects to the current track, position, volume, artwork and stations. Paused music stays paused, and a stopped station waits for **Play**.
+
+If the shell stays closed for 90 seconds, the player shuts down. Choose a station again after a longer outage or a new login. To silence playback immediately before disabling the plugin, press **Stop** or sign out first.
+
+This requires the private runtime directory that Omarchy creates for your login. Without it, playback is tied to the open shell. The first restart after upgrading from 1.0.3 or earlier still stops the previous player.
+
+## Audio quality and playback gaps
+
+Open **Settings** during a song. **Current song** shows the bitrate from Pandora, or an estimate marked **≈** when the player knows the file size and duration. **Output** reports the active device’s sample rate and Bluetooth codec when available. Reopen Settings after switching devices to refresh it.
+
+Micro-Pandora requests high quality when available. Pandora decides which stream it sends. If the account has high quality switched off, check [Pandora’s audio quality settings](https://help.pandora.com/s/article/Audio-quality) and start a new song.
+
+If a song cuts out and resumes, check Settings before the track changes. **Longest decoder update gap** appears if FFmpeg went at least 0.8 seconds between progress reports during playback. The measurement ignores pauses and resets on each song. It can help narrow down where playback stalled, but it cannot detect every audible dropout. If the sound cuts out while progress stays steady, try the same song on another output.
+
 ## The music note is missing
 
 Check that the plugin is enabled and that **Micro-Pandora** is in the bar layout. An existing install can be enabled again with `omarchy plugin enable io.github.micro23.micro-pandora`. Right-click the note to open the full player.
@@ -12,11 +28,17 @@ Check that the plugin is enabled and that **Micro-Pandora** is in the bar layout
 
 Use **Settings → Check connection** first. If that fails, check your network and whether Pandora is available in your region. If it succeeds, check the email address, any extra spaces, and the message from Pandora. A verification challenge or temporary service failure can prevent sign-in even with a correct password. Wait before retrying if Pandora asks you to. Never paste your password, cookies, or session tokens into an issue.
 
-If you need to sign in after every restart, check that your desktop keyring is unlocked and `secret-tool` is available. The player can still run for the current session. [Sign-in details](native-sign-in.md)
+## Pandora keeps asking me to sign in
+
+In **Settings → Pandora account**, **Keep me signed in** is checked by default so your email and password are saved in your desktop keyring and expired sessions renew automatically. If you signed in earlier with it unchecked, sign out and sign back in with the box checked. Signing out stops playback and clears the saved login.
+
+If Settings says the login could not be saved, check that your desktop keyring is unlocked and `secret-tool` is available. If you just updated and the checkbox is missing on the sign-in form, the previous player may still be running. Log out of the desktop and back in when convenient. [Sign-in details](native-sign-in.md)
 
 ## Playback is silent or Next is unavailable
 
-Check the player’s own mute state and volume, then the desktop audio output. If playback stopped, press **Play** to open a fresh stream for the selected station. On a customized desktop, check the [audio requirements](dependencies.md).
+If the song timer advances in silence, open **Settings** and check **Output**. Look for a muted player, a muted device or a stream using a different output from the desktop default. If only Micro-Pandora is silent, **Stop** and then **Play** opens a fresh stream for the station. This may restart the song.
+
+If every app is silent, lower the volume before switching to another device. Test the built-in speakers. If needed, run `omarchy restart audio` from the desktop terminal when you can briefly interrupt audio and microphone access in all apps. Select the desired output again and resume playback. On a customized desktop, check the [audio requirements](dependencies.md).
 
 If Next reports HTTP 403 while songs change normally on their own, [update to 1.0.1 or later](install.md#app-updates) and reopen the player. Version 1.0.1 sends the request through the signed-in playback session.
 

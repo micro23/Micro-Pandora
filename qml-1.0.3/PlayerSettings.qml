@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import Quickshell.Io
+import "Api.js" as Api
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -23,12 +25,37 @@ Flickable {
     : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
   readonly property string displayFamily: "Adwaita Sans"
   readonly property var nativeBackend: service ? service.nativeBackend : null
-  readonly property bool directSignIn: !!(nativeBackend && !service.connected)
+  readonly property bool directSignIn: !!(nativeBackend && nativeBackend.ready && !nativeBackend.restoring && !service.connected)
+  readonly property var playback: nativeBackend ? nativeBackend.snapshot : ({})
+  readonly property string outputStream: playback.volumeSupported ? String(playback.audioStream || "") : ""
+  property string outputQuality: ""
   signal nativeSignInStarted()
+
+  // Look up only this stream, once when Settings opens or the song changes.
+  function readOutput() {
+    outputQuality = ""
+    if (!outputStream || outputProbe.running) return
+    outputProbe.stream = outputStream
+    outputProbe.command = ["python3", "-ISB", Api.helperPath(Qt.resolvedUrl("../helpers/native_pandora_pulse.py")),
+                           "--quality", outputStream]
+    outputProbe.running = true
+  }
+  onOutputStreamChanged: Qt.callLater(readOutput)
+  Component.onCompleted: Qt.callLater(readOutput)
+
+  Process {
+    id: outputProbe
+    property string stream: ""
+    stdout: StdioCollector { id: outputText; waitForEnd: true }
+    onExited: function(code) {
+      if (stream !== root.outputStream) Qt.callLater(root.readOutput)
+      else if (code === 0) root.outputQuality = outputText.text.trim()
+    }
+  }
 
   function submitDirect() {
     if (!directSignIn || !nativeBackend.canSignIn) return
-    if (nativeBackend.login(directEmail.text, directPassword.text)) {
+    if (nativeBackend.login(directEmail.text, directPassword.text, keepSignedIn.checked)) {
       directPassword.clear()
       nativeSignInStarted()
     }
@@ -137,11 +164,41 @@ Flickable {
           text: !root.nativeBackend || !root.nativeBackend.ready ? "Starting the Pandora player…"
             : root.nativeBackend.signingOut ? "Signing out of Pandora…"
             : root.nativeBackend.restoring ? "Restoring your Pandora session…"
-            : root.service.connected ? "Signed in. Choose a station in Micro-Pandora."
+            : root.service.connected ? (root.playback.keepSignedIn
+                ? "Automatic sign-in is on. Sign out to remove your saved login from the desktop keyring."
+                : "Signed in for this session only. Sign out and sign in again with Keep me signed in checked to stay signed in across restarts.")
             : root.nativeBackend.checkingConnection ? "Checking Pandora without sending account details…"
             : root.nativeBackend.connectionChecked ? "Pandora is reachable. Sign in to check your account."
             : root.nativeBackend.pairing ? "Signing in…"
-            : "Your password goes directly to Pandora. The desktop keyring can save your session so you stay signed in."
+            : root.playback.status && root.playback.keepSignedIn === undefined
+              ? "The previous player is still running. Log out of your desktop and back in to use automatic sign-in."
+            : "Micro-Pandora sends your login directly to Pandora and saves the session in your desktop keyring when available."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          objectName: "playbackQuality"
+          Layout.fillWidth: true
+          visible: !!(root.service && root.service.connected)
+          textFormat: Text.PlainText
+          text: {
+            const s = root.playback
+            const lines = [s.highQualityAvailable === false
+              ? "Pandora · Standard quality available" : "Pandora · Prefer high quality"]
+            if (s.isAd) lines.push("Playing an ad")
+            else if (s.trackId) lines.push(s.sourceKbps
+              ? "Current song · " + (s.sourceKbpsEstimated ? "≈ " : "") + s.sourceKbps + " kbps"
+              : "Current song · Bitrate unavailable")
+            if (root.outputQuality) lines.push("Output · " + root.outputQuality)
+            if (s.decoderGapMs)
+              lines.push("Longest decoder update gap · " + (s.decoderGapMs / 1000).toFixed(1) + " s")
+            if (s.accountQualityOff && s.highQualityAvailable !== false)
+              lines.push("High quality was off at sign-in. Enable Audio Quality in Pandora’s Content Settings.")
+            return lines.join("\n")
+          }
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: Style.font.body
@@ -193,6 +250,31 @@ Flickable {
           accent: root.accent
           onAccepted: root.submitDirect()
           onVisibleChanged: if (!visible) clear()
+        }
+
+        Controls.CheckBox {
+          id: keepSignedIn
+          objectName: "nativeKeepSignedIn"
+          visible: root.directSignIn && root.playback.keepSignedIn !== undefined
+          enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
+          checked: true
+          text: "Keep me signed in"
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          palette.windowText: root.foreground
+          palette.highlight: root.accent
+          onVisibleChanged: if (!visible) checked = true
+        }
+
+        Text {
+          visible: keepSignedIn.visible
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: "Save my email and password in the desktop keyring to sign in again automatically when my session expires."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
         }
 
         Flow {

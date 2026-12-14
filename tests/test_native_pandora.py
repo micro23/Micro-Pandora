@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -16,7 +17,7 @@ sys.path.insert(0, str(ROOT / "helpers"))
 import native_pandora as native
 from native_pandora_art import CoverRedirects, load_artwork
 from native_pandora_bridge import PlaybackBridge, serve
-from native_pandora_pulse import APPLICATION_NAME, pulse_volume, stream_monitor
+from native_pandora_pulse import APPLICATION_NAME, output_quality, pulse_volume, stream_monitor
 STATION = "ST:0:123"
 AUDIO = "https://audio.p-cdn.us/test.mp3?token=local-fixture"
 COVER = "https://dyn-images.p-cdn.com/fixture.png?test-only=1"
@@ -79,7 +80,75 @@ class NativeArtworkTests(unittest.TestCase):
         self.assertNotIn("artwork", emit.call_args.args[1])
 
 
+class BufferingTests(unittest.TestCase):
+    def test_read_ahead_is_bounded_and_survives_a_blocked_consumer(self):
+        full = Event()
+        chunks = [bytes([i]) * native.CHUNK_SIZE for i in range(48)]
+        class Stream:
+            count = 0
+            def read(self, size):
+                raise AssertionError("Use available bytes without waiting for a full block")
+            def read1(self, size):
+                if self.count == len(chunks):
+                    return b""
+                self.count += 1
+                if self.count == native.READ_AHEAD_CHUNKS:
+                    full.set()
+                return chunks[self.count - 1]
+        source = Stream()
+        blocks = native.buffered_audio(source)
+        first = next(blocks)
+        self.assertTrue(full.wait(1))
+        self.assertLessEqual(source.count, native.READ_AHEAD_CHUNKS + 2)
+        self.assertEqual([first, *blocks], chunks)
+
+    def test_download_error_follows_buffered_bytes_instead_of_advancing(self):
+        source = Mock()
+        source.read1.side_effect = [b"song", TimeoutError("fixture")]
+        blocks = native.buffered_audio(source)
+        self.assertEqual(next(blocks), b"song")
+        with self.assertRaises(TimeoutError):
+            next(blocks)
+
+
 class NativeVolumeTests(unittest.TestCase):
+    def test_reports_live_mute_and_wrong_output_without_changing_them(self):
+        name = native.AudioControl().stream_name
+        stream = {"index": 9, "sink": 4, "mute": True, "corked": False,
+                  "properties": {"application.name": APPLICATION_NAME, "media.name": name}}
+        sink = {"index": 4, "description": "Headphones", "name": "bluez_output.test",
+                "state": "SUSPENDED", "volume": {"left": {"value": 0}, "right": {"value": 0}}}
+        run = Mock(side_effect=[Mock(stdout=json.dumps([stream])), Mock(stdout=json.dumps([sink])),
+                                Mock(stdout=b"alsa_output.test\n")])
+        label = output_quality(name, run=run)
+        self.assertIn("Headphones", label)
+        self.assertIn("Micro-Pandora is muted", label)
+        self.assertIn("desktop output is muted", label)
+        self.assertIn("suspended", label)
+        self.assertIn("different output", label)
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["pactl", "--format=json", "list", "sink-inputs"],
+            ["pactl", "--format=json", "list", "sinks"], ["pactl", "get-default-sink"]])
+
+    def test_output_check_preserves_the_device_when_default_query_fails(self):
+        name = native.AudioControl().stream_name
+        stream = {"index": 10, "sink": 4, "mute": False,
+                  "properties": {"application.name": APPLICATION_NAME, "media.name": name}}
+        sink = {"index": 4, "name": "auto_null", "description": "Dummy Output"}
+        run = Mock(side_effect=[Mock(stdout=json.dumps([stream])), Mock(stdout=json.dumps([sink])), OSError])
+        self.assertIn("No audio device", output_quality(name, run=run))
+
+    def test_output_quality_uses_the_playing_sink_only(self):
+        name = native.AudioControl().stream_name
+        stream = {"index": 41, "sink": 9, "properties": {"application.name": APPLICATION_NAME, "media.name": name}}
+        sinks = [{"index": 2, "sample_specification": "float32le 2ch 96000Hz"},
+                 {"index": 9, "sample_specification": "s16le 2ch 48000Hz",
+                  "properties": {"api.bluez5.codec": "sbc_xq"}}]
+        run = Mock(side_effect=[Mock(stdout=json.dumps([stream])), Mock(stdout=json.dumps(sinks))])
+        self.assertEqual(output_quality(name, run=run), "SBC-XQ · 48 kHz")
+        self.assertEqual(output_quality("wrong stream", run=run), "")
+        self.assertEqual(output_quality(name, run=Mock(side_effect=OSError)), "")
+
     def test_ffmpeg_labels_its_pulse_stream_with_the_playback_instance(self):
         control = native.AudioControl()
         opener = Mock()
@@ -87,9 +156,10 @@ class NativeVolumeTests(unittest.TestCase):
         with patch.object(native.subprocess, "Popen", side_effect=OSError("fixture output stopped")) as spawn:
             with self.assertRaisesRegex(OSError, "fixture output stopped"):
                 native.render_audio(AUDIO, Mock(), opener=opener, control=control)
+        self.assertNotIn("-re", spawn.call_args.args[0])
         self.assertEqual(spawn.call_args.args[0][-9:],
                          ["-f", "pulse", "-name", APPLICATION_NAME, "-stream_name", control.stream_name,
-                          "-buffer_duration", "80", "default"])
+                          "-buffer_duration", "300", "default"])
 
     def test_only_the_matching_player_stream_receives_volume_and_unmute(self):
         own = {"index": 41, "properties": {"media.name": "fixture-stream", "application.name": APPLICATION_NAME},
@@ -138,6 +208,39 @@ class NativeVolumeTests(unittest.TestCase):
 
 
 class NativePlaybackTests(unittest.TestCase):
+    def test_measures_decoder_gaps_only_during_unpaused_playback(self):
+        emit = Mock()
+        bridge = PlaybackBridge(Mock(), emit)
+        with patch("native_pandora_bridge.Thread"):
+            bridge._start(playback_item())
+            audio = bridge.audio
+            audio.mark_progress(2)
+            audio.mark_progress(2.12)
+            audio.set_paused(True)
+            audio.mark_progress(4)
+            audio.set_paused(False)
+            audio.mark_progress(12)
+            self.assertEqual(audio.longest_gap_ms, 0)
+            audio.mark_progress(15.7)
+            audio.mark_progress(16.7)
+            bridge.snapshot()
+            self.assertEqual(emit.call_args.args[1]["decoderGapMs"], 3700)
+            bridge._start(playback_item(index=2))
+            self.assertEqual(emit.call_args.args[1]["decoderGapMs"], 0)
+
+    def test_file_bitrate_estimate_resets_with_each_track(self):
+        emit = Mock()
+        bridge = PlaybackBridge(Mock(), emit)
+        with patch("native_pandora_bridge.Thread"):
+            bridge._start(playback_item())
+            bridge.audio.source_bytes = 48000
+            bridge.snapshot()
+            self.assertEqual(emit.call_args.args[1]["sourceKbps"], 192)
+            self.assertTrue(emit.call_args.args[1]["sourceKbpsEstimated"])
+            bridge._start(playback_item(index=2))
+            self.assertEqual(emit.call_args.args[1]["sourceKbps"], 0)
+            self.assertFalse(emit.call_args.args[1]["sourceKbpsEstimated"])
+
     def test_selecting_the_paused_station_resumes_without_restarting_the_track(self):
         client, emit = Mock(), Mock()
         item = playback_item()

@@ -82,13 +82,31 @@ class RestSessionTests(unittest.TestCase):
         with patch("native_pandora_rest_session.which", return_value=None):
             memory = RestSession(connection=self.connection)
         self.store.load.side_effect = self.store.save.side_effect = KeyringError("secret")
+        self.enterContext(patch("native_pandora_rest_session.sleep"))
         for client in (memory, self.client):
             self.assertFalse(client.restore())
             self.reply(head(), login(), response({"stations": []}))
-            client.login(EMAIL, PASSWORD)
+            client.login(EMAIL, PASSWORD, keep_signed_in=True)
             self.assertFalse(client.saved_session)
+            self.assertFalse(client.keep_signed_in)
+            self.assertNotIn(PASSWORD, repr(vars(client)))
             self.assertIn("this session", client.session_notice)
             self.assertEqual(client.request(STATIONS, {}), {"stations": []})
+
+    def test_delayed_keyring_retries_only_fast_failures(self):
+        with patch("native_pandora_rest_session.sleep") as sleep:
+            self.store.load.side_effect = [KeyringError("busy"), SavedSession("device", TOKEN)]
+            self.assertTrue(self.client.restore())
+            sleep.assert_called_once_with(0.5)
+            self.assertEqual(self.client.session, TOKEN)
+            self.http.request.assert_not_called()
+            sleep.reset_mock()
+            other = RestSession(connection=self.connection, session_store=self.store)
+            self.store.load.side_effect = KeyringError("locked")
+            with patch("native_pandora_rest_session.monotonic", side_effect=[0, 10]):
+                self.assertFalse(other.restore())
+            sleep.assert_not_called()
+            self.assertIn("keyring", other.session_notice)
 
     def test_restore_has_separate_scope_and_gets_fresh_cookie_without_password(self):
         with patch("native_pandora_rest_session.which", return_value="/usr/bin/secret-tool"):
@@ -154,10 +172,11 @@ class RestSessionTests(unittest.TestCase):
         self.store.clear.assert_not_called()
 
     def test_expiry_clears_only_current_token_and_connectivity_errors_keep_it(self):
-        for expired in (response(b"not JSON", 401), response({"errorCode": 1001}, 400)):
+        for expired in ([response(b"not JSON", 401), head(), response({}, 401)],
+                        [response({"errorCode": 1001}, 400)]):
             self.store.load.return_value = SavedSession("device", TOKEN)
             self.assertTrue(self.client.restore())
-            self.reply(head(), OSError("secret"), expired)
+            self.reply(head(), OSError("secret"), *expired)
             with self.assertRaisesRegex(PandoraError, "connect"):
                 self.client.request(STATIONS, {})
             self.assertTrue(self.client.saved_session)
@@ -167,6 +186,21 @@ class RestSessionTests(unittest.TestCase):
             self.store.clear.reset_mock()
             self.assertIsNone(self.client.session)
             self.assertFalse(self.client.saved_session)
+
+    def test_ambiguous_401_rechecks_with_new_cookie_and_preserves_token_on_outage(self):
+        self.store.load.return_value = SavedSession("device", TOKEN)
+        self.assertTrue(self.client.restore())
+        self.reply(head(), response({}, 401), response(b"", 200, "csrftoken=fresh"), response({"stations": []}),
+                   response({}, 401), OSError("secret"))
+        self.assertEqual(self.client.request(STATIONS, {}), {"stations": []})
+        headers = self.http.request.call_args.kwargs["headers"]
+        self.assertEqual(headers["Cookie"], "csrftoken=fresh")
+        self.assertEqual(headers["X-AuthToken"], TOKEN)
+        with self.assertRaisesRegex(PandoraError, "connect"):
+            self.client.request(STATIONS, {})
+        self.store.clear.assert_not_called()
+        self.assertTrue(self.client.saved_session)
+        self.assertNotIn("/auth/login", repr(self.http.request.call_args_list))
 
     def test_sign_out_includes_remote_logout_but_protects_newer_session(self):
         self.store.load.return_value = SavedSession("device", TOKEN)

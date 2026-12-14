@@ -87,8 +87,23 @@ class DirectTests(unittest.TestCase):
                           "/api/v1/station/getStations", "/api/v1/playback/source", "/api/v1/playlist/getFragment",
                           "/api/v1/station/trackStarted", "/api/v1/auth/logout"])
         fragment = json.loads(requests[4].kwargs["body"])
+        self.assertEqual(fragment["audioFormat"], "mp3-hifi")
         self.assertTrue(fragment["isStationStart"])
         self.assertEqual(fragment["stationId"], "123")
+
+    def test_plan_without_high_quality_keeps_standard_stream_and_ads(self):
+        self.http.getresponse.side_effect = [
+            head(), response({"authToken": TOKEN, "config": {"flags": ["other"]},
+                              "highQualityStreamingEnabled": False}), response(LIBRARY),
+            response(b"", 404), response({"tracks": [{**AD, "audioUrlMap": {
+                "highQuality": {"audioUrl": TRACK["audioURL"]}}}]})]
+        self.client.login(EMAIL, PASSWORD)
+        self.client.stations()
+        item = self.client.select("ST:123")
+        self.assertEqual(item.url, AD["audioURL"])
+        self.assertNotIn("audioFormat", json.loads(self.http.request.call_args_list[3].kwargs["body"]))
+        self.assertEqual(json.loads(self.http.request.call_args.kwargs["body"])["audioFormat"], "aacplus")
+        self.assertFalse(item.can_skip)
 
     def test_queue_keeps_ads_and_honors_track_permissions_and_receipts(self):
         self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {"tracks": [{**TRACK, "allowSkip": False}]})

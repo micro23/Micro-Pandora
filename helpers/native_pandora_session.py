@@ -1,4 +1,4 @@
-"""Keep the Pandora listener token in the desktop keyring."""
+"""Keep the listener session and any explicitly remembered login in the desktop keyring."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -21,10 +21,29 @@ class KeyringError(Exception):
     """A keyring failure with no credential data in the message."""
 
 
+class InvalidSession(KeyringError):
+    """The keyring responded but the record is unusable."""
+
+
+@dataclass(frozen=True, repr=False)
+class Login:
+    email: str
+    password: str
+
+    def __post_init__(self):
+        if (not isinstance(self.email, str) or not 0 < len(self.email.strip()) <= 320
+                or not isinstance(self.password, str) or not 0 < len(self.password) <= 4096):
+            raise ValueError("Invalid Pandora login.")
+        # Reject unpaired surrogate escapes before sending or saving credentials.
+        self.email.encode()
+        self.password.encode()
+
+
 @dataclass(frozen=True, repr=False)
 class SavedSession:
     device: str
     token: str
+    login: Login | None = None
 
 
 class KeyringSessionStore:
@@ -81,12 +100,17 @@ class KeyringSessionStore:
                 raise ValueError
             if not isinstance(token, str) or not TOKEN.fullmatch(token):
                 raise ValueError
+            login = Login(**value["login"]) if "login" in value else None
         except (KeyError, TypeError, ValueError, RecursionError):
-            raise KeyringError("The saved Pandora session could not be read. Sign in again.") from None
-        return SavedSession(device, token)
+            raise InvalidSession("The saved Pandora session could not be read. Sign in again.") from None
+        return SavedSession(device, token, login)
 
-    def save(self, device, token):
-        data = json.dumps({"device": device, "token": token}, separators=(",", ":")).encode()
+    def save(self, device, token, *, login=None):
+        # One item so replacing the account or signing out also removes its login.
+        record = {"device": device, "token": token}
+        if login is not None:
+            record["login"] = {"email": login.email, "password": login.password}
+        data = json.dumps(record, separators=(",", ":"), ensure_ascii=False).encode()
         if len(data) > MAX_KEYRING_BYTES:
             raise KeyringError("The Pandora session exceeds the desktop keyring’s input limit.")
         result = self._command(["store", "--label=Micro-Pandora session"], data=data)

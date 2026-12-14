@@ -18,9 +18,11 @@ Review the source when Omarchy prompts you. You need internet access and a Pando
 
 ## First listen
 
-1. Right-click the music note on the bar. Enter your Pandora email and password and select **Sign in with Pandora**.
+1. Right-click the music note on the bar. Enter your Pandora email and password. Leave **Keep me signed in** checked (on by default) to save them in your desktop keyring for automatic sign-in. Select **Sign in with Pandora**.
 2. Choose a station, or select **Add station** to search Pandora and start a new one.
 3. Press **Esc** from Now Playing to hide the player and keep listening. Left-click the music note for the mini player.
+
+You can restart the Omarchy shell while listening. The player keeps the stream open for up to 90 seconds while the bar reconnects. Paused music stays paused. [How shell restarts work](docs/troubleshooting.md#restarting-the-shell-while-listening)
 
 Use **Check connection** to test the connection before entering your account details. Direct sign-in uses an [unofficial Pandora interface](https://6xq.net/pandora-apidoc/rest/). Pandora may change it or ask for verification this client cannot complete.
 
@@ -64,7 +66,9 @@ Press **V** or open the visualizer menu to switch scenes. **Off** stops visualiz
 
 ## Settings and privacy
 
-- **Account.** The built-in player sends your credentials directly to Pandora over HTTPS. It never saves your password or reads browser cookies. Your desktop keyring can remember a session token. **Sign out** requests removal of the saved session. [Sign-in details](docs/native-sign-in.md)
+Micro-Pandora requests high quality when your account supports it. Open **Settings** during a song to see its bitrate and the active output format when available. [Understanding audio quality and playback gaps](docs/troubleshooting.md#audio-quality-and-playback-gaps)
+
+- **Account.** Micro-Pandora sends your credentials directly to Pandora over HTTPS. By default, **Keep me signed in** stores your session and login in the desktop keyring to renew expired sessions; uncheck it before signing in to store only a session token and device ID. **Sign out** removes the saved session and login. [Sign-in details](docs/native-sign-in.md)
 - **Lyrics.** Lyrics are on by default. While enabled with the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Closing the player or disabling lyrics cancels lookups.
 - **Desktop.** Choose **Add to app launcher** in Settings. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
 - **Updates.** The player checks GitHub for releases. In Settings you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates)

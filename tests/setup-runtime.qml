@@ -100,12 +100,14 @@ ShellRoot {
           const content = Array.from(root.panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem).contentItem
           const email = root.find(content, "nativeEmailField")
           const password = root.find(content, "nativePasswordField")
+          const remember = root.find(content, "nativeKeepSignedIn")
           const submit = root.find(content, "nativeSignInButton")
           root.check(email && email.visible && password && password.visible && password.echoMode === TextInput.Password,
                      "Show the email and masked password fields")
           const checkButton = root.find(content, "checkPandoraConnectionButton")
           root.check(submit && submit.visible && !submit.enabled && !backend.login("", ""), "Require credentials for direct login")
           if (root.loginStep === 0) {
+            root.check(remember && remember.visible && remember.checked, "Automatic sign-in starts enabled")
             root.check(checkButton && checkButton.visible && checkButton.enabled, "Check connection without credentials")
             root.clickSetting("checkPandoraConnectionButton")
             root.check(backend.checkingConnection && !checkButton.enabled && !backend.pairing,
@@ -127,6 +129,10 @@ ShellRoot {
           root.check(backend.error.includes("extra verification") && !password.text && checkButton.enabled,
                      "Stay signed out and display the verification failure without retrying")
           password.text = "fixture-password"
+          root.clickSetting("nativeKeepSignedIn")
+          root.check(!remember.checked, "Allow turning automatic sign-in off")
+          root.clickSetting("nativeKeepSignedIn")
+          root.check(remember.checked, "Allow keeping automatic sign-in on")
           root.check(submit.enabled, "Complete credentials should enable sign-in")
           root.clickSetting("nativeSignInButton")
           root.check(password.text === "" && !submit.enabled, "Clear the password immediately and prevent duplicate submission")
@@ -134,6 +140,8 @@ ShellRoot {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
           if (!root.service.connected || !root.service.stations.length) return
+          root.check(backend.snapshot.keepSignedIn === root.upgrade && backend.resumeAllowed === root.upgrade,
+                     "Enable automatic sign-in only when the keyring saved the login")
           root.check(!backend.pairing && root.panel.currentTab === "nowplaying" &&
                      root.service.stations[0].name === "Fixture radio", "Load the station library after in-app sign-in")
           root.panel.selectVisualizer(0)
@@ -286,6 +294,10 @@ ShellRoot {
         } else if (root.phase === 29) {
           root.check(root.panel.currentTab === "setup", "Settings opens from search")
           root.checkSettings()
+          const quality = root.playerControl("playbackQuality")
+          root.check(quality && quality.visible && quality.text.includes("192 kbps"), "Display actual Pandora bitrate")
+          root.check(quality.text.includes("1.2 s"), "Display the longest decoder gap on the current track")
+          if (!quality.text.includes("SBC-XQ · 44.1 kHz")) return
           root.clickSetting("registerLauncherButton")
         } else if (root.phase === 30) {
           if (root.service.account.registeringLauncher || !root.service.account.message) return
@@ -311,6 +323,7 @@ ShellRoot {
           root.check(!backend.error, backend.error)
           if (backend.signingOut || root.service.connected) return
           root.check(!root.service.playing && !root.service.stations.length, "Sign-out clears the station list")
+          root.check(root.playerControl("nativeKeepSignedIn").checked, "Sign-out keeps automatic sign-in enabled for next login")
           root.click("closePlayerButton")
           root.check(!root.panel.opened, "Close the full player")
           root.check(!backend.resumeAllowed, "Sign-out prevents a silent restore on the next launch")

@@ -3,9 +3,10 @@
 from contextlib import suppress
 from http.client import HTTPException
 import json
-from queue import Empty, Queue
+from queue import Empty, Full, Queue
 import signal
 from threading import Thread
+from time import monotonic
 
 from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
 from native_pandora_art import load_artwork
@@ -28,6 +29,7 @@ class PlaybackBridge:
         self.cover = {}
         self.cover_changed = True
         self.stations = {}
+        self.stations_loaded = False
         self.library_changed = True
         self.factories = {}
         self.station_origins = {}
@@ -56,13 +58,24 @@ class PlaybackBridge:
             self.stations.clear()
             self.factories.clear()
             self.station_origins.clear()
+            self.stations_loaded = False
             self.library_changed = True
         item = self.item
         station = item.source if item else self.stopped_station
+        bitrate = item.bitrate_kbps if item else 0
+        estimated = False
+        if not bitrate and item and item.length_ms and self.audio and self.audio.source_bytes:
+            # Content-Length is the encoded file, not the decoded PCM stream.
+            average = round(self.audio.source_bytes * 8 / item.length_ms)
+            if 8 <= average <= 999:
+                bitrate, estimated = average, True
         snapshot = {
             "connected": self.client.session is not None,
             "sessionNotice": getattr(self.client, "session_notice", ""),
             "savedSession": bool(getattr(self.client, "saved_session", False)),
+            "keepSignedIn": getattr(self.client, "keep_signed_in", False) is True,
+            "restoreRetryable": getattr(self.client, "restore_retryable", False) is True,
+            "stationsPending": self.client.session is not None and not self.stations_loaded,
             "status": "Paused" if self.paused else "Playing" if self.started else "Stopped",
             "trackId": self.track_key,
             "title": item.name if item else "",
@@ -82,6 +95,11 @@ class PlaybackBridge:
             "volume": self.track_volume,
             "volumeSupported": self.track_volume is not None,
             "audioStream": self.audio.stream_name if self.audio else "",
+            "sourceKbps": bitrate,
+            "sourceKbpsEstimated": estimated,
+            "decoderGapMs": self.audio.longest_gap_ms if self.audio else 0,
+            "highQualityAvailable": getattr(self.client, "high_quality_available", None) is not False,
+            "accountQualityOff": getattr(self.client, "high_quality_enabled", None) is False,
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
@@ -94,7 +112,10 @@ class PlaybackBridge:
     def _render(self, item, audio, generation):
         def report(position):
             if not audio.cancelled:
-                self.inbox.put(("progress", generation, position))
+                audio.mark_progress(monotonic())
+                # UI or API delays must never back up FFmpeg's progress pipe.
+                with suppress(Full):
+                    self.inbox.put_nowait(("progress", generation, position))
 
         try:
             self.render(item.url, report, control=audio)
@@ -168,17 +189,27 @@ class PlaybackBridge:
         if (self.client.session is not None or self.item is not None
                 or not isinstance(value, dict)):
             raise PandoraError("Direct sign-in is unavailable for this session.")
-        self.client.login(value.get("email"), value.get("password"))
+        self.client.login(value.get("email"), value.get("password"), value.get("keepSignedIn") is True)
         self.stations = dict(self.client.stations())
+        self.stations_loaded = True
         self.library_changed = True
         self.snapshot()
 
     def _restore(self):
         try:
-            self.stopped_station = ""
+            # The session client returns False when already signed in. A
+            # reconnect must also preserve a stopped station for explicit Play.
             if self.client.restore():
-                self.stations = dict(self.client.stations())
-                self.library_changed = True
+                self.stopped_station = ""
+                self.stations_loaded = False
+                try:
+                    self.stations = dict(self.client.stations())
+                    self.stations_loaded = True
+                    self.library_changed = True
+                except (PandoraError, OSError, ValueError, HTTPException):
+                    if self.client.session is None:
+                        raise
+                    self.library_changed = True
             self.snapshot()
         finally:
             self.emit("authFinished", {"action": "restore"})
@@ -186,6 +217,7 @@ class PlaybackBridge:
     def _sign_out(self):
         self.close()
         self.stations.clear()
+        self.stations_loaded = False
         self.factories.clear()
         self.station_origins.clear()
         self.library_changed = True
@@ -300,6 +332,7 @@ class PlaybackBridge:
                 raise PandoraError("Sign in to Pandora first.")
             stations = dict(self.client.stations())
             self.stations = stations
+            self.stations_loaded = True
             self.library_changed = True
             self.snapshot()
         elif name == "next":
@@ -366,12 +399,16 @@ class PlaybackBridge:
 
 
 def serve(client, source, output, *, render=render_audio, artwork=load_artwork, volume=pulse_volume,
-          media_keys=False):
+          media_keys=False, session=None):
     desktop = None
 
     def emit(kind, payload):
         nonlocal desktop, media_keys
-        print(json.dumps({"type": kind, **payload}), file=output, flush=True)
+        if session is None:
+            print(json.dumps({"type": kind, **payload}), file=output, flush=True)
+        elif session.output is not None:
+            replaceable = kind == "state" and "stations" not in payload and "artwork" not in payload
+            session.send(json.dumps({"type": kind, **payload}), replaceable=replaceable)
         if kind != "state":
             return
         if media_keys and payload["stationPath"]:
@@ -405,13 +442,24 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
 
     bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume)
     signal.signal(signal.SIGTERM, interrupt)
-    Thread(target=receive, daemon=True).start()
+    if session is None:
+        Thread(target=receive, daemon=True).start()
+    else:
+        Thread(target=session.receive, args=(bridge.inbox, MAX_COMMAND), daemon=True).start()
     try:
-        bridge.snapshot()
+        if session is None:
+            bridge.snapshot()
         while True:
             kind, generation, value = bridge.inbox.get()
             if kind == "exit":
                 return
+            if kind in ("attach", "detach"):
+                session.attach(value)
+                if kind == "attach":
+                    # The new controller has no cached library or artwork.
+                    bridge.library_changed = bridge.cover_changed = True
+                    bridge.snapshot()
+                continue
             try:
                 if kind == "input":
                     try:
@@ -438,5 +486,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                 emit("error", {"message": message})
     finally:
         bridge.close()
+        if session is not None:
+            session.attach(None)
         if desktop:
             desktop.close()
