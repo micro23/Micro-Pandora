@@ -1,0 +1,67 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import "Starling.js" as Flight
+
+Item {
+  id: root
+  objectName: "starlingVisualizer"
+  required property var tones
+  required property var litTones
+  required property AudioEnvelope envelope
+
+  // The display clock drives the flock only while the selected mode has audio.
+  // Keep its last pose on pause, including across a resize or palette change.
+  property real elapsed: 0
+  property real travel: 0
+  property real wingPhase: 0
+  property real bass: 0
+  property real turn: 0
+  property real air: 0
+  property real waveAge: 1
+  property real waveStrength: 0
+  property real oldWaveAge: 1
+  property real oldWaveStrength: 0
+  property real pending: 0
+
+  function advance(dt) {
+    pending += dt
+    if (pending < 1 / 30) return
+    const actual = Math.floor(pending * 30) / 30
+    pending -= actual
+    const follow = 1 - Math.exp(-actual / 0.20)
+    bass += (envelope.bass - bass) * follow
+    turn += (envelope.mid - turn) * follow
+    air += (envelope.high - air) * follow
+    waveAge = envelope.pulseAge
+    waveStrength = envelope.pulseStrength
+    oldWaveAge = envelope.oldPulseAge
+    oldWaveStrength = envelope.oldPulseStrength
+    elapsed += actual
+    travel += actual * (0.080 + 0.040 * bass)
+    wingPhase += actual * (6.8 + 8.2 * air)
+    canvas.requestPaint()
+  }
+
+  readonly property var birds: Flight.makeFlock(Math.max(100, Math.min(350, Math.round(width / 3.7))))
+  onBirdsChanged: canvas.requestPaint()
+  onTonesChanged: canvas.requestPaint()
+  onLitTonesChanged: canvas.requestPaint()
+
+  Canvas {
+    id: canvas
+    objectName: "starlingCanvas"
+    readonly property real reduction: Math.max(1, root.width / 1440, root.height / 360)
+    width: Math.ceil(root.width / reduction)
+    height: Math.ceil(root.height / reduction)
+    scale: reduction
+    transformOrigin: Item.TopLeft
+    antialiasing: true
+    onPaint: {
+      const ctx = getContext("2d")
+      if (!ctx || !width || !height) return
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      if (root.tones.length && root.litTones.length) Flight.paint(ctx, width, height, root)
+    }
+  }
+}

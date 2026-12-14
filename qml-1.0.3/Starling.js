@@ -1,0 +1,120 @@
+.pragma library
+
+const tau = 2 * Math.PI
+
+function makeFlock(count) {
+  // A repeatable flock avoids reshuffling the scene on pause or a window resize.
+  let state = 37103
+  function random() {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 4294967296
+  }
+  const birds = []
+  for (let i = 0; i < count; i++) {
+    const depth = random()
+    birds.push({
+      lane: random(), depth,
+      offset: random() + random() + random() - 1.5,
+      roll: tau * random(),
+      bank: random() < 0.5 ? -1 : 1,
+      wing: tau * random(),
+      span: (0.64 + 1.65 * Math.pow(depth, 4)) * (0.78 + 0.43 * random())
+    })
+  }
+  return birds.sort((a, b) => a.depth - b.depth)
+}
+
+function kickFront(x, age, strength) {
+  const d = (Math.abs(x - 0.5) - age * 0.58) / 0.13
+  return strength * (1 - age) * Math.exp(-d*d)
+}
+
+function paint(ctx, width, height, flock) {
+  const colors = flock.tones, edges = flock.litTones
+  const t = flock.elapsed, bend = flock.turn, bass = flock.bass
+  const travel = flock.travel, wingPhase = flock.wingPhase
+  const waveAge = flock.waveAge, waveStrength = flock.waveStrength
+  const oldAge = flock.oldWaveAge, oldStrength = flock.oldWaveStrength
+  const scale = Math.min(height * 0.039, width * 0.0105, 8)
+  for (const bird of flock.birds) {
+    // A traveling compression bunches neighbors into shoals. Wrap in the
+    // margin beyond the stage so individuals never pop into view.
+    const speed = 0.76 + 0.23 * bird.depth
+    const u = (bird.lane + travel * speed) % 1
+    const du = speed * (0.080 + 0.040 * bass)
+    const curl = 2 * tau * u - 0.16 * t + 0.50 + bird.offset * 0.26
+    const curlRate = 2 * tau * du - 0.16
+    const reach = 0.078 + 0.080 * bend + 0.012 * Math.sin(t * 0.43)
+    const edge = Math.min(1, 10 * Math.min(u, 1 - u))
+    const gate = edge * edge * (3 - 2 * edge)
+    const gateRate = 60 * edge * (1 - edge) * (u < 0.5 ? du : -du)
+    const x = -0.085 + 1.17 * (u + gate * reach * Math.sin(curl))
+    if (x < -0.035 || x > 1.035) continue
+    const sweep = tau * u - t * 0.34 - 0.80
+    const twist = Math.sin(sweep + 1.1)
+    const turnHeight = 0.097 + 0.155 * bend
+    const spread = Math.max(kickFront(x, waveAge, waveStrength),
+                            0.65 * kickFront(x, oldAge, oldStrength))
+    const rise = 0.132 * Math.sin(sweep) - turnHeight * Math.cos(curl)
+    const separation = 0.050 * twist + 0.036 * bass + 0.21 * spread
+    const gust = 0.022 * Math.sin(t * 0.90 + bird.roll)
+    const y = 0.51 + rise + bird.bank * separation
+              + bird.offset * (0.060 + 0.052 * Math.abs(twist)) + gust
+
+    // Follow the velocity around each turn, including the short return flight
+    // on its far side. A tangent to y(x) would point those birds backward.
+    const dx = 1.17 * (du + gate * reach * Math.cos(curl) * curlRate
+                       + (reach * gateRate + gate * 0.00516 * Math.cos(t * 0.43)) * Math.sin(curl))
+    const dy = (0.132 * Math.cos(sweep) + bird.bank * 0.050 * Math.cos(sweep + 1.1))
+               * (tau * du - 0.34) + turnHeight * Math.sin(curl) * curlRate
+    const angle = Math.atan2(height * dy, width * dx) + bird.bank * 0.65 * spread
+    const flap = Math.sin(wingPhase + bird.wing + 0.48 * Math.sin(sweep + bird.roll))
+    const bank = Math.sin(curl + bird.roll * 0.42 + bird.bank * 0.4)
+    const size = scale * bird.span * (1 + 0.13 * bank)
+    const index = Math.round(Math.max(0, Math.min(1, x)) * (colors.length - 1))
+    const fade = Math.min(1, Math.max(0, x * 21), Math.max(0, (1 - x) * 21))
+    const face = (0.54 + 0.44 * bird.depth) * fade
+    const nearY = 0.81 * flap - 0.54 - 0.25 * bank
+    const farY = 0.76 * flap + 0.43 + 0.23 * bank
+    const tipX = -0.78 + 0.16 * flap
+    const ca = size * Math.cos(angle), sa = size * Math.sin(angle)
+    ctx.setTransform(ca, sa, -sa, ca, x * width, y * height)
+
+    // The far wing, breast and near wing overlap in that order. Both tips
+    // beat together vertically, passing the body's horizon in side view.
+    ctx.beginPath()
+    ctx.moveTo(0.21, 0.02)
+    ctx.quadraticCurveTo(0.03, farY * 0.79, -0.92, farY)
+    ctx.quadraticCurveTo(-0.46, farY * 0.48, -0.32, 0.04)
+    ctx.closePath()
+    ctx.globalAlpha = face * 0.66
+    ctx.fillStyle = edges[index]
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(0.83, -0.05)
+    ctx.lineTo(0.60, -0.10)
+    ctx.quadraticCurveTo(0.50, -0.22, 0.31, -0.15)
+    ctx.quadraticCurveTo(0.05, -0.21, -0.37, -0.065)
+    ctx.lineTo(-0.94, -0.045)
+    ctx.lineTo(-0.96, 0.12)
+    ctx.lineTo(-0.37, 0.085)
+    ctx.quadraticCurveTo(0.19, 0.29, 0.54, 0.075)
+    ctx.closePath()
+    ctx.globalAlpha = face
+    ctx.fillStyle = colors[index]
+    ctx.fill()
+    ctx.strokeStyle = edges[index]
+    ctx.lineWidth = Math.min(0.19, 0.80 / size)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0.29, -0.07)
+    ctx.quadraticCurveTo(0.12, nearY * 0.65 - 0.12, tipX, nearY)
+    ctx.quadraticCurveTo(-0.40, nearY * 0.49 + 0.02, -0.27, 0.035)
+    ctx.quadraticCurveTo(0.02, 0.13, 0.29, -0.07)
+    ctx.closePath()
+    ctx.fillStyle = edges[index]
+    ctx.globalAlpha = face * (0.76 + 0.22 * bank)
+    ctx.fill()
+  }
+  ctx.resetTransform()
+}

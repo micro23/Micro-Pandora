@@ -30,13 +30,13 @@ Item {
   readonly property var linearTones: Api.gradientSamples(colorStops, barCount, "color")
   readonly property var litTones: Api.gradientSamples(colorStops, barCount, "ink")
   // Persisted IDs stay stable independently of the picker order.
-  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Reactor", "Echo", "Nebula", "Prism"]
+  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism"]
   readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
   readonly property var modeNames: modeOrder.map(id => modeLabels[id])
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
-  // Keep the track details above the rear row of Echo and the Reactor peaks.
+  // Leave room below the track details for the flock and the rear row of Echo.
   readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
     ? scene.anchors.bottomMargin + scene.height + (modeIndex === 5 ? scene.echoSkyPad : 0)
     : centerHeight * (modeIndex === 2 || modeIndex === 7 ? 1 : lyricsBelow ? 0.85 : 0.72)
@@ -210,6 +210,7 @@ Item {
       const changed = root.settling
       if (changed) root.settleLevels(dt)
       audioEnv.present(root.displayLevels, dt, changed)
+      if (flockLoader.item) flockLoader.item.advance(dt)
       if (root.modeIndex === 5) root.displayFrame(root.displayLevels, dt)
     }
   }
@@ -471,7 +472,7 @@ Item {
     }
   }
 
-  // Center Reactor and Echo on the play button and fit them in the space on both sides.
+  // Center Starling and Echo on the play button and fit them in the space on both sides.
   Item {
     id: scene
     objectName: "visualizerScene"
@@ -484,10 +485,10 @@ Item {
     visible: renderLayer.visible && (root.modeIndex === 4 || root.modeIndex === 5)
 
     Loader {
+      id: flockLoader
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 4
-      sourceComponent: ReactorVisualizer {
-        paletteTexture: strip
+      sourceComponent: StarlingVisualizer {
         tones: root.linearTones
         litTones: root.litTones
         envelope: audioEnv

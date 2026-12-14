@@ -30,7 +30,7 @@ For visualizer shader changes, regenerate the matching `.frag.qsb`
 from its `.frag` source. Run this in the active QML directory.
 
 ```bash
-for shader in spectrum mirror orbit reactor echo nebula; do
+for shader in spectrum mirror orbit echo nebula; do
   qsb --qt6 --qsbversion 64 -o "$shader.frag.qsb" "$shader.frag"
 done
 ```

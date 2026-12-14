@@ -33,7 +33,7 @@ Press **S** or click the header’s sidebar icon to give the stage the full wind
 
 ### Now Playing
 
-The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Reactor, Echo, Nebula, Prism, and Off. Lyrics with individual word timestamps scroll through the cue above the play button. A line or phrase with a single timestamp stays together. At shorter window sizes the artist and track move beside the cover.
+The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, and Off. Lyrics with individual word timestamps scroll through the cue above the play button. A line or phrase with a single timestamp stays together. At shorter window sizes the artist and track move beside the cover.
 
 ### Footer
 
@@ -88,11 +88,11 @@ A tilted spectral disc surrounds a shaded planet. Bass notes expand its core, mi
 
 [![Orbit rings below the album artwork](screenshots/orbit.webp)](screenshots/orbit.webp)
 
-### Reactor
+### Starling
 
-A shallow pool of liquid metal rises into peaks. Bass lifts the tallest peak and kicks send a ripple toward each end. Individual frequency bands shape the smaller peaks, and treble bends the narrow reflections on the surface.
+A flock sweeps across the stage. Follow a kick from the center outward as the birds part and draw together again. Sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
 
-[![Liquid-metal peaks in the full player](screenshots/reactor.webp)](screenshots/reactor.webp)
+[![Banking starlings in the full player](screenshots/starling.webp)](screenshots/starling.webp)
 
 ### Echo
 

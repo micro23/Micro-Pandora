@@ -58,7 +58,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -184,6 +184,31 @@ ShellRoot {
         env.sample(mixed)
         root.check(env.phase === 0 && env.energy === 0, "inactive envelopes stay at rest")
         env.destroy()
+
+        const flightAudio = root.component("AudioEnvelope").createObject(null)
+        const flock = root.component("StarlingVisualizer").createObject(null, {
+          width: 420, height: 110, tones: [], litTones: [], envelope: flightAudio
+        })
+        flock.advance(1/60)
+        root.check(flock.elapsed === 0, "Starling caps painting at 30 frames per second")
+        flightAudio.bass = 1
+        flightAudio.pulseAge = 0.25
+        flightAudio.pulseStrength = 0.9
+        flock.advance(1/60)
+        root.check(flock.elapsed > 0 && flock.bass > 0 && flock.turn === 0 && flock.air === 0
+                   && flock.waveAge === 0.25 && flock.waveStrength === 0.9,
+                   "A kick parts the flock independently of steering and wingbeats")
+        const glideRate = flock.wingPhase / flock.elapsed
+        flightAudio.mid = 0.8
+        flightAudio.high = 0.9
+        for (let i = 0; i < 60; i++) flock.advance(1/60)
+        root.check(flock.turn > 0.7 && flock.wingPhase / flock.elapsed > glideRate * 1.5
+                   && Math.abs(flock.elapsed - 62/60) < 0.001,
+                   "Mids build into the turns and treble speeds the wingbeats on the display clock")
+        flock.width = 3840
+        root.check(flock.birds.length === 350, "Large stages bound the flock's drawing cost")
+        flock.destroy()
+        flightAudio.destroy()
 
         var echo = root.component("EchoVisualizer").createObject(null, {
           width: 900, height: 260, tones: [], pillarTones: [], paletteTexture: null, running: true
@@ -348,13 +373,13 @@ ShellRoot {
                    "Orbit keeps its own center aligned with the sidebar open")
         service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing",
           audioStream: "Micro-Pandora " + "a".repeat(32) }))
-        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Reactor"
+        root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Starling"
                    && panelVisualizer.visualizing,
-                   "the fourth picker slot selects the saved Reactor ID")
+                   "the fourth picker slot selects the saved Starling ID")
         var scene = root.findVisualChild(content, "visualizerScene")
         root.check(Math.abs(scene.x + scene.width / 2 - playCenterX) < 1
                    && scene.x >= -1 && scene.x + scene.width <= panelVisualizer.width + 1,
-                   "Reactor and Echo fit around the play control with the sidebar open")
+                   "Starling and Echo fit around the play control with the sidebar open")
         picker.chosen(4)
         root.check(service.visualizerMode === 5 && panelVisualizer.modeName === "Echo",
                    "the fifth picker slot selects the saved Echo ID")
@@ -625,7 +650,7 @@ ShellRoot {
     click(control("stationSidebarToggle"))
     check(panel.sidebarCollapsed, "The stations toggle collapses the sidebar")
 
-    for (const name of ["Spectrum", "Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off"]) {
+    for (const name of ["Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off"]) {
       key(Qt.Key_V)
       check(picker.currentLabel === name && visualizer.modeName === name,
             "V keeps the header and visualizer in sync for " + name)
@@ -636,7 +661,7 @@ ShellRoot {
     key(Qt.Key_Return)
     check(!picker.popupOpen && visualizer.modeName === "Spectrum", "The picker wraps from Off to Spectrum")
 
-    for (const choice of ["Mirror", "Orbit", "Reactor", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
+    for (const choice of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
       click(picker)
       const row = findVisualChild(picker, "modeOption_" + choice)
       for (let i = 0; i < 20 && row && !row.visible; ++i) events.wait(20)
