@@ -93,33 +93,40 @@ ShellRoot {
         visualizer.swatches = Array.from({length: 16}, (_, i) => ({
           color: "#" + (0x203040 + i * 0x050301).toString(16), weight: i === 0 ? 200 : 1
         }))
-        root.check(new Set(visualizer.barColors).size === 16 && new Set(visualizer.colorStops.map(s => String(s.color))).size === 16,
+        root.check(new Set(visualizer.colorStops.map(s => String(s.color))).size === 16,
                    "The shared gradient retains every anchor on a strongly dominant cover")
         const prism = root.findVisualChild(visualizer, "prismVisualizer")
         root.check(prism.colors.length === 8 && prism.colors[0] === "#ff6253" && prism.colors[7] === "#c193f1",
                    "Prism retains its independent rainbow")
-        const fixtureSwatches = [{color: "#f06553", weight: 90}, {color: "#00b4d8", weight: 9},
-                         {color: "#ffb703", weight: 1}]
+        const fixtureSwatches = [{color: "#ff0000", weight: 10}, {color: "#00ff00", weight: 60},
+                                {color: "#0000ff", weight: 30}]
         visualizer.swatches = fixtureSwatches
         visualizer.playing = true
-        const bands = visualizer.barColors
-        root.check(new Set(bands).size === 3 && bands.every(c => fixtureSwatches.some(s => s.color === c)),
-                   "Every selected swatch contributes its exact source color")
-        root.check(bands.filter(c => c === fixtureSwatches[0].color).length > bands.length * 0.80,
-                   "The cover's dominant swatch occupies most bands")
-        root.check(new Set(visualizer.linearTones.map(String)).size > 10,
-                   "The spectrum blends continuously between weighted anchors")
-        root.check(bands[0] === "#f06553" && bands[bands.length - 1] === "#f06553"
-                   && Math.abs(bands.indexOf("#ffb703") - bands.length / 2) <= 1,
-                   "A dominant color wraps both ends around the rare central accent")
+        visualizer.barCount = 100
+        const tones = visualizer.linearTones
+        const dominant = c => c.g > c.b && c.g > c.r ? "G" : c.b > c.r ? "B" : "R"
+        const wing = "G".repeat(30) + "B".repeat(15) + "R".repeat(5)
+        root.check(tones.map(dominant).join("") === wing + wing.split("").reverse().join(""),
+                   "A 60/30/10 cover puts 30/15/5 percent on each side, from the edge inward")
+        root.check(tones.every((c, i) => Qt.colorEqual(c, tones[99 - i]))
+                   && visualizer.litTones.every((c, i, a) => Qt.colorEqual(c, a[99 - i])),
+                   "Both the base colors and their contrasting edges mirror at every sample")
+        root.check(new Set(tones.map(String)).size > 10, "Color boundaries blend smoothly")
         visualizer.swatches = [{color: "#db333e", weight: 32}, {color: "#2458c2", weight: 27},
                                {color: "#bbe442", weight: 4}, {color: "#ab2736", weight: 17},
                                {color: "#346cce", weight: 18}, {color: "#f2cb35", weight: 2}]
-        const grouped = visualizer.barColors
-        const runs = grouped.filter((c, i) => !i || grouped[i - 1] !== c)
-        root.check(runs.join(",") === "#db333e,#ab2736,#f2cb35,#bbe442,#346cce,#2458c2"
-                   || runs.join(",") === "#db333e,#ab2736,#bbe442,#f2cb35,#346cce,#2458c2",
-                   "Related red and blue shades occupy opposite wings, with the rare colors together in the middle")
+        const ranked = [...new Set(visualizer.colorStops.map(s => String(s.color)))]
+        root.check(ranked.join(",") === "#db333e,#2458c2,#346cce,#ab2736,#bbe442,#f2cb35",
+                   "An individual shade's prevalence takes priority over its hue family")
+        visualizer.swatches = [{color: "#116633", weight: 997}, {color: "#ee9922", weight: 2},
+                               {color: "#cc55dd", weight: 1}]
+        for (const count of [1, 31, 32, 56]) {
+          visualizer.barCount = count
+          const samples = visualizer.linearTones
+          root.check(samples.length === count && Qt.colorEqual(samples[Math.floor(count / 2)], "#cc55dd")
+                     && samples.every((c, i) => Qt.colorEqual(c, samples[count - 1 - i])),
+                     "Even a sub-bar accent stays in the middle with " + count + " samples")
+        }
         visualizer.swatches = [{color: "#10204c", weight: 90}, {color: "#4389ee", weight: 5},
                                {color: "#ffc953", weight: 5}]
         visualizer.backdropColor = "#111111"
@@ -431,14 +438,14 @@ ShellRoot {
                    && Qt.colorEqual(panel.foreground, "#232323")
                    && Qt.colorEqual(panel.accent, "#275a76"),
                    "the player follows live light Omarchy colors across track changes")
-        root.check(panel.visualizerSwatches === panel.themeSwatches && new Set(panelVisualizer.barColors).size >= 3,
+        root.check(panel.visualizerSwatches === panel.themeSwatches && new Set(panelVisualizer.colorStops.map(s => String(s.color))).size >= 3,
                    "Theme mode uses the theme palette across the spectrum")
-        const themeBands = panelVisualizer.barColors
-        root.check(Qt.colorEqual(themeBands[0], panel.accent) || Qt.colorEqual(themeBands[themeBands.length - 1], panel.accent),
-                   "The theme accent anchors an outer edge")
+        const themeBands = panelVisualizer.linearTones
+        root.check(Qt.colorEqual(themeBands[0], panel.accent) && Qt.colorEqual(themeBands[themeBands.length - 1], panel.accent),
+                   "The theme accent anchors both outer edges")
         albumTheme.clicked()
-        root.check(new Set(panelVisualizer.barColors).size === fixtureSwatches.length
-                   && panelVisualizer.barColors.includes("#00b4d8"), "Switch back to all cover colors")
+        const albumStops = new Set(panelVisualizer.colorStops.map(s => String(s.color)))
+        root.check(albumStops.size === fixtureSwatches.length && fixtureSwatches.every(s => albumStops.has(s.color)), "Switch back to all cover colors")
         root.check(!service.useOmarchyTheme && root.testedBackdrop.showArtwork
                    && Qt.colorEqual(panel.background, "#804030") && Qt.colorEqual(panel.accent, "#fa972a"),
                    "switching back uses the current album palette")

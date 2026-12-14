@@ -80,9 +80,9 @@ Item {
       }
       const left = width * 0.07, span = width * 0.86
       const fold = ctx.createLinearGradient(left, 0, left + span, 0)
-      for (let i = 0; i < count; i++) {
-        const u = i / Math.max(1, count - 1)
-        const c = colors[Math.round(u * (colors.length - 1))]
+      for (let i = 0; i < colors.length; i++) {
+        const u = i / Math.max(1, colors.length - 1)
+        const c = colors[i]
         fold.addColorStop(u, Qt.rgba(c.r, c.g, c.b, Math.sin(Math.PI * u)))
       }
       ctx.beginPath()

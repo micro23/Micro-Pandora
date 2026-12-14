@@ -110,7 +110,8 @@ Item {
           const v = root.levels[u] || 0
           const reach = scale * (1.12 + e.mid * 0.14 + 0.47 * v)
           const flatten = 0.16 + e.mid * 0.05
-          const tint = root.tones[u] || root.tones[0]
+          const beltU = 0.5 + 0.5 * Math.cos(angle)
+          const tint = tone(beltU)
           ctx.strokeStyle = tint
           ctx.lineWidth = Math.max(1.3, scale * 0.017)
           ctx.globalAlpha = (front ? 0.60 : 0.34) + 0.35 * v
@@ -118,7 +119,7 @@ Item {
           ctx.moveTo(Math.cos(angle) * scale * 0.83, Math.sin(angle) * scale * 0.83 * flatten)
           ctx.lineTo(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten)
           ctx.stroke()
-          ctx.fillStyle = root.litTones[u]
+          ctx.fillStyle = tone(beltU, true)
           ctx.beginPath()
           ctx.arc(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten,
             Math.max(0.8, scale * (0.007 + 0.016 * v + e.highAccent * 0.005)), 0, Math.PI * 2)

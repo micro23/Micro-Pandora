@@ -72,7 +72,7 @@ The lyrics ticker highlights the current word when word timing is available.
 
 ### Spectrum
 
-Each bar tracks a frequency band and holds a marker at its latest peak. The visualizers group related album shades together, with the dominant color families at the edges and rarer accents near the center. In Omarchy theme mode the theme accent gets extra weight.
+Each bar tracks a frequency band and holds a marker at its latest peak. Each side mirrors the other. From either edge, the colors run from most common to rarest, and each side gets half of every color’s share of the cover. In Omarchy theme mode the theme accent gets extra weight.
 
 [![Spectrum bars and peaks below the album artwork](screenshots/spectrum.webp)](screenshots/spectrum.webp)
 

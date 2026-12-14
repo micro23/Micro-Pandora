@@ -106,9 +106,10 @@ void main()
     float peakH = max(barH, colLimit * peak);
     float halfW = max(1.6, slotWidth * (0.20 + level * 0.14));
 
-    vec4 colTone = paletteAt((float(idx) + 0.5) / 32.0);
+    float barU = (idx == 15 || idx == 16) ? 0.5 : (float(idx) + 0.5) / 32.0;
+    vec4 colTone = paletteAt(barU);
     vec4 envTone = paletteAt(qt_TexCoord0.x);
-    vec4 tipHighlight = inkAt((float(idx) + 0.5) / 32.0);
+    vec4 tipHighlight = inkAt(barU);
 
     // Vocal/lyric crest wave weaving cleanly across the columns
     float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);

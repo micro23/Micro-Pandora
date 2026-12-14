@@ -14,7 +14,6 @@ Item {
   property bool lyricsBelow: false
   clip: lyricsBelow
   property var swatches: [{color: String(Commons.Color.accent), weight: 1}]
-  readonly property var barColors: Api.paletteBands(swatches, 32)
   property color dimColor: Commons.Color.muted
   property int barCount: 56
   property real centerHeight: height
@@ -27,7 +26,7 @@ Item {
   property bool lyricSinging: false
   property int modeIndex: 0
   property color backdropColor: "#111111"
-  readonly property var colorStops: Api.paletteStops(barColors, backdropColor)
+  readonly property var colorStops: Api.paletteStops(swatches, backdropColor)
   readonly property var linearTones: Api.gradientSamples(colorStops, barCount, "color")
   readonly property var litTones: Api.gradientSamples(colorStops, barCount, "ink")
   // Persisted IDs stay stable independently of the picker order.
@@ -312,7 +311,7 @@ Item {
     cache: false
     source: {
       if (root.software || !root.colorStops.length) return ""
-      const width = 256
+      const width = 1024
       const tones = Api.gradientSamples(root.colorStops, width, "color")
         .concat(Api.gradientSamples(root.colorStops, width, "ink"))
       const pixels = tones.map(c => [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" "))
@@ -461,7 +460,7 @@ Item {
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
         renderLayer.width - renderLayer.targetCenterX), height * 7))
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
-      tones: root.barColors
+      tones: root.linearTones
       envelope: audioEnv
       opacity: root.modeIndex === 7 ? 1 : 0
       visible: root.modeIndex === 7 || opacity > 0.01
@@ -504,7 +503,7 @@ Item {
         skyPad: scene.echoSkyPad
         pillarTones: Api.gradientSamples(root.colorStops, rearBands, "ink")
         paletteTexture: strip
-        tones: root.litTones
+        tones: Api.gradientSamples(root.colorStops, bands, "ink")
         running: root.shouldCapture && !Commons.Style.reduceMotion
         phase: audioEnv.phase
         flash: audioEnv.flash

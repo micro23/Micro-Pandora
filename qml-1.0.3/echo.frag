@@ -128,9 +128,10 @@ void main()
         float cell = abs(fract(barPos) - 0.5);
         float pillar = (1.0 - smoothstep(0.24, 0.36, cell))
                      * (1.0 - smoothstep(bH - 2.0, bH + 1.0, horizonY - px.y));
-        vec4 bTone = paletteAt(hu);
+        float barU = (bi == 15 || bi == 16) ? 0.5 : (float(bi) + 0.5) / 32.0;
+        vec4 bTone = paletteAt(barU);
         float tip = 1.0 - smoothstep(1.0, 4.0, abs(horizonY - px.y - bH));
-        light += mix(bTone, inkAt(hu), 0.45 + 0.55 * tip) * pillar
+        light += mix(bTone, inkAt(barU), 0.45 + 0.55 * tip) * pillar
                * (0.38 + 0.62 * bVal + 0.35 * tip) * mix(0.30, 1.0, playing);
     }
 

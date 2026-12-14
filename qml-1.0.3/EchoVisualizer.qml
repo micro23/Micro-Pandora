@@ -69,8 +69,7 @@ Item {
   }
 
   function tone(band) {
-    return tones.length ? tones[Math.min(tones.length - 1, Math.floor(band * tones.length / bands))]
-      : Commons.Color.accent
+    return tones[band] || Commons.Color.accent
   }
 
   ShaderEffect {

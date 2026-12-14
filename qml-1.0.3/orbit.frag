@@ -52,7 +52,7 @@ void main() {
     float edge = exp(-abs(r - rim) / (1.4 * dw));
     float ticks = pow(0.5 + 0.5 * cos(112.0 * angle - motion.w * 2.0), 7.0);
     float sparks = ticks * exp(-abs(r - rim - 0.044 - 0.10 * amp) / (1.5 * dw));
-    float beltU = u + 0.075 * spiral;
+    float beltU = 0.5 + 0.5 * plane.x / rim;
     vec4 cold = inkAt(beltU);
     vec4 rings = paletteAt(beltU) * dust
                + cold * (wake + dust * (0.12 + 0.35 * amp) * pow(0.5 + 0.5 * cos(drift), 4.0))

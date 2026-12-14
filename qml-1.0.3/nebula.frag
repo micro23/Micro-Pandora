@@ -115,10 +115,10 @@ void main()
     float curtainB = exp(-abs(n2 - 0.48) * (16.0 - 2.0 * mid));
     float cloud = smoothstep(0.34, 0.86, n1 * 0.60 + n2 * 0.40);
 
-    float u = qt_TexCoord0.x + (n1 - 0.5) * 0.15;
+    float u = qt_TexCoord0.x;
     vec4 base = paletteAt(u);
-    vec4 edge = inkAt(qt_TexCoord0.x + (n2 - 0.5) * 0.15);
-    vec4 light = base * cloud * 0.24 + inkAt(u) * curtainA * 0.36 + edge * curtainB * 0.38;
+    vec4 edge = inkAt(u);
+    vec4 light = base * cloud * 0.24 + edge * curtainA * 0.36 + edge * curtainB * 0.38;
     float foldY = 0.84 - mid * 0.12 + (n2 - 0.48) * 0.26;
     light += edge * exp(-abs(qt_TexCoord0.y - foldY) / 0.045) * curtainB * 0.28;
 
