@@ -423,7 +423,8 @@ Item {
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
-      tones: root.litTones
+      tones: root.linearTones
+      litTones: root.litTones
       envelope: audioEnv
 
       Behavior on opacity {

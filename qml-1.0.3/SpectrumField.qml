@@ -147,7 +147,7 @@ Item {
       x: (index + 0.5) * root.pitch - width / 2
       width: Math.max(1, root.pitch * (0.15 + level * 0.14))
       height: root.height
-      opacity: Math.min(1, (index + 1) / 6, (root.bands - index) / 6)
+      opacity: Math.min(1, (index + 2) / 2.5, (root.bands + 1 - index) / 2.5)
 
       Rectangle {
         width: parent.width

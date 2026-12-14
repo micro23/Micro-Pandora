@@ -174,6 +174,10 @@ void main()
     light += inkAt(qt_TexCoord0.x) * (rail * (0.42 + 0.45 * bass) + railGlow * (0.35 + 0.65 * bass));
     light += tipHighlight * shock * 0.85 * playing;
 
-    light *= edgeFade;
+    // Fade the surrounding glow at the sides, while keeping the outer bars legible.
+    light *= mix(0.80, 1.0, edgeFade) * smoothstep(0.0, 0.009, min(qt_TexCoord0.x, 1.0 - qt_TexCoord0.x));
+    float capLine = (1.0 - smoothstep(0.6, 2.2, abs(px.y - barTop)))
+                  * (1.0 - smoothstep(halfW - 1.0, halfW + 1.0, abs(cellX)));
+    light = mix(light, tipHighlight, capLine * playing * 0.88);
     fragColor = light / max(1.0, light.a) * qt_Opacity;
 }
