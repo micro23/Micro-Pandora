@@ -5,6 +5,7 @@ import Quickshell
 ShellRoot {
   id: root
   property var widget
+  property var realPlayer
   TestEvent { id: pointer }
 
   QtObject {
@@ -51,7 +52,12 @@ ShellRoot {
 
   QtObject {
     id: bar
-    property QtObject shell: QtObject { function serviceFor(name) { return service } }
+    property QtObject shell: QtObject {
+      property bool directAccess: true
+      property string page: ""
+      function serviceFor(name) { return directAccess ? service : null }
+      function summon(name, payload) { page = JSON.parse(payload).page || "nowplaying" }
+    }
     property bool vertical: false
     property int barSize: 32
     property string position: "top"
@@ -215,11 +221,65 @@ ShellRoot {
         root.widget.settings = {showMiniPlayer: "Off"}
         root.click(root.widget)
         root.check(!root.widget.opened && service.actions === "toggle full full ", "Mini player opt-out")
-        console.log("MICRO_PANDORA_MINI_TRANSPORT_OK")
+        bar.shell.directAccess = false
+        root.widget.settings = {}
+        root.widget.open()
+        scopedBarTest.start()
+        return
       } catch (error) {
         console.error("MICRO_PANDORA_MINI_TRANSPORT_FAILURE", error, error.stack)
       }
       Qt.quit()
+    }
+  }
+
+  Timer {
+    id: scopedBarTest
+    interval: 250
+    repeat: true
+    property int step: 0
+    onTriggered: {
+      try {
+        const popup = Array.from(root.widget.data).find(child => child.owner === root.widget && child.focusTarget)
+        const signIn = root.find(popup.focusTarget, item => item.objectName === "miniConnectButton")
+        const gear = root.find(popup.focusTarget, item => item.tooltipText === "Pandora settings")
+        if (step === 0) {
+          root.check(!root.widget.pandora, "Replacement bar starts before the playback service")
+          root.click(gear)
+          root.check(bar.shell.page === "setup" && !root.widget.opened, "Open settings during service startup")
+          const type = Qt.createComponent("file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/Service.qml")
+          root.check(type.status === Component.Ready, type.errorString())
+          root.realPlayer = type.createObject(null, {shell: bar.shell})
+          root.check(root.realPlayer && root.realPlayer.miniSurface("") === root.widget, "Attach the existing widget")
+          root.realPlayer.updater.automaticChecks = false
+          root.widget.open()
+        } else if (step === 1) {
+          if (!root.realPlayer.nativeBackend.ready || root.realPlayer.nativeBackend.restoring) return
+          root.check(signIn.visible && signIn.enabled, "Offer sign-in while disconnected")
+          bar.shell.page = ""
+          root.click(signIn)
+          root.check(bar.shell.page === "setup" && !root.widget.opened, "Sign-in opens the account panel")
+          root.realPlayer.applyStatus({connected: true, status: "Playing", title: "Shared track", artist: "Shared artist"})
+          root.widget.open()
+        } else {
+          const play = root.find(popup.focusTarget, item => item.objectName === "miniPlayButton")
+          root.check(!signIn.visible && play.tooltipText === "Pause" && root.widget.barText === "Shared track",
+                     "Show the active track on a bar without service lookup")
+          root.realPlayer.applyStatus({connected: true, status: "Paused", title: "Next track"})
+          root.check(play.tooltipText === "Play" && root.widget.barText === "Next track", "Follow full-player changes")
+          bar.shell.page = ""
+          root.click(gear)
+          root.check(bar.shell.page === "setup" && !root.widget.opened, "Open settings while signed in")
+          console.log("MICRO_PANDORA_MINI_TRANSPORT_OK")
+          stop()
+          Qt.quit()
+        }
+        step++
+      } catch (error) {
+        console.error("MICRO_PANDORA_MINI_TRANSPORT_FAILURE", error, error.stack)
+        stop()
+        Qt.quit()
+      }
     }
   }
 }

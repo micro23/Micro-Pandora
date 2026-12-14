@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import "Api.js" as Api
+import "mini" as Mini
 
 Item {
   id: root
@@ -35,6 +36,59 @@ Item {
   signal stationCreated(string stationPath, string stationName)
   property var paletteColors: ({})
   property string paletteSnapshot: "{}"
+
+  // Replacement bars get a panel-only shell API. Share just the mini player's
+  // display state and controls, keeping account and backend access in the service.
+  QtObject {
+    id: miniControls
+    readonly property alias connected: root.connected
+    readonly property alias playing: root.playing
+    readonly property alias hasMedia: root.hasMedia
+    readonly property alias canRate: root.canRate
+    readonly property alias thumbedDown: root.thumbedDown
+    readonly property alias loved: root.loved
+    readonly property alias volumeSupported: root.volumeSupported
+    readonly property alias canTogglePlayback: root.canTogglePlayback
+    readonly property alias canStop: root.canStop
+    readonly property alias canGoNext: root.canGoNext
+    readonly property alias useOmarchyTheme: root.useOmarchyTheme
+    readonly property alias title: root.title
+    readonly property alias artist: root.artist
+    readonly property alias album: root.album
+    readonly property alias stationName: root.stationName
+    readonly property alias artUrl: root.artUrl
+    readonly property alias artPalette: root.artPalette
+    readonly property alias lastError: root.lastError
+    readonly property alias volume: root.volume
+    readonly property alias lengthSeconds: root.lengthSeconds
+    readonly property alias positionSeconds: root.positionSeconds
+    readonly property alias showTrackTitle: root.showTrackTitle
+    readonly property alias showArtistName: root.showArtistName
+    readonly property alias showPausedTrack: root.showPausedTrack
+    readonly property alias scrollBarText: root.scrollBarText
+    readonly property alias maxBarTextWidth: root.maxBarTextWidth
+    readonly property var status: ({skipReason: root.status.skipReason || ""})
+
+    function play() { root.play() }
+    function pause() { root.pause() }
+    function togglePlayback() { root.togglePlayback() }
+    function stopPlayback() { root.stopPlayback() }
+    function stopAndQuit() { root.stopAndQuit() }
+    function next() { root.next() }
+    function toggleLove() { root.toggleLove() }
+    function ban() { root.ban() }
+    function setVolume(value) { root.setVolume(value) }
+    function adjustVolume(delta) { root.adjustVolume(delta) }
+    function openFullPlayer(screen, page) { root.openFullPlayer(screen, page) }
+    function applySettings(settings) { root.applySettings(settings) }
+    function registerPlayerSurface(surface) { root.registerPlayerSurface(surface) }
+    function unregisterPlayerSurface(surface) { root.unregisterPlayerSurface(surface) }
+
+    Component.onCompleted: Mini.MiniPlayerLink.controls = miniControls
+    Component.onDestruction: {
+      if (Mini.MiniPlayerLink.controls === miniControls) Mini.MiniPlayerLink.controls = null
+    }
+  }
 
   AccountController { id: accountController }
 

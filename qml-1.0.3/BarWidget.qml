@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Api.js" as Api
+import "mini" as Mini
 
 BarWidget {
   id: root
@@ -16,7 +17,7 @@ BarWidget {
   onUnderFullscreenChanged: if (underFullscreen) close()
 
   readonly property var pandora: bar && bar.shell
-    ? bar.shell.serviceFor(moduleName) : null
+    ? (bar.shell.serviceFor(moduleName) || Mini.MiniPlayerLink.controls) : null
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
   readonly property string displayFamily: "Adwaita Sans"
@@ -79,16 +80,15 @@ BarWidget {
     popupOpen = true
   }
 
-  function openFullPanel() {
+  function openFullPanel(page) {
     if (pandora) {
-      pandora.openFullPlayer(thisScreenName())
+      pandora.openFullPlayer(thisScreenName(), page || "")
       return
     }
     var host = bar ? bar.shell : null
     if (!host) return
-    if (typeof host.isPluginOpen === "function" && host.isPluginOpen(moduleName))
-      return
-    if (typeof host.summon === "function") host.summon(moduleName, "{}")
+    close()
+    if (typeof host.summon === "function") host.summon(moduleName, JSON.stringify({page: page || ""}))
     else if (typeof host.show === "function") host.show(moduleName)
   }
 
@@ -381,7 +381,7 @@ BarWidget {
           foreground: popup.muted
           accent: popup.accentAlt
           tooltipText: "Pandora settings"
-          onClicked: if (root.pandora) root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          onClicked: root.openFullPanel("setup")
         }
 
         TransportButton {
@@ -420,8 +420,8 @@ BarWidget {
           iconText: "󰍂"
           foreground: popup.foreground
           accent: popup.accent
-          enabled: !!root.pandora
-          onClicked: root.pandora.openFullPlayer(root.thisScreenName(), "setup")
+          enabled: !!(root.bar && root.bar.shell)
+          onClicked: root.openFullPanel("setup")
         }
       }
 
