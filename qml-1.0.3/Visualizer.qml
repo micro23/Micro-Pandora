@@ -37,9 +37,9 @@ Item {
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
-  // Keep the track details above the rear row of Echo and the Reactor filaments.
+  // Keep the track details above the rear row of Echo and the Reactor core.
   readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
-    ? scene.anchors.bottomMargin + scene.height * (modeIndex === 5 ? 1.14 : 1)
+    ? scene.anchors.bottomMargin + scene.height + (modeIndex === 5 ? scene.echoSkyPad : 0)
     : centerHeight * (modeIndex === 2 || modeIndex === 7 ? 1 : lyricsBelow ? 0.85 : 0.72)
   readonly property bool shouldCapture: active && playing && visualizing && streamName !== ""
   property bool initialized: false
@@ -443,6 +443,7 @@ Item {
       targetCenterX: renderLayer.targetCenterX
       phase: audioEnv.phase
       flash: audioEnv.flash
+      wave: Qt.vector4d(audioEnv.pulseAge, audioEnv.pulseStrength, audioEnv.oldPulseAge, audioEnv.oldPulseStrength)
       bass: audioEnv.bass
       mid: audioEnv.mid
       high: audioEnv.high
@@ -482,6 +483,7 @@ Item {
   Item {
     id: scene
     objectName: "visualizerScene"
+    readonly property real echoSkyPad: Math.min(height * 0.26, Math.max(0, y))
     x: root.targetCenterX - width / 2
     width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
     height: Math.min(root.height, root.centerHeight, width * 0.34)
@@ -494,7 +496,8 @@ Item {
       active: scene.visible && root.modeIndex === 4
       sourceComponent: ReactorVisualizer {
         paletteTexture: strip
-        tones: root.litTones
+        tones: root.linearTones
+        litTones: root.litTones
         envelope: audioEnv
       }
     }
@@ -505,7 +508,8 @@ Item {
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
         id: echo
-        pillarTones: Api.gradientSamples(root.colorStops, 16, "ink")
+        skyPad: scene.echoSkyPad
+        pillarTones: Api.gradientSamples(root.colorStops, rearBands, "ink")
         paletteTexture: strip
         tones: root.litTones
         running: root.shouldCapture && !Commons.Style.reduceMotion

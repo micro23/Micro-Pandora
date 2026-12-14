@@ -16,20 +16,38 @@ layout(std140, binding = 0) uniform Params {
     vec4 rear1;
     vec4 rear2;
     vec4 rear3;
+    vec4 rear4;
+    vec4 rear5;
+    vec4 rear6;
+    vec4 rear7;
     vec4 s0a;
     vec4 s0b;
+    vec4 s0c;
+    vec4 s0d;
     vec4 s1a;
     vec4 s1b;
+    vec4 s1c;
+    vec4 s1d;
     vec4 s2a;
     vec4 s2b;
+    vec4 s2c;
+    vec4 s2d;
     vec4 s3a;
     vec4 s3b;
+    vec4 s3c;
+    vec4 s3d;
     vec4 s4a;
     vec4 s4b;
+    vec4 s4c;
+    vec4 s4d;
     vec4 s5a;
     vec4 s5b;
+    vec4 s5c;
+    vec4 s5d;
     vec4 s6a;
     vec4 s6b;
+    vec4 s6c;
+    vec4 s6d;
 };
 
 vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
@@ -38,20 +56,20 @@ vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75
 float sliceBand(int slice, int bin)
 {
     vec4 v;
-    if (slice == 1) v = bin < 4 ? s0a : s0b;
-    else if (slice == 2) v = bin < 4 ? s1a : s1b;
-    else if (slice == 3) v = bin < 4 ? s2a : s2b;
-    else if (slice == 4) v = bin < 4 ? s3a : s3b;
-    else if (slice == 5) v = bin < 4 ? s4a : s4b;
-    else if (slice == 6) v = bin < 4 ? s5a : s5b;
-    else v = bin < 4 ? s6a : s6b;
-    int c = bin >= 4 ? bin - 4 : bin;
+    if (slice == 1) v = bin < 4 ? s0a : bin < 8 ? s0b : bin < 12 ? s0c : s0d;
+    else if (slice == 2) v = bin < 4 ? s1a : bin < 8 ? s1b : bin < 12 ? s1c : s1d;
+    else if (slice == 3) v = bin < 4 ? s2a : bin < 8 ? s2b : bin < 12 ? s2c : s2d;
+    else if (slice == 4) v = bin < 4 ? s3a : bin < 8 ? s3b : bin < 12 ? s3c : s3d;
+    else if (slice == 5) v = bin < 4 ? s4a : bin < 8 ? s4b : bin < 12 ? s4c : s4d;
+    else if (slice == 6) v = bin < 4 ? s5a : bin < 8 ? s5b : bin < 12 ? s5c : s5d;
+    else v = bin < 4 ? s6a : bin < 8 ? s6b : bin < 12 ? s6c : s6d;
+    int c = bin - (bin / 4) * 4;
     return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
 float sampleSlice(int slice, float xNorm)
 {
-    float pos = clamp(xNorm, 0.0, 0.9999) * 7.0;
+    float pos = clamp(xNorm, 0.0, 0.9999) * 15.0;
     int i0 = int(floor(pos));
     float f = fract(pos);
     f = f * f * (3.0 - 2.0 * f);
@@ -90,18 +108,19 @@ void main()
     light += paletteAt(0.5 - sunDelta.y * 0.35)
            * (sunBody * sunStripes * (0.16 + 0.22 * bass) + sunHalo) * mix(0.35, 1.0, playing);
 
-    // Horizon baseline + live 16-band equalizer crown above horizon
+    // Horizon baseline + live 32-band equalizer crown above horizon
     float horDist = abs(px.y - horizonY);
     float horWidth = 1.0 - smoothstep(0.36, 0.44, abs(qt_TexCoord0.x - 0.5));
     float horLine = (1.0 - smoothstep(0.5, 1.7, horDist)) * horWidth;
     float horGlow = exp(-horDist * (0.22 - 0.10 * wave.x)) * horWidth * (0.16 + 0.30 * bass + 0.16 * lyricPulse);
     light += horTone * (horLine * 0.58 + horGlow) * mix(0.40, 1.0, playing);
 
-    if (px.y < horizonY && abs(qt_TexCoord0.x - 0.5) < 0.24) {
-        float hu = (qt_TexCoord0.x - 0.26) / 0.48;
-        float barPos = clamp(hu, 0.0, 0.9999) * 16.0;
+    if (px.y < horizonY && abs(qt_TexCoord0.x - 0.5) < 0.39) {
+        float hu = (qt_TexCoord0.x - 0.11) / 0.78;
+        float barPos = clamp(hu, 0.0, 0.9999) * 32.0;
         int bi = int(floor(barPos));
-        vec4 group = bi < 4 ? rear0 : bi < 8 ? rear1 : bi < 12 ? rear2 : rear3;
+        vec4 group = bi < 4 ? rear0 : bi < 8 ? rear1 : bi < 12 ? rear2 : bi < 16 ? rear3
+                   : bi < 20 ? rear4 : bi < 24 ? rear5 : bi < 28 ? rear6 : rear7;
         int lane = bi - 4 * (bi / 4);
         float level = lane == 0 ? group.x : lane == 1 ? group.y : lane == 2 ? group.z : group.w;
         float bVal = playing * level;

@@ -159,12 +159,16 @@ ShellRoot {
           width: 900, height: 260, tones: [], pillarTones: [], paletteTexture: null, running: true
         })
         echo.sample(bassHit, 1/60)
-        root.check(echo.rearLevels[0] > 0.7 && echo.rearLevels[15] === 0 && echo.history.length === 0,
+        root.check(echo.rearLevels.length === 32 && echo.rearLevels[0] > 0.7 && echo.rearLevels[31] === 0 && echo.history.length === 0,
                    "Echo rear bars react before the next history slice")
         for (var sample = 0; sample < 5; sample++) echo.sample(quiet, 1/60)
         root.check(echo.history.length === 1 && echo.history[0][0] > 0.6
                    && Math.abs(echo.progress - (0.1 / echo.sliceSeconds - 1)) < 0.001,
                    "Echo preserves short hits and fractional scroll time at a history boundary")
+        const trebleHit = Array(54).fill(0).concat([0.82, 0.97])
+        echo.sample(trebleHit, echo.sliceSeconds)
+        root.check(echo.rearLevels[0] === 0 && echo.rearLevels[31] > 0.9 && echo.history[0][15] > 0.9,
+                   "The outermost Echo pillar and ridge retain high-frequency hits")
         echo.destroy()
 
         var cover = root.component("CoverTransition").createObject(null, {

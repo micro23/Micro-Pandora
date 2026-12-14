@@ -60,7 +60,7 @@ Press **V** or open the visualizer menu to switch scenes. **Off** stops visualiz
 | --- | --- | --- |
 | ![Frequency bars](docs/screenshots/spectrum.webp) | ![Reflected waves](docs/screenshots/mirror.webp) | ![Ringed planet](docs/screenshots/orbit.webp) |
 | **[Reactor](docs/screenshots/reactor.webp)** | **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
-| ![Moving filaments](docs/screenshots/reactor.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
+| ![Pulsing iris and coils](docs/screenshots/reactor.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
 
 [Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [See all the modes, themes, and player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 

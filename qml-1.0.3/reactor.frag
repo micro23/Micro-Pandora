@@ -1,128 +1,109 @@
 #version 440
-
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
-
 layout(binding = 1) uniform sampler2D paletteStrip;
 layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
-    vec4 drive;   // bass, mids, high, phase
-    vec2 pulse;   // age, strength
-    vec2 accents; // mid and treble onsets
-    vec4 lowerBands;
-    vec4 upperBands;
-    vec4 lyric;   // lyricPulse, lyricPresence, vocal, 0
+    vec2 fieldSize;
+    vec3 drive;    // bass, mid, phase
+    vec4 pulses;   // age and strength of the two latest kicks
+    vec3 accents;  // kick flash, mid onset, high onset
+    vec4 b0;
+    vec4 b1;
+    vec4 b2;
+    vec4 b3;
 };
 
-vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
-vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+const float TAU = 6.2831853;
+vec4 surface(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 rim(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
 
-float filament(float distance, float width)
-{
-    return 1.0 - smoothstep(width * 0.25, width, abs(distance));
+float band(float position) {
+    int i = int(clamp(position, 0.0, 0.9999) * 16.0);
+    vec4 group = i < 4 ? b0 : i < 8 ? b1 : i < 12 ? b2 : b3;
+    int n = i - (i / 4) * 4;
+    return n == 0 ? group.x : n == 1 ? group.y : n == 2 ? group.z : group.w;
 }
 
-float bandVal(int idx)
-{
-    vec4 v = idx < 4 ? lowerBands : upperBands;
-    int c = idx >= 4 ? idx - 4 : idx;
-    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+float packet(float x, vec2 pulse) {
+    float d = (x - pulse.x * 1.12) / 0.12;
+    return exp(-d * d) * pulse.y * (1.0 - pulse.x);
 }
 
-float frequency(float t)
-{
-    float s = clamp(t, 0.0, 0.9999) * 7.0;
-    int i0 = int(floor(s));
-    int i1 = i0 + 1;
-    float f = fract(s);
-    return mix(bandVal(i0), bandVal(i1), f * f * (3.0 - 2.0 * f));
-}
-
-void main()
-{
-    vec2 p = qt_TexCoord0 * 2.0 - 1.0;
+void main() {
+    float h = max(1.0, min(fieldSize.y, fieldSize.x / 3.2));
+    vec2 p = (qt_TexCoord0 - 0.5) * fieldSize / h;
+    float aa = 1.1 / h;
+    float radius = length(p);
+    float angle = atan(p.y, p.x + 1e-8);
+    float endX = min(3.9, fieldSize.x / (2.0 * h) - 0.035);
     float x = abs(p.x);
-    float y = -p.y;
-    float edge = (1.0 - smoothstep(0.68, 1.0, x))
-               * (1.0 - smoothstep(0.66, 1.0, abs(y)));
+    float u = clamp((x - 0.40) / (endX - 0.40), 0.0, 1.0);
+    float hit = max(packet(u, pulses.xy), 0.72 * packet(u, pulses.zw));
+    float tone = 0.5 + 0.5 * p.x / endX;
+    vec4 light = vec4(0.0);
 
-    float bass = drive.x;
-    float mid = drive.y;
-    float high = drive.z;
-    float phase = drive.w;
-    float lyricPulse = lyric.x;
-    float lyricPresence = lyric.y;
-    float vocal = lyric.z;
+    // Each coil has its own pitch bin. A kick travels from the diaphragm to
+    // the tips, while the midrange twists the coil bank around its axis.
+    if (x > 0.40 && x < endX) {
+        float index = floor(min(0.9999, u) * 12.0);
+        float station = (index + 0.5) / 12.0;
+        float energy = band(p.x < 0.0 ? 0.5 * (1.0 - station) : 0.5 + 0.5 * station);
+        float charge = max(packet(station, pulses.xy), 0.72 * packet(station, pulses.zw));
+        float twist = sin(station * 5.7 - drive.z * 1.2 + sign(p.x) * 0.8);
+        float extent = (0.16 + 0.15 * energy + 0.13 * charge) * (1.0 - 0.55 * station);
+        float centerY = twist * (0.020 + 0.095 * drive.y) * sin(station * 3.14159);
+        float cy = (p.y - centerY) / extent;
+        float cx = (fract(u * 12.0) - 0.5 - clamp(cy, -1.2, 1.2) * twist * (0.08 + 0.09 * drive.y)) / 0.24;
+        vec2 coil = vec2(cx, cy);
+        float dist = length(coil);
+        float edge = clamp(fwidth(dist), 0.035, 0.32);
+        float face = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, dist);
+        float ring = exp(-abs(dist - 0.90) / (edge + 0.065));
+        float inner = exp(-abs(dist - 0.68) / (edge + 0.03));
+        float sheen = clamp(0.53 - cy * 0.35 - cx * 0.22, 0.0, 1.0);
+        light += surface(tone) * face * (0.08 + 0.42 * sheen + 0.28 * energy);
+        light += rim(tone) * (ring * (0.45 + 0.42 * energy + 1.1 * charge) + 0.30 * inner * sheen);
+        float taper = (1.0 - 0.80 * u) * smoothstep(0.0, 0.065, 1.0 - u);
+        float carrier = sin(u * 9.0 - drive.z * 1.65 + sign(p.x) * 0.65) * sin(u * 3.14159);
+        float streamY = carrier * (0.014 + 0.11 * drive.y) * taper;
+        float beamDist = abs(p.y - streamY);
+        float beam = exp(-beamDist / (aa + 0.007 + 0.016 * hit));
+        float vapor = exp(-beamDist / (0.032 + 0.061 * hit));
+        light += rim(tone) * beam * taper * (0.19 + 0.53 * drive.y + hit);
+        light += surface(tone) * vapor * taper * (0.14 + 0.34 * drive.x + 0.65 * hit);
 
-    float totalEnergy = clamp(bass * 0.45 + mid * 0.35 + high * 0.20, 0.0, 1.0);
-    float spec = frequency(x);
+        // Short treble attacks throw a pair of sparks clear of the coil.
+        float flight = accents.z * (0.04 + 0.10 * fract(index * 0.618));
+        vec2 sparks = vec2((fract(u * 12.0) - 0.5) * (endX - 0.40) / 12.0,
+                           abs(p.y - centerY) - extent - flight);
+        light += rim(tone) * exp(-length(sparks) / (0.006 + aa)) * accents.z * 2.8;
+    }
 
-    // Taper smoothly from the center aperture out to the horizontal tips
-    float envWindow = smoothstep(0.015, 0.18, x) * (1.0 - smoothstep(0.56, 0.98, x));
-    float calmAmp = 0.018 + 0.024 * totalEnergy;
-    float waveCarrier = sin(x * 10.5 - phase * 1.45);
-    float harmonicCarrier = sin(x * 17.5 + phase * 1.95);
-
-    // Kick shock packet travels outward along the strands only on real kicks
-    float packetPos = pulse.x * 1.05;
-    float packetEnv = pulse.y * (1.0 - pulse.x) * exp(-abs(x - packetPos) * 8.0);
-
-    // Primary and counter-harmonic waveforms driven directly by spectrum & vocals
-    float primaryAmp = envWindow * (calmAmp + 0.46 * pow(spec, 1.08) + 0.22 * mid + 0.24 * packetEnv);
-    float waveA = waveCarrier * primaryAmp;
-    float waveB = -waveA * (0.86 + 0.14 * harmonicCarrier);
-
-    // Vocal/lyric resonance thread glides gently through the center spine
-    float vocalDrive = clamp(vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.25, 0.0, 1.0);
-    float vocalFocus = exp(-x * x * 1.8);
-    float vocalWave = sin(x * 15.0 - phase * 2.35 - lyricPulse * 1.4) * smoothstep(0.0, 0.12, x) * (1.0 - smoothstep(0.50, 0.94, x))
-                    * (0.014 + 0.22 * vocalDrive * (0.65 + 0.35 * vocalFocus));
-
-    float lineW = 0.014 + 0.008 * totalEnergy;
-    float glowW = 0.055 + 0.045 * totalEnergy + 0.035 * packetEnv;
-
-    float strandA = filament(y - waveA, lineW);
-    float strandB = filament(y - waveB, lineW);
-    float bloomA = exp(-abs(y - waveA) / glowW) * (0.14 + 0.44 * spec + 0.28 * packetEnv);
-    float bloomB = exp(-abs(y - waveB) / glowW) * (0.14 + 0.44 * spec + 0.28 * packetEnv);
-
-    float vocalLine = filament(y - vocalWave, 0.012 + 0.010 * vocalDrive) * (0.14 + 0.85 * vocalDrive);
-    float vocalBloom = exp(-abs(y - vocalWave) / (0.042 + 0.018 * lyricPulse)) * 0.32 * vocalDrive;
-
-    // Delicate pinpoint treble sparkles along the crests ONLY on real high-frequency transients
-    float crestDist = min(abs(y - waveA), abs(y - waveB));
-    float sparkGate = clamp(accents.y * 0.85 + max(0.0, high - 0.28) * 0.8, 0.0, 1.0);
-    float sparkCell = fract(x * 22.0 - phase * 0.75) - 0.5;
-    float sparkle = exp(-sparkCell * sparkCell * 42.0) * exp(-crestDist * crestDist * 750.0)
-                  * envWindow * sparkGate * 0.95;
-
-    // Refined central containment orb + single kick shockwave ring (kept compact vertically)
-    float coreDist = length(vec2(x * 2.4, y * 1.45));
-    float coreRadius = 0.12 + 0.15 * bass + 0.07 * lyricPulse;
-    float coreOrb = exp(-coreDist * coreDist / max(0.005, coreRadius * coreRadius * 0.45)) * (0.14 + 0.62 * bass + 0.25 * lyricPulse);
-    float coreRing = filament(coreDist - coreRadius, 0.015 + 0.010 * bass) * (0.24 + 0.62 * bass + 0.32 * lyricPulse);
-    float shockRing = filament(coreDist - (0.14 + pulse.x * 0.72), 0.017) * pulse.y * (1.0 - pulse.x) * 0.85;
-
-    // Richly contrasting album-cover colors gliding seamlessly across the ribbons
-    float u = (qt_TexCoord0.x - 0.1) / 0.8;
-    vec4 toneA = paletteAt(u);
-    vec4 toneB = paletteAt(1.0 - u);
-    vec4 toneC = paletteAt(0.5 + vocalWave);
-    vec4 crestA = inkAt(u);
-    vec4 crestB = inkAt(1.0 - u);
-    vec4 crestC = inkAt(0.5 + vocalWave);
-
-    float activeBoost = 0.22 + 0.78 * clamp(totalEnergy * 1.35 + lyricPulse * 0.35, 0.0, 1.0);
-    vec4 light = toneA * bloomA
-               + toneB * bloomB
-               + crestA * strandA * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + crestB * strandB * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + crestC * (vocalLine + vocalBloom)
-               + crestB * sparkle
-               + toneC * coreOrb
-               + crestC * (coreRing + shockRing);
-
-    light *= edge;
+    // A curved seven-blade iris surrounds the central lamp. The outer ring
+    // meters sixteen frequency bands, folding at the seam.
+    float aperture = 0.072 + 0.087 * drive.x + 0.042 * accents.x;
+    float rotation = drive.z * 0.43 + 0.45 * accents.y;
+    float turn = angle / TAU;
+    float radialTone = 0.5 - 0.5 * cos(angle);
+    float perimeter = 0.315 + 0.025 * drive.x;
+    float depth = clamp((radius - aperture) / (perimeter - aperture), 0.0, 1.0);
+    float blade = fract(turn * 7.0 + depth * (0.85 + drive.y * 0.28) - rotation);
+    float bladeBody = smoothstep(aperture - aa, aperture + aa, radius)
+                    * (1.0 - smoothstep(perimeter - aa, perimeter + aa, radius));
+    float vaneTone = 0.50 + 0.47 * cos(angle + depth * 2.0);
+    light += surface(vaneTone) * bladeBody * (0.22 + 0.72 * blade);
+    light += rim(vaneTone) * bladeBody * pow(blade, 8.0) * (0.38 + 0.58 * drive.y);
+    float cone = 1.0 - smoothstep(aperture - aa, aperture + aa, radius);
+    float lamp = exp(-radius * radius / (0.003 + 0.010 * drive.x));
+    light += surface(0.5) * cone * 0.26 + rim(0.5) * lamp * (0.44 + drive.x + accents.x);
+    light += rim(radialTone) * exp(-abs(radius - aperture) / (0.008 + aa)) * (0.62 + 0.5 * drive.x);
+    float level = band(radialTone);
+    float segment = smoothstep(0.035, 0.16, abs(fract(turn * 40.0 + 0.5) - 0.5));
+    float meter = smoothstep(perimeter + 0.012 - aa, perimeter + 0.012 + aa, radius)
+                * (1.0 - smoothstep(perimeter + 0.031 + 0.073 * level - aa, perimeter + 0.031 + 0.073 * level + aa, radius));
+    light += rim(radialTone) * meter * segment * (0.35 + 0.73 * level);
+    light += rim(radialTone) * exp(-abs(radius - perimeter) / (aa + 0.010)) * (0.30 + 0.45 * drive.x);
     fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

@@ -90,19 +90,19 @@ A tilted spectral disc surrounds a shaded planet. Bass notes expand its core, mi
 
 ### Reactor
 
-Bass, mids, and treble shape the filaments and bursts.
+Bass opens the central iris and sends a pulse out through the coils. Midrange notes twist the coils, and treble hits throw sparks from their tips. The segments around the iris track individual frequency bands.
 
-[![Reactor filaments in the full player](screenshots/reactor.webp)](screenshots/reactor.webp)
+[![Reactor iris and coils in the full player](screenshots/reactor.webp)](screenshots/reactor.webp)
 
 ### Echo
 
-The front row shows the current spectrum. Each peak moves back through the rows, so you can follow an earlier beat as the next one arrives.
+The 32 bars above the horizon show the current spectrum, from bass on the left to treble on the right. Below them, earlier peaks travel toward you as ridges.
 
 [![Echo bars receding into a trail](screenshots/echo.webp)](screenshots/echo.webp)
 
 ### Nebula
 
-Bass swells brighten the cloud, mids light the folds, and treble brings out stars that hold their position.
+Watch the cloud just above the controls. Each kick sends a wave out from the lower center. Midrange phrases lift a luminous fold, and sharp treble hits make the fixed stars flare.
 
 [![Nebula aurora and fixed stars](screenshots/nebula.webp)](screenshots/nebula.webp)
 

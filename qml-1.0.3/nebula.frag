@@ -12,6 +12,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 motion;     // phase, flash, bass, playing
     vec4 audio;      // mid, high, midAccent, highAccent
     vec4 lyric;      // lyricPulse, lyricPresence, vocal, 0
+    vec4 wave;       // current and previous bass onset, age/strength pairs
     vec4 lowerBands;
     vec4 upperBands;
 };
@@ -86,6 +87,11 @@ float stageEnvelope(vec2 px, float breathReach)
     return clearCover * topFade * bottomFade * sideFade;
 }
 
+float shock(float distance, vec2 event) {
+    float delta = (distance - 1.38 * event.x) / (0.065 + 0.065 * event.x);
+    return exp(-delta * delta) * event.y * (1.0 - event.x);
+}
+
 void main()
 {
     vec2 px = qt_TexCoord0 * fieldSize;
@@ -111,15 +117,20 @@ void main()
 
     vec2 uv = (px - vec2(geom.w, fieldSize.y * 0.86)) / max(120.0, min(fieldSize.x * 0.55, fieldSize.y * 0.95));
     float t = phase * 0.085;
+    float distance = length(uv * vec2(0.90, 1.16));
+    float kick = max(shock(distance, wave.xy), 0.70 * shock(distance, wave.zw)) * playing;
 
     vec2 q = vec2(
         fbm(uv * 1.75 + vec2(t * 0.52, -t * 0.34)),
         fbm(uv * 1.75 + vec2(-t * 0.40 + 4.1, t * 0.46 + 2.3))
     );
     // Slow drift carries the cloud. Notes change its light and breadth.
-    vec2 warp = uv * 2.0 + (1.02 + 0.12 * mid + 0.08 * bass) * q;
+    vec2 displaced = uv - uv / max(distance, 0.035) * kick * 0.12;
+    vec2 warp = displaced * 2.0 + (1.02 + 0.12 * mid + 0.08 * bass) * q;
     float n1 = fbm(warp + vec2(t * 0.25, -t * 0.62));
-    float n2 = fbm(warp * 1.65 - vec2(t * 0.45, t * 0.30) + 3.2);
+    // Lift the same folds on a melodic phrase and settle them as it decays.
+    float lift = mid * 0.18 + midAccent * 0.13 + lyricPulse * 0.055;
+    float n2 = fbm((warp + vec2(0.0, lift)) * 1.65 - vec2(t * 0.45, t * 0.30) + 3.2);
 
     // Curtains tighten when calm and open into rich flowing ribbons on beats & lyrics
     float curtainA = pow(exp(-abs(n1 - 0.52) * (8.2 - 3.0 * spec - 1.6 * bass)), 1.65);
@@ -140,6 +151,12 @@ void main()
     float halo = exp(-dot(uv * vec2(0.95, 1.3), uv * vec2(0.95, 1.3)) * 2.0);
     light += colA * halo * cloud * (0.45 * bass + 0.10 * flash);
 
+    // The moving front lights the existing wisps as it travels out from the lower center.
+    light += inkAt(u) * kick * (0.48 + 1.45 * curtainA + 0.70 * cloud);
+    float foldY = 0.84 - 0.17 * mid - 0.09 * midAccent + (n2 - 0.48) * 0.27;
+    float fold = exp(-abs(qt_TexCoord0.y - foldY) / 0.030);
+    light += colB * fold * curtainB * (0.14 + 0.82 * mid + 0.36 * midAccent) * playing;
+
     // Stars stay in place as the curtain passes behind them.
     vec2 starGrid = uv * 14.0;
     vec2 cell = floor(starGrid);
@@ -148,8 +165,12 @@ void main()
     vec2 offset = (vec2(rnd, hash21(cell + 17.3)) - 0.5) * 0.65;
     float starDist = length(f - offset);
     float twinkle = 0.84 + 0.16 * sin(t * 0.8 + rnd * 40.0);
-    float star = exp(-starDist * starDist * (96.0 - 44.0 * highAccent)) * smoothstep(0.46, 0.95, rnd)
-               * (0.02 + 0.88 * high + 0.40 * highAccent + 0.35 * lyricPulse) * twinkle;
+    float bright = smoothstep(0.56, 0.94, rnd);
+    float star = exp(-starDist * starDist * (120.0 - 50.0 * highAccent)) * bright
+               * (0.035 + 0.18 * high + 2.0 * highAccent) * twinkle;
+    vec2 rays = abs(f - offset);
+    float glint = exp(-min(rays.x, rays.y) * 80.0 - max(rays.x, rays.y) * 9.0);
+    star += glint * bright * highAccent * 1.7;
     // Fine folds catch the sibilants and cymbals across the curtain.
     float fringe = exp(-abs(n2 - 0.52) * 35.0);
     light += colB
