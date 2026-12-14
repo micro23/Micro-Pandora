@@ -704,15 +704,12 @@ BarWidget {
             Layout.fillWidth: true
             Layout.preferredHeight: miniPlayButton.height
 
-            // Keep play centered until the three controls that follow it need the room.
-            readonly property real playInset: Math.min((width - miniPlayButton.width) / 2,
-              width - miniPlayButton.width - trailingTransport.width - gap)
             readonly property real gap: Math.min(Style.space(9), Math.max(Style.space(3), (width - Style.space(200)) / 9))
             readonly property real secondarySize: Math.max(0, Math.min(Style.space(36), (width - miniPlayButton.width - gap * 4) / 4))
 
             Row {
               anchors.right: miniPlayButton.left
-              anchors.rightMargin: Math.max(miniTransportRow.gap, Math.min(Style.space(42), miniTransportRow.playInset - width))
+              anchors.rightMargin: miniTransportRow.gap
               anchors.verticalCenter: parent.verticalCenter
               spacing: miniTransportRow.gap
 
@@ -728,14 +725,23 @@ BarWidget {
                 enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
                 onClicked: if (root.pandora) root.pandora.ban()
               }
+
+              SnoozeButton {
+                objectName: "miniSnoozeButton"
+                focusable: true
+                player: root.pandora
+                controlSize: miniTransportRow.secondarySize
+                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
+                anchors.verticalCenter: parent.verticalCenter
+                foreground: popup.foreground
+                accent: popup.accent
+              }
             }
 
             TransportButton {
               id: miniPlayButton
               focusable: true
-              anchors.left: parent.left
-              anchors.leftMargin: miniTransportRow.playInset
-              anchors.verticalCenter: parent.verticalCenter
+              anchors.centerIn: parent
               objectName: "miniPlayButton"
               glyphText: popup.playing ? "󰏤" : "󰐊"
               glyphSize: Style.font.iconLarge * 1.44
@@ -751,25 +757,10 @@ BarWidget {
             }
 
             Row {
-              id: trailingTransport
               anchors.left: miniPlayButton.right
               anchors.leftMargin: miniTransportRow.gap
               anchors.verticalCenter: parent.verticalCenter
               spacing: miniTransportRow.gap
-
-              TransportButton {
-                focusable: true
-                controlSize: miniTransportRow.secondarySize
-                glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
-                objectName: "miniStopButton"
-                anchors.verticalCenter: parent.verticalCenter
-                glyphText: "󰓛"
-                foreground: popup.foreground
-                accent: popup.accent
-                tooltipText: "Stop"
-                enabled: !!(root.pandora && root.pandora.canStop)
-                onClicked: if (enabled) root.pandora.stopPlayback()
-              }
 
               TransportButton {
                 focusable: true

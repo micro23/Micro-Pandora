@@ -25,10 +25,10 @@ Item {
   readonly property int bands: 16
   readonly property int rearBands: 32
   readonly property real crownWidth: width * 0.78
-  readonly property real horizonY: height * 0.29
+  readonly property real horizonY: height * 0.40
   readonly property int depth: 7
   readonly property real sliceSeconds: 0.095
-  property real skyPad: height * 0.26
+  property real skyPad: height * 0.72
   property real progress: 0
   property var history: []
   property var contours: []

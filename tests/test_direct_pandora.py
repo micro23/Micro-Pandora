@@ -119,6 +119,18 @@ class DirectTests(unittest.TestCase):
         self.assertFalse(track.can_skip)
         self.assertFalse(json.loads(self.http.request.call_args.kwargs["body"])["isStationStart"])
 
+    def test_fragment_snooze_preserves_the_next_ad_and_uses_the_skip_receipt(self):
+        song = {**TRACK, "allowTiredOfTrack": True}
+        self.player(NO_SOURCE, {"tracks": [song, AD]}, {})
+        item = self.client.select("ST:123")
+        result = self.client.snooze(item, 1250)
+        request = self.http.request.call_args
+        self.assertEqual(request.args[1], "/api/v3/station/addTiredSong")
+        self.assertEqual(json.loads(request.kwargs["body"]), {"trackToken": {"value": song["trackToken"]}})
+        following = self.client.after_snooze(item, 1250, result)
+        self.assertEqual(following.kind, "AudioAdItem")
+        self.receipt.assert_called_once_with(song["audioSkipUrl"])
+
     def test_skip_flags_have_priority_over_signed_url_and_rewards(self):
         song = {k: v for k, v in TRACK.items() if k not in ("allowSkip", "audioSkipUrl")}
         def can_skip(**fields):

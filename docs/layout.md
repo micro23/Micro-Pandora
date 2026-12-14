@@ -37,7 +37,7 @@ The stage centers the album cover, track details, and active station. Choose a v
 
 ### Footer
 
-Use the large **Play/Pause** button in the full or mini player. **Stop** sits beside it, followed by **Skip**. Pause keeps your place. Stop releases the audio and clears the current track. Press Play again to start the selected station with a fresh stream.
+Both players center **Play/Pause** between the sleeping note and **Skip**, with the two thumbs on the outside. Choose **Tired of this song** to snooze a song on Pandora while keeping your thumb rating. Pause keeps your place. The **Media Stop** key releases the audio and clears the current track.
 
 Pandora determines whether you can skip or rate the current track. Unavailable controls dim.
 
@@ -66,7 +66,7 @@ Right-click the music note or open Micro-Pandora from the app launcher. The full
 
 ### Synced lyrics
 
-Read the upcoming phrase during a rest. As the singing starts, the current phrase holds its position. Recordings with word timestamps highlight each word. When only line timestamps are available, the player groups quick lines and estimates page turns within longer passages. Press **[** or **]** to adjust a recording in 50 ms steps. [Watch the singalong demo](screenshots/singalong.mp4)
+The background fits the two phrases so you can see the artwork around them. The last line clears after the vocals end. Changing tracks clears both phrases immediately, even when the next track has no synced lyrics. Read the upcoming phrase during a rest. As the singing starts, the current phrase holds its position. Recordings with word timestamps highlight each word. When only line timestamps are available, the player groups quick lines and estimates page turns within longer passages. Press **[** or **]** to adjust a recording in 50 ms steps. [Watch the singalong demo](screenshots/singalong.mp4)
 
 [![Current phrase, word highlight and next phrase above the play button](screenshots/lyrics.webp)](screenshots/lyrics.webp)
 
@@ -96,7 +96,7 @@ Follow the feathered wingtips of the closest birds as the rest of the flock bank
 
 ### Echo
 
-The 32 bars above the horizon show the current spectrum, from bass on the left to treble on the right. Below them, each ridge records a moment in the song. Watch a peak pass from the bars into the landscape and travel toward you.
+The 32 live bars run from bass on the left to treble on the right. Strong beats push them higher, and the player adjusts their range to leave room for lyrics and track details. Below them, each ridge records a moment in the song. Watch a peak pass from the bars into the landscape and travel toward you.
 
 [![Echo bars receding into a trail](screenshots/echo.webp)](screenshots/echo.webp)
 

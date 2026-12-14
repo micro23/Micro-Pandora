@@ -111,6 +111,7 @@ Item {
   function resume() { return send("resume") }
   function pause() { return send("pause") }
   function next() { return snapshot.canGoNext && snapshot.trackId && send("next", snapshot.trackId) }
+  function snooze() { return snapshot.canSnooze && snapshot.trackId && send("snooze", snapshot.trackId) }
 
   function refreshStations() {
     if (ready && snapshot.connected && !refreshingStations)

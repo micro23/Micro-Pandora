@@ -2,9 +2,11 @@
 
 **Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
-[Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
+[Install](#install) · [Controls](#controls) · [Lyrics and visualizers](#lyrics-and-visualizers) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
 [![Micro-Pandora with the station sidebar open, album art, and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
+
+**New in [1.1.0](CHANGELOG.md)** · Snooze a song with the sleeping note, sing along with a two-phrase lyric display, and watch Echo’s taller bars rise over the last few beats. [See the players in action](https://micro23.github.io/Micro-Pandora/#demos)
 
 ## Install
 
@@ -32,13 +34,17 @@ Use **Check connection** to test the connection before entering your account det
 
 ## Controls
 
+Both players put **Play/Pause** in the center. The sleeping note on its left means **Tired of this song**. It asks Pandora to give the track a break while keeping your thumb rating. Use **Skip** on the right to move on just this once. The thumbs sit at the two ends.
+
+[![Mini player with thumbs down, Tired of this song, Pause, Skip and thumbs up](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp)
+
 Once a station is playing, use your keyboard’s **Play/Pause** and **Next** keys even with both players hidden. If several apps are playing, press **Shift+Play** to switch media sources in Omarchy. The volume and mute keys control desktop sound.
 
 | To do this | Use |
 | --- | --- |
 | Pause or resume | **Space**, the play button, or middle-click the bar widget |
 | Skip a song | **Next**, **Ctrl+Right**, or scroll down over the widget. Pandora controls skip availability. |
-| Stop playback | **Stop** releases the audio stream. Press **Play** to reconnect to the selected station. |
+| Stop playback | Press the **Media Stop** key to release the audio stream. Press **Play** to reconnect to the selected station. |
 | Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
 | Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
 | Find a station | **Ctrl+F** searches your library. Type words in any order, then use the arrow keys and **Enter**. |
@@ -50,19 +56,25 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 
 ## Lyrics and visualizers
 
-Press **L** to follow the lyrics. The phrase you’re singing stays in place, with the next phrase underneath. When the recording has word timestamps, the highlight follows each word. For line-timed recordings, short lines can share a page and long lines wrap or turn at a phrase break. Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it.
+Press **L** to toggle lyrics. A small shaded background fits the current phrase and the next one. Word-timed songs highlight each word as you sing. Line-timed songs group short lines and split long passages at phrase breaks. The words clear after the last cue and whenever the track changes.
 
-[Watch the singalong timing demo](https://micro23.github.io/Micro-Pandora/screenshots/singalong.mp4)
+Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it. [Watch the singalong demo](https://micro23.github.io/Micro-Pandora/#demos)
 
-[![Current and upcoming lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
+[![Echo’s live bars above two lines of lyrics with the current word highlighted](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-Press **V** to cycle through scenes or **Alt+V** to choose one. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Each half shows the same colors in order of their share of the cover. A 60% green cover gives green the outer 30% on each side. The rarest shade meets in the middle. Dark bars use an edge from a nearby album shade. Charcoal covers keep their neutral tones even when there is a bright accent elsewhere in the art. In Orbit, a moon circles the planet’s marbled surface while bass hits travel through the dust rings. Prism keeps its rainbow. Bass opens the red end of the fan, treble opens the violet end, a new note sends a pulse down its own ray, and loud chords open the whole rainbow vertically.
+Press **V** to cycle through the seven visualizers or **Alt+V** to pick one. **Off** stops visualizer capture while the station keeps playing.
+
+- **Echo** gives its 32 live bars more room to rise. Follow a beat from the bars into the rolling ridges below.
+- **Orbit** sends bass pulses through the rings as a moon circles the planet. **Starling** turns a drum hit into a gap in the flock.
+- **Prism** keeps its rainbow. Bass opens the red end and treble opens the violet end. Loud chords spread the whole fan vertically.
+
+Under **Settings → Player theme**, choose **Album cover** or **Omarchy theme**. The player samples up to 16 cover colors. Each side mirrors the palette, with dominant shades at the edges and rare accents near the center. A cover that’s 60% green gives green the outer 30% on each side.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |
 | ![Frequency bars](docs/screenshots/spectrum.webp) | ![Reflected waves](docs/screenshots/mirror.webp) | ![Ringed planet](docs/screenshots/orbit.webp) |
 | **[Starling](docs/screenshots/starling.webp)** | **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
-| ![Banking starlings](docs/screenshots/starling.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
+| ![Banking starlings](docs/screenshots/starling.webp) | ![Echo’s 32 bars and rolling ridges](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
 
 [Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [Watch all seven modes in motion](https://micro23.github.io/Micro-Pandora/screenshots/visualizers.mp4) or [explore the player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 

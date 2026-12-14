@@ -156,6 +156,36 @@ class StationPlaybackTests(TestCase):
         for secret in (TOKEN, "track-secret", "next-secret", "private", "token=unused", self.client._device):
             self.assertNotIn(secret, json.dumps(self.events))
 
+    def test_snooze_refreshes_once_without_rating_or_skipping_twice(self):
+        key = self.play(response(b"", 204), response({"item": NEXT}))
+        self.assertTrue(self.events[-1][1]["canSnooze"])
+        self.bridge.command("snooze", key)
+        self.bridge.command("snooze", key)
+        self.assertEqual(self.bridge.item.name, NEXT["songName"])
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/snooze", "/api/v1/playback/current"])
+        self.assertEqual(json.loads(self.requests()[5].kwargs["body"]), {
+            "sourceId": STATION, "deviceUuid": self.client._device, "index": 17,
+            "elapsedTime": 12, "trackToken": TRACK["trackToken"]})
+        self.assertNotIn(TRACK["trackToken"], json.dumps(self.events))
+
+    def test_snooze_rejection_and_failed_refresh_keep_audio(self):
+        key = self.play(response({"allowed": False}), response({}), response({"item": TRACK}))
+        original = self.bridge.audio
+        with self.assertRaisesRegex(PandoraError, "declined"):
+            self.bridge.command("snooze", key)
+        self.assertTrue(self.bridge.item.can_snooze)
+        with self.assertRaisesRegex(PandoraError, "same song"):
+            self.bridge.command("snooze", key)
+        self.bridge.command("snooze", key)
+        self.assertIs(self.bridge.audio, original)
+        self.assertFalse(self.bridge.item.can_snooze)
+        self.assertEqual(self.paths().count("/api/v1/action/snooze"), 2)
+
+    def test_snooze_restriction_overrides_feedback(self):
+        key = self.play(track={**TRACK, "allowTiredOfTrack": False})
+        self.bridge.command("snooze", key)
+        self.assertNotIn("/api/v1/action/snooze", self.paths())
+
     def test_acknowledgement_fetches_current_once_without_a_second_skip(self):
         key = self.play(response(b"", 204), response({"item": NEXT}))
         self.bridge.command("next", key)
@@ -186,7 +216,7 @@ class StationPlaybackTests(TestCase):
         self.assertEqual(payload["reason"], "NORMAL")
         self.assertNotIn("checkOnly", payload)
         self.assertEqual(self.bridge.item.kind, "AudioAdItem")
-        self.assertFalse(self.bridge.item.can_skip or self.bridge.item.can_rate)
+        self.assertFalse(self.bridge.item.can_skip or self.bridge.item.can_rate or self.bridge.item.can_snooze)
         self.bridge.command("next", self.bridge.track_key)
         self.assertNotIn("/api/v1/action/skip", self.paths())
 

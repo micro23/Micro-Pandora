@@ -231,6 +231,7 @@ ShellRoot {
         } else if (root.phase === 17) {
           if (!root.service.playing) return
           root.check(!root.service.nativeBackend.error, root.service.nativeBackend.error)
+          root.service.lyricsOn = true
           root.click("playerThumbUpButton")
         } else if (root.phase === 18) {
           if (!root.service.loved) return
@@ -243,6 +244,14 @@ ShellRoot {
           root.click("playerThumbDownButton")
         } else if (root.phase === 21) {
           if (root.service.thumbedDown) return
+          if (!root.playerControl("playerLyrics").visible) return
+          const snooze = root.playerControl("playerSnoozeButton")
+          const play = root.playerControl("playerPlayButton")
+          const next = root.playerControl("playerNextButton")
+          const leftGap = play.mapToItem(snooze, 0, 0).x - snooze.width
+          const rightGap = next.mapToItem(play, 0, 0).x - play.width
+          root.check(snooze.enabled && leftGap > 0 && Math.abs(leftGap - rightGap) < 1,
+                     "Snooze and Next flank Play with matching gaps")
           if (root.mediaStep === 0) {
             root.key(Qt.Key_MediaPause)
             root.mediaStep++
@@ -262,18 +271,25 @@ ShellRoot {
                      && root.playerControl("playbackErrorBanner").visible
                      && root.panel.playbackError === "Pandora declined this skip.",
                      "A failed skip keeps the current track and displays the reason over the visualizer")
-          if (Quickshell.env("MICRO_PANDORA_UPGRADE") === "1") root.click("playerNextButton")
-          else root.key(Qt.Key_MediaNext)
+          if (root.upgrade) root.click("playerSnoozeButton")
+          else root.click("playerNextButton")
         } else if (root.phase === 23) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
           if (!root.service.playing || root.service.title !== "Second song") return
+          root.check(!root.playerControl("playerLyrics").visible && !root.service.lyricLines.length,
+                     "the previous song disappears before and after an empty lyric lookup")
+          if (root.service.lyricState === "loading") return
+          root.check(root.service.lyricState === "none", "a song without lyrics leaves the stage clear")
+          root.service.lyricsOn = false
           root.check(!root.playerControl("playerNextButton").enabled && !root.service.canGoNext,
                      "Respect the next track’s skip restriction")
           root.check(root.playerControl("playerNextButton").tooltipText.includes("Pandora") &&
                      !root.playerControl("playerThumbUpButton").enabled, "Explain unavailable skip and respect feedback limits")
           root.key(Qt.Key_MediaNext)
-          root.click("playerStopButton")
+          root.check(!root.playerControl("playerSnoozeButton").enabled && !root.playerControl("playerStopButton"),
+                     "Restricted songs disable snooze and Stop is available by media key only")
+          root.key(Qt.Key_MediaStop)
         } else if (root.phase === 24) {
           if (root.service.playing || root.service.title) return
           root.click("playerPlayButton")

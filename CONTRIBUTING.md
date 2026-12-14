@@ -1,6 +1,6 @@
 # Contributing to Micro-Pandora
 
-Start with [manifest.json](manifest.json). It declares the three entry points in [qml-1.0.3](qml-1.0.3/) and the settings exposed in the Omarchy bar editor.
+Start with [manifest.json](manifest.json). It declares the three entry points in [qml-1.1.0](qml-1.1.0/) and the settings exposed in the Omarchy bar editor.
 
 - [helpers](helpers/) contains the Pandora client, session handling, audio playback and analysis, artwork, lyrics, launcher, and release checks.
 - [tests](tests/) contains offline Python tests and offscreen Quickshell flows for the full player, mini player, sign-in, and upgrades.

@@ -532,7 +532,9 @@ Item {
   Item {
     id: scene
     objectName: "visualizerScene"
-    readonly property real echoSkyPad: Math.min(height * 0.26, Math.max(0, y))
+    // Give the live bars room to peak, keeping the compact track details readable.
+    readonly property real echoSkyPad: Math.min(height * 0.72, Math.max(0, y),
+      Math.max(height * 0.15, y - Commons.Style.space(168)))
     x: root.targetCenterX - width / 2
     width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
     height: Math.min(root.height, root.centerHeight, width * 0.34)

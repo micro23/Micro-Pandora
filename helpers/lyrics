@@ -199,6 +199,8 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
                 continue
             name = rec.get("trackName") or ""
             track = normalize(name)
+            if performer and track and target and track not in target and target not in track:
+                continue
             release = normalize(rec.get("albumName") or "")
             lrc = rec["syncedLyrics"]
             if expected and (diff > 2 or recording_key(rec) != expected

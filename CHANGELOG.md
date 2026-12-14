@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## [1.1.0] - 2026-12-14
+
+Choose **Tired of this song** with the sleeping note to the left of Play/Pause. Both players now place Skip on the right and the two thumbs on the outside. The keyboard’s Media Stop key still releases the stream.
+
+Echo’s 32 bars rise higher on strong beats. The lyric background fits the current and upcoming phrases. Lyrics clear at the end of the vocals and when the track changes, including when the next song has no synced lyrics.
 
 [Starling](docs/layout.md#starling) replaces Reactor in the visualizer picker. Existing Reactor selections open the new flock automatically.
 

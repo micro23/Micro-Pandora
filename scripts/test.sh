@@ -138,9 +138,12 @@ class Fixture(DirectPandora):
                                  "artistName": "Fixture artist", "albumName": "Fixture album", "duration": 120,
                                  "index": 17, "interactions": ["SKIP", "THUMB"], "artUrl": COVER,
                                  "type": "Track", "audioUrl": "https://audio.pandora.com/fixture"}}
-            if endpoint == "/v1/action/skip":
-                assert payload == {"sourceId": "ST:0:123", "deviceUuid": self._device, "index": 17,
-                                   "elapsedTime": 1, "checkOnly": False, "includeItem": True, "includeSource": True}
+            if endpoint in ("/v1/action/skip", "/v1/action/snooze"):
+                fields = {"sourceId": "ST:0:123", "deviceUuid": self._device, "index": 17, "elapsedTime": 1}
+                if endpoint == "/v1/action/snooze":
+                    assert payload == {**fields, "trackToken": "fixture"}
+                else:
+                    assert payload == {**fields, "checkOnly": False, "includeItem": True, "includeSource": True}
                 if not next(confirmations):
                     raise PandoraError("Pandora declined this skip.")
                 return {"item": {"songName": "Second song", "trackToken": "second", "index": 18,
@@ -205,7 +208,12 @@ serve(Fixture(session_store=store), sys.stdin, sys.stdout, render=render, media_
 DIRECT
 
 # Synthetic metadata stays local during the interface tests.
-printf '#!/bin/sh\nexit 0\n' >"$installed/helpers/lyrics"
+cat >"$installed/helpers/lyrics" <<'LYRICS'
+#!/bin/sh
+if [ "$2" = "Fixture song" ]; then
+  echo '[00:00.00]Only the first song has lyrics'
+fi
+LYRICS
 
 # Route native stream detection, volume changes and visualizer capture to synthetic PCM.
 export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"

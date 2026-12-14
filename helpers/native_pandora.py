@@ -76,6 +76,7 @@ class Item:
     album: str = ""
     cover_url: str = field(default="", repr=False)
     bitrate_kbps: int = 0
+    can_snooze: bool = False
 
 
 class AudioControl:

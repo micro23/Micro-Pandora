@@ -15,6 +15,7 @@
     <nav aria-label="Main">
       <a href="#install">Install</a>
       <a href="#players">Players</a>
+      <a href="#demos">Demos</a>
       <a href="#visualizers">Visualizers</a>
       <a href="#features">Menus</a>
       <a href="https://github.com/micro23/Micro-Pandora/blob/main/docs/README.md">Docs</a>
@@ -26,7 +27,7 @@
     <section class="intro" aria-labelledby="title">
       <div class="hero-text">
         <h1 id="title">Pandora for Omarchy</h1>
-        <p>Pick a station from your bar. Use Play/Pause and Next from any window, or open the full player for synced lyrics and seven visualizers.</p>
+        <p>Pick a station from your bar. Snooze a song with the sleeping note, follow the lyrics word by word, or watch seven visualizers pick up the beat.</p>
       </div>
       <a class="hero-shot" href="screenshots/mini-bar.webp">
         <img fetchpriority="high" src="screenshots/mini-bar.webp" width="493" height="427" alt="Micro-Pandora playing After the Rain from the Omarchy bar">
@@ -37,7 +38,7 @@
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>
-          <a class="button" href="https://github.com/micro23/Micro-Pandora/releases/latest">Release notes</a>
+          <a class="button" href="https://github.com/micro23/Micro-Pandora/releases/tag/v1.1.0">New in 1.1.0</a>
         </div>
         <span id="install-status" role="status"></span>
       </div>
@@ -48,7 +49,7 @@
       <p class="section-note">Switch between the mini and full players without stopping the music. These screenshots use fictional tracks, artwork, stations, and simulated audio levels.</p>
       <figure class="full-player">
         <a href="screenshots/full-player.webp">
-          <img loading="lazy" src="screenshots/full-player.webp" width="1440" height="900" alt="Full player with Night Routes album art, the station sidebar, and playback controls">
+          <img loading="lazy" src="screenshots/full-player.webp" width="1440" height="900" alt="Prism spreading a rainbow beneath the Night Routes cover with the station sidebar open">
         </a>
         <figcaption>
           <strong>Full player</strong>
@@ -57,22 +58,45 @@
       </figure>
       <figure class="full-player">
         <a href="screenshots/lyrics.webp">
-          <img loading="lazy" src="screenshots/lyrics.webp" width="1440" height="900" alt="A highlighted word in the current phrase, with the next phrase beneath it">
+          <img loading="lazy" src="screenshots/lyrics.webp" width="1440" height="900" alt="Echo’s tall bars above a compact lyric background with the current word highlighted and the next phrase below">
         </a>
         <figcaption>
           <strong>Live synced lyrics</strong>
-          <span>Press <kbd>L</kbd> to see the phrase you’re singing and the one coming next. When word timestamps are available, the highlight follows the recording. <a href="screenshots/singalong.mp4">Watch the timing demo.</a> Use <kbd>[</kbd> or <kbd>]</kbd> to fine-tune the track in 50 ms steps.</span>
+          <span>Press <kbd>L</kbd> to follow the current phrase and see what comes next. The shading fits the words, leaving the album art in view. The last phrase clears when the vocals end, and both lines clear on a track change.</span>
         </figcaption>
       </figure>
       <figure class="mini-player">
         <a href="screenshots/mini-player.webp">
-          <img loading="lazy" src="screenshots/mini-player.webp" width="433" height="345" alt="Mini player with demo album art, station information, and playback controls">
+          <img loading="lazy" src="screenshots/mini-player.webp" width="433" height="345" alt="Mini player with the sleeping note left of Pause and Skip on the right">
         </a>
         <figcaption>
           <strong>Mini player</strong>
-          <span>Left-click the music note in the Omarchy bar for track details, playback controls, and volume.</span>
+          <span>Left-click the music note in the Omarchy bar. In both players, the sleeping note just left of Play/Pause is <strong>Tired of this song</strong>. It snoozes the song on Pandora and keeps your thumb rating. Use Skip on the right to move on just this once.</span>
+          <span>Pause keeps your place. The Media Stop key releases the stream.</span>
         </figcaption>
       </figure>
+    </section>
+
+    <section id="demos" aria-labelledby="demos-title">
+      <h2 id="demos-title">See it in motion</h2>
+      <div class="modes">
+        <figure>
+          <video controls playsinline preload="metadata" width="960" height="600" aria-label="Timed lyrics with a synthetic audio cue for each word" src="screenshots/singalong.mp4"></video>
+          <figcaption>
+            <strong>Sing along</strong>
+            <span>Listen for the tones as the highlight moves from word to word. Use <kbd>[</kbd> and <kbd>]</kbd> in the player to adjust timing by 50 ms. Each recording remembers its own setting.</span>
+            <a href="screenshots/singalong.mp4">Open the lyric demo</a>
+          </figcaption>
+        </figure>
+        <figure>
+          <video controls playsinline muted loop preload="metadata" width="1200" height="864" aria-label="All seven visualizers responding to the same simulated frequencies, without audio" src="screenshots/visualizers.mp4"></video>
+          <figcaption>
+            <strong>One beat, seven visualizers</strong>
+            <span>Compare how Echo, Starling, Prism and the other modes respond to the same simulated signal in this silent loop.</span>
+            <a href="screenshots/visualizers.mp4">Open the visualizer demo</a>
+          </figcaption>
+        </figure>
+      </div>
     </section>
 
     <section id="native-sign-in" aria-labelledby="native-title">
@@ -91,7 +115,7 @@
 
     <section id="visualizers" aria-labelledby="visualizers-title">
       <h2 id="visualizers-title">Visualizer modes</h2>
-      <p class="section-note">Choose a mode in the full-player header or press <kbd>V</kbd> to cycle through them. Click a screenshot to open it at full size, or <a href="screenshots/visualizers.mp4">watch all seven respond to the same demo signal</a>.</p>
+      <p class="section-note">Press <kbd>V</kbd> to cycle through modes or <kbd>Alt+V</kbd> to pick one. Album colors run from the most common shades at the edges to the rarest accents in the center. Prism keeps its rainbow.</p>
       <div class="modes">
         <figure>
           <a href="screenshots/spectrum.webp">
@@ -121,7 +145,7 @@
           <a href="screenshots/echo.webp">
             <img loading="lazy" src="screenshots/echo.webp" width="1440" height="900" alt="Echo frequency bands fading into a perspective trail">
           </a>
-          <figcaption><strong>Echo</strong> <span>32 live bars rise above a landscape of earlier peaks moving toward you.</span></figcaption>
+          <figcaption><strong>Echo</strong> <span>32 live bars climb higher on strong beats. Watch the same peaks roll toward you in the ridges below.</span></figcaption>
         </figure>
         <figure>
           <a href="screenshots/nebula.webp">

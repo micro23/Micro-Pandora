@@ -46,6 +46,7 @@ Item {
     readonly property alias playing: root.playing
     readonly property alias hasMedia: root.hasMedia
     readonly property alias canRate: root.canRate
+    readonly property alias canSnooze: root.canSnooze
     readonly property alias thumbedDown: root.thumbedDown
     readonly property alias loved: root.loved
     readonly property alias volumeSupported: root.volumeSupported
@@ -77,6 +78,7 @@ Item {
     function stopPlayback() { root.stopPlayback() }
     function stopAndQuit() { root.stopAndQuit() }
     function next() { root.next() }
+    function snooze() { root.snooze() }
     function toggleLove() { root.toggleLove() }
     function ban() { root.ban() }
     function setVolume(value) { root.setVolume(value) }
@@ -129,6 +131,7 @@ Item {
   readonly property bool playing: status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   readonly property bool canRate: connected && !!status.canRate
+  readonly property bool canSnooze: connected && !!status.canSnooze
   readonly property bool thumbedDown: !!status.thumbedDown
   readonly property string nativeAudioStream: String(status.audioStream || "")
 
@@ -178,8 +181,11 @@ Item {
   readonly property string legacyLyricsKey: title !== "" ? artist + "\u0001" + title : ""
   readonly property string lyricsKey: title !== "" && !status.isAd
     ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
+  // Offsets belong to the recording. A lookup belongs to one playback instance.
+  readonly property string lyricsRequestKey: connected && lyricsKey
+    ? JSON.stringify([status.trackId, lyricsKey]) : ""
   property int lyricFailures: 0
-  readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsKey !== ""
+  readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsRequestKey !== ""
   readonly property real lyricsOffsetSeconds: {
     var _ver = lyricsOffsetRevision
     if (!lyricsKey) return 0
@@ -353,61 +359,32 @@ Item {
   }
 
   function requestLyricsIfNeeded() {
-    var active = lyricsPanelVisible && lyricsOn && lyricsKey !== ""
-    if (!active) {
-      lyricsDebounce.stop()
-      lyricFailures = 0
-      if (lyricsProc.running) {
-        lyricsProc.cancelled = true
-        lyricsProc.restartPending = false
-        lyricsProc.running = false
-      }
-      if (!lyricsKey) {
-        lyricsFetchedKey = ""
-        lyricLines = []
-        lyricState = "none"
-      } else if (lyricsKey !== lyricsFetchedKey) {
-        lyricLines = []
-        lyricState = "none"
-      }
-      return
-    }
-    if (lyricsKey !== lyricsFetchedKey && !lyricsProc.running) {
-      lyricLines = []
-      lyricState = "loading"
+    lyricsDebounce.stop()
+    lyricFailures = 0
+    if (lyricsRequestKey && lyricsRequestKey === lyricsFetchedKey) return
+    lyricsFetchedKey = ""
+    lyricLines = []
+    lyricState = shouldFetchLyrics ? "loading" : "none"
+    if (lyricsProc.trackKey) {
+      // Wait for onExited before reusing the output collector.
+      lyricsProc.cancelled = true
+      lyricsProc.running = false
+    } else if (shouldFetchLyrics) {
       lyricsDebounce.interval = 350
-      lyricsDebounce.restart()
+      lyricsDebounce.start()
     }
   }
 
-  onLyricsKeyChanged: {
-    lyricFailures = 0
-    if (lyricsKey !== lyricsFetchedKey) {
-      lyricsFetchedKey = ""
-      if (lyricsProc.running) {
-        lyricsProc.cancelled = true
-        lyricsProc.restartPending = false
-        lyricsProc.running = false
-      }
-    }
-    requestLyricsIfNeeded()
-  }
-  onLyricsPanelVisibleChanged: requestLyricsIfNeeded()
-  onLyricsOnChanged: requestLyricsIfNeeded()
+  onLyricsRequestKeyChanged: requestLyricsIfNeeded()
+  onShouldFetchLyricsChanged: requestLyricsIfNeeded()
 
   Timer {
     id: lyricsDebounce
     interval: 350
     onTriggered: {
-      if (!root.shouldFetchLyrics || root.lyricsKey === root.lyricsFetchedKey) return
-      if (lyricsProc.running) {
-        lyricsProc.restartPending = true
-        lyricsProc.cancelled = true
-        lyricsProc.running = false
-        return
-      }
+      if (!root.shouldFetchLyrics || root.lyricsRequestKey === root.lyricsFetchedKey) return
       lyricsProc.cancelled = false
-      lyricsProc.trackKey = root.lyricsKey
+      lyricsProc.trackKey = root.lyricsRequestKey
       var len = root.lengthSeconds > 0 && root.lengthSeconds < 36000 ? Math.round(root.lengthSeconds) : 0
       lyricsProc.command = ["timeout", "15", root.lyricsHelper, root.artist, root.title, root.album, String(len)]
       lyricsProc.running = true
@@ -519,6 +496,7 @@ Item {
   function stopPlayback() { if (canStop) player.stop() }
   function togglePlayback() { playing ? pause() : play() }
   function next() { if (canGoNext) player.next() }
+  function snooze() { if (canSnooze) player.snooze() }
 
   function rate(rating) {
     if (status.trackId && canRate) player.rate(String(status.trackId), rating)
@@ -775,17 +753,13 @@ Item {
     id: lyricsProc
     property bool cancelled: false
     property string trackKey: ""
-    property bool restartPending: false
     stdout: StdioCollector { id: lyricsOut; waitForEnd: true }
     stderr: StdioCollector { id: lyricsErr; waitForEnd: true }
     onExited: function(code) {
-      var pending = restartPending
-      restartPending = false
-      if (pending || cancelled || trackKey !== root.lyricsKey) {
-        if (root.shouldFetchLyrics && root.lyricsKey !== root.lyricsFetchedKey) {
-          lyricsDebounce.interval = 350
-          lyricsDebounce.restart()
-        }
+      const completedKey = trackKey
+      trackKey = ""
+      if (cancelled || completedKey !== root.lyricsRequestKey) {
+        root.requestLyricsIfNeeded()
         return
       }
       if (!root.shouldFetchLyrics) return
@@ -801,7 +775,7 @@ Item {
         return
       }
       root.lyricFailures = 0
-      root.lyricsFetchedKey = trackKey
+      root.lyricsFetchedKey = completedKey
       var out = root.parseLyricsLrc(lyricsOut.text)
       root.lyricLines = out
       root.lyricState = out.length ? "ready" : "none"

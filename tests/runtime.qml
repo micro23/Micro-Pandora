@@ -328,6 +328,12 @@ ShellRoot {
         service.lyricsPanelVisible = true
         root.check(service.shouldFetchLyrics && service.lyricState === "loading",
                    "opening the full player initiates lyrics lookup when enabled")
+        service.lyricsFetchedKey = service.lyricsRequestKey
+        service.lyricLines = [{ time: 1, text: "Previous song" }]
+        service.lyricState = "ready"
+        service.applyStatus(Object.assign({}, service.status, { trackId: "another-track" }))
+        root.check(service.lyricState === "loading" && !service.lyricLines.length && !service.lyricsFetchedKey,
+                   "a different playback ID clears old lyrics immediately, even with identical metadata")
         service.lyricsOn = false
         root.check(!service.shouldFetchLyrics && service.lyricState === "none",
                    "disabling lyrics cancels pending lookup and clears loading state")
@@ -446,6 +452,9 @@ ShellRoot {
         picker.chosen(4)
         root.check(service.visualizerMode === 5 && panelVisualizer.modeName === "Echo",
                    "the fifth picker slot selects the saved Echo ID")
+        var liveEcho = root.findVisualChild(scene, "echoVisualizer")
+        root.check(liveEcho.skyPad <= scene.y && liveEcho.skyPad + liveEcho.horizonY >= scene.height,
+                   "Echo can reach above the ridges without clipping the tips in a full player")
         picker.chosen(5)
         root.check(service.visualizerMode === 6 && panelVisualizer.modeName === "Nebula"
                    && panelVisualizer.visualizing,
@@ -636,6 +645,13 @@ ShellRoot {
         lyricsStageStandalone.smooth = 5.5
         root.check(!lyricsStageStandalone.page && !lyricsStageStandalone.singingNow
                    && lyricsStageStandalone.preview === "Back again", "rests prepare the next entry")
+        lyricsStageStandalone.smooth = 20
+        root.check(!lyricsStageStandalone.page && !lyricsStageStandalone.preview
+                   && !root.findVisualChild(lyricsStageStandalone, "lyricPhrase").text
+                   && !root.findVisualChild(lyricsStageStandalone, "lyricBackdrop").visible,
+                   "the final phrase and its backdrop clear without a closing timestamp")
+        lyricsStageStandalone.smooth = 9
+        root.check(lyricsStageStandalone.page.text === "Back again", "seeking back restores the last phrase")
         lyricsStageStandalone.timedLines = [{time: 12, text: "Take the long way around, follow the turning road and wait by the old stand of silver trees"}, {time: 20, text: "Home"}]
         var groups = lyricsStageStandalone.score.pages
         root.check(groups.length > 2 && groups[0].time === 12 && groups[groups.length - 1].time === 20
@@ -666,7 +682,7 @@ ShellRoot {
           title: "Kush (Main) (feat. Snoop Dogg & Akon) — "
             + "Live from the studio with the original collaborators — ".repeat(8) })
         panel.chooseTab("nowplaying")
-        service.lyricsFetchedKey = service.lyricsKey
+        service.lyricsFetchedKey = service.lyricsRequestKey
         coverCheck.start()
         return
       } catch (error) {
@@ -841,11 +857,16 @@ ShellRoot {
                    - playButton.mapToItem(lyrics, playButton.width / 2, playButton.height / 2).x) < 1,
                    "the lyric anchor follows the actual play-button center")
         var activePhrase = root.findVisualChild(lyrics, "lyricPhrase")
+        var backdrop = root.findVisualChild(lyrics, "lyricBackdrop")
         lyrics.smooth = lyrics.words[1].time
         var cueIndex = lyrics.current
         var shownText = activePhrase.text
         root.check(shownText === "First second third" && activePhrase.color === lyrics.foreground,
                    "the entire singing phrase remains legible on the album surface")
+        root.check(backdrop.visible && backdrop.width < lyrics.width / 2
+                   && backdrop.width >= activePhrase.contentWidth
+                   && Math.abs(backdrop.x + backdrop.width / 2 - lyrics.phraseCenter) < 1,
+                   "the backdrop hugs short lyrics at the phrase center")
         lyrics.smooth = lyrics.words[cueIndex + 1].time
         root.check(lyrics.current === cueIndex + 1 && activePhrase.text === shownText
                    && activePhrase.selectedText === lyrics.cue.text,

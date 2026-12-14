@@ -8,7 +8,7 @@ Check that you installed the current version from the [GitHub repository](instal
 
 While you edit the desktop or restart the shell, the native player keeps playing independently. When the bar returns it reconnects to the current track, position, volume, artwork and stations. Paused music stays paused, and a stopped station waits for **Play**.
 
-If the shell stays closed for 90 seconds, the player shuts down. Choose a station again after a longer outage or a new login. To silence playback immediately before disabling the plugin, press **Stop** or sign out first.
+If the shell stays closed for 90 seconds, the player shuts down. Choose a station again after a longer outage or a new login. To silence playback immediately before disabling the plugin, press the **Media Stop** key or sign out first.
 
 This requires the private runtime directory that Omarchy creates for your login. Without it, playback is tied to the open shell. The first restart after upgrading from 1.0.3 or earlier still stops the previous player.
 
@@ -36,7 +36,7 @@ If Settings says the login could not be saved, check that your desktop keyring i
 
 ## Playback is silent or Next is unavailable
 
-If the song timer advances in silence, open **Settings** and check **Output**. Look for a muted player, a muted device or a stream using a different output from the desktop default. If only Micro-Pandora is silent, **Stop** and then **Play** opens a fresh stream for the station. This may restart the song.
+If the song timer advances in silence, open **Settings** and check **Output**. Look for a muted player, a muted device or a stream using a different output from the desktop default. If only Micro-Pandora is silent, press the **Media Stop** key and then **Play** to open a fresh stream for the station. This may restart the song.
 
 If every app is silent, lower the volume before switching to another device. Test the built-in speakers. If needed, run `omarchy restart audio` from the desktop terminal when you can briefly interrupt audio and microphone access in all apps. Select the desired output again and resume playback. On a customized desktop, check the [audio requirements](dependencies.md).
 

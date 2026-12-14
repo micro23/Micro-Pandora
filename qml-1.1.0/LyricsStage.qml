@@ -31,11 +31,13 @@ Item {
     text => metrics.advanceWidth(text))
   readonly property var words: score.words
   readonly property var cue: current >= 0 ? words[current] : null
-  readonly property var page: cue && cue.page >= 0 ? score.pages[cue.page] : null
+  // A recording can end with a long instrumental and no explicit closing timestamp.
+  readonly property bool finished: !!cue && current === words.length - 1
+    && (cue.rest || lyricTime - cue.time >= Math.max(2.4, cue.text.length * 0.12))
+  readonly property var page: cue && !finished && cue.page >= 0 ? score.pages[cue.page] : null
   readonly property int nextPage: !cue ? 0 : cue.rest ? cue.nextPage : cue.page + 1
   readonly property string preview: nextPage >= 0 && nextPage < score.pages.length ? score.pages[nextPage].text : ""
   readonly property bool singingNow: active && playing && !!page
-    && (current < words.length - 1 || lyricTime - cue.time < Math.max(2.4, cue.text.length * 0.12))
   readonly property bool highlight: !!page && page.first !== page.last
   readonly property real lineHeight: Math.ceil(metrics.height)
   readonly property int singingRows: Math.min(4, Math.max(2, Math.ceil(score.widest / (layoutWidth * 0.92))))
@@ -104,7 +106,17 @@ Item {
 
 
   Rectangle {
-    anchors.fill: parent
+    objectName: "lyricBackdrop"
+    readonly property real horizontalPad: Commons.Style.space(12)
+    readonly property real verticalPad: Commons.Style.space(5)
+    // Measure the laid-out lines so the backdrop also fits wrapped lyrics.
+    visible: !!stage.page || stage.preview.length > 0
+    width: Math.min(stage.width, Math.ceil(Math.max(phrase.contentWidth, previewLabel.contentWidth))
+                    + 2 * horizontalPad)
+    x: stage.phraseCenter - width / 2
+    y: Math.max(0, phrase.y - verticalPad)
+    height: Math.min(stage.height, (previewLabel.text ? previewLabel.y + previewLabel.contentHeight
+                                                      : phrase.y + phrase.height) + verticalPad) - y
     radius: Commons.Style.space(10)
     gradient: Gradient {
       GradientStop { position: 0; color: Commons.Util.alpha(Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.12)), 0.94) }
@@ -117,9 +129,10 @@ Item {
     objectName: "lyricPhrase"
     x: stage.phraseCenter - width / 2
     width: stage.phraseWidth
-    y: Math.max(0, (stage.height - height - previewLabel.implicitHeight - Commons.Style.space(2)) / 2)
+    y: Math.max(0, (stage.height - height
+                    - (previewLabel.text ? previewLabel.implicitHeight + Commons.Style.space(2) : 0)) / 2)
     height: Math.min(stage.singingRows * stage.lineHeight, Math.max(stage.lineHeight, contentHeight))
-    text: stage.page ? stage.page.text : stage.preview || "♪"
+    text: stage.page ? stage.page.text : stage.preview
     textFormat: TextEdit.PlainText
     readOnly: true
     activeFocusOnPress: false

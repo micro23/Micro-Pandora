@@ -118,6 +118,7 @@ def _track(source, index, row):
                 "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
                 not ad and _can_skip(row),
                 can_rate=not ad and _enabled(row.get("allowFeedback")),
+                can_snooze=not ad and _enabled(row.get("allowTiredOfTrack")),
                 rating="UP" if rating == 1 else "DOWN" if rating == -1 else "",
                 album=_text(row.get("albumTitle")), cover_url=_cover(row), bitrate_kbps=bitrate)
 
@@ -149,6 +150,7 @@ def _playback_item(station, generation, row):
     length = round(duration * 1000) if type(duration) in (int, float) and 0 < duration < 86400 else 0
     skip = "SKIP" in actions and all(_enabled(row[k]) for k in ("allowSkip", "canSkip") if k in row)
     rate = any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN"))
+    snooze = _enabled(row.get("allowTiredOfTrack", "SNOOZE" in actions or (rate and skip)))
     try:
         cover = supported_art_url(_https(row.get("artUrl")))
     except ValueError:
@@ -160,6 +162,7 @@ def _playback_item(station, generation, row):
                 "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
                 can_skip=not ad and skip,
                 can_rate=not ad and rate and bool(token and _text(row.get("pandoraId"))),
+                can_snooze=not ad and bool(token) and snooze,
                 rating=rating if rating in ("UP", "DOWN") else "",
                 album=_text(row.get("albumName")), cover_url=cover, bitrate_kbps=bitrate)
 
@@ -386,6 +389,27 @@ class DirectPandora(RestSession):
             if url:
                 self.receipt(media_url(url))
             return self._advance(item.source)
+        return None
+
+    def snooze(self, item, milliseconds):
+        if item.index != self.index or not item.can_snooze or item.kind != "TrackItem":
+            raise PandoraError("Pandora does not allow snoozing this item.")
+        if self.playback_source:
+            result = self.request("/v1/action/snooze", {
+                **self._playback_fields(milliseconds), "trackToken": item.track_token,
+            })
+        else:
+            result = self.request("/v3/station/addTiredSong", {"trackToken": {"value": item.track_token}})
+        if result.get("success") is False or result.get("allowed") is False:
+            raise PandoraError("Pandora declined the request to snooze this song.")
+        return result
+
+    def after_snooze(self, item, milliseconds, result):
+        # The playback service advances on snooze. A second skip would lose a song.
+        if self.playback_source:
+            return self._accept_playback(item.source, self.playback_source, result, advancing=True)
+        if item.can_skip:
+            return self.event("skip", item, milliseconds)
         return None
 
     def rate(self, item, rating, milliseconds):

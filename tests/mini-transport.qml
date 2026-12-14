@@ -24,6 +24,7 @@ ShellRoot {
     property bool hasMedia: true
     property bool canTogglePlayback: true
     property bool canStop: hasMedia
+    property bool canSnooze: hasMedia
     property bool canGoNext: hasMedia
     property bool volumeSupported: true
     property real volume: 0.65
@@ -43,6 +44,7 @@ ShellRoot {
     function pause() { actions += "pause "; playing = false }
     function adjustVolume(delta) { setVolume(volume + delta) }
     function next() { actions += "next " }
+    function snooze() { actions += "snooze " }
     function stopPlayback() { actions += "stop "; playing = false; hasMedia = false }
     function setVolume(value) { if (!deferVolume) volume = value }
     function applySettings(settings) {}
@@ -110,7 +112,7 @@ ShellRoot {
         const panel = Array.from(root.widget.data).find(child => child.owner === root.widget && child.focusTarget)
         root.check(panel && panel.open && panel.visible, "The bar widget did not open its KeyboardPanel")
         const content = panel.focusTarget
-        const [play, stop, next] = ["miniPlayButton", "miniStopButton", "miniNextButton"].map(
+        const [play, snooze, next] = ["miniPlayButton", "miniSnoozeButton", "miniNextButton"].map(
           name => root.find(content, item => item.objectName === name))
         const mute = root.find(content, item => item.tooltipText === "Mute")
         const volume = root.find(content, item => item.Accessible.name === "Volume")
@@ -119,14 +121,15 @@ ShellRoot {
         const settings = root.find(content, item => item.tooltipText === "Pandora settings")
         const expand = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Open full player"))
         const close = root.find(content, item => item.tooltipText === "Close Micro-Pandora")
-        for (const button of [play, stop, next, love, ban, mute, volume, settings, expand, close])
+        for (const button of [play, snooze, next, love, ban, mute, volume, settings, expand, close])
           root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
                      "Missing or hidden mini player control")
         root.check(Math.abs(play.mapToItem(content, play.width / 2, 0).x - content.width / 2) < 1,
                    "Mini play button is centered horizontally inside the mini player")
         root.check(love.mapToItem(content, love.width, 0).x <= content.width,
                    "Right-side mini transport controls fit inside the card")
-        root.check(play.mapToItem(stop, play.width, 0).x <= 0 && stop.mapToItem(next, stop.width, 0).x <= 0,
+        root.check(ban.mapToItem(snooze, ban.width, 0).x <= 0 && snooze.mapToItem(play, snooze.width, 0).x <= 0
+                   && play.mapToItem(next, play.width, 0).x <= 0 && next.mapToItem(love, next.width, 0).x <= 0,
                    "Transport buttons overlap or have changed order")
         root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
         if (!content.activeFocus && interval === 500) {
@@ -160,16 +163,17 @@ ShellRoot {
         root.click(play)
         root.check(play.tooltipText === "Play", "Paused track should offer Play")
         root.click(next)
-        root.click(stop)
-        root.check(service.actions === "toggle next stop " && root.widget.opened, "Incorrect mini transport action")
-        root.check(play.enabled && !stop.enabled && !next.enabled, "Stopped transport capabilities")
-        root.click(stop)
+        root.click(snooze)
+        pointer.keyClick(Qt.Key_MediaStop, Qt.NoModifier, 0)
+        root.check(service.actions === "toggle next snooze stop " && root.widget.opened, "Incorrect mini transport action")
+        root.check(play.enabled && !snooze.enabled && !next.enabled, "Stopped transport capabilities")
+        root.click(snooze)
         root.click(next)
         root.click(play)
         service.canTogglePlayback = false
         root.check(!play.enabled, "Play capability should disable its button")
         root.click(play)
-        root.check(service.actions === "toggle next stop toggle ", "Disabled controls dispatched an action")
+        root.check(service.actions === "toggle next snooze stop toggle ", "Disabled controls dispatched an action")
         root.click(mute)
         root.check(service.volume === 0 && mute.tooltipText === "Unmute", "Mute did not silence the stream")
         root.click(mute)

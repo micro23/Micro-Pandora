@@ -1,6 +1,7 @@
 """Connect the Quickshell player to native Pandora playback."""
 
 from contextlib import suppress
+from dataclasses import replace
 from http.client import HTTPException
 import json
 from queue import Empty, Full, Queue
@@ -91,6 +92,7 @@ class PlaybackBridge:
             "skipReason": ("Ads cannot be skipped." if item and item.kind == "AudioAdItem"
                            else "Pandora has not enabled skipping this track." if item and not item.can_skip else ""),
             "canRate": bool(self.started and item and item.can_rate),
+            "canSnooze": bool(self.started and item and item.can_snooze),
             "loved": bool(item and item.rating == "UP"),
             "thumbedDown": bool(item and item.rating == "DOWN"),
             "volume": self.track_volume,
@@ -306,6 +308,18 @@ class PlaybackBridge:
             self.item = rated
             self.snapshot()
 
+    def _snooze(self, track):
+        item = self.item
+        if not self.started or not item or track != self.track_key or not item.can_snooze:
+            return
+        result = self.client.snooze(item, self.position)
+        # The change is saved even when the following track cannot be loaded.
+        self.item = replace(item, can_snooze=False)
+        self.snapshot()
+        following = self.client.after_snooze(item, self.position, result)
+        if following:
+            self._start(following)
+
     def command(self, name, value):
         if name == "check-connection" and value is None:
             self.client.check_connection()
@@ -326,6 +340,8 @@ class PlaybackBridge:
             self._transport(name)
         elif name == "rate":
             self._rate(value)
+        elif name == "snooze":
+            self._snooze(value)
         elif name == "volume":
             self._set_volume(value)
         elif name == "refresh-stations":

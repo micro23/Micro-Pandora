@@ -94,7 +94,7 @@ void main()
     float lyricPulse = lyric.x;
     float vocal = lyric.z;
 
-    float horizonY = fieldSize.y * 0.29;
+    float horizonY = fieldSize.y * 0.40;
     float floorH = max(1.0, fieldSize.y - horizonY);
     float edgeFade = smoothstep(0.0, 0.08, qt_TexCoord0.x) * (1.0 - smoothstep(0.92, 1.0, qt_TexCoord0.x));
 

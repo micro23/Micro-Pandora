@@ -342,6 +342,12 @@ class LyricsHelperTests(unittest.TestCase):
         self.assertIn("#match\tLiving Proof\tBad Meets Evil\tHell", out)
         self.assertIn("[00:17.00]Word 7", out)
 
+    def test_lyrics_reject_another_song_by_the_same_artist(self):
+        other = {"artistName": "Artist", "trackName": "Previous song", "albumName": "Album",
+                 "duration": 200, "syncedLyrics": "[00:01.00]Old words\n" * 6}
+        out, _ = self._run_lyrics(["Artist", "Instrumental", "Album", "200"], {"/api/search?": [other]})
+        self.assertEqual(out, "")
+
     def test_lyrics_promotes_word_timestamps_only_for_the_same_recording(self):
         plain = "\n".join(f"[00:0{i}.00]Line {i}" for i in range(1, 7))
         word_timed = "\n".join(f"[00:0{i}.00]<00:0{i}.00>Line <00:0{i}.40>{i}" for i in range(1, 7))

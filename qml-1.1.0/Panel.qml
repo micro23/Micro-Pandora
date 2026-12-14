@@ -2462,6 +2462,15 @@ Item {
                     onClicked: if (root.service) root.service.ban()
                   }
 
+                  SnoozeButton {
+                    objectName: "playerSnoozeButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    player: root.service
+                    controlSize: Style.space(workspace.roomy ? 45 : 38)
+                    glyphSize: Style.font.icon * 1.55
+                    foreground: root.foreground
+                    accent: root.accent
+                  }
                 }
 
                 TransportButton {
@@ -2485,19 +2494,6 @@ Item {
                   anchors.leftMargin: Style.space(10)
                   anchors.verticalCenter: parent.verticalCenter
                   spacing: Style.space(10)
-
-                  TransportButton {
-                    objectName: "playerStopButton"
-                    anchors.verticalCenter: parent.verticalCenter
-                    glyphText: "󰓛"
-                    controlSize: Style.space(workspace.roomy ? 45 : 38)
-                    glyphSize: Style.font.icon * 1.55
-                    foreground: root.foreground
-                    accent: root.accent
-                    tooltipText: "Stop"
-                    enabled: !!(root.service && root.service.canStop)
-                    onClicked: if (enabled) root.service.stopPlayback()
-                  }
 
                   TransportButton {
                     anchors.verticalCenter: parent.verticalCenter
