@@ -18,7 +18,7 @@ function makeFlock(count) {
       roll: tau * random(),
       bank: random() < 0.5 ? -1 : 1,
       wing: tau * random(),
-      span: (0.64 + 1.65 * Math.pow(depth, 4)) * (0.78 + 0.43 * random())
+      span: (0.64 + 1.97 * Math.pow(depth, 5)) * (0.78 + 0.43 * random())
     })
   }
   return birds.sort((a, b) => a.depth - b.depth)
@@ -35,7 +35,7 @@ function paint(ctx, width, height, flock) {
   const travel = flock.travel, wingPhase = flock.wingPhase
   const waveAge = flock.waveAge, waveStrength = flock.waveStrength
   const oldAge = flock.oldWaveAge, oldStrength = flock.oldWaveStrength
-  const scale = Math.min(height * 0.039, width * 0.0105, 8)
+  const scale = Math.min(height * 0.045, width * 0.012, 9.5)
   for (const bird of flock.birds) {
     // A traveling compression bunches neighbors into shoals. Wrap in the
     // margin beyond the stage so individuals never pop into view.
@@ -113,8 +113,15 @@ function paint(ctx, width, height, flock) {
     ctx.quadraticCurveTo(0.02, 0.13, 0.29, -0.07)
     ctx.closePath()
     ctx.fillStyle = edges[index]
-    ctx.globalAlpha = face * (0.76 + 0.22 * bank)
+    ctx.globalAlpha = face * (0.81 + 0.17 * bank)
     ctx.fill()
+    if (bird.depth > 0.46) {
+      // The pigment edge outlines the lit wing against a bright backdrop;
+      // the contrasting wing surface remains legible over dark artwork.
+      ctx.strokeStyle = colors[index]
+      ctx.lineWidth = Math.min(0.22, 1.15 / size)
+      ctx.stroke()
+    }
   }
   ctx.resetTransform()
 }
