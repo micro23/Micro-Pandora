@@ -27,6 +27,23 @@ Item {
   property int modeIndex: 0
   property color backdropColor: "#111111"
   readonly property var colorStops: Api.paletteStops(swatches, backdropColor)
+  readonly property color coverLight: {
+    if (!colorStops.length) return dimColor
+    // Choose the lightest artwork glint that still reads on the backdrop.
+    const backdrop = Api.luma(backdropColor)
+    let best = colorStops[0].color
+    let bestScore = -1
+    for (const stop of colorStops) {
+      const value = Api.luma(stop.color)
+      const contrast = (Math.max(value, backdrop) + 0.05) / (Math.min(value, backdrop) + 0.05)
+      const score = contrast >= 2.4 ? 3 + value : contrast
+      if (score > bestScore) {
+        bestScore = score
+        best = stop.color
+      }
+    }
+    return best
+  }
   readonly property var linearTones: Api.gradientSamples(colorStops, barCount, "color")
   readonly property var litTones: Api.gradientSamples(colorStops, barCount, "ink")
   // Persisted IDs stay stable independently of the picker order.
@@ -342,6 +359,7 @@ Item {
     }
 
     SpectrumField {
+      coverLight: root.coverLight
       paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
@@ -365,7 +383,6 @@ Item {
       vocal: audioEnv.vocal
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
       playing: root.playing
-      showPeaks: root.animateLevels
       opacity: root.modeIndex === 0 ? 1 : 0
       visible: root.modeIndex === 0 || opacity > 0.01
 
@@ -375,6 +392,7 @@ Item {
     }
 
     MirrorRibbon {
+      coverLight: root.coverLight
       paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
@@ -401,8 +419,6 @@ Item {
       bands3: audioEnv.bands3
       opacity: root.modeIndex === 1 ? 1 : 0
       visible: root.modeIndex === 1 || opacity > 0.01
-      levels: visible ? root.displayLevels : []
-      peakLevels: visible && root.animateLevels ? root.peakLevels : []
       tones: root.litTones
       playing: root.playing
 
@@ -461,7 +477,6 @@ Item {
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
         renderLayer.width - renderLayer.targetCenterX), height * 7))
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
-      tones: root.linearTones
       envelope: audioEnv
       opacity: root.modeIndex === 7 ? 1 : 0
       visible: root.modeIndex === 7 || opacity > 0.01
@@ -500,6 +515,7 @@ Item {
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
+        coverLight: root.coverLight
         id: echo
         skyPad: scene.echoSkyPad
         pillarTones: Api.gradientSamples(root.colorStops, rearBands, "ink")

@@ -8,6 +8,7 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
+    vec4 glintColor;
     vec4 geom;    // protectedCenterPx, protectedWidthPx, centerHeightPx, axisYPx
     vec4 motion;  // targetCenterPx, phase, flash, playing
     vec4 audio;   // bass, mid, high, midAccent
@@ -35,8 +36,14 @@ float smoothBand(float xNorm)
     float pos = clamp(xNorm, 0.0, 0.9999) * 15.0;
     int i0 = int(floor(pos));
     float f = fract(pos);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(bandAt(i0), bandAt(i0 + 1), f);
+    float prev = bandAt(i0 > 0 ? i0 - 1 : 0);
+    float left = bandAt(i0);
+    float right = bandAt(i0 + 1);
+    float next = bandAt(i0 < 14 ? i0 + 2 : 15);
+    // A continuous tangent through successive bands keeps the peaks rounded.
+    float a = 0.5 * (-prev + 3.0 * left - 3.0 * right + next);
+    float b = 0.5 * (2.0 * prev - 5.0 * left + 4.0 * right - next);
+    return clamp(((a * f + b) * f + 0.5 * (right - prev)) * f + left, 0.0, 1.0);
 }
 
 float limitAt(float xPx)
@@ -58,6 +65,25 @@ float limitAt(float xPx)
 float softLine(float dist, float thickness)
 {
     return 1.0 - smoothstep(thickness * 0.30, thickness, abs(dist));
+}
+
+// Each fold has two distinct edges. Its width varies along the fabric, so
+// the highlights converge where the ribbon turns edge-on.
+vec4 silk(float y, float crest, float span, vec4 tone, vec4 ink, float strength)
+{
+    float distance = crest - y;
+    float normalY = inversesqrt(1.0 + dFdx(crest) * dFdx(crest));
+    float face = clamp(distance / max(1.0, span), 0.0, 1.0);
+    float mask = smoothstep(-1.0, 1.0, distance * normalY)
+               * (1.0 - smoothstep(-1.0, 1.0, (distance - span) * normalY));
+    float top = abs(distance) * normalY;
+    float lower = abs(distance - span) * normalY;
+    float filament = abs(distance - span * 0.19) * normalY;
+    float material = mask * (0.12 + 0.43 * pow(1.0 - face, 1.8) + 0.07 * face);
+    float rim = 0.93 * softLine(top, 1.35) + 0.12 * softLine(lower, 1.2)
+              + 0.10 * softLine(filament, 1.00);
+    return strength * (mix(tone, ink, 0.33) * material
+                     + ink * (rim + 0.28 * exp(-top / 5.0)));
 }
 
 void main()
@@ -100,7 +126,7 @@ void main()
     float dy = px.y - axisY;
     float absDy = abs(dy);
     float isBelow = step(0.0, dy);
-    float mirrorScale = mix(1.0, min(0.56, maxDown / max(1.0, limit)), isBelow);
+    float mirrorScale = mix(1.0, min(0.60, maxDown / max(1.0, limit)), isBelow);
 
     float hMain = ampMain * mirrorScale;
     float hVocal = ampVocal * mirrorScale;
@@ -109,25 +135,35 @@ void main()
     vec4 colA = paletteAt(u);
     vec4 edge = inkAt(u);
 
-    // Rich saturated album-cover aurora fill
-    float fillMask = 1.0 - smoothstep(hMain - 4.0, hMain + 4.0, absDy);
-    float vNorm = clamp(absDy / max(1.0, hMain), 0.0, 1.0);
-    float mirrorAtten = mix(1.0, 0.44, isBelow);
-    vec4 light = colA * fillMask * (0.14 + 0.28 * (1.0 - vNorm * 0.55) + 0.20 * env) * mirrorAtten * mix(0.40, 1.0, playing);
+    float fold = 0.5 + 0.5 * sin(u * 14.0 - phase * 0.78);
+    float twist = 0.5 + 0.5 * cos(u * 20.0 + phase * 0.65);
+    float widthMain = min(hMain * 0.91, (3.0 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env)) * mirrorScale);
+    float widthVocal = min(hVocal * 0.88, (2.0 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * vocalDrive)) * mirrorScale);
+    float widthHigh = min(hHigh * 0.80, (1.0 + limit * (0.025 + 0.085 * fold)) * mirrorScale);
 
-    // Primary audio-faithful ribbon filament
-    float dMain = absDy - hMain;
-    light += edge * softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
-    light += colA * exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
-
-    // Expressive vocal & lyric shimmer strand focused smoothly around center stage
-    float dVocal = absDy - hVocal;
-    light += edge * softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
-    light += colA * exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
-
-    // Delicate high-frequency overtone thread on treble/hi-hat hits
-    float dHigh = absDy - hHigh;
-    light += edge * softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
+    // The folds share a translucent veil. The crests stay distinct while the
+    // fabric between the leading edges catches the same light as the cover.
+    float inside = clamp((hMain - absDy) / max(1.0, hMain), 0.0, 1.0);
+    float veil = smoothstep(0.0, 0.08, inside) * (1.0 - smoothstep(0.48, 1.0, inside));
+    float gloss = exp(-pow((inside - 0.21 - 0.18 * fold) * 2.8, 2.0)) * veil;
+    vec4 reflectedLight = mix(edge, glintColor, 0.15 + 0.24 * vocalFocus);
+    vec4 light = mix(colA, reflectedLight, 0.33)
+               * (veil * (0.10 + 0.10 * env) + gloss * (0.075 + 0.10 * vocalDrive));
+    light += silk(absDy, hHigh, widthHigh, colA, edge,
+                  (0.28 + 0.30 * high + 0.17 * highAccent) * mix(1.0, 0.36, isBelow));
+    light += silk(absDy, hVocal, widthVocal, colA, reflectedLight,
+                  (0.50 + 0.37 * vocalDrive + 0.12 * midAccent) * mix(1.0, 0.70, isBelow));
+    light += silk(absDy, hMain, widthMain, colA, reflectedLight, 0.76 + 0.35 * env);
+    // Fine threads travel through the body of the main fold and cross
+    // as its two faces turn. Keep their reflection low under the horizon.
+    float weaveA = 0.38 + 0.26 * sin(u * 16.0 - phase * 0.78);
+    float weaveB = 0.52 + 0.27 * cos(u * 20.0 + phase * 0.61);
+    float strandA = absDy - (hMain - widthMain * weaveA);
+    float strandB = absDy - (hMain - widthMain * weaveB);
+    float threads = exp(-abs(strandA) / 1.25) * (0.20 + 0.10 * env)
+                  + exp(-abs(strandB) / 1.60) * (0.12 + 0.12 * vocalDrive);
+    light += reflectedLight * threads * smoothstep(3.0, 11.0, widthMain) * mix(1.0, 0.38, isBelow);
+    light *= mix(1.0, 0.49, isBelow) * mix(0.38, 1.0, playing);
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);

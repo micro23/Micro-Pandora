@@ -4,6 +4,8 @@
 
 [Starling](docs/layout.md#starling) replaces Reactor in the visualizer picker. Existing Reactor selections open the new flock automatically.
 
+All seven visualizers have new artwork or rendering. Spectrum’s peak caps and Mirror’s folded ribbon make the current sound easier to follow. Echo carries its 32 live bars into ridges of sound history. Orbit adds a rotating storm and split dust rings, Starling brings the nearest birds into focus, Nebula gains a softly lit cloud edge, and Prism splits its white beam through beveled glass.
+
 Micro-Pandora retries a busy keyring at startup, recovers automatically when the keyring unlocks or the network comes up after boot, and checks ambiguous session failures before signing you out. **Keep me signed in** is on by default and saves your Pandora email and password in the desktop keyring so the player can renew expired sessions. Signing out removes the saved login.
 
 Music keeps playing while the Omarchy shell restarts. The new bar reconnects to the existing audio stream within a 90-second window. Paused and stopped stations keep their state.

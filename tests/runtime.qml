@@ -98,6 +98,13 @@ ShellRoot {
         const prism = root.findVisualChild(visualizer, "prismVisualizer")
         root.check(prism.colors.length === 8 && prism.colors[0] === "#ff6253" && prism.colors[7] === "#c193f1",
                    "Prism retains its independent rainbow")
+        visualizer.swatches = [{color: "#fcf9f2", weight: 90}, {color: "#393749", weight: 10}]
+        visualizer.backdropColor = "#bcb6ad"
+        root.check(Qt.colorEqual(visualizer.coverLight, "#393749"),
+                   "A light cover uses its own dark highlight on a pale backdrop")
+        visualizer.backdropColor = "#111111"
+        root.check(Qt.colorEqual(visualizer.coverLight, "#fcf9f2"),
+                   "The same cover uses its light highlight on a dark backdrop")
         const fixtureSwatches = [{color: "#ff0000", weight: 10}, {color: "#00ff00", weight: 60},
                                 {color: "#0000ff", weight: 30}]
         visualizer.swatches = fixtureSwatches

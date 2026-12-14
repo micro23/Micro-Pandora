@@ -13,6 +13,14 @@ Item {
   readonly property real fieldWidth: Math.min(span, height * 4.7)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
+  Image {
+    id: clouds
+    visible: false
+    smooth: true
+    mipmap: true
+    source: root.visible && !root.software ? "orbit-clouds.png" : ""
+  }
+
   ShaderEffect {
     objectName: "orbitShader"
     x: root.originX - width / 2
@@ -29,6 +37,7 @@ Item {
     readonly property vector4d b1: root.envelope.bands1
     readonly property vector4d b2: root.envelope.bands2
     readonly property vector4d b3: root.envelope.bands3
+    property var weatherMap: clouds
     property var paletteStrip: root.paletteTexture
     fragmentShader: "orbit.frag.qsb"
   }
@@ -40,7 +49,10 @@ Item {
     width: root.fieldWidth
     height: root.height
     visible: root.software && root.visible
-    onVisibleChanged: if (visible) requestPaint()
+    readonly property url weatherUrl: Qt.resolvedUrl("orbit-clouds.png")
+    onVisibleChanged: if (visible) { loadImage(weatherUrl); requestPaint() }
+    Component.onCompleted: if (visible) loadImage(weatherUrl)
+    onImageLoaded: requestPaint()
     onWidthChanged: if (visible) requestPaint()
     onHeightChanged: if (visible) requestPaint()
     Connections {
@@ -60,7 +72,7 @@ Item {
       ctx.clearRect(0, 0, width, height)
       const scale = Math.min(height, width / 3.8)
       const e = root.envelope
-      const radius = scale * (0.27 + 0.09 * e.bass + 0.025 * e.flash)
+      const radius = scale * (0.34 + 0.078 * e.bass + 0.015 * e.flash)
       ctx.save()
       ctx.translate(width / 2, height * 0.51)
       ctx.rotate(-0.105)
@@ -103,35 +115,52 @@ Item {
         ctx.fill()
       }
       function arcLayer(front) {
-        const n = Math.max(1, root.levels.length)
-        for (let i = 0; i < n; ++i) {
-          const angle = (front ? 0 : Math.PI) + (i + 0.5) * Math.PI / n
-          const u = front ? i : n - i - 1
-          const v = root.levels[u] || 0
-          const reach = scale * (1.12 + e.mid * 0.14 + 0.47 * v)
-          const flatten = 0.16 + e.mid * 0.05
-          const beltU = 0.5 + 0.5 * Math.cos(angle)
-          const tint = tone(beltU)
-          ctx.strokeStyle = tint
-          ctx.lineWidth = Math.max(1.3, scale * 0.017)
-          ctx.globalAlpha = (front ? 0.60 : 0.34) + 0.35 * v
+        const flatten = 0.16 + 0.05 * e.mid
+        const n = 48
+        const points = []
+        for (let i = 0; i <= n; ++i) {
+          const a = (front ? 0 : Math.PI) + i * Math.PI / n
+          const u = front ? i / n : 1 - i / n
+          const level = root.levels[Math.round(u * (root.levels.length - 1))] || 0
+          points.push({x: scale * Math.cos(a), y: scale * Math.sin(a) * flatten,
+                       span: 0.61 + e.mid * 0.11 + level * 0.13})
+        }
+        const pigment = ctx.createLinearGradient(-1.43 * scale, 0, 1.43 * scale, 0)
+        for (let i = 0; i < root.litTones.length; i++)
+          pigment.addColorStop((i + 0.5) / root.litTones.length, root.litTones[i])
+        function lane(inner, outer, opacity, fill = pigment) {
           ctx.beginPath()
-          ctx.moveTo(Math.cos(angle) * scale * 0.83, Math.sin(angle) * scale * 0.83 * flatten)
-          ctx.lineTo(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten)
-          ctx.stroke()
-          ctx.fillStyle = tone(beltU, true)
-          ctx.beginPath()
-          ctx.arc(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten,
-            Math.max(0.8, scale * (0.007 + 0.016 * v + e.highAccent * 0.005)), 0, Math.PI * 2)
-          ctx.fill()
-          const wave = 0.70 + e.pulseAge * 1.02
-          if (wave * scale < reach && e.pulseStrength > 0.01) {
-            ctx.globalAlpha = (1 - e.pulseAge) * e.pulseStrength
-            ctx.beginPath()
-            ctx.arc(Math.cos(angle) * wave * scale, Math.sin(angle) * wave * scale * flatten,
-              Math.max(1, scale * 0.015), 0, Math.PI * 2)
-            ctx.fill()
+          for (let i = 0; i <= n; i++) {
+            const v = points[i]
+            const r = 0.72 + v.span * outer
+            if (!i) ctx.moveTo(r * v.x, r * v.y)
+            else ctx.lineTo(r * v.x, r * v.y)
           }
+          for (let i = n; i >= 0; i--) {
+            const v = points[i]
+            const r = 0.72 + v.span * inner
+            ctx.lineTo(r * v.x, r * v.y)
+          }
+          ctx.closePath()
+          ctx.fillStyle = fill
+          ctx.globalAlpha = opacity * (front ? 1 : 0.82)
+          ctx.fill()
+        }
+        // A translucent dust sheet continues underneath the lighter ringlets.
+        lane(0, 1, 0.29)
+        lane(0, 0.67, 0.42)
+        lane(0.74, 1, 0.34)
+        for (const [inner, outer] of [[0.03, 0.08], [0.31, 0.43], [0.60, 0.64], [0.80, 0.87]])
+          lane(inner, outer, 0.28)
+        const shadow = ctx.createLinearGradient(-scale * 0.35, 0, scale * 0.91, 0)
+        shadow.addColorStop(0, "transparent")
+        shadow.addColorStop(0.62, Qt.rgba(0, 0, 0, front ? 0.13 : 0.44))
+        shadow.addColorStop(1, "transparent")
+        lane(0, 1, 0.85, shadow)
+        lane(1.095, 1.112, 0.38 + 0.24 * e.highAccent)
+        if (e.pulseStrength > 0.01) {
+          const phase = 0.88 * e.pulseAge
+          lane(0.04 + phase, 0.08 + phase, e.pulseStrength * (1 - e.pulseAge) * 0.75)
         }
       }
       moonLayer(false)
@@ -147,17 +176,46 @@ Item {
       ctx.fill()
       ctx.save()
       ctx.clip()
-      for (let i = -2; i <= 2; i++) {
-        const y = radius * i * 0.32
-        const bend = Math.sin(e.phase * 0.55 + i) * radius * 0.23
+      for (let i = -3; i <= 3; i++) {
+        const y = radius * i * 0.37
+        const bend = Math.sin(e.phase * 0.21 + i * 0.9) * radius * 0.22
+        const color = tone(0.36 + 0.11 * Math.cos(i * 2.17), true)
+        const belt = ctx.createLinearGradient(-radius, y, radius, y)
+        belt.addColorStop(0, color)
+        belt.addColorStop(0.58, tone(0.28 + 0.09 * Math.sin(i), true))
+        belt.addColorStop(1, color)
         ctx.beginPath()
-        ctx.moveTo(-radius, y)
-        ctx.bezierCurveTo(-radius * 0.35, y - bend, radius * 0.32, y + bend, radius, y - radius * 0.14)
-        ctx.strokeStyle = tone(0.50 + i * 0.17, true)
-        ctx.lineWidth = Math.max(1, radius * (0.055 + e.mid * 0.05))
-        ctx.globalAlpha = 0.32 + e.high * 0.35
+        ctx.moveTo(-radius * 1.1, y + radius * 0.28)
+        ctx.bezierCurveTo(-radius * 0.46, y + bend, radius * 0.25, y - radius * 0.46 - bend,
+                          radius * 1.12, y - radius * 0.22)
+        ctx.strokeStyle = belt
+        ctx.lineWidth = radius * (0.14 + e.mid * 0.06)
+        ctx.globalAlpha = 0.66
+        ctx.stroke()
+        ctx.lineWidth = Math.max(0.8, radius * 0.025)
+        ctx.globalAlpha = 0.35
         ctx.stroke()
       }
+      if (isImageLoaded(weatherUrl)) {
+        // Composite each wrapped map in one pass to keep adjacent longitudes
+        // continuous when the software painter scales and tilts the globe.
+        ctx.save()
+        ctx.globalAlpha = 0.63
+        ctx.transform(1, -0.095, 0, 1, 0, 0)
+        const longitude = 0.451 + e.phase * 0.019
+        const u = longitude - Math.floor(longitude)
+        const mapWidth = radius / 0.214
+        for (const repeat of [-1, 0, 1])
+          ctx.drawImage(weatherUrl, (repeat - u) * mapWidth, -radius * 1.42, mapWidth, radius * 2.84)
+        ctx.restore()
+      }
+      const night = ctx.createLinearGradient(-radius * 0.64, -radius * 0.42, radius * 0.76, radius * 0.45)
+      night.addColorStop(0, "transparent")
+      night.addColorStop(0.55, Qt.rgba(0, 0, 0, 0.12))
+      night.addColorStop(1, Qt.rgba(0, 0, 0, 0.71))
+      ctx.globalAlpha = 1
+      ctx.fillStyle = night
+      ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
       ctx.restore()
       arcLayer(true)
       moonLayer(true)

@@ -5,6 +5,7 @@ import "Api.js" as Api
 
 Item {
   id: root
+  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
   required property var paletteTexture
 
   required property var levels
@@ -15,7 +16,6 @@ Item {
   required property real centerHeight
   required property color mid
   required property bool playing
-  required property bool showPeaks
   property bool lyricsBelow: false
   property real protectedCenterX: width / 2
   property real protectedWidth: 0
@@ -31,21 +31,29 @@ Item {
   property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-  readonly property int bands: Math.min(levels.length, tones.length)
-  readonly property real floorY: height - (lyricsBelow ? 2 : Math.min(height * 0.18, Commons.Style.space(54)))
+  readonly property int bands: b32.length
+  readonly property real floorY: height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
   readonly property real pitch: width / Math.max(1, bands)
-  readonly property var b32: visible && !software ? Api.downsampleBands(levels, 32, 0.42) : []
-  readonly property var p32: visible && !software ? Api.downsampleBands(peaks, 32, 0.72) : []
+  readonly property var b32: visible ? Api.downsampleBands(levels, 32, 0.42) : []
+  readonly property var p32: visible ? Api.downsampleBands(peaks, 32, 0.72) : []
 
   function vec4At(arr, q) {
     const i = q * 4
     return Qt.vector4d(arr[i] || 0, arr[i + 1] || 0, arr[i + 2] || 0, arr[i + 3] || 0)
   }
 
+  Image {
+    id: glassTexture
+    source: root.software ? "" : "meter-glass.png"
+    visible: false
+    smooth: true
+  }
+
   ShaderEffect {
     objectName: "spectrumShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0
+    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, height)
     readonly property vector4d geom: Qt.vector4d(root.protectedCenterX, root.protectedWidth,
       root.centerHeight, root.floorY)
@@ -71,6 +79,7 @@ Item {
     readonly property vector4d p5: root.vec4At(root.p32, 5)
     readonly property vector4d p6: root.vec4At(root.p32, 6)
     readonly property vector4d p7: root.vec4At(root.p32, 7)
+    property var glassMap: glassTexture
     property var paletteStrip: root.paletteTexture
     fragmentShader: "spectrum.frag.qsb"
   }
@@ -90,7 +99,7 @@ Item {
     if (!software || !visible) return []
     var points = []
     for (var i = 0; i < bands; i++) {
-      var average = (levels[Math.max(0, i - 1)] + 2 * levels[i] + levels[Math.min(bands - 1, i + 1)]) / 4
+      var average = (b32[Math.max(0, i - 1)] + 2 * b32[i] + b32[Math.min(bands - 1, i + 1)]) / 4
       points.push(floorY - Math.max(2, (headroom[i] || 0) * average * 0.88))
     }
     return points
@@ -118,13 +127,13 @@ Item {
         ctx.quadraticCurveTo((i + 0.5) * root.pitch, points[i], (i + 1) * root.pitch, (points[i] + next) / 2)
       }
       ctx.strokeStyle = brush
-      ctx.globalAlpha = root.playing ? 0.49 : 0.20
+      ctx.globalAlpha = root.playing ? 0.10 : 0.03
       ctx.stroke()
       ctx.lineTo(width, floor)
       ctx.lineTo(0, floor)
       ctx.closePath()
       ctx.fillStyle = brush
-      ctx.globalAlpha = root.playing ? 0.13 : 0.07
+      ctx.globalAlpha = root.playing ? 0.06 : 0.02
       ctx.fill()
       ctx.globalAlpha = root.playing ? 0.51 : 0.20
       ctx.fillRect(0, floor + 1, width, 1)
@@ -137,47 +146,48 @@ Item {
     Item {
       id: band
       required property int index
-      readonly property color tone: root.tones[index] || root.mid
-      readonly property color rim: root.litTones[index] || tone
-      readonly property real level: root.levels[index] || 0.03
+      readonly property int swatch: index === 15 || index === 16 ? Math.floor(root.tones.length / 2)
+        : Math.min(root.tones.length - 1, Math.floor((index + 0.5) * root.tones.length / root.bands))
+      readonly property color tone: root.tones[swatch] || root.mid
+      readonly property color rim: root.litTones[swatch] || tone
+      readonly property color glint: Qt.tint(rim, Commons.Util.alpha(root.coverLight, 0.56))
+      readonly property real level: root.b32[index] || 0
       readonly property real limit: root.headroom[index] || 0
       readonly property real stemHeight: Math.max(2, limit * level)
-      readonly property real peakHeight: limit * (root.peaks[index] || level)
+      readonly property real peakHeight: limit * (root.p32[index] || level)
 
       x: (index + 0.5) * root.pitch - width / 2
-      width: Math.max(1, root.pitch * (0.15 + level * 0.14))
+      width: Math.max(1, root.pitch * (0.40 + level * 0.22))
       height: root.height
       opacity: Math.min(1, (index + 2) / 2.5, (root.bands + 1 - index) / 2.5)
 
-      Rectangle {
+      MeterGlass {
         width: parent.width
         height: band.stemHeight
-        y: root.floorY - height + 1
-        opacity: root.playing ? 1 : 0.27
-        gradient: Gradient {
-          GradientStop { position: 0; color: band.rim }
-          GradientStop { position: 0.44; color: Commons.Util.alpha(Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.50)), 0.85) }
-          GradientStop { position: 1; color: Commons.Util.alpha(band.tone, 0.10) }
-        }
+        y: root.floorY - height
+        opacity: root.playing ? 1 : 0.30
+        mirrored: band.index >= root.bands / 2
+        pigment: Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.60))
+        glint: root.coverLight
+      }
+
+      MeterGlass {
+        width: parent.width
+        height: Math.max(0, Math.min(root.height - root.floorY - 1, band.stemHeight * 0.66))
+        y: root.floorY + 1
+        mirrored: band.index >= root.bands / 2
+        reflected: true
+        pigment: Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.60))
+        glint: root.coverLight
+        opacity: (0.57 + band.level * 0.30) * (root.playing ? 1 : 0.30)
       }
 
       Rectangle {
         width: parent.width
-        height: Math.max(0, Math.min(root.height - root.floorY - 4, band.stemHeight * 0.12))
-        y: root.floorY + 3
-        opacity: 0.20 * Math.min(1, band.level * 1.65)
-        gradient: Gradient {
-          GradientStop { position: 0; color: band.rim }
-          GradientStop { position: 1; color: Commons.Util.alpha(band.tone, 0) }
-        }
-      }
-
-      Rectangle {
-        width: parent.width
-        height: Math.max(1, width * 0.35)
+        height: Math.max(1.4, Math.min(2.4, width * 0.26))
         y: Math.max(2, root.floorY - band.peakHeight)
-        visible: root.showPeaks && band.peakHeight - band.stemHeight > 6 && band.level > 0.1
-        color: Commons.Util.alpha(band.rim, 0.85)
+        visible: root.playing && band.peakHeight - band.stemHeight > 3 && band.level > 0.045
+        color: Commons.Util.alpha(band.glint, 0.90)
       }
     }
   }

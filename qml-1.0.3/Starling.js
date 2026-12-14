@@ -11,17 +11,27 @@ function makeFlock(count) {
   }
   const birds = []
   for (let i = 0; i < count; i++) {
-    const depth = random()
+    // A few birds cross close to the viewer on staggered lanes. Their size
+    // and feather detail give the small silhouettes in the flock a scale.
+    const leader = i < 5
+    const depth = leader ? 0.985 + 0.015 * random() : random()
+    const lane = leader ? [0.035, 0.21, 0.40, 0.58, 0.79][i] : random()
     birds.push({
-      lane: random(), depth,
+      lane, depth, leader, slot: i, pose: leader ? [2, 1, 0, 1, 0][i] : i % 3,
+      closest: leader && (i === 1 || i === 3),
       offset: random() + random() + random() - 1.5,
       roll: tau * random(),
       bank: random() < 0.5 ? -1 : 1,
       wing: tau * random(),
-      span: (0.64 + 1.97 * Math.pow(depth, 5)) * (0.78 + 0.43 * random())
+      span: leader ? 3.6 + 1.05 * random() : (0.59 + 1.40 * Math.pow(depth, 5)) * (0.78 + 0.43 * random())
     })
   }
-  return birds.sort((a, b) => a.depth - b.depth)
+  // Locate the foreground birds first for occlusion. The vector flock
+  // behind them is still painted from the farthest to the nearest.
+  birds.sort((a, b) => b.leader - a.leader || a.depth - b.depth)
+  const detailedCount = Math.min(64, Math.round(count * 0.28))
+  for (let i = birds.length - detailedCount; i < birds.length; i++) birds[i].detailed = true
+  return birds
 }
 
 function kickFront(x, age, strength) {
@@ -36,6 +46,8 @@ function paint(ctx, width, height, flock) {
   const waveAge = flock.waveAge, waveStrength = flock.waveStrength
   const oldAge = flock.oldWaveAge, oldStrength = flock.oldWaveStrength
   const scale = Math.min(height * 0.045, width * 0.012, 9.5)
+  const foreground = []
+  const middle = []
   for (const bird of flock.birds) {
     // A traveling compression bunches neighbors into shoals. Wrap in the
     // margin beyond the stage so individuals never pop into view.
@@ -44,7 +56,7 @@ function paint(ctx, width, height, flock) {
     const du = speed * (0.080 + 0.040 * bass)
     const curl = 2 * tau * u - 0.16 * t + 0.50 + bird.offset * 0.26
     const curlRate = 2 * tau * du - 0.16
-    const reach = 0.078 + 0.080 * bend + 0.012 * Math.sin(t * 0.43)
+    const reach = (0.078 + 0.080 * bend + 0.012 * Math.sin(t * 0.43)) * (bird.leader ? 0.61 : 1)
     const edge = Math.min(1, 10 * Math.min(u, 1 - u))
     const gate = edge * edge * (3 - 2 * edge)
     const gateRate = 60 * edge * (1 - edge) * (u < 0.5 ? du : -du)
@@ -59,7 +71,9 @@ function paint(ctx, width, height, flock) {
     const separation = 0.050 * twist + 0.036 * bass + 0.21 * spread
     const gust = 0.022 * Math.sin(t * 0.90 + bird.roll)
     const y = 0.51 + rise + bird.bank * separation
-              + bird.offset * (0.060 + 0.052 * Math.abs(twist)) + gust
+              + bird.offset * (0.059 + 0.063 * Math.abs(twist)) + gust
+              + (bird.depth - 0.48) * 0.091 * Math.sin(curl + 0.65)
+              + (bird.leader ? (bird.closest ? 0.12 : 0.074) * bird.bank : 0)
 
     // Follow the velocity around each turn, including the short return flight
     // on its far side. A tangent to y(x) would point those birds backward.
@@ -70,10 +84,36 @@ function paint(ctx, width, height, flock) {
     const angle = Math.atan2(height * dy, width * dx) + bird.bank * 0.65 * spread
     const flap = Math.sin(wingPhase + bird.wing + 0.48 * Math.sin(sweep + bird.roll))
     const bank = Math.sin(curl + bird.roll * 0.42 + bird.bank * 0.4)
-    const size = scale * bird.span * (1 + 0.13 * bank)
+    const size = scale * bird.span * (0.98 + 0.16 * bank) * (bird.closest ? 1.24 : 1)
     const index = Math.round(Math.max(0, Math.min(1, x)) * (colors.length - 1))
     const fade = Math.min(1, Math.max(0, x * 21), Math.max(0, (1 - x) * 21))
-    const face = (0.54 + 0.44 * bird.depth) * fade
+    if (bird.leader) {
+      // The atlas has three illustrated poses, each hinged around the
+      // shoulder over seventeen frames. Intermittent glides favor extension.
+      const glide = Math.min(1, Math.max(0, 1.8 * Math.cos(t * 0.70 + bird.roll) + 0.35))
+      const frame = 16 * (0.5 + 0.5 * flap) * (1 - 0.73 * glide)
+      foreground[bird.slot] = {x, y, size, angle, frame, fade, ink: edges[index], pose: bird.pose}
+      continue
+    }
+    let clearance = 1
+    for (const close of foreground) {
+      if (!close) continue
+      const dx = (x - close.x) * width / (1.55 * close.size)
+      if (Math.abs(dx) >= 1) continue
+      const dy = (y - close.y) * height / (0.94 * close.size)
+      const distance = Math.min(1, dx * dx + dy * dy)
+      clearance = Math.min(clearance, 0.08 + 0.92 * distance * distance * (3 - 2 * distance))
+    }
+    const face = (0.54 + 0.44 * bird.depth) * fade * clearance
+    if (bird.detailed) {
+      // The next depth layer still exposes a breast, wrist and feather
+      // groups. All of its portraits share one drawing surface and tint.
+      const glide = Math.max(0, Math.cos(t * 0.64 + bird.roll))
+      const frame = Math.round(8 * (1 + flap) * (1 - 0.59 * glide))
+      middle.push({x, y, size, angle, frame, pose: bird.pose,
+        light: fade * clearance * (0.88 + 0.12 * (0.5 + 0.5 * bank))})
+      continue
+    }
     const nearY = 0.81 * flap - 0.54 - 0.25 * bank
     const farY = 0.76 * flap + 0.43 + 0.23 * bank
     const tipX = -0.78 + 0.16 * flap
@@ -109,7 +149,7 @@ function paint(ctx, width, height, flock) {
     ctx.beginPath()
     ctx.moveTo(0.29, -0.07)
     ctx.quadraticCurveTo(0.12, nearY * 0.65 - 0.12, tipX, nearY)
-    ctx.quadraticCurveTo(-0.40, nearY * 0.49 + 0.02, -0.27, 0.035)
+    ctx.quadraticCurveTo(-0.40, nearY * 0.37 + 0.02, -0.27, 0.035)
     ctx.quadraticCurveTo(0.02, 0.13, 0.29, -0.07)
     ctx.closePath()
     ctx.fillStyle = edges[index]
@@ -124,4 +164,5 @@ function paint(ctx, width, height, flock) {
     }
   }
   ctx.resetTransform()
+  return { foreground, middle }
 }

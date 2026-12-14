@@ -1,11 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
-import qs.Commons as Commons
 import "Api.js" as Api
 
 Item {
   id: root
+  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
   required property var paletteTexture
   objectName: "echoVisualizer"
 
@@ -34,7 +33,6 @@ Item {
   property var rearLevels: []
   property var slicePeaks: []
   readonly property real bass: Math.max(rearLevels[0] || 0, rearLevels[1] || 0, rearLevels[2] || 0)
-  readonly property color horizonTone: tone(Math.floor(bands / 2))
 
   onRunningChanged: {
     history = []
@@ -68,8 +66,11 @@ Item {
     return Qt.vector4d(values[offset], values[offset + 1], values[offset + 2], values[offset + 3])
   }
 
-  function tone(band) {
-    return tones[band] || Commons.Color.accent
+  Image {
+    id: glassTexture
+    source: root.software ? "" : "meter-glass.png"
+    visible: false
+    smooth: true
   }
 
   ShaderEffect {
@@ -77,6 +78,7 @@ Item {
     anchors.fill: parent
     anchors.topMargin: -root.skyPad
     visible: !root.software && width > 0 && height > 0
+    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, root.height)
     readonly property real skyPad: root.skyPad
     readonly property vector4d motion: Qt.vector4d(root.progress, root.phase, root.bass, root.running ? 1 : 0)
@@ -118,109 +120,154 @@ Item {
     readonly property vector4d s6b: root.group(root.history[6], 4)
     readonly property vector4d s6c: root.group(root.history[6], 8)
     readonly property vector4d s6d: root.group(root.history[6], 12)
+    property var glassMap: glassTexture
     property var paletteStrip: root.paletteTexture
     fragmentShader: "echo.frag.qsb"
   }
 
-  // Software fallback
-  Shape {
-    id: rails
-    visible: root.software
-    width: 100
-    height: 100
-    opacity: root.running ? 0.58 : 0.31
-    preferredRendererType: Shape.CurveRenderer
-    transform: Scale { xScale: root.width / 100; yScale: root.height / 100 }
-
-    ShapePath {
-      strokeWidth: 0.24
-      strokeColor: Commons.Util.alpha(root.horizonTone, 0.37)
-      fillColor: "transparent"
-      PathSvg { path: "M 32 29 L 3 94 M 39 29 L 22 94 M 46 29 L 41 94 M 54 29 L 59 94 M 61 29 L 78 94 M 68 29 L 97 94" }
-    }
-  }
-
-  Rectangle {
-    visible: root.software
-    x: (root.width - root.crownWidth) / 2
-    y: root.horizonY - height / 2
-    width: root.crownWidth
-    height: Math.max(1, root.height * 0.018)
-    color: "transparent"
-    opacity: 0.38 + root.bass * 0.55
-    gradient: Gradient {
-      orientation: Gradient.Horizontal
-      GradientStop { position: 0; color: "transparent" }
-      GradientStop { position: 0.24; color: root.tone(0) }
-      GradientStop { position: 0.50; color: root.horizonTone }
-      GradientStop { position: 0.76; color: root.tone(root.bands - 1) }
-      GradientStop { position: 1; color: "transparent" }
-    }
-  }
-
   Repeater {
     model: root.software ? root.rearBands : 0
-
-    Rectangle {
+    MeterGlass {
       required property int index
       readonly property real level: root.rearLevels[index] || 0
-      x: (root.width - root.crownWidth) / 2 + (index + 0.5) * root.crownWidth / root.rearBands - width / 2
-      width: Math.max(2, root.crownWidth / root.rearBands * 0.60)
-      height: 1 + Math.max(0, root.horizonY + root.skyPad - 3) * level * (2 - level)
+      readonly property real pitch: root.crownWidth / root.rearBands
+      width: Math.max(1, pitch * 0.56)
+      height: 2 + Math.max(0, root.horizonY + root.skyPad - 5) * level * (2 - level)
+      x: (root.width - root.crownWidth) * 0.5 + (index + 0.22) * pitch
       y: root.horizonY - height
-      color: root.pillarTones[index]
-      opacity: 0.32 + 0.68 * level
-      radius: Math.min(2, height / 3)
+      pigment: root.pillarTones[index] || root.coverLight
+      glint: root.coverLight
+      mirrored: index >= root.rearBands / 2
+      opacity: root.running ? 1 : 0.32
     }
   }
 
-  Repeater {
-    model: root.software ? root.depth : 0
+  // Composite the terrain back-to-front, just as the shader does. A ridge's
+  // silhouette comes from one recorded spectrum and occludes the older rows.
+  Canvas {
+    anchors.fill: parent
+    anchors.topMargin: -root.skyPad
+    visible: root.software && root.visible
+    property real progress: root.progress
+    property var rows: root.history
+    property var pigments: root.tones
+    property color glint: root.coverLight
+    onGlintChanged: if (visible) requestPaint()
+    onProgressChanged: if (visible) requestPaint()
+    onRowsChanged: if (visible) requestPaint()
+    onPigmentsChanged: if (visible) requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      if (!pigments.length) return
+      const horizon = root.skyPad + root.horizonY
+      const floorHeight = root.height - root.horizonY
+      const activity = root.running ? 1 : 0.32
+      ctx.lineJoin = "round"
 
-    Item {
-      id: trail
-      required property int index
-      readonly property var slice: root.history[index] || null
-      readonly property real distance: (index + root.progress) / root.depth
-      readonly property real perspective: distance * distance
-      readonly property real pitch: width / root.bands
-      width: root.width
-      height: Math.max(2, root.height * 0.12)
-      transform: Scale {
-        origin.x: trail.width / 2
-        origin.y: trail.height / 2
-        xScale: 0.36 + 0.58 * trail.distance
-        yScale: 0.46 + 0.54 * trail.distance
-      }
-      y: root.horizonY + root.height * (0.04 + 0.60 * perspective) - height / 2
-      opacity: Math.min(1, (1 - distance) * 6)
-
-      Repeater {
-        model: root.bands
-
-        Rectangle {
-          id: tile
-          required property int index
-          readonly property real signalLevel: trail.slice ? trail.slice[index] : 0
-          readonly property color tint: root.tone(index)
-          anchors.verticalCenter: parent.verticalCenter
-          x: (index + 0.5) * trail.pitch - width / 2
-          width: trail.pitch * 0.78
-          height: trail.height * 0.86
-          radius: Math.min(3, height / 4)
-          transform: Scale {
-            origin.x: tile.width / 2
-            origin.y: tile.height / 2
-            xScale: 0.36 + tile.signalLevel * 0.64
-            yScale: 0.24 + tile.signalLevel * 0.76
-          }
-          opacity: 0.10 + signalLevel * 0.89
-          gradient: Gradient {
-            GradientStop { position: 0; color: tile.tint }
-            GradientStop { position: 0.32; color: tile.tint }
-            GradientStop { position: 1; color: Commons.Util.alpha(tile.tint, 0.28) }
-          }
+      function brush(left, span, colors) {
+        const g = ctx.createLinearGradient(left, 0, left + span, 0)
+        const first = colors[0], last = colors[colors.length - 1]
+        g.addColorStop(0, Qt.rgba(first.r, first.g, first.b, 0))
+        for (let i = 0; i < colors.length; ++i) {
+          const u = (i + 0.5) / colors.length, c = colors[i]
+          g.addColorStop(u, Qt.rgba(c.r, c.g, c.b, Math.min(1, u * 13, (1 - u) * 13)))
         }
+        g.addColorStop(1, Qt.rgba(last.r, last.g, last.b, 0))
+        return g
+      }
+      const crownLeft = (width - root.crownWidth) / 2
+      const fieldBrush = brush(0, width, pigments)
+      ctx.fillStyle = brush(crownLeft, root.crownWidth, pigments)
+      ctx.globalAlpha = activity * (0.54 + root.bass * 0.30)
+      ctx.fillRect(crownLeft, horizon, root.crownWidth, 1.4)
+      ctx.strokeStyle = fieldBrush
+      ctx.globalAlpha = activity * 0.28
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      for (let i = 0; i < 8; ++i) {
+        const x = (i + 0.5) / 8 - 0.5
+        ctx.moveTo(width * (0.5 + x * 0.38), horizon)
+        ctx.lineTo(width * (0.5 + x), height)
+      }
+      for (let i = 0; i < 8; ++i) {
+        const d = Math.pow((i + progress + 0.5) / 8, 2), spread = 0.38 + 0.62 * d
+        const y = horizon + d * floorHeight
+        ctx.moveTo(width * (1 - spread) / 2, y)
+        ctx.lineTo(width * (1 + spread) / 2, y)
+      }
+      ctx.stroke()
+
+      const crestPigments = pigments.map(c => Qt.tint(c, Qt.rgba(glint.r, glint.g, glint.b, 0.32)))
+      for (let row = 0; row < rows.length; ++row) {
+        const slice = rows[row]
+        if (!slice) continue
+        const d = (row + progress) / root.depth
+        const fade = Math.max(0, Math.min(1, d / 0.12, (1 - d) / 0.14))
+        if (!fade) continue
+        const base = horizon + floorHeight * (0.055 + 0.85 * Math.pow(d, 1.35))
+        const span = width * (0.42 + 0.54 * d), left = (width - span) / 2
+        const elevations = []
+        const steps = Math.max(45, Math.min(150, Math.ceil(span / 5)))
+        for (let j = 0; j <= steps; ++j) {
+          const pos = Math.min(14.9999, 15 * j / steps), i = Math.floor(pos), t = pos - i
+          const prev = slice[Math.max(0, i - 1)], leftBand = slice[i]
+          const rightBand = slice[i + 1], next = slice[Math.min(15, i + 2)]
+          const a = 0.5 * (-prev + 3 * leftBand - 3 * rightBand + next)
+          const b = 0.5 * (2 * prev - 5 * leftBand + 4 * rightBand - next)
+          const level = Math.min(1, Math.max(0, ((a * t + b) * t + 0.5 * (rightBand - prev)) * t + leftBand))
+          elevations.push(floorHeight * (0.014 + level * (0.38 + 0.34 * d)))
+        }
+        function trace(depth) {
+          ctx.beginPath()
+          ctx.moveTo(left, base - elevations[0] * (1 - depth))
+          for (let j = 1; j <= steps; ++j)
+            ctx.lineTo(left + span * j / steps, base - elevations[j] * (1 - depth))
+        }
+        trace(0)
+        ctx.lineTo(left + span, base)
+        ctx.lineTo(left, base)
+        ctx.closePath()
+        const pigment = brush(left, span, pigments)
+        ctx.fillStyle = pigment
+        ctx.strokeStyle = brush(left, span, crestPigments)
+        ctx.globalCompositeOperation = "destination-out"
+        ctx.globalAlpha = fade * 0.45
+        ctx.fill()
+        ctx.globalCompositeOperation = "source-over"
+        ctx.globalAlpha = fade * activity * (0.53 + 0.15 * d)
+        ctx.fill()
+
+        // Shade the already-colored face once. This avoids the visible color
+        // steps caused by piling up many faint gradients on an 8-bit canvas.
+        ctx.save()
+        ctx.clip()
+        ctx.globalCompositeOperation = "destination-out"
+        const pitch = span / steps
+        for (let j = 0; j < steps; ++j) {
+          const x = left + j * pitch, y = base - elevations[j]
+          const slope = (elevations[j] - elevations[j + 1]) / pitch
+          const vertical = (elevations[j] + elevations[j + 1]) * 0.5 / (1 + slope * slope)
+          const shade = ctx.createLinearGradient(x, y, x - slope * vertical, y + vertical)
+          shade.addColorStop(0, "rgba(0,0,0,0)")
+          shade.addColorStop(0.38, "rgba(0,0,0,0.42)")
+          shade.addColorStop(1, "rgba(0,0,0,0.97)")
+          ctx.fillStyle = shade
+          const u = (j + 0.5) / steps
+          ctx.globalAlpha = fade * 0.72 * Math.min(1, u * 14, (1 - u) * 14)
+          const start = Math.floor(x)
+          ctx.fillRect(start, 0, Math.floor(left + (j + 1) * pitch) - start, base + 1)
+        }
+        ctx.restore()
+        trace(0)
+        ctx.globalAlpha = fade * activity * 0.24
+        ctx.lineWidth = 3.6
+        ctx.stroke()
+        ctx.globalAlpha = fade * activity * 0.94
+        ctx.lineWidth = 1.05
+        ctx.stroke()
       }
     }
   }

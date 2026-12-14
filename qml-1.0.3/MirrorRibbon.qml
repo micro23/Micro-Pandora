@@ -1,14 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "Api.js" as Api
 import qs.Commons as Commons
 
 Item {
   id: root
+  property color coverLight: tones.length ? tones[Math.floor(tones.length / 2)] : "transparent"
   required property var paletteTexture
 
-  required property var levels
-  required property var peakLevels
   required property var tones
   required property bool playing
   required property real centerHeight
@@ -35,12 +33,12 @@ Item {
   property vector4d bands3: Qt.vector4d(0, 0, 0, 0)
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-  readonly property real axis: height - (lyricsBelow ? Math.min(14, height * 0.08) : centerHeight * 0.44)
-  readonly property int segments: Math.min(24, Math.ceil(levels.length / 2))
+  readonly property real axis: height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
   ShaderEffect {
     objectName: "mirrorShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0
+    readonly property color glintColor: root.coverLight
     readonly property vector2d fieldSize: Qt.vector2d(width, height)
     readonly property vector4d geom: Qt.vector4d(root.protectedCenterX, root.protectedWidth,
       root.centerHeight, root.axis)
@@ -57,81 +55,143 @@ Item {
     fragmentShader: "mirror.frag.qsb"
   }
 
-  // Software fallback
-  readonly property var limits: {
-    if (!software || !visible) return []
-    const result = []
-    for (let i = 0; i < segments; i++) {
-      const x = (i + 1) * width / (segments + 1)
-      result.push(playing ? Math.min(axis * 0.73, heightLimit(x, 0) * 0.66) : centerHeight * 0.22)
+  // The software path uses the same sixteen bands and three independently
+  // driven ribbons. Each point stores both edges and its reflection scale.
+  readonly property var folds: {
+    if (!software || !visible || width <= 0) return []
+    const groups = [bands0, bands1, bands2, bands3]
+    const values = []
+    for (const v of groups) values.push(v.x, v.y, v.z, v.w)
+    function bandAt(u) {
+      const pos = Math.min(14.9999, Math.max(0, u * 15))
+      const i = Math.floor(pos), t = pos - i
+      const prev = values[Math.max(i - 1, 0)], left = values[i]
+      const right = values[i + 1], next = values[Math.min(15, i + 2)]
+      const a = 0.5 * (-prev + 3 * left - 3 * right + next)
+      const b = 0.5 * (2 * prev - 5 * left + 4 * right - next)
+      return Math.pow(Math.min(1, Math.max(0, ((a * t + b) * t + 0.5 * (right - prev)) * t + left)), 1.10)
     }
-    return result
-  }
-  readonly property var curves: {
-    if (!software || !visible) return { main: [], peak: [] }
-    const main = []
-    const peak = []
-    for (let i = 0; i < segments; i++) {
-      const from = Math.floor(i * levels.length / segments)
-      const to = Math.floor((i + 1) * levels.length / segments)
-      let average = 0
-      let maximum = 0
-      let crest = 0
-      for (let bin = from; bin < to; bin++) {
-        const level = levels[bin] || 0
-        average += level
-        maximum = Math.max(maximum, level)
-        crest = Math.max(crest, peakLevels[bin] || level)
-      }
-      const energy = average / Math.max(1, to - from) * 0.48 + maximum * 0.52
-      main.push(2 + energy * limits[i])
-      if (peakLevels.length) peak.push(2 + (energy + crest) * 0.5 * limits[i])
+    const ribbons = [[], [], []]
+    const count = Math.max(40, Math.min(144, Math.ceil(width / 6)))
+    const drive = Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
+    const target = Math.min(0.9, Math.max(0.1, targetCenterX / width))
+    for (let j = 0; j <= count; ++j) {
+      const u = j / count, x = width * u
+      const across = Math.abs(u - target) / Math.max(target, 1 - target)
+      const limit = playing ? Math.min(axis * 0.78, heightLimit(x, 0) * 0.68) : centerHeight * 0.24
+      const env = playing ? 0.9 * bandAt(u) + 0.1 * bandAt(1 - u) : 0.12 + 0.05 * Math.sin(u * 12.56)
+      const main = Math.max(3, limit * (0.08 + env * 0.92) *
+        (0.84 + 0.16 * Math.sin(u * 11 - phase * 1.25) * Math.cos(across * 3.5 + phase * 0.5) + 0.14 * flash))
+      const voice = Math.max(2, limit * (0.05 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
+        (0.68 + 0.32 * Math.sin(across * 14 - phase * 2.2)))
+      const treble = Math.max(1.5, limit * (0.04 + (high * 0.65 + env * 0.35) * 0.48) * (0.65 + 0.35 * Math.sin(u * 32 - phase * 2.8)))
+      const fold = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
+      const twist = 0.5 + 0.5 * Math.cos(u * 20 + phase * 0.65)
+      const reflect = Math.min(0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
+      ribbons[0].push([x, treble, Math.min(treble * 0.80, 1 + limit * (0.025 + 0.085 * fold)), reflect])
+      ribbons[1].push([x, voice, Math.min(voice * 0.88, 2 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * drive)), reflect])
+      ribbons[2].push([x, main, Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env)), reflect])
     }
-    return { main: main, peak: peak }
+    return ribbons
   }
 
   Canvas {
     anchors.fill: parent
     visible: root.software && root.visible
-    property var curves: root.curves
+    property var folds: root.folds
     property var colors: root.tones
-    onCurvesChanged: if (visible) requestPaint()
+    property color glint: root.coverLight
+    onGlintChanged: if (visible) requestPaint()
+    onFoldsChanged: if (visible) requestPaint()
     onColorsChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
     onPaint: {
       const ctx = getContext("2d")
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-      const brush = Api.paletteBrush(ctx, colors, 0, width)
+      if (!folds.length || !colors.length) return
+      const brush = ctx.createLinearGradient(0, 0, width, 0)
+      const lit = ctx.createLinearGradient(0, 0, width, 0)
+      lit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
+      brush.addColorStop(0, Commons.Util.alpha(colors[0], 0))
+      for (let i = 0; i < colors.length; ++i) {
+        const u = (i + 0.5) / colors.length
+        const fade = Math.min(1, u * 15, (1 - u) * 15)
+        const tint = Qt.tint(colors[i], Commons.Util.alpha(glint, 0.16 + 0.22 * Math.sin(u * Math.PI)))
+        brush.addColorStop(u, Commons.Util.alpha(colors[i], fade))
+        lit.addColorStop(u, Commons.Util.alpha(tint, fade))
+      }
+      lit.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
+      brush.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       ctx.fillStyle = brush
       ctx.strokeStyle = brush
-      const axis = root.axis
-      function ribbon(values, scale, intensity, filled, lineWidth) {
-        if (!values.length) return
-        const dx = width / (values.length + 1)
-        ctx.beginPath()
-        ctx.moveTo(0, axis)
-        for (let i = 0; i < values.length; i++) {
-          const next = values[i + 1] || 0
-          ctx.quadraticCurveTo((i + 1) * dx, axis - scale * values[i],
-            (i + 1.5) * dx, axis - scale * (values[i] + next) / 2)
+      ctx.lineJoin = "round"
+
+      function ribbon(points, reflected, intensity, main) {
+        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.49 : 1)
+        function y(p, depth) {
+          return root.axis - (p[1] - depth * p[2]) * (reflected ? -p[3] : 1)
         }
-        ctx.lineTo(width, axis)
-        ctx.lineWidth = lineWidth
-        ctx.globalAlpha = intensity
-        ctx.stroke()
-        if (filled) {
-          ctx.globalAlpha = intensity * 0.24
+        function trace(depth) {
+          ctx.beginPath()
+          ctx.moveTo(points[0][0], y(points[0], depth))
+          for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], y(points[i], depth))
+        }
+        function face(depth, alpha) {
+          trace(0)
+          for (let i = points.length - 1; i >= 0; --i) ctx.lineTo(points[i][0], y(points[i], depth))
+          ctx.closePath()
+          ctx.globalAlpha = strength * alpha
           ctx.fill()
         }
+        if (main) {
+          trace(0)
+          for (let i = points.length - 1; i >= 0; --i) {
+            const p = points[i]
+            ctx.lineTo(p[0], root.axis - p[1] * 0.29 * (reflected ? -p[3] : 1))
+          }
+          ctx.closePath()
+          ctx.globalAlpha = strength * 0.16
+          ctx.fill()
+        }
+        face(1, 0.26)
+        face(0.60, 0.17)
+        face(0.24, 0.15)
+        ctx.strokeStyle = lit
+        trace(1)
+        ctx.lineWidth = 1.05
+        ctx.globalAlpha = strength * 0.19
+        ctx.stroke()
+        trace(0)
+        ctx.lineWidth = 3.5
+        ctx.globalAlpha = strength * 0.13
+        ctx.stroke()
+        ctx.lineWidth = 1.35
+        ctx.globalAlpha = strength
+        ctx.stroke()
+        if (main) {
+          for (let j = 0; j < 2; ++j) {
+            ctx.beginPath()
+            for (let i = 0; i < points.length; ++i) {
+              const p = points[i], u = p[0] / width
+              const weave = j === 0 ? 0.38 + 0.26 * Math.sin(u * 16 - root.phase * 0.78)
+                : 0.52 + 0.27 * Math.cos(u * 20 + root.phase * 0.61)
+              if (i === 0) ctx.moveTo(p[0], y(p, weave))
+              else ctx.lineTo(p[0], y(p, weave))
+            }
+            ctx.globalAlpha = strength * (reflected ? 0.09 : 0.23)
+            ctx.lineWidth = 1.1
+            ctx.stroke()
+          }
+        }
       }
-      ribbon(curves.main, -0.33, 0.43, true, 1.3)
-      ribbon(curves.peak, 1, 0.23, false, 1.3)
-      ribbon(curves.main, 1, root.playing ? 0.86 : 0.33, true, 2.25)
-      ribbon(curves.main, 0.71, 0.33, false, 1.3)
-      ribbon(curves.main, 0.39, 0.22, false, 1.3)
-      ctx.globalAlpha = 0.5
-      ctx.fillRect(0, axis, width, 1)
+      const gains = [0.38 + 0.43 * root.high, 0.56 + 0.34 * root.vocal, 0.90]
+      for (let i = 0; i < folds.length; ++i) {
+        ribbon(folds[i], true, gains[i] * [0.36, 0.70, 1][i], i === 2)
+        ribbon(folds[i], false, gains[i], i === 2)
+      }
+      ctx.globalAlpha = 0.40 + 0.38 * root.bass
+      ctx.fillRect(0, root.axis, width, 1)
     }
   }
 }

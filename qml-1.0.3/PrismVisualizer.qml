@@ -6,17 +6,16 @@ import qs.Commons as Commons
 Item {
   id: root
   objectName: "prismVisualizer"
-  required property var tones
   required property AudioEnvelope envelope
 
-  readonly property real size: Math.min(width * 0.23, height * 0.88)
+  readonly property real size: Math.min(width * 0.25, height * 0.94)
   readonly property real cx: width * 0.5
   readonly property real apexY: (height - size * 0.83) / 2
   readonly property real baseY: apexY + size * 0.83
   readonly property real baseLeft: cx - size * 0.48
   readonly property real baseRight: cx + size * 0.48
+  readonly property real bevel: Math.max(1.4, size * 0.037)
   readonly property point entry: Qt.point(cx - size * 0.48 * 0.56, apexY + size * 0.83 * 0.56)
-  readonly property color glass: tones.length ? tones[0] : Commons.Color.accent
   readonly property var colors: ["#ff6253", "#ff9350", "#ffd66c", "#a5de89",
     "#55d8be", "#67c5ff", "#929bff", "#c193f1"]
   readonly property var bands: [envelope.lowerBands.x, envelope.lowerBands.y,
@@ -33,36 +32,55 @@ Item {
     required property point end
     required property color tint
     required property real strength
-    property real taper: 0.04
+    property real taper: 0
     property bool fadeIn: false
     x: start.x
     y: start.y - height / 2
     width: Math.hypot(end.x - start.x, end.y - start.y)
-    height: 1.2 + 2.8 * strength
+    height: 1.40 + 2.9 * strength
     transformOrigin: Item.Left
     rotation: Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI
 
-    Rectangle {
+    ShaderEffect {
       anchors.centerIn: parent
       width: beam.width
-      height: parent.height * 3
-      radius: height / 2
-      opacity: 0.08 + beam.strength * 0.15
-      gradient: Gradient {
-        GradientStop { position: 0; color: "transparent" }
-        GradientStop { position: 0.5; color: beam.tint }
-        GradientStop { position: 1; color: "transparent" }
+      height: beam.height * 5
+      visible: GraphicsInfo.api !== GraphicsInfo.Software
+      readonly property color pigment: beam.tint
+      readonly property real strength: beam.strength
+      readonly property real endLight: beam.taper
+      readonly property real fadeIn: beam.fadeIn ? 1 : 0
+      fragmentShader: "prism-beam.frag.qsb"
+    }
+    // The software scene graph uses the same along-ray falloff in three passes.
+    Repeater {
+      model: GraphicsInfo.api === GraphicsInfo.Software ? 2 : 0
+      Rectangle {
+        required property int index
+        anchors.centerIn: parent
+        width: beam.width
+        height: beam.height * (index === 0 ? 3.8 : 1.9)
+        radius: height / 2
+        opacity: (index === 0 ? 0.07 : 0.16) + beam.strength * 0.07
+        gradient: Gradient {
+          orientation: Gradient.Horizontal
+          GradientStop { position: 0; color: Commons.Util.alpha(beam.tint, beam.fadeIn ? 0 : 0.9) }
+          GradientStop { position: 0.25; color: beam.tint }
+          GradientStop { position: 0.70; color: Commons.Util.alpha(beam.tint, 0.65) }
+          GradientStop { position: 1; color: Commons.Util.alpha(beam.tint, beam.taper) }
+        }
       }
     }
     Rectangle {
+      visible: GraphicsInfo.api === GraphicsInfo.Software
       anchors.fill: parent
       radius: height / 2
-      opacity: 0.35 + 0.65 * beam.strength
+      opacity: 0.59 + 0.41 * beam.strength
       gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0; color: Commons.Util.alpha(beam.tint, beam.fadeIn ? 0 : 1) }
         GradientStop { position: 0.18; color: Qt.lighter(beam.tint, 1.16) }
-        GradientStop { position: 0.78; color: beam.tint }
+        GradientStop { position: 0.64; color: beam.tint }
         GradientStop { position: 1; color: Commons.Util.alpha(beam.tint, beam.taper) }
       }
     }
@@ -71,60 +89,24 @@ Item {
   Beam {
     start: Qt.point(root.width * 0.045, root.height * 0.72)
     end: root.entry
-    tint: "#eef2ff"
+    tint: "#f7f9ff"
     strength: root.envelope.energy
     taper: 1
     fadeIn: true
   }
 
-  Shape {
-    anchors.fill: parent
-    ShapePath {
-      startX: root.cx; startY: root.apexY
-      strokeColor: Qt.tint("#c2d9ee", Commons.Util.alpha(root.glass, 0.22))
-      strokeWidth: 1.4
-      fillGradient: LinearGradient {
-        x1: root.baseLeft; y1: root.apexY; x2: root.baseRight; y2: root.baseY
-        GradientStop { position: 0; color: Commons.Util.alpha(root.glass, 0.40) }
-        GradientStop { position: 0.54; color: "#80202b3e" }
-        GradientStop { position: 1; color: "#99608098" }
-      }
-      PathLine { x: root.baseRight; y: root.baseY }
-      PathLine { x: root.baseLeft; y: root.baseY }
-      PathLine { x: root.cx; y: root.apexY }
-    }
-    ShapePath {
-      startX: root.cx; startY: root.apexY
-      strokeWidth: 1
-      strokeColor: "#aa92a8bf"
-      fillGradient: LinearGradient {
-        x1: root.cx; y1: root.apexY; x2: root.baseRight; y2: root.baseY
-        GradientStop { position: 0; color: "#7147617d" }
-        GradientStop { position: 0.47; color: "#532b4156" }
-        GradientStop { position: 0.62; color: "#9795aec2" }
-        GradientStop { position: 0.78; color: "#61475b71" }
-        GradientStop { position: 1; color: "#50314761" }
-      }
-      PathLine { x: root.cx + root.size * 0.12; y: root.apexY + root.size * 0.035 }
-      PathLine { x: root.baseRight + root.size * 0.12; y: root.baseY - root.size * 0.035 }
-      PathLine { x: root.baseRight; y: root.baseY }
-      PathLine { x: root.cx; y: root.apexY }
-    }
-    ShapePath {
-      // A shallow bevel catches the light along the entrance face and the foot.
-      strokeWidth: -1
-      startX: root.cx; startY: root.apexY
-      fillGradient: LinearGradient {
-        x1: root.entry.x; y1: root.entry.y; x2: root.cx; y2: root.baseY
-        GradientStop { position: 0; color: "#9bcedeef" }
-        GradientStop { position: 0.52; color: "#375c6b80" }
-        GradientStop { position: 1; color: "#58839aab" }
-      }
-      PathLine { x: root.baseLeft; y: root.baseY }
-      PathLine { x: root.baseRight; y: root.baseY }
-      PathLine { x: root.baseLeft + root.size * 0.045; y: root.baseY - root.size * 0.021 }
-      PathLine { x: root.cx; y: root.apexY }
-    }
+  // The glass plate stores only the cut faces. Entry, refraction, dispersion
+  // and the moving tips are rendered independently from the audio bands.
+  Image {
+    // The 604 × 479 reference plate spans 528 units across its front foot.
+    readonly property real plateScale: root.size * 0.96 / 528
+    x: root.baseLeft - 6 * plateScale
+    y: root.apexY - 5 * plateScale
+    width: 604 * plateScale
+    height: 479 * plateScale
+    source: root.visible ? "prism-glass.png" : ""
+    smooth: true
+    mipmap: true
   }
 
   Repeater {
@@ -135,24 +117,25 @@ Item {
       anchors.fill: parent
       readonly property real fraction: index / 7
       readonly property real level: root.bands[index]
-      readonly property color tint: root.colors[index]
+      readonly property color bandColor: root.colors[index]
+      readonly property color tint: Qt.hsla(bandColor.hslHue, 0.96, index === 4 || index === 5 ? 0.69 : 0.62, 1)
       readonly property real facet: 0.56 + (0.5 - fraction) * 0.20
       readonly property point exitPoint: root.rightFace(facet)
       readonly property point upperEdge: root.rightFace(facet - 0.20 / 14)
       readonly property point lowerEdge: root.rightFace(facet + 0.20 / 14)
-      readonly property real reach: 0.30 + 0.70 * level * (2 - level)
-      readonly property point tip: Qt.point(exitPoint.x + (root.width * 0.96 - exitPoint.x) * reach,
+      readonly property real reach: 0.68 + 0.32 * level * (2 - level)
+      readonly property point tip: Qt.point(exitPoint.x + (root.width * 0.99 - exitPoint.x) * reach,
         exitPoint.y + (root.height * (0.94 - 0.88 * fraction) - exitPoint.y) * reach)
       readonly property real tipHalf: (exitPoint.y - upperEdge.y) * (1 - reach) + root.height * 0.88 / 14 * reach
 
       // Each ribbon shares an edge with its neighbor where it leaves the glass.
       Shape {
         anchors.fill: parent
-        opacity: 0.42 + 0.58 * ray.level
+        opacity: 0.50 + 0.50 * ray.level
         ShapePath {
           strokeWidth: -1
           startX: root.entry.x; startY: root.entry.y
-          fillColor: Commons.Util.alpha(ray.tint, 0.54)
+          fillColor: Commons.Util.alpha(ray.tint, 0.66)
           PathLine { x: ray.lowerEdge.x; y: ray.lowerEdge.y }
           PathLine { x: ray.upperEdge.x; y: ray.upperEdge.y }
           PathLine { x: root.entry.x; y: root.entry.y }
@@ -162,8 +145,8 @@ Item {
           startX: ray.upperEdge.x; startY: ray.upperEdge.y
           fillGradient: LinearGradient {
             x1: ray.exitPoint.x; x2: ray.tip.x; y1: ray.exitPoint.y; y2: ray.tip.y
-            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.65) }
-            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.40) }
+            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.32) }
+            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.16) }
             GradientStop { position: 1; color: Commons.Util.alpha(ray.tint, 0) }
           }
           PathLine { x: ray.tip.x; y: ray.tip.y - ray.tipHalf }
@@ -184,9 +167,22 @@ Item {
         start: ray.exitPoint
         end: ray.tip
         tint: ray.tint
-        strength: ray.level
+        strength: 0.50 + 0.50 * ray.level
       }
     }
+  }
+
+  Shape {
+    anchors.fill: parent
+    // The front facet reflects a sliver of the beam across the colored fan.
+    ShapePath {
+      strokeWidth: Math.max(0.75, root.bevel * 0.20)
+      strokeColor: "#acbfcddd"
+      fillColor: "transparent"
+      startX: root.cx; startY: root.apexY
+      PathLine { x: root.baseRight; y: root.baseY }
+    }
+
   }
 
   Shape {

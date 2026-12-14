@@ -43,6 +43,9 @@ Item {
   }
 
   readonly property var birds: Flight.makeFlock(Math.max(100, Math.min(350, Math.round(width / 3.7))))
+  readonly property url atlas: Qt.resolvedUrl("starling-flight.png")
+  property var flight: ({ foreground: [], middle: [] })
+  onFlightChanged: middle.requestPaint()
   onBirdsChanged: canvas.requestPaint()
   onTonesChanged: canvas.requestPaint()
   onLitTonesChanged: canvas.requestPaint()
@@ -61,7 +64,88 @@ Item {
       if (!ctx || !width || !height) return
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-      if (root.tones.length && root.litTones.length) Flight.paint(ctx, width, height, root)
+      if (root.tones.length && root.litTones.length)
+        root.flight = Flight.paint(ctx, width, height, root)
+    }
+  }
+
+  Canvas {
+    id: middle
+    width: canvas.width
+    height: canvas.height
+    scale: canvas.reduction
+    transformOrigin: Item.TopLeft
+    antialiasing: true
+    smooth: true
+    Component.onCompleted: loadImage(root.atlas)
+    onImageLoaded: requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      if (!ctx || !width || !height || !isImageLoaded(root.atlas)) return
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      if (!root.litTones.length) return
+      // Layer the source masks from far to near. Translucent wings allow
+      // highlights behind them to survive in the densest part of a turn.
+      for (const bird of root.flight.middle) {
+        const span = 3.22 * bird.size
+        const ca = Math.cos(bird.angle), sa = Math.sin(bird.angle)
+        ctx.setTransform(ca, sa, -sa, ca, bird.x * width, bird.y * height)
+        ctx.globalAlpha = bird.light
+        ctx.drawImage(root.atlas, bird.frame * 96, bird.pose * 96, 96, 96,
+                      -span * 0.49, -span * 0.52, span, span)
+      }
+      ctx.resetTransform()
+      const pigment = ctx.createLinearGradient(0, 0, width, 0)
+      for (let i = 0; i < root.litTones.length; i++)
+        pigment.addColorStop(i / Math.max(1, root.litTones.length - 1), root.litTones[i])
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = "source-in"
+      ctx.fillStyle = pigment
+      ctx.fillRect(0, 0, width, height)
+    }
+  }
+
+  Repeater {
+    model: 5
+    Canvas {
+      id: portrait
+      required property int index
+      readonly property var bird: root.flight.foreground[index]
+      width: 96
+      height: 96
+      x: bird ? root.width * bird.x - width / 2 : 0
+      y: bird ? root.height * bird.y - height / 2 : 0
+      scale: bird ? 2.75 * bird.size * canvas.reduction / width : 1
+      rotation: bird ? bird.angle * 180 / Math.PI : 0
+      opacity: bird ? bird.fade : 0
+      visible: !!bird
+      antialiasing: true
+      smooth: true
+      Component.onCompleted: loadImage(root.atlas)
+      onImageLoaded: requestPaint()
+      onBirdChanged: if (bird) requestPaint()
+      onPaint: {
+        const ctx = getContext("2d")
+        if (!ctx || !bird || !isImageLoaded(root.atlas)) return
+        ctx.reset()
+        ctx.clearRect(0, 0, width, height)
+        const frame = Math.floor(bird.frame), fraction = bird.frame - frame
+        const row = bird.pose * height
+        // Blend adjacent shoulder-warped masks, then tint their actual
+        // feather and breast shading with the album shade at this position.
+        ctx.globalAlpha = 1 - fraction
+        ctx.drawImage(root.atlas, frame * width, row, width, height, 0, 0, width, height)
+        if (fraction > 0) {
+          ctx.globalCompositeOperation = "lighter"
+          ctx.globalAlpha = fraction
+          ctx.drawImage(root.atlas, Math.min(16, frame + 1) * width, row, width, height, 0, 0, width, height)
+        }
+        ctx.globalAlpha = 1
+        ctx.globalCompositeOperation = "source-in"
+        ctx.fillStyle = bird.ink
+        ctx.fillRect(0, 0, width, height)
+      }
     }
   }
 }

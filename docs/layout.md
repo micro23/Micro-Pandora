@@ -72,43 +72,43 @@ The lyrics ticker highlights the current word when word timing is available.
 
 ### Spectrum
 
-Each bar tracks a frequency band and holds a marker at its latest peak. Each side mirrors the other. From either edge, the colors run from most common to rarest, and each side gets half of every color’s share of the cover. In Omarchy theme mode the theme accent gets extra weight.
+Read each frequency at the beveled top of its bar. A separate cap lingers at the last peak as the bar falls. Each side mirrors the other. From either edge, the colors run from most common to rarest, and each side gets half of every color’s share of the cover. In Omarchy theme mode the theme accent gets extra weight.
 
 [![Spectrum bars and peaks below the album artwork](screenshots/spectrum.webp)](screenshots/spectrum.webp)
 
 ### Mirror
 
-Layered waveforms reflect across the stage.
+A lit fold traces the shape of the spectrum. Watch the quieter reflection below it as peaks run across the ribbon.
 
 [![Mirror waveforms in the full player](screenshots/mirror.webp)](screenshots/mirror.webp)
 
 ### Orbit
 
-A tilted spectral disc surrounds a shaded planet. Bass notes expand its core, mids open the disc, and high-frequency attacks light the rim.
+A storm turns across the sunlit face of a ringed planet as a moon passes in front and behind it. Bass sends a wave through the dust rings, mids open the disc, and treble lights the outer rim.
 
 [![Orbit rings below the album artwork](screenshots/orbit.webp)](screenshots/orbit.webp)
 
 ### Starling
 
-A flock sweeps across the stage. Follow a kick from the center outward as the birds part and draw together again. Sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
+Follow the feathered wingtips of the closest birds as the rest of the flock banks behind them. Follow a kick from the center outward as the birds part and draw together again. Sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
 
 [![Banking starlings in the full player](screenshots/starling.webp)](screenshots/starling.webp)
 
 ### Echo
 
-The 32 bars above the horizon show the current spectrum, from bass on the left to treble on the right. Below them, earlier peaks travel toward you as ridges.
+The 32 bars above the horizon show the current spectrum, from bass on the left to treble on the right. Below them, each ridge records a moment in the song. Watch a peak pass from the bars into the landscape and travel toward you.
 
 [![Echo bars receding into a trail](screenshots/echo.webp)](screenshots/echo.webp)
 
 ### Nebula
 
-Sustained bass spreads the cloud sideways. Midrange phrases slowly lift its folds, and treble gently lengthens the stars. The stars hold their brightness through individual drum hits.
+Follow the illuminated edge of the cloud. Sustained bass spreads it sideways. Midrange phrases slowly lift its folds, and treble gently lengthens the stars. The stars hold their brightness through individual drum hits.
 
 [![Nebula aurora and fixed stars](screenshots/nebula.webp)](screenshots/nebula.webp)
 
 ### Prism
 
-One white beam enters the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Bass extends the red end of the fan at the bottom, treble extends the violet end at the top, and a full chord can light up several colors at once.
+One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Bass extends the red end of the fan at the bottom, treble extends the violet end at the top, and a full chord can light up several colors at once.
 
 [![A white beam enters the glass prism and spreads into eight colored ribbons](screenshots/prism.webp)](screenshots/prism.webp)
 
