@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.1] - 2026-12-14
+
+The mini player reconnects to playback services carried over from older plugin versions. If the service link is unavailable, its popup offers a direct route to the full player instead of remaining on a connection screen.
+
 ## [1.1.0] - 2026-12-14
 
 Choose **Tired of this song** with the sleeping note to the left of Play/Pause. Both players now place Skip on the right and the two thumbs on the outside. The keyboard’s Media Stop key still releases the stream.

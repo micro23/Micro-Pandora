@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import "Api.js" as Api
-import "mini" as Mini
+import "../mini" as Mini
 
 Item {
   id: root

@@ -5,7 +5,11 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Api.js" as Api
-import "mini" as Mini
+import "../mini" as Mini
+// Omarchy keeps the existing service alive when it reloads the bar. These
+// services published the same restricted controls at version-specific URLs.
+import "../qml-1.1.0/mini" as Mini110
+import "../qml-1.0.3/mini" as Mini103
 
 BarWidget {
   id: root
@@ -16,8 +20,12 @@ BarWidget {
   property bool acceptsUnderFullscreen: true
   onUnderFullscreenChanged: if (underFullscreen) close()
 
-  readonly property var pandora: bar && bar.shell
-    ? (bar.shell.serviceFor(moduleName) || Mini.MiniPlayerLink.controls) : null
+  readonly property var pandora: {
+    const host = bar && bar.shell
+    const direct = host && typeof host.serviceFor === "function" ? host.serviceFor(moduleName) : null
+    return direct || Mini.MiniPlayerLink.controls
+      || Mini110.MiniPlayerLink.controls || Mini103.MiniPlayerLink.controls
+  }
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color muted: Commons.Color.muted
   readonly property string displayFamily: "Adwaita Sans"
@@ -122,6 +130,8 @@ BarWidget {
   onMiniPlayerEnabledChanged: if (!miniPlayerEnabled) popupOpen = false
 
   Component.onCompleted: {
+    if (pandora && pandora.connected) console.debug("Micro-Pandora mini player attached to active playback service")
+    else if (!pandora) console.debug("Micro-Pandora mini player awaiting playback service")
     syncSettings()
     if (pandora) pandora.registerPlayerSurface(root)
   }
@@ -308,6 +318,7 @@ BarWidget {
       ? Qt.tint(artPalette.background, Qt.rgba(0, 0, 0, 0.35))
       : !useOmarchyTheme && lightTheme ? "#15171d" : Commons.Color.background
     readonly property bool connected: !!(root.pandora && root.pandora.connected)
+    onConnectedChanged: if (connected) console.debug("Micro-Pandora mini player connected")
     readonly property bool sessionPending: !connected && !!(root.pandora && root.pandora.sessionPending)
     readonly property bool playing: !!(root.pandora && root.pandora.playing)
 
@@ -494,12 +505,12 @@ BarWidget {
           focusable: true
           anchors.centerIn: parent
           objectName: "miniConnectButton"
-          text: "Pandora sign-in"
+          text: root.pandora ? "Pandora sign-in" : "Open full player"
           iconText: "󰍂"
           foreground: popup.foreground
           accent: popup.accent
           enabled: !!(root.bar && root.bar.shell)
-          onClicked: root.openFullPanel("setup")
+          onClicked: root.openFullPanel(root.pandora ? "setup" : "")
         }
       }
 

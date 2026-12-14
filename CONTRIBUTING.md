@@ -1,8 +1,9 @@
 # Contributing to Micro-Pandora
 
-Start with [manifest.json](manifest.json). It declares the three entry points in [qml-1.1.0](qml-1.1.0/) and the settings exposed in the Omarchy bar editor.
+Start with [manifest.json](manifest.json). It declares the three entry points in [qml-1.1.1](qml-1.1.1/) and the settings exposed in the Omarchy bar editor.
 
 - [helpers](helpers/) contains the Pandora client, session handling, audio playback and analysis, artwork, lyrics, launcher, and release checks.
+- [mini](mini/) shares playback controls between the service and replacement bars. Keep its path stable when versioning the QML directory.
 - [tests](tests/) contains offline Python tests and offscreen Quickshell flows for the full player, mini player, sign-in, and upgrades.
 - [docs](docs/README.md) contains the user guides and the GitHub Pages gallery. [preview.webp](preview.webp) is the Marketplace image.
 

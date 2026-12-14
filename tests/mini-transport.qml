@@ -83,6 +83,14 @@ ShellRoot {
   }
 
   function check(ok, message) { if (!ok) throw new Error(message) }
+  function createPlayer() {
+    const ui = Quickshell.env("MICRO_PANDORA_SERVICE_UI") || Quickshell.env("MICRO_PANDORA_TEST_UI")
+    const type = Qt.createComponent("file://" + ui + "/Service.qml")
+    check(type.status === Component.Ready, type.errorString())
+    realPlayer = type.createObject(null, {shell: bar.shell})
+    check(realPlayer && realPlayer.miniSurface("") === widget, "Attach the existing widget")
+    realPlayer.updater.automaticChecks = false
+  }
   function find(item, predicate) {
     if (predicate(item)) return item
     for (const child of item.children) {
@@ -97,7 +105,8 @@ ShellRoot {
   }
 
   Component.onCompleted: {
-    const component = Qt.createComponent("file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/BarWidget.qml")
+    const ui = Quickshell.env("MICRO_PANDORA_BAR_UI") || Quickshell.env("MICRO_PANDORA_TEST_UI")
+    const component = Qt.createComponent("file://" + ui + "/BarWidget.qml")
     check(component.status === Component.Ready, component.errorString())
     widget = component.createObject(barWindow.contentItem, {bar: bar, width: 180, height: 32})
     check(widget !== null, component.errorString())
@@ -249,13 +258,12 @@ ShellRoot {
         const gear = root.find(popup.focusTarget, item => item.tooltipText === "Pandora settings")
         if (step === 0) {
           root.check(!root.widget.pandora, "Replacement bar starts before the playback service")
+          root.check(signIn.visible && !popup.sessionPending
+                     && signIn.text === "Open full player",
+                     "A missing player offers the full player without a false connection state")
           root.click(gear)
           root.check(bar.shell.page === "setup" && !root.widget.opened, "Open settings during service startup")
-          const type = Qt.createComponent("file://" + Quickshell.env("MICRO_PANDORA_TEST_UI") + "/Service.qml")
-          root.check(type.status === Component.Ready, type.errorString())
-          root.realPlayer = type.createObject(null, {shell: bar.shell})
-          root.check(root.realPlayer && root.realPlayer.miniSurface("") === root.widget, "Attach the existing widget")
-          root.realPlayer.updater.automaticChecks = false
+          root.createPlayer()
           root.widget.open()
         } else if (step === 1) {
           if (!root.realPlayer.nativeBackend.ready || root.realPlayer.nativeBackend.restoring) return
@@ -265,12 +273,27 @@ ShellRoot {
           root.check(bar.shell.page === "setup" && !root.widget.opened, "Sign-in opens the account panel")
           root.realPlayer.applyStatus({connected: true, status: "Playing", title: "Shared track", artist: "Shared artist"})
           root.widget.open()
-        } else {
+        } else if (step === 2) {
           const play = root.find(popup.focusTarget, item => item.objectName === "miniPlayButton")
           root.check(!signIn.visible && play.tooltipText === "Pause" && root.widget.barText === "Shared track",
                      "Show the active track on a bar without service lookup")
           root.realPlayer.applyStatus({connected: true, status: "Paused", title: "Next track"})
           root.check(play.tooltipText === "Play" && root.widget.barText === "Next track", "Follow full-player changes")
+          const host = bar.shell
+          bar.shell = null
+          root.check(root.widget.barText === "Next track" && !signIn.visible, "Keep the track during bar reinjection")
+          bar.shell = host
+          root.realPlayer.destroy()
+        } else if (step === 3) {
+          root.check(!root.widget.pandora && !popup.sessionPending && signIn.visible
+                     && signIn.text === "Open full player",
+                     "A missing player offers a useful fallback during service reload")
+          root.createPlayer()
+        } else {
+          if (!root.realPlayer.nativeBackend.ready || root.realPlayer.nativeBackend.restoring) return
+          root.realPlayer.applyStatus({connected: true, status: "Playing", title: "Restored track"})
+          root.check(!signIn.visible && popup.connected && root.widget.barText === "Restored track",
+                     "Reconnect the open mini player after service reload")
           bar.shell.page = ""
           root.click(gear)
           root.check(bar.shell.page === "setup" && !root.widget.opened, "Open settings while signed in")

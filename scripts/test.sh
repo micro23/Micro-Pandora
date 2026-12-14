@@ -33,7 +33,7 @@ if [[ -x $qsb ]] && command -v glslangValidator >/dev/null; then
     done
   done
 fi
-cp -r "$root/manifest.json" "$root/$ui" "$root/helpers" "$scratch/plugin/"
+cp -r "$root/manifest.json" "$root/$ui" "$root/mini" "$root/qml-1.0.3" "$root/qml-1.1.0" "$root/helpers" "$scratch/plugin/"
 git -C "$scratch/plugin" init -q
 git -C "$scratch/plugin" add .
 git -C "$scratch/plugin" -c user.name=Fixture -c user.email=fixture@example.invalid \
@@ -248,6 +248,17 @@ FloatingWindow {
 }
 QML
 run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
+# During an upgrade the bar and service can be loaded from different QML paths.
+cp -R "$installed/$ui" "$installed/qml-previous"
+MICRO_PANDORA_BAR_UI="$installed/qml-previous" \
+  run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
+# The keepLoaded service can also predate the stable mini player link.
+for legacy in qml-1.0.3 qml-1.1.0; do
+  sed "s|import \"../mini\" as Mini|import \"../$legacy/mini\" as Mini|" \
+    "$installed/$ui/Service.qml" >"$installed/qml-previous/Service.qml"
+  MICRO_PANDORA_SERVICE_UI="$installed/qml-previous" \
+    run_shell_test "$root/tests/mini-transport.qml" MICRO_PANDORA_MINI_TRANSPORT_OK "$mini_shell"
+done
 
 # Exercise a clean desktop with only the expected local tools available.
 native_bin="$scratch/native-bin"
