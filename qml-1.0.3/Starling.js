@@ -15,9 +15,12 @@ function makeFlock(count) {
     // and feather detail give the small silhouettes in the flock a scale.
     const leader = i < 5
     const depth = leader ? 0.985 + 0.015 * random() : random()
-    const lane = leader ? [0.035, 0.21, 0.40, 0.58, 0.79][i] : random()
+    // A golden-angle sequence with a little jitter distributes the central
+    // flight line. Its two turning banks still bunch under the audio drive.
+    const lane = leader ? [0.042, 0.306, 0.387, 0.436, 0.664][i]
+                        : (0.11 + i * 0.61803398875 + random() * 0.029) % 1
     birds.push({
-      lane, depth, leader, slot: i, pose: leader ? [2, 1, 0, 1, 0][i] : i % 3,
+      lane, depth, leader, slot: i, pose: leader ? [3, 1, 2, 0, 3][i] : i % 4,
       closest: leader && (i === 1 || i === 3),
       offset: random() + random() + random() - 1.5,
       roll: tau * random(),
@@ -37,6 +40,27 @@ function makeFlock(count) {
 function kickFront(x, age, strength) {
   const d = (Math.abs(x - 0.5) - age * 0.58) / 0.13
   return strength * (1 - age) * Math.exp(-d*d)
+}
+
+function bellyTones(pigments, inks) {
+  if (!pigments.length || !inks.length) return []
+  // Stay with the album's sampled shades. Select the closest relative that
+  // will separate the bill and breast when the cover matches the lit wing.
+  const luminance = c => 0.2126 * c.r ** 2.2 + 0.7152 * c.g ** 2.2 + 0.0722 * c.b ** 2.2
+  const levels = pigments.map(luminance)
+  return inks.map((ink, i) => {
+    const l = luminance(ink)
+    let best = pigments[i], score = -1
+    for (let j = 0; j < pigments.length; j++) {
+      const p = pigments[j], contrast = (Math.max(l, levels[j]) + 0.05) / (Math.min(l, levels[j]) + 0.05)
+      const distance = (ink.r - p.r) ** 2 + (ink.g - p.g) ** 2 + (ink.b - p.b) ** 2
+      const value = Math.min(contrast, 3.2) - 0.55 * distance - 0.14 * Math.abs(j - i) / pigments.length
+      if (value > score) { best = p; score = value }
+    }
+    // The underside can be a shaded breast or a sliver of reflected light.
+    // Keep a bright countershade translucent on the dark outer wings.
+    return Qt.rgba(best.r, best.g, best.b, luminance(best) > l ? 0.43 : 1)
+  })
 }
 
 function paint(ctx, width, height, flock) {
@@ -70,10 +94,14 @@ function paint(ctx, width, height, flock) {
     const rise = 0.132 * Math.sin(sweep) - turnHeight * Math.cos(curl)
     const separation = 0.050 * twist + 0.036 * bass + 0.21 * spread
     const gust = 0.022 * Math.sin(t * 0.90 + bird.roll)
-    const y = 0.51 + rise + bird.bank * separation
+    // The low gliding bird and the high banking bird cross on different
+    // vertical paths, so their flight profiles remain clear in the center.
+    const altitudeOffset = bird.leader ? (bird.slot === 1 ? 0.22 : (bird.slot === 3 ? -0.115 : 0)) : 0
+    const y = 0.51 + rise + bird.bank * separation + altitudeOffset
               + bird.offset * (0.059 + 0.063 * Math.abs(twist)) + gust
               + (bird.depth - 0.48) * 0.091 * Math.sin(curl + 0.65)
-              + (bird.leader ? (bird.closest ? 0.12 : 0.074) * bird.bank : 0)
+              + (bird.leader ? (bird.closest ? 0.12 : 0.074) * bird.bank
+                 : 0.034 * Math.sin(bird.roll + t * 0.28) + bird.bank * 0.021)
 
     // Follow the velocity around each turn, including the short return flight
     // on its far side. A tangent to y(x) would point those birds backward.
@@ -81,14 +109,15 @@ function paint(ctx, width, height, flock) {
                        + (reach * gateRate + gate * 0.00516 * Math.cos(t * 0.43)) * Math.sin(curl))
     const dy = (0.132 * Math.cos(sweep) + bird.bank * 0.050 * Math.cos(sweep + 1.1))
                * (tau * du - 0.34) + turnHeight * Math.sin(curl) * curlRate
-    const angle = Math.atan2(height * dy, width * dx) + bird.bank * 0.65 * spread
+    const angle = Math.atan2(height * dy * (bird.leader ? 0.64 : 1), width * dx) + bird.bank * 0.65 * spread
     const flap = Math.sin(wingPhase + bird.wing + 0.48 * Math.sin(sweep + bird.roll))
     const bank = Math.sin(curl + bird.roll * 0.42 + bird.bank * 0.4)
-    const size = scale * bird.span * (0.98 + 0.16 * bank) * (bird.closest ? 1.24 : 1)
+    const depthScale = bird.closest ? 1.24 : (bird.leader && bird.slot === 2 ? 0.76 : 1)
+    const size = scale * bird.span * (0.98 + 0.16 * bank) * depthScale
     const index = Math.round(Math.max(0, Math.min(1, x)) * (colors.length - 1))
     const fade = Math.min(1, Math.max(0, x * 21), Math.max(0, (1 - x) * 21))
     if (bird.leader) {
-      // The atlas has three illustrated poses, each hinged around the
+      // The atlas has four illustrated poses, each hinged around the
       // shoulder over seventeen frames. Intermittent glides favor extension.
       const glide = Math.min(1, Math.max(0, 1.8 * Math.cos(t * 0.70 + bird.roll) + 0.35))
       const frame = 16 * (0.5 + 0.5 * flap) * (1 - 0.73 * glide)

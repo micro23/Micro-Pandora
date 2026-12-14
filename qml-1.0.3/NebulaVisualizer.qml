@@ -102,14 +102,22 @@ Item {
                    + 0.038 * Math.sin(28 * x - time * 0.65) + 0.023 * Math.sin(47 * x + time * 0.47)
         const billow = noise(x * 10 + time * 0.16) + 0.32 * noise(x * 23 - time * 0.23)
         const detail = noise(x * 45 + time * 0.10) + 0.24 * noise(x * 99 - time * 0.15)
-        const near = height - cH * (fold + 0.21 * billow + 0.046 * detail)
+        const blend = Math.min(1, Math.max(0, (Math.abs(x - 0.5) - 0.042) / 0.163))
+        const center = 1 - blend * blend * (3 - 2 * blend)
+        const trough = (x - 0.467 - 0.012 * Math.sin(time * 0.3)) / 0.079
+        const spine = 0.195 + 0.16 * root.mid + 0.122 * (1 - Math.exp(-trough * trough))
+                    + 0.018 * Math.sin((x - 0.51) * 62 - time * 0.29)
+                    + 0.006 * Math.sin((x - 0.49) * 109 + time * 0.52)
+        const near = height - cH * ((1 - 0.95 * center) * (fold + 0.21 * billow + 0.046 * detail)
+                                   + 0.95 * center * spine)
         const left = (x - 0.28 - 0.018 * Math.sin(time * 0.29 + 1.2)) / 0.14
         const right = (x - 0.70 - 0.018 * Math.sin(time * 0.29 + 3.7)) / 0.13
         const lobes = Math.exp(-left * left) + Math.exp(-right * right)
-        const veil = lobes * Math.max(0, 0.67 + 1.15 * noise(x * 15 - time * 0.08))
+        const veil = lobes * Math.max(0, 0.55 + 1.44 * noise(x * 15 - time * 0.08))
         const far = near - cH * (0.026 + 0.27 * lobes + 0.21 * noise(x * 11 + 6 + time * 0.14)
                                    + 0.070 * noise(x * 29 - time * 0.17) + 0.11 * billow)
-        points.push({x: px, near,
+        const curl = near - cH * (0.022 + 0.026 * Math.sin((x - 0.48) * 49 + time * 0.28))
+        points.push({x: px, near, center, curl,
           far, veil, branch: far - cH * (0.035 + 0.084 * lobes + 0.10 * noise(x * 15 + time * 0.09)),
           below: near + cH * (0.075 + 0.12 * noise(x * 8 - time * 0.13))})
       }
@@ -148,7 +156,7 @@ Item {
         fog.addColorStop(0, Qt.rgba(c.r, c.g, c.b, 0.23))
         fog.addColorStop(0.42, Qt.rgba(c.r, c.g, c.b, 0.12))
         fog.addColorStop(1, Qt.rgba(c.r, c.g, c.b, 0))
-        ctx.globalAlpha = strength * side * (0.47 + 0.75 * p.veil) * (0.48 + 0.50 * hash(j + 203))
+        ctx.globalAlpha = strength * side * (0.47 + 0.75 * p.veil) * (0.48 + 0.50 * hash(j + 203)) * (1 - 0.31 * p.center)
         ctx.fillStyle = fog
         ctx.fillRect(p.x - r, cy - r, 2 * r, 2 * r)
       }
@@ -159,7 +167,7 @@ Item {
         for (let i = 0; i <= steps; i++) {
           const p = points[i], u = i / steps
           const taper = (0.42 + 0.29 * Math.sin(u * 18 + time) + 0.31 * noise(u * 17 + time * 0.09))
-                      * (key === "near" ? 1 : p.veil)
+                      * (key === "near" ? 1 - 0.32 * p.center : (key === "curl" ? p.center : p.veil))
           const y = p[key] - cH * thickness * taper
           if (!i) ctx.moveTo(p.x, y)
           else ctx.lineTo(p.x, y)
@@ -167,7 +175,7 @@ Item {
         for (let i = steps; i >= 0; i--) {
           const p = points[i], u = i / steps
           const taper = (0.35 + 0.28 * Math.sin(u * 9 - time) + 0.3 * noise(u * 23 + 4))
-                      * (key === "near" ? 1 : p.veil)
+                      * (key === "near" ? 1 - 0.32 * p.center : (key === "curl" ? p.center : p.veil))
           ctx.lineTo(p.x, p[key] + cH * thickness * taper)
         }
         ctx.closePath()
@@ -185,7 +193,8 @@ Item {
       sheet("near", 0.117, 0.075)
       sheet("near", 0.062, 0.135)
       sheet("near", 0.034, 0.205)
-      sheet("near", 0.015, 0.410)
+      sheet("near", 0.015, 0.46)
+      sheet("curl", 0.012, 0.30)
       // Short strands gather in some folds and vanish in others. Each one
       // follows the bank between two local points and tapers at both ends.
       ctx.fillStyle = lip

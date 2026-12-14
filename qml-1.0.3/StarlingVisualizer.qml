@@ -43,9 +43,10 @@ Item {
   }
 
   readonly property var birds: Flight.makeFlock(Math.max(100, Math.min(350, Math.round(width / 3.7))))
+  readonly property var bellyTones: Flight.bellyTones(tones, litTones)
   readonly property url atlas: Qt.resolvedUrl("starling-flight.png")
   property var flight: ({ foreground: [], middle: [] })
-  onFlightChanged: middle.requestPaint()
+  onFlightChanged: { rim.requestPaint(); middle.requestPaint() }
   onBirdsChanged: canvas.requestPaint()
   onTonesChanged: canvas.requestPaint()
   onLitTonesChanged: canvas.requestPaint()
@@ -66,6 +67,47 @@ Item {
       ctx.clearRect(0, 0, width, height)
       if (root.tones.length && root.litTones.length)
         root.flight = Flight.paint(ctx, width, height, root)
+    }
+  }
+
+  Canvas {
+    id: rim
+    width: canvas.width
+    height: canvas.height
+    scale: canvas.reduction
+    transformOrigin: Item.TopLeft
+    antialiasing: true
+    Component.onCompleted: loadImage(root.atlas)
+    onImageLoaded: requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      if (!ctx || !width || !height || !isImageLoaded(root.atlas)) return
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      if (!root.bellyTones.length) return
+      // The shaded side follows the actual feather contour, including when
+      // a bird banks over a similarly colored patch of the album cover.
+      for (const near of [false, true]) {
+        const birds = near ? root.flight.foreground : root.flight.middle
+        for (const bird of birds) {
+          if (!bird || (!near && bird.size < 8)) continue
+          const span = (near ? 2.75 : 3.22) * bird.size
+          const ca = Math.cos(bird.angle), sa = Math.sin(bird.angle)
+          const edge = Math.max(0.55, Math.min(1.55, 0.017 * span))
+          ctx.setTransform(ca, sa, -sa, ca, bird.x * width, bird.y * height)
+          ctx.globalAlpha = near ? 0.74 * bird.fade : 0.49 * bird.light
+          ctx.drawImage(root.atlas, Math.round(bird.frame) * 96, bird.pose * 96, 96, 96,
+                        -span * (near ? 0.5 : 0.49), -span * (near ? 0.5 : 0.52) + edge, span, span)
+        }
+      }
+      ctx.resetTransform()
+      const pigment = ctx.createLinearGradient(0, 0, width, 0)
+      for (let i = 0; i < root.bellyTones.length; i++)
+        pigment.addColorStop(i / Math.max(1, root.bellyTones.length - 1), root.bellyTones[i])
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = "source-in"
+      ctx.fillStyle = pigment
+      ctx.fillRect(0, 0, width, height)
     }
   }
 

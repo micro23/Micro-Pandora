@@ -75,27 +75,36 @@ Item {
     const count = Math.max(40, Math.min(144, Math.ceil(width / 6)))
     const drive = Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
     const target = Math.min(0.9, Math.max(0.1, targetCenterX / width))
+    const voiceCenter = target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * drive : 0)
     for (let j = 0; j <= count; ++j) {
       const u = j / count, x = width * u
       const across = Math.abs(u - target) / Math.max(target, 1 - target)
+      const voiceU = (u - voiceCenter) / Math.max(target, 1 - target)
       const limit = playing ? Math.min(axis * 0.78, heightLimit(x, 0) * 0.68) : centerHeight * 0.24
       const env = playing ? 0.9 * bandAt(u) + 0.1 * bandAt(1 - u) : 0.12 + 0.05 * Math.sin(u * 12.56)
       const main = Math.max(3, limit * (0.08 + env * 0.92) *
         (0.84 + 0.16 * Math.sin(u * 11 - phase * 1.25) * Math.cos(across * 3.5 + phase * 0.5) + 0.14 * flash))
+      const anchored = 0.68 + 0.32 * Math.sin(Math.abs(voiceU) * 14 - phase * 2.2)
+      const traveling = 0.69 + 0.31 * Math.cos(voiceU * 12.3 - phase * 1.35 + 0.42 * bandAt(1 - u))
+      const ripple = 0.56 * anchored + 0.44 * traveling + 0.06 * Math.exp(-across * across * 3.2) * drive
+      const knot = Math.exp(-Math.pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2))
       const voice = Math.max(2, limit * (0.05 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
-        (0.68 + 0.32 * Math.sin(across * 14 - phase * 2.2)))
+        ripple) + (playing ? limit * 0.145 * knot * drive : 0)
       const treble = Math.max(1.5, limit * (0.04 + (high * 0.65 + env * 0.35) * 0.48) * (0.65 + 0.35 * Math.sin(u * 32 - phase * 2.8)))
       const fold = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
       const twist = 0.5 + 0.5 * Math.cos(u * 20 + phase * 0.65)
       const reflect = Math.min(0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
       ribbons[0].push([x, treble, Math.min(treble * 0.80, 1 + limit * (0.025 + 0.085 * fold)), reflect])
       ribbons[1].push([x, voice, Math.min(voice * 0.88, 2 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * drive)), reflect])
-      ribbons[2].push([x, main, Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env)), reflect])
+      const widthMain = Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env))
+      const crossing = knot * Math.min(main * 0.28, Math.max(0, main - voice) * 0.70)
+      ribbons[2].push([x, main, Math.min(main * 0.93, widthMain + crossing), reflect, knot])
     }
     return ribbons
   }
 
   Canvas {
+    renderStrategy: Canvas.Threaded
     anchors.fill: parent
     visible: root.software && root.visible
     property var folds: root.folds
@@ -112,6 +121,8 @@ Item {
       if (!folds.length || !colors.length) return
       const brush = ctx.createLinearGradient(0, 0, width, 0)
       const lit = ctx.createLinearGradient(0, 0, width, 0)
+      const reflectedLit = ctx.createLinearGradient(0, 0, width, 0)
+      reflectedLit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       lit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       brush.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       for (let i = 0; i < colors.length; ++i) {
@@ -119,8 +130,16 @@ Item {
         const fade = Math.min(1, u * 15, (1 - u) * 15)
         const tint = Qt.tint(colors[i], Commons.Util.alpha(glint, 0.16 + 0.22 * Math.sin(u * Math.PI)))
         brush.addColorStop(u, Commons.Util.alpha(colors[i], fade))
-        lit.addColorStop(u, Commons.Util.alpha(tint, fade))
+        const main = folds[2]
+        const j = Math.min(main.length - 2, Math.floor(u * (main.length - 1)))
+        const slope = (main[j + 1][1] - main[j][1]) / (main[j + 1][0] - main[j][0])
+        const faceLight = 0.84 + 0.16 * slope / Math.sqrt(1 + slope * slope)
+        const depth = main[j][1] * main[j][3] / Math.max(1, height - root.axis)
+        lit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight))
+        reflectedLit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight *
+          (0.73 + 0.24 * Math.sin(u * Math.PI)) * Math.exp(-0.27 * depth)))
       }
+      reflectedLit.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       lit.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       brush.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       ctx.fillStyle = brush
@@ -128,7 +147,7 @@ Item {
       ctx.lineJoin = "round"
 
       function ribbon(points, reflected, intensity, main) {
-        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.49 : 1)
+        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.57 : 1)
         function y(p, depth) {
           return root.axis - (p[1] - depth * p[2]) * (reflected ? -p[3] : 1)
         }
@@ -145,6 +164,32 @@ Item {
           ctx.fill()
         }
         if (main) {
+          const voice = folds[1]
+          ctx.beginPath()
+          for (let i = 0; i < points.length; ++i) {
+            const p = points[i]
+            const ridge = y(p, 0), throat = y(voice[i], 0)
+            const ypos = throat + (ridge - throat) * p[4] * 0.78
+            if (i === 0) ctx.moveTo(p[0], ypos)
+            else ctx.lineTo(p[0], ypos)
+          }
+          for (let i = points.length - 1; i >= 0; --i) ctx.lineTo(points[i][0], y(voice[i], 0))
+          ctx.closePath()
+          ctx.globalAlpha = strength * (0.15 + 0.09 * root.vocal)
+          ctx.fill()
+          ctx.beginPath()
+          for (let i = 0; i < points.length; ++i) {
+            const ypos = y(voice[i], 0)
+            if (i === 0) ctx.moveTo(points[i][0], ypos)
+            else ctx.lineTo(points[i][0], ypos)
+          }
+          for (let i = points.length - 1; i >= 0; --i) {
+            const ypos = y(voice[i], 0)
+            ctx.lineTo(points[i][0], ypos + (root.axis - ypos) * points[i][4])
+          }
+          ctx.closePath()
+          ctx.globalAlpha = strength * 0.145
+          ctx.fill()
           trace(0)
           for (let i = points.length - 1; i >= 0; --i) {
             const p = points[i]
@@ -154,13 +199,13 @@ Item {
           ctx.globalAlpha = strength * 0.16
           ctx.fill()
         }
-        face(1, 0.26)
-        face(0.60, 0.17)
+        face(1, 0.20)
+        face(0.60, 0.16)
         face(0.24, 0.15)
-        ctx.strokeStyle = lit
+        ctx.strokeStyle = reflected ? reflectedLit : lit
         trace(1)
         ctx.lineWidth = 1.05
-        ctx.globalAlpha = strength * 0.19
+        ctx.globalAlpha = strength * 0.23
         ctx.stroke()
         trace(0)
         ctx.lineWidth = 3.5
@@ -175,9 +220,16 @@ Item {
             for (let i = 0; i < points.length; ++i) {
               const p = points[i], u = p[0] / width
               const weave = j === 0 ? 0.38 + 0.26 * Math.sin(u * 16 - root.phase * 0.78)
-                : 0.52 + 0.27 * Math.cos(u * 20 + root.phase * 0.61)
-              if (i === 0) ctx.moveTo(p[0], y(p, weave))
-              else ctx.lineTo(p[0], y(p, weave))
+                : 0.49 + 0.30 * Math.cos(u * 19 + root.phase * 0.61)
+              let ypos = y(p, weave)
+              if (j === 1) {
+                const target = Math.min(0.9, Math.max(0.1, root.targetCenterX / width))
+                const across = (u - target) / Math.max(target, 1 - target)
+                const pull = 0.23 + 0.15 * Math.sin(across * 6 - root.phase * 0.73)
+                ypos += (y(folds[1][i], 0.20) - ypos) * pull
+              }
+              if (i === 0) ctx.moveTo(p[0], ypos)
+              else ctx.lineTo(p[0], ypos)
             }
             ctx.globalAlpha = strength * (reflected ? 0.09 : 0.23)
             ctx.lineWidth = 1.1

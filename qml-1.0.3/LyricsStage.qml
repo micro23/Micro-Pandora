@@ -9,6 +9,7 @@ Item {
   property real position: 0                // play position the service reports, seconds
   property bool playing: false
   property bool active: visible
+  property color background: "#10121a"
   property color foreground: "white"
   property color accent: "white"
   property color accentAlt: "white"
@@ -143,7 +144,7 @@ Item {
   TextMetrics {
     id: metrics
     font.family: stage.fontFamily
-    font.pixelSize: Commons.Style.space(24)
+    font.pixelSize: Commons.Style.space(27)
     font.weight: Font.DemiBold
     onFontChanged: if (stage) stage.resetTickerGeometry()
   }
@@ -298,13 +299,20 @@ Item {
     anchors.fill: parent
 
     Rectangle {
+      anchors.fill: parent
+      radius: Commons.Style.space(9)
+      color: Commons.Util.alpha(stage.background, 0.65)
+    }
+
+    Rectangle {
       objectName: "lyricsThemeRail"
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      height: Commons.Style.space(2)
-      opacity: 0.72
+      height: Commons.Style.space(1)
+      opacity: 0.62
       gradient: Gradient {
+        orientation: Gradient.Horizontal
         GradientStop { position: 0.0; color: "transparent" }
         GradientStop { position: 0.18; color: Commons.Util.alpha(stage.accentAlt, 0.38) }
         GradientStop { position: 0.50; color: Commons.Util.alpha(stage.accent, 0.78) }
@@ -324,22 +332,9 @@ Item {
       width: stage.activeWordLayout ? stage.activeWordLayout.labelWidth + padX * 2 : 0
       height: Math.min(stage.height - Commons.Style.space(2), markerHeight)
       radius: Commons.Style.space(10)
-      gradient: Gradient {
-        GradientStop { position: 0.0; color: Commons.Util.alpha(stage.accent, 0.48) }
-        GradientStop { position: 0.5; color: Commons.Util.alpha(stage.accent, 0.34) }
-        GradientStop { position: 1.0; color: Commons.Util.alpha(stage.accent, 0.44) }
-      }
+      color: Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.42))
       border.width: 1
-      border.color: Commons.Util.alpha(stage.accentAlt, 0.96)
-
-      Rectangle {
-        anchors.fill: parent
-        anchors.margins: 1
-        radius: parent.radius - 1
-        color: "transparent"
-        border.width: 1
-        border.color: Commons.Util.alpha(stage.accentAlt, 0.24)
-      }
+      border.color: Commons.Util.alpha(stage.accentAlt, 0.92)
     }
 
     Text {
@@ -360,7 +355,7 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       verticalAlignment: Text.AlignVCenter
       color: stage.foreground
-      style: Text.Outline
+      style: Text.Raised
       styleColor: "#aa000000"
     }
 
@@ -401,8 +396,8 @@ Item {
                   lyricWord.wordIndex > stage.current ? stage.accentAlt : stage.accent,
                   lyricWord.wordIndex > stage.current ? 0.42 : 0.24))
             opacity: lyricWord.singing ? 1
-              : (lyricWord.wordIndex < stage.current ? 0.62 : 0.90)
-            style: Text.Outline
+              : (lyricWord.wordIndex < stage.current ? 0.70 : 0.92)
+            style: Text.Raised
             styleColor: "#aa000000"
             font: metrics.font
           }

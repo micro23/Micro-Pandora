@@ -15,14 +15,14 @@ BorderSurface {
 
   radius: Style.space(11)
   color: Util.alpha(root.baseColor, 0.83)
-  borderSpec: Border.flat(Util.alpha(root.accent, root.emphasized ? 0.30 : 0.14), 1)
+  borderSpec: Border.flat(Util.alpha(root.accent, root.emphasized ? 0.52 : 0.19), 1)
   gradient: root.themed ? wash : null
 
   Gradient {
     id: wash
-    GradientStop { position: 0; color: Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.13 : 0.083)) }
-    GradientStop { position: 0.46; color: Qt.darker(root.baseColor, root.lightSurface ? 1.03 : 1.18) }
-    GradientStop { position: 1; color: Qt.tint(Qt.darker(root.baseColor, root.lightSurface ? 1.08 : 1.43), Util.alpha(root.secondaryAccent, 0.035)) }
+    GradientStop { position: 0; color: Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.19 : 0.125)) }
+    GradientStop { position: 0.33; color: Qt.tint(root.baseColor, Util.alpha(root.accent, 0.039)) }
+    GradientStop { position: 1; color: Qt.tint(Qt.darker(root.baseColor, root.lightSurface ? 1.05 : 1.20), Util.alpha(root.secondaryAccent, 0.035)) }
   }
 
   Rectangle {

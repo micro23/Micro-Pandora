@@ -3,6 +3,7 @@ layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D paletteStrip;
 layout(binding = 2) uniform sampler2D weatherMap;
+layout(binding = 3) uniform sampler2D dustProfile;
 layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -40,23 +41,22 @@ void main() {
     // GLSL ES 1.00 has only floating-point overloads of min().
     int i = int(min(bin, 14.0));
     float amp = mix(band(i), band(i + 1), smoothstep(0.0, 1.0, bin - float(i)));
-    float rim = 1.33 + 0.11 * motion.y + 0.13 * amp;
+    float rim = 1.36 + 0.11 * motion.y + 0.11 * amp;
     float dw = max(fwidth(r), aa);
-    float lane = (r - 0.72) / (rim - 0.72);
-    float annulus = smoothstep(0.72 - dw, 0.72 + dw, r) * (1.0 - smoothstep(rim - dw, rim + dw, r));
-    float edge = exp(-abs(r - rim) / (dw * 1.1));
-    float innerEdge = exp(-abs(r - 0.72) / (dw * 1.1));
-    float division = smoothstep(0.015, 0.045, abs(lane - 0.71));
-    float flow = lane + 0.009 * sin(3.0 * angle - motion.w * 0.36);
-    float grooves = 0.50 + 0.28 * cos(flow * 23.0 - amp * 0.45)
-                    + 0.16 * cos(flow * 51.0 + 1.2) + 0.06 * cos(flow * 129.0);
-    float dust = smoothstep(-0.02, 0.13, lane) * (1.0 - smoothstep(0.81, 1.01, lane));
+    // Radial optical depth is measured across the illuminated ansae. The
+    // same profile wraps around the ellipse, stretched by each audio band.
+    float outer = rim + 0.085;
+    float q = r / outer;
     float wake = exp(-abs(r - (0.72 + pulse.x * 0.98)) / (0.030 + dw)) * pulse.y * (1.0 - pulse.x);
-    float density = (0.40 + 0.21 * dust + 0.085 * grooves + 0.12 * amp + 0.15 * wake)
-                  * mix(0.36, 1.0, division);
-    float outerRing = exp(-abs(r - rim - 0.085) / (dw * 0.85));
-    float ringAlpha = clamp(annulus * density + 0.51 * innerEdge + 0.39 * edge
-                            + (0.34 + 0.20 * attacks.z) * outerRing, 0.0, 0.93);
+    float phase = q + 0.003 * (amp + 0.6 * wake) * sin(3.0 * angle - motion.w * 0.37);
+    float density = texture(dustProfile, vec2(clamp((phase - 0.40) / 0.65, 0.0, 1.0), 0.5)).a;
+    // Resolve subpixel ringlets by their projected width. Steep portions of
+    // the ellipse retain a fine gleam without becoming wide glowing hoops.
+    float pixel = max(aa, fwidth(q)) * 0.52;
+    float innerEdge = exp(-abs(q - 0.450) / (0.0023 + pixel)) * 0.005 / (0.004 + pixel);
+    float outerEdge = exp(-abs(q - 1.0) / (0.002 + pixel)) * 0.005 / (0.004 + pixel);
+    float ringAlpha = 1.0 - exp(-density * (1.11 + 0.40 * amp + 0.52 * wake));
+    ringAlpha = clamp(ringAlpha + 0.61 * innerEdge + (0.34 + 0.25 * attacks.z) * outerEdge, 0.0, 0.95);
     float radius = 0.34 + motion.x * 0.078 + attacks.x * 0.015;
     vec3 sunDir = normalize(vec3(-0.83, -0.56, 0.24));
     // Trace a ray from the ring plane toward the sun to find the globe's shadow.
@@ -65,17 +65,26 @@ void main() {
     float clearance = length(ringP - min(0.0, toward) * sunDir);
     float sunlight = smoothstep(radius * 0.70, radius * 1.15, clearance);
     float beltU = 0.5 + 0.5 * plane.x / rim;
-    vec3 grain = mix(paletteAt(beltU).rgb, inkAt(beltU).rgb, 0.52 + 0.35 * grooves);
-    grain *= (0.58 + 0.42 * sunlight) * (0.82 + 0.15 * grooves);
-    float forwardLight = 1.0 - smoothstep(0.04, 0.60, abs(plane.x) / rim);
-    grain = mix(grain, inkAt(0.5).rgb, forwardLight * smoothstep(0.0, 0.23, p.y) * 0.22);
-    grain = mix(grain, inkAt(beltU).rgb, clamp(0.74 * innerEdge + 0.32 * wake + 0.32 * edge, 0.0, 0.80));
-    float ringLight = 0.48 * innerEdge + 0.23 * edge + 0.12 * pow(grooves, 4.0);
-    grain = mix(grain, inkAt(0.50).rgb, ringLight * (0.2 + 0.8 * (1.0 - abs(plane.x / rim))));
-    // Dust catches the light along the inner shoulder and a pair of fine lanes.
-    float strand = exp(-abs(lane - 0.07) / (0.010 + dw))
-                 + exp(-abs(lane - 0.43) / (0.013 + dw)) * 0.58;
-    grain = mix(grain, inkAt(beltU).rgb * 1.16, annulus * clamp(strand, 0.0, 1.0) * 0.73);
+    float frontScatter = smoothstep(-0.32, 0.42, sin(angle)) * (1.0 - abs(cos(angle)));
+    vec3 pigment = paletteAt(beltU).rgb;
+    vec3 edgeInk = inkAt(beltU).rgb;
+    vec3 grain = mix(pigment, edgeInk, 0.44 + 0.46 * density);
+    grain *= (0.50 + 0.50 * sunlight) * (0.80 + 0.23 * density);
+    grain = mix(grain, inkAt(0.40).rgb, 0.21 * frontScatter);
+    float relief = max(0.0, density - texture(dustProfile,
+        vec2(clamp((phase - 0.409) / 0.65, 0.0, 1.0), 0.5)).a);
+    float scattered = 0.23 * density * density + 0.65 * innerEdge + 0.30 * wake;
+    grain = mix(grain, inkAt(0.49).rgb, clamp(scattered * (0.36 + 0.64 * frontScatter), 0.0, 0.86));
+    grain += inkAt(beltU).rgb * (0.52 * relief + 0.19 * outerEdge);
+    // Forward scattering is strongest at the shoulders of the dust bands.
+    // Concentrate the brightest pigment in these thin arcs, leaving clear
+    // sightlines to the cloud bands behind the near side of the disc.
+    float shoulder = exp(-abs(q - 0.456) / (0.006 + pixel))
+                   + 0.43 * exp(-abs(q - 0.625) / (0.010 + pixel))
+                   + 0.24 * exp(-abs(q - 0.895) / (0.009 + pixel));
+    grain *= 1.12 + 0.22 * density;
+    grain = mix(grain, inkAt(0.48).rgb, clamp(0.49 * shoulder, 0.0, 0.62));
+    ringAlpha = min(0.96, ringAlpha + shoulder * 0.18);
     vec4 rings = vec4(grain * ringAlpha, ringAlpha);
 
     float dist = length(p);
@@ -89,10 +98,15 @@ void main() {
     // The wrapped chart contains only cloud density. Every surface pigment,
     // including the spiral storm and its fine filaments, comes from the cover.
     float cloud = 1.0 - texture(weatherMap, uv).a;
+    // A slight broadening of the albedo transition keeps the storm ribbons
+    // continuous where a very dominant album swatch meets a narrow accent.
     float materialU = 0.09 + 0.40 * cloud;
-    vec3 mineral = mix(paletteAt(materialU).rgb, inkAt(materialU).rgb, 0.42);
-    mineral *= 0.70 + 0.36 * cloud;
-    float ridge = clamp((cloud - (1.0 - texture(weatherMap, uv - vec2(0.0013, 0.0035)).a)) * 3.0, 0.0, 0.30);
+    vec3 pigmentBands = (paletteAt(materialU - 0.025).rgb + 2.0 * paletteAt(materialU).rgb
+                       + paletteAt(materialU + 0.025).rgb) * 0.25;
+    vec3 mineral = mix(pigmentBands, inkAt(materialU).rgb, 0.34);
+    mineral = mix(mineral, paletteAt(0.32).rgb, 0.13);
+    mineral *= 0.75 + 0.31 * cloud;
+    float ridge = clamp((cloud - (1.0 - texture(weatherMap, uv - vec2(0.0013, 0.0035)).a)) * 2.2, 0.0, 0.24);
     mineral = mix(mineral, inkAt(0.5).rgb, ridge);
     float day = dot(normal, sunDir);
     float diffuse = smoothstep(-0.37, 0.75, day);
@@ -129,9 +143,9 @@ void main() {
     float moon = 1.0 - smoothstep(moonRadius - aa, moonRadius + aa, moonDist);
     vec2 moonXY = delta / moonRadius;
     vec3 moonNormal = vec3(moonXY, sqrt(max(0.0, 1.0 - dot(moonXY, moonXY))));
-    float moonSun = clamp(dot(moonNormal, vec3(-0.56, -0.54, 0.63)), 0.0, 1.0);
+    float moonSun = clamp(dot(moonNormal, vec3(-0.60, -0.69, 0.40)), 0.0, 1.0);
     vec4 moonInk = inkAt(0.5 + 0.44 * cos(moonAngle));
-    vec3 moonRGB = mix(moonInk.rgb * 0.12, moonInk.rgb, moonSun * moonSun);
+    vec3 moonRGB = mix(moonInk.rgb * 0.14, moonInk.rgb, moonSun);
     moonRGB = mix(moonRGB, inkAt(0.5).rgb, pow(1.0 - moonNormal.z, 2.0) * moonSun * 0.90);
     float moonGlow = exp(-abs(moonDist - moonRadius) / 0.024) * (0.11 + 0.22 * attacks.z);
     vec4 moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow;

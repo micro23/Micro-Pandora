@@ -4,7 +4,9 @@
 
 [Starling](docs/layout.md#starling) replaces Reactor in the visualizer picker. Existing Reactor selections open the new flock automatically.
 
-All seven visualizers have new artwork or rendering. Spectrum’s peak caps and Mirror’s folded ribbon make the current sound easier to follow. Echo carries its 32 live bars into ridges of sound history. Orbit adds a rotating storm and split dust rings, Starling brings the nearest birds into focus, Nebula gains a softly lit cloud edge, and Prism splits its white beam through beveled glass.
+All seven visualizers have new artwork or rendering. Spectrum’s peak caps and Mirror’s folded ribbon make the current sound easier to follow. Echo carries its 32 live bars into ridges of sound history. Orbit adds a rotating storm and split dust rings, Starling brings the nearest birds into focus, Nebula gains a softly lit cloud edge, and Prism splits its white beam into eight rainbow rays. Each ray extends with its own frequency band and carries a traveling pulse when a note starts. Bass opens the warm end of the fan and treble opens the cool end.
+
+The mini player groups the album cover and track details above larger playback controls. The full player has clearer station selection, grouped settings, and keyboard shortcuts organized by task.
 
 Micro-Pandora retries a busy keyring at startup, recovers automatically when the keyring unlocks or the network comes up after boot, and checks ambiguous session failures before signing you out. **Keep me signed in** is on by default and saves your Pandora email and password in the desktop keyring so the player can renew expired sessions. Signing out removes the saved login.
 

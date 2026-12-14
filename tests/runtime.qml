@@ -155,6 +155,36 @@ ShellRoot {
         visualizer.settleLevels(0.016)
         root.check(visualizer.displayLevels[0] > 0 && visualizer.displayLevels[0] < 0.04,
                    "Nebula eases into a sudden loud note over several frames")
+        visualizer.selectMode(7)
+        const prismAudio = prism.envelope
+        const lowRay = root.findVisualChild(prism, "prismRay0")
+        const highRay = root.findVisualChild(prism, "prismRay7")
+        const lowNote = Array(7).fill(0.9).concat(Array(49).fill(0))
+        const highNote = Array(49).fill(0).concat(Array(7).fill(0.9))
+        prismAudio.active = true
+        prismAudio.present(Array(56).fill(0), 1/60, true)
+        const quietReach = lowRay.reach
+        const quietMouth = lowRay.mouth
+        prismAudio.present(lowNote, 1/60, true)
+        root.check(lowRay.reach > quietReach + 0.65 && highRay.reach === quietReach
+                   && lowRay.mouth > quietMouth && lowRay.bassSpread > lowRay.trebleSpread,
+                   "A bass note opens the warm fan and extends the red ray independently")
+        prismAudio.present(highNote, 1/60, true)
+        root.check(highRay.reach > quietReach + 0.65 && lowRay.reach === quietReach
+                   && highRay.trebleSpread > highRay.bassSpread,
+                   "A treble note opens the cool fan and extends the violet ray independently")
+        prism.motionEnabled = true
+        const rawBassFrame = Array(7).fill(90).concat(Array(49).fill(0)).join(";")
+        visualizer.parseFrame(rawBassFrame)
+        root.check(lowRay.impulse > 0.8 && highRay.impulse === 0,
+                   "A captured bass attack launches a pulse only in its own ray")
+        lowRay.impulse = 0
+        visualizer.parseFrame(rawBassFrame)
+        root.check(lowRay.impulse === 0,
+                   "Holding the same note does not launch another pulse")
+        prism.motionEnabled = false
+        root.check(lowRay.impulse === 0 && lowRay.travel === 1,
+                   "Deactivating Prism clears in-flight attacks")
         visualizer.destroy()
 
         var env = root.component("AudioEnvelope").createObject(null, { active: true })

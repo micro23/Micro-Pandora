@@ -104,7 +104,7 @@ void main()
 
     float barH = max(3.0, colLimit * level);
     float peakH = max(barH, colLimit * peak);
-    float halfW = max(1.6, slotWidth * (0.20 + level * 0.14));
+    float halfW = max(1.6, slotWidth * (0.235 + level * 0.125));
 
     float barU = (idx == 15 || idx == 16) ? 0.5 : (float(idx) + 0.5) / 32.0;
     vec4 colTone = paletteAt(barU);
@@ -134,18 +134,33 @@ void main()
     // The tile holds only light intensity, sampled from six prism faces in
     // the art target. Its channels describe the solid face and its reflection.
     float faceU = clamp(idx < 16 ? across : 1.0 - across, 0.0, 1.0);
-    float crownY = barTop;
-    float downFace = clamp((px.y - barTop) / barH, 0.0, 1.0);
-    float barDist = max(abs(cellX) - halfW, max(barTop - px.y, px.y - floorY));
+    // A short, rounded return meets the front plane at the top of the glass.
+    float corner = clamp((abs(cellX) / halfW - 0.79) / 0.21, 0.0, 1.0);
+    float crownDepth = min(1.25, min(halfW * 0.21, barH * 0.023));
+    float crownY = barTop + crownDepth * (1.0 - sqrt(max(0.0, 1.0 - corner * corner)));
+    float downFace = clamp((px.y - crownY) / max(1.0, floorY - crownY), 0.0, 1.0);
+    float barDist = max(abs(cellX) - halfW, max(crownY - px.y, px.y - floorY));
     float barBody = 1.0 - smoothstep(-0.65, 0.8, barDist);
     float plate = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, downFace)).r;
-    float polish = clamp(0.065 + 1.5 * plate, 0.0, 1.0);
+    float polish = clamp(0.065 + 1.5 * plate, 0.0, 1.0) * (1.0 - 0.46 * downFace * (1.0 - downFace));
     float facet = 0.32 * smoothstep(0.62, 0.91, plate) + 0.26 * smoothstep(0.84, 1.0, plate);
     vec4 pigment = mix(colTone, tipHighlight, 0.60);
-    vec4 glass = mix(pigment, glintColor, facet);
+    // The leading edge reflects light through the pigment. A saturated blue
+    // cover still reads blue along the edge, including under a warm key light.
+    float value = max(pigment.r, max(pigment.g, pigment.b));
+    float lightValue = max(glintColor.r, max(glintColor.g, glintColor.b));
+    float chroma = (value - min(pigment.r, min(pigment.g, pigment.b))) / max(value, 0.01);
+    float transmission = smoothstep(0.10, 0.42, chroma) * smoothstep(0.0, 0.22, lightValue - value);
+    vec4 coloredGlint = mix(glintColor, vec4(pigment.rgb * lightValue / max(value, 0.01), 1.0), 0.63 * transmission);
+    float sideDistance = abs(faceU - 0.088) * 2.0 * halfW;
+    float leadingEdge = (1.0 - smoothstep(0.22, 1.12, sideDistance))
+                      * (0.27 + 0.24 * abs(2.0 * downFace - 1.0));
+    float returnEdge = (1.0 - smoothstep(0.12, 0.90, abs(faceU - 0.71) * 2.0 * halfW))
+                     * (0.12 + 0.16 * downFace);
+    vec4 glass = mix(pigment, coloredGlint, clamp(facet + leadingEdge + returnEdge, 0.0, 0.88));
     light = light * (1.0 - barBody * 0.94) + glass * barBody * polish * mix(0.35, 1.0, playing);
 
-    float crestDist = length(vec2(max(0.0, abs(cellX) - halfW), px.y - barTop));
+    float crestDist = length(vec2(max(0.0, abs(cellX) - halfW), px.y - crownY));
     float bloomRadius = 2.5 + min(slotWidth * 0.30, barH * 0.08);
     float warmBloom = exp(-crestDist / bloomRadius) * (0.11 + 0.21 * level);
     light += mix(pigment, glintColor, 0.19) * warmBloom * playing;
@@ -177,12 +192,15 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.15, abs(centerDist - wave.x * 1.15)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 14.0, railDist));
-    light += inkAt(qt_TexCoord0.x) * (rail * (0.42 + 0.45 * bass) + railGlow * (0.35 + 0.65 * bass));
+    light += inkAt(qt_TexCoord0.x) * (rail * (0.28 + 0.34 * bass) + railGlow * (0.28 + 0.52 * bass));
     light += tipHighlight * shock * 0.85 * playing;
 
     // Fade the surrounding glow at the sides, while keeping the outer bars legible.
     light *= mix(0.80, 1.0, edgeFade) * smoothstep(0.0, 0.009, min(qt_TexCoord0.x, 1.0 - qt_TexCoord0.x));
-    float capLine = (1.0 - smoothstep(0.45, 1.3, abs(px.y - crownY))) * barBody;
-    light = mix(light, mix(tipHighlight, glintColor, 0.46), capLine * playing * (0.26 + 0.54 * plate));
+    // The top is a flat cut facet. Its short slanted joint is visible where
+    // the front meets the darker side face, even on a compact column.
+    float joint = smoothstep(0.66, 0.94, faceU) * min(2.2, halfW * 0.32);
+    float capLine = (1.0 - smoothstep(0.30, 1.15, abs(px.y - crownY - joint))) * barBody;
+    light = mix(light, mix(tipHighlight, coloredGlint, 0.63), capLine * playing * (0.56 + 0.42 * plate));
     fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

@@ -21,6 +21,14 @@ Item {
     source: root.visible && !root.software ? "orbit-clouds.png" : ""
   }
 
+  Image {
+    id: ringMaterial
+    visible: false
+    smooth: true
+    mipmap: true
+    source: root.visible && !root.software ? "orbit-dust.png" : ""
+  }
+
   ShaderEffect {
     objectName: "orbitShader"
     x: root.originX - width / 2
@@ -37,6 +45,7 @@ Item {
     readonly property vector4d b1: root.envelope.bands1
     readonly property vector4d b2: root.envelope.bands2
     readonly property vector4d b3: root.envelope.bands3
+    property var dustProfile: ringMaterial
     property var weatherMap: clouds
     property var paletteStrip: root.paletteTexture
     fragmentShader: "orbit.frag.qsb"
@@ -50,8 +59,15 @@ Item {
     height: root.height
     visible: root.software && root.visible
     readonly property url weatherUrl: Qt.resolvedUrl("orbit-clouds.png")
-    onVisibleChanged: if (visible) { loadImage(weatherUrl); requestPaint() }
-    Component.onCompleted: if (visible) loadImage(weatherUrl)
+    readonly property url profileUrl: Qt.resolvedUrl("orbit-dust.png")
+    property var densities: []
+    function loadMaterials() {
+      loadImage(weatherUrl)
+      loadImage(profileUrl)
+      requestPaint()
+    }
+    onVisibleChanged: if (visible) loadMaterials()
+    Component.onCompleted: if (visible) loadMaterials()
     onImageLoaded: requestPaint()
     onWidthChanged: if (visible) requestPaint()
     onHeightChanged: if (visible) requestPaint()
@@ -69,6 +85,11 @@ Item {
       const ctx = getContext("2d")
       if (!ctx || !root.tones.length || width < 1 || height < 1) return
       ctx.reset()
+      if (!densities.length && isImageLoaded(profileUrl) && width >= 48) {
+        ctx.drawImage(profileUrl, 0, 0, 48, 1)
+        const row = ctx.getImageData(0, 0, 48, 1).data
+        densities = Array.from({length: 48}, (_, i) => row[i * 4 + 3] / 255)
+      }
       ctx.clearRect(0, 0, width, height)
       const scale = Math.min(height, width / 3.8)
       const e = root.envelope
@@ -123,7 +144,7 @@ Item {
           const u = front ? i / n : 1 - i / n
           const level = root.levels[Math.round(u * (root.levels.length - 1))] || 0
           points.push({x: scale * Math.cos(a), y: scale * Math.sin(a) * flatten,
-                       span: 0.61 + e.mid * 0.11 + level * 0.13})
+                       span: 0.64 + e.mid * 0.11 + level * 0.11})
         }
         const pigment = ctx.createLinearGradient(-1.43 * scale, 0, 1.43 * scale, 0)
         for (let i = 0; i < root.litTones.length; i++)
@@ -146,18 +167,22 @@ Item {
           ctx.globalAlpha = opacity * (front ? 1 : 0.82)
           ctx.fill()
         }
-        // A translucent dust sheet continues underneath the lighter ringlets.
-        lane(0, 1, 0.29)
-        lane(0, 0.67, 0.42)
-        lane(0.74, 1, 0.34)
-        for (const [inner, outer] of [[0.03, 0.08], [0.31, 0.43], [0.60, 0.64], [0.80, 0.87]])
-          lane(inner, outer, 0.28)
+        for (let i = 0; i < disc.densities.length; i++) {
+          const density = disc.densities[i]
+          if (density < 0.025) continue
+          // Convert the material's normalized outer radius to the lane basis.
+          const q = 0.40 + 0.65 * i / disc.densities.length
+          const left = (1.54 * q - 0.72) / 0.735
+          const right = left + (1.54 / 0.735) * 0.65 / disc.densities.length
+          lane(left, right, 1 - Math.exp(-density * 1.63))
+        }
         const shadow = ctx.createLinearGradient(-scale * 0.35, 0, scale * 0.91, 0)
         shadow.addColorStop(0, "transparent")
         shadow.addColorStop(0.62, Qt.rgba(0, 0, 0, front ? 0.13 : 0.44))
         shadow.addColorStop(1, "transparent")
         lane(0, 1, 0.85, shadow)
-        lane(1.095, 1.112, 0.38 + 0.24 * e.highAccent)
+        lane(-0.042, -0.028, 0.50)
+        lane(1.097, 1.111, 0.36 + 0.25 * e.highAccent)
         if (e.pulseStrength > 0.01) {
           const phase = 0.88 * e.pulseAge
           lane(0.04 + phase, 0.08 + phase, e.pulseStrength * (1 - e.pulseAge) * 0.75)
@@ -166,10 +191,17 @@ Item {
       moonLayer(false)
       arcLayer(false)
       ctx.globalAlpha = 1
+      const haze = ctx.createRadialGradient(0, 0, radius * 0.94, 0, 0, radius * 1.09)
+      haze.addColorStop(0, tone(0.50, true))
+      haze.addColorStop(1, "transparent")
+      ctx.globalAlpha = 0.23
+      ctx.fillStyle = haze
+      ctx.fillRect(-radius * 1.09, -radius * 1.09, radius * 2.18, radius * 2.18)
+      ctx.globalAlpha = 1
       const sphere = ctx.createRadialGradient(-radius * 0.46, -radius * 0.52, 0, 0, 0, radius)
       sphere.addColorStop(0, tone(0.55, true))
-      sphere.addColorStop(0.55, tone(0.25))
-      sphere.addColorStop(1, Qt.darker(root.tones[0], 3))
+      sphere.addColorStop(0.58, tone(0.36, true))
+      sphere.addColorStop(1, Qt.darker(tone(0.28), 1.35))
       ctx.fillStyle = sphere
       ctx.beginPath()
       ctx.arc(0, 0, radius, 0, Math.PI * 2)
@@ -190,17 +222,17 @@ Item {
                           radius * 1.12, y - radius * 0.22)
         ctx.strokeStyle = belt
         ctx.lineWidth = radius * (0.14 + e.mid * 0.06)
-        ctx.globalAlpha = 0.66
+        ctx.globalAlpha = 0.35
         ctx.stroke()
         ctx.lineWidth = Math.max(0.8, radius * 0.025)
-        ctx.globalAlpha = 0.35
+        ctx.globalAlpha = 0.20
         ctx.stroke()
       }
       if (isImageLoaded(weatherUrl)) {
         // Composite each wrapped map in one pass to keep adjacent longitudes
         // continuous when the software painter scales and tilts the globe.
         ctx.save()
-        ctx.globalAlpha = 0.63
+        ctx.globalAlpha = 0.56
         ctx.transform(1, -0.095, 0, 1, 0, 0)
         const longitude = 0.451 + e.phase * 0.019
         const u = longitude - Math.floor(longitude)
@@ -217,6 +249,16 @@ Item {
       ctx.fillStyle = night
       ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
       ctx.restore()
+      const rim = ctx.createLinearGradient(-radius, -radius * 0.68, radius * 0.35, radius * 0.28)
+      rim.addColorStop(0, tone(0.50, true))
+      rim.addColorStop(0.45, Qt.tint(tone(0.45, true), Qt.rgba(0, 0, 0, 0.12)))
+      rim.addColorStop(0.66, "transparent")
+      rim.addColorStop(1, "transparent")
+      ctx.strokeStyle = rim
+      ctx.lineWidth = Math.max(0.8, radius * 0.022)
+      ctx.beginPath()
+      ctx.arc(0, 0, radius - ctx.lineWidth / 2, 0, Math.PI * 2)
+      ctx.stroke()
       arcLayer(true)
       moonLayer(true)
       ctx.restore()

@@ -164,6 +164,7 @@ Item {
       if (animateLevels)
         heldLevels = next.map((value, i) => Math.max(value, heldLevels[i] || 0))
     }
+    if (prism.motionEnabled) prism.sample(next)
     if (audioEnv.active) audioEnv.sample(next)
     else if (shouldCapture && changed) audioEnv.updateBands(next)
   }
@@ -472,6 +473,8 @@ Item {
     }
 
     PrismVisualizer {
+      id: prism
+      motionEnabled: root.modeIndex === 7 && root.animateLevels
       anchors.bottom: parent.bottom
       x: renderLayer.targetCenterX - width / 2
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,

@@ -60,25 +60,4 @@ BorderSurface {
     }
   }
 
-  Rectangle {
-    anchors.fill: parent
-    anchors.margins: -Style.space(6)
-    radius: root.radius + Style.space(5)
-    color: "transparent"
-    border.width: 1
-    border.color: Util.alpha(root.accentAlt, 0.24 + root.lightLevel * 0.25)
-    visible: root.glow
-    z: -1
-  }
-
-  Rectangle {
-    anchors.fill: parent
-    anchors.margins: -Style.space(11)
-    radius: root.radius + Style.space(10)
-    color: "transparent"
-    border.width: 1
-    border.color: Util.alpha(root.accent, 0.09)
-    visible: root.glow
-    z: -1
-  }
 }

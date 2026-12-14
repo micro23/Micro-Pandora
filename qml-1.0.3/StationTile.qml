@@ -15,16 +15,17 @@ Button {
   Accessible.onPressAction: if (root.enabled) root.clicked()
 
   leftAlign: true
-  height: Style.space(33)
+  height: Style.space(41)
+  fontSize: Style.font.title * 1.08
   radius: Style.space(8)
   horizontalPadding: Style.space(11)
   verticalPadding: Style.space(4)
-  iconSize: Style.font.body
+  iconSize: Style.font.title * 1.05
   fontFamily: "Adwaita Sans"
-  background: currentStation ? Util.alpha(accent, 0.16)
+  background: currentStation ? Util.alpha(accent, 0.30)
     : active ? Util.alpha(accent, 0.10) : "transparent"
   color: hot ? Util.alpha(accent, 0.20) : background
-  borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.25 : active || bordered ? 0.18 : 0), 1)
+  borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.52 : active || bordered ? 0.18 : 0), 1)
   rightPadding: playingStation ? Style.space(24) : horizontalPadding
 
   Rectangle {

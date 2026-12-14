@@ -171,9 +171,17 @@ void main()
         float rowU = (qt_TexCoord0.x - 0.5) / rowScale + 0.5;
         if (rowU < 0.0 || rowU > 1.0) continue;
 
-        float rowEdge = smoothstep(0.0, 0.08, rowU) * (1.0 - smoothstep(0.92, 1.0, rowU));
+        float rowEdge = smoothstep(0.0, 0.115, min(rowU, 1.0 - rowU));
         float slope;
-        float smoothedAmp = sampleSlice(i + 1, rowU, slope);
+        // Keep the full bass and treble bins inside the slope; outside the
+        // measured span the relief curves away into a short, feathered skirt.
+        float bandU = clamp((rowU - 0.055) / 0.89, 0.0, 1.0);
+        float smoothedAmp = sampleSlice(i + 1, bandU, slope);
+        float edgeU = clamp(min(rowU, 1.0 - rowU) / 0.115, 0.0, 1.0);
+        float skirt = 0.78 + 0.22 * edgeU * edgeU * (3.0 - 2.0 * edgeU);
+        float skirtSlope = 1.32 * edgeU * (1.0 - edgeU) * sign(0.5 - rowU) / 0.115;
+        slope = slope * skirt / 0.89 + smoothedAmp * skirtSlope;
+        smoothedAmp *= skirt;
         float ridgeH = floorH * (0.014 + smoothedAmp * (0.38 + 0.34 * d));
         float crestY = baseY - ridgeH;
 

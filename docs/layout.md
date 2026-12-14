@@ -108,7 +108,7 @@ Follow the illuminated edge of the cloud. Sustained bass spreads it sideways. Mi
 
 ### Prism
 
-One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Bass extends the red end of the fan at the bottom, treble extends the violet end at the top, and a full chord can light up several colors at once.
+One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Low notes open the fan at the red end and high notes open it at the violet end. Each ray follows its own frequency band. A new note sends a bright pulse along that ray, and the ray draws back as the note fades.
 
 [![A white beam enters the glass prism and spreads into eight colored ribbons](screenshots/prism.webp)](screenshots/prism.webp)
 

@@ -1,8 +1,26 @@
 import QtQuick
+import QtQuick.Effects
 import qs.Commons as Commons
 
 Item {
   id: root
+
+  // Keep the unlayered two-buffer path for software rendering and full-window backdrops.
+  property real cornerRadius: 0
+  layer.enabled: cornerRadius > 0 && GraphicsInfo.api !== GraphicsInfo.Software
+  layer.effect: MultiEffect {
+    maskEnabled: true
+    maskSource: coverMask
+    autoPaddingEnabled: false
+  }
+  Rectangle {
+    id: coverMask
+    anchors.fill: parent
+    radius: root.cornerRadius
+    layer.enabled: root.layer.enabled
+    layer.smooth: true
+    visible: false
+  }
 
   property string requestedSource: ""
   property bool active: visible

@@ -1,16 +1,22 @@
 import QtQuick
 import qs.Commons
 import qs.Ui
+import "Api.js" as Api
 
 Button {
   id: root
 
   property string glyphText: ""
-  property real glyphSize: Style.font.icon
-  property real controlSize: Style.space(32)
+  property real glyphSize: Style.font.icon * 1.24
+  property real controlSize: Style.space(36)
   property bool primary: false
+  property bool ringed: false
   property color accentAlt: accent
-  readonly property color primaryInk: Qt.tint("#111318", Util.alpha(accent, 0.12))
+  readonly property color primaryInk: {
+    if (ringed) return Qt.tint("#f6f4f2", Util.alpha(accentAlt, 0.12))
+    const center = Qt.tint(Qt.tint(accentAlt, Util.alpha(accent, 0.5)), Qt.rgba(1, 1, 1, hot ? 0.34 : 0.18))
+    return Api.luma(center) > 0.179 ? "#111318" : "#ffffff"
+  }
 
   opacity: enabled ? 1 : 0.42
   Accessible.role: Accessible.Button
@@ -24,7 +30,21 @@ Button {
   horizontalPadding: 0
   verticalPadding: 0
   radius: root.primary ? width / 2 : Style.space(8)
-  gradient: root.primary && enabled ? transportShine : null
+  gradient: root.primary && enabled ? (root.ringed ? ringSurface : transportShine) : null
+  Rectangle {
+    anchors.fill: parent
+    visible: root.ringed
+    radius: width / 2
+    color: "transparent"
+    border.width: Math.max(1, Style.space(2))
+    border.color: Util.alpha(root.accentAlt, root.enabled ? 0.88 : 0.28)
+  }
+
+  Gradient {
+    id: ringSurface
+    GradientStop { position: 0; color: Qt.tint("#181721", Util.alpha(root.accentAlt, root.hot ? 0.34 : 0.22)) }
+    GradientStop { position: 1; color: Qt.tint("#151521", Util.alpha(root.accent, 0.10)) }
+  }
 
   Gradient {
     id: transportShine

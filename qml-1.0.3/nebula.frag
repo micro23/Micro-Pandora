@@ -97,11 +97,22 @@ void main()
     float eddy = fbm(curl * 2.2 + vec2(-0.17 * t, 4.3));
     float grain = noise(curl * 6.2 + 3.4 * flow);
     float d = height + 0.42 * (billow - 0.5) + 0.115 * (eddy - 0.5) + 0.021 * (grain - 0.5);
-    float aa = max(0.006, 1.3 / cH);
+    float center = 1.0 - smoothstep(0.042, 0.205, abs(x - 0.5));
+    // In the center the luminous dust follows a shallow trough. A
+    // single-valued spine keeps it narrow as neighboring vapor folds turn.
+    float trough = (x - 0.467 - 0.012 * sin(t * 0.3)) / 0.079;
+    float spine = 0.195 + 0.16 * motion.z + 0.122 * (1.0 - exp(-trough * trough))
+                + 0.018 * sin((x - 0.51) * 62.0 - t * 0.29)
+                + 0.006 * sin((x - 0.49) * 109.0 + t * 0.52);
+    d = mix(d, altitude - spine, 0.95 * center);
+    float aa = min(0.031, max(0.0025, length(vec2(dFdx(d), dFdy(d)))));
     float dispersion = (0.64 + 0.62 * billow) * (0.84 + 0.16 * cos(x * 10.5 - t * 0.23));
     float hot = exp(-pow((x - 0.50 - 0.022 * sin(t * 0.42)) / 0.095, 2.0));
-    float edgeLight = exp(-abs(d) / (aa + 0.007)) * (0.39 + 0.33 * eddy + 0.27 * hot);
-    float bloom = exp(-abs(d) / 0.061) * (0.31 + 0.12 * billow);
+    float edgeLight = exp(-abs(d) / (aa + 0.004)) * (0.46 + 0.32 * eddy + 0.27 * hot);
+    float bloom = exp(-abs(d) / mix(0.058, 0.037, center)) * (0.28 + 0.12 * billow);
+    float turn = 0.022 + 0.026 * sin((x - 0.48) * 49.0 + t * 0.28);
+    float curlLight = exp(-abs(d - turn) / (aa + 0.002)) * 0.29
+                    * exp(-pow((x - 0.51) / 0.080, 2.0)) * (0.72 + 0.28 * eddy);
     // Two plumes rise from the same bank. Crumple these upper folds around
     // their own centers so their curls split, dissolve and rejoin the lip.
     vec2 lobes = (vec2(x) - vec2(0.28, 0.70) - 0.018 * sin(t * 0.29 + vec2(1.2, 3.7))) / vec2(0.14, 0.13);
@@ -109,7 +120,8 @@ void main()
     float lift = 0.020 + 0.25 * shoulders + 0.56 * flow.y + 0.19 * (billow - 0.44);
     float farFold = d - lift - 0.22 * (eddy - 0.48) - 0.046 * (grain - 0.5);
     float vapor = fbm(curl * 1.83 + vec2(0.12 * t, 8.7));
-    float islands = shoulders * smoothstep(0.24, 0.65, 0.64 * vapor + 0.36 * eddy);
+    float islands = shoulders * smoothstep(0.25, 0.63, 0.64 * vapor + 0.36 * eddy)
+                  * (0.48 + 0.65 * smoothstep(0.26, 0.68, vapor + 0.21 * (grain - 0.5)));
     float branch = farFold - 0.102 * (0.4 + shoulders) + 0.24 * (vapor - 0.48);
     float receding = (exp(-abs(farFold) / 0.027) * 0.88
                     + exp(-abs(branch) / 0.039) * 0.44
@@ -119,7 +131,7 @@ void main()
     float channel = 1.0 - 0.72 * exp(-abs(d - 0.038) / 0.020);
     float spec = bandAt(u);
     float clouds = (smoke * 0.69 + bloom * 0.49 + receding * 0.29) * channel;
-    float filaments = (edgeLight + bloom + receding + floorFold) * dispersion
+    float filaments = (edgeLight + curlLight + bloom + receding + floorFold) * dispersion
                     + smoke * (0.07 + 0.08 * spec);
     vec4 base = paletteAt(u), ink = inkAt(u);
     // Only the density of the illustrated cloud is stored. Register its

@@ -2,11 +2,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons as Commons
+import "Api.js" as Api
 
 Item {
   id: root
   objectName: "prismVisualizer"
   required property AudioEnvelope envelope
+  property bool motionEnabled: false
+  property var previousBands: []
+  onMotionEnabledChanged: if (!motionEnabled) previousBands = []
 
   readonly property real size: Math.min(width * 0.25, height * 0.94)
   readonly property real cx: width * 0.5
@@ -22,6 +26,19 @@ Item {
     envelope.lowerBands.z, envelope.lowerBands.w, envelope.upperBands.x,
     envelope.upperBands.y, envelope.upperBands.z, envelope.upperBands.w]
 
+  // Detect attacks from capture frames before display smoothing. A sustained
+  // pitch keeps its ray extended and does not continuously relaunch pulses.
+  function sample(levels) {
+    if (!motionEnabled || !visible) return
+    const current = Api.downsampleBands(levels, 8, 0.65)
+    for (let i = 0; i < current.length; i++) {
+      const rise = current[i] - (previousBands[i] || 0)
+      const ray = rays.itemAt(i)
+      if (ray && rise > 0.045) ray.launch(Math.min(1, rise * 3.5))
+    }
+    previousBands = current
+  }
+
   function rightFace(depth) {
     return Qt.point(cx + size * 0.48 * depth, apexY + size * 0.83 * depth)
   }
@@ -34,10 +51,12 @@ Item {
     required property real strength
     property real taper: 0
     property bool fadeIn: false
+    property real front: 1
+    property real attack: 0
     x: start.x
     y: start.y - height / 2
     width: Math.hypot(end.x - start.x, end.y - start.y)
-    height: 1.40 + 2.9 * strength
+    height: fadeIn ? 0.90 + 1.5 * strength : 0.95 + 4.0 * strength
     transformOrigin: Item.Left
     rotation: Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI
 
@@ -49,6 +68,7 @@ Item {
       readonly property color pigment: beam.tint
       readonly property real strength: beam.strength
       readonly property real endLight: beam.taper
+      readonly property vector2d wave: Qt.vector2d(beam.front, beam.attack)
       readonly property real fadeIn: beam.fadeIn ? 1 : 0
       fragmentShader: "prism-beam.frag.qsb"
     }
@@ -84,10 +104,25 @@ Item {
         GradientStop { position: 1; color: Commons.Util.alpha(beam.tint, beam.taper) }
       }
     }
+    Rectangle {
+      visible: GraphicsInfo.api === GraphicsInfo.Software && beam.attack > 0 && beam.front < 1
+      x: Math.max(0, (beam.width - width) * beam.front)
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(beam.width, Math.max(2, beam.width * 0.17))
+      height: beam.height * 1.45
+      radius: height / 2
+      opacity: beam.attack * Math.sin(Math.PI * beam.front)
+      gradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0; color: "transparent" }
+        GradientStop { position: 0.65; color: Qt.lighter(beam.tint, 1.5) }
+        GradientStop { position: 1; color: "transparent" }
+      }
+    }
   }
 
   Beam {
-    start: Qt.point(root.width * 0.045, root.height * 0.72)
+    start: Qt.point(root.width * 0.013, root.height * 0.72)
     end: root.entry
     tint: "#f7f9ff"
     strength: root.envelope.energy
@@ -109,29 +144,103 @@ Item {
     mipmap: true
   }
 
+  // A raking highlight catches the bottom bevel. Keep its footprint inside
+  // the polished foot, even in a shallow player window.
+  Rectangle {
+    x: root.baseLeft + root.bevel
+    y: root.baseY + Math.max(0.5, root.bevel * 0.10)
+    width: root.baseRight - root.baseLeft - 2 * root.bevel
+    height: Math.max(0.8, root.bevel * 0.27)
+    radius: height / 2
+    opacity: 0.5 + 0.25 * root.envelope.energy
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0; color: "#0096a7b4" }
+      GradientStop { position: 0.32; color: "#a5c5d8e7" }
+      GradientStop { position: 0.62; color: "#e5f1f4fb" }
+      GradientStop { position: 1; color: "#0087949f" }
+    }
+  }
+
   Repeater {
+    id: rays
     model: root.visible ? 8 : 0
     Item {
       id: ray
       required property int index
       anchors.fill: parent
+      objectName: "prismRay" + index
+      property real travel: 1
+      property real impulse: 0
+      function launch(velocity) {
+        if (flight.running && travel < 0.19) return
+        impulse = velocity
+        flight.restart()
+      }
+      NumberAnimation {
+        id: flight
+        target: ray
+        property: "travel"
+        from: 0
+        to: 1
+        duration: 350 - 10 * ray.index
+        easing.type: Easing.Linear
+      }
+      Connections {
+        target: root
+        function onMotionEnabledChanged() {
+          if (root.motionEnabled) return
+          flight.stop()
+          ray.travel = 1
+          ray.impulse = 0
+        }
+      }
       readonly property real fraction: index / 7
       readonly property real level: root.bands[index]
       readonly property color bandColor: root.colors[index]
       readonly property color tint: Qt.hsla(bandColor.hslHue, 0.96, index === 4 || index === 5 ? 0.69 : 0.62, 1)
-      readonly property real facet: 0.56 + (0.5 - fraction) * 0.20
+      // Only the warm half opens on bass; the cool half opens on treble.
+      // Shared endpoints keep the eight wavelengths in order as the fan bends.
+      readonly property real mouth: 0.10 + root.envelope.energy * 0.14
+      readonly property real facet: 0.56 + (0.5 - fraction) * mouth
       readonly property point exitPoint: root.rightFace(facet)
-      readonly property point upperEdge: root.rightFace(facet - 0.20 / 14)
-      readonly property point lowerEdge: root.rightFace(facet + 0.20 / 14)
-      readonly property real reach: 0.68 + 0.32 * level * (2 - level)
+      readonly property point upperEdge: root.rightFace(facet - mouth / 14)
+      readonly property point lowerEdge: root.rightFace(facet + mouth / 14)
+      readonly property real drive: Math.min(1, level * 1.28)
+      readonly property real reach: 0.18 + 0.82 * drive
+      readonly property real bassSpread: Math.min(1, root.envelope.bass * 1.30 + 0.26 * root.envelope.flash)
+      readonly property real trebleSpread: Math.min(1, root.envelope.high * 1.30 + 0.24 * root.envelope.highAccent)
+      readonly property real fanEnd: 0.5 + (0.5 - fraction)
+        * (0.28 + 0.64 * (fraction < 0.5 ? bassSpread : trebleSpread))
+      // Reflect the internal ray across the normal of the exit facet. Its
+      // weak second image lands on the foot separately for each wavelength.
+      readonly property real footX: {
+        const slope = (exitPoint.y - root.entry.y) / (exitPoint.x - root.entry.x || 1)
+        const angle = 2 * Math.atan2(0.83, 0.48) - Math.atan(slope)
+        return exitPoint.x + (root.baseY - exitPoint.y) / Math.tan(angle)
+      }
       readonly property point tip: Qt.point(exitPoint.x + (root.width * 0.99 - exitPoint.x) * reach,
-        exitPoint.y + (root.height * (0.94 - 0.88 * fraction) - exitPoint.y) * reach)
-      readonly property real tipHalf: (exitPoint.y - upperEdge.y) * (1 - reach) + root.height * 0.88 / 14 * reach
+        exitPoint.y + (root.height * fanEnd - exitPoint.y) * reach)
+      readonly property real tipHalf: (exitPoint.y - upperEdge.y) * (1 - reach) + root.height * (0.28 + 0.64 * (fraction < 0.5 ? bassSpread : trebleSpread)) / 14 * reach
 
       // Each ribbon shares an edge with its neighbor where it leaves the glass.
       Shape {
         anchors.fill: parent
-        opacity: 0.50 + 0.50 * ray.level
+        opacity: 0.23 + 0.77 * ray.drive
+        ShapePath {
+          strokeWidth: -1
+          startX: ray.upperEdge.x; startY: ray.upperEdge.y
+          fillGradient: LinearGradient {
+            x1: ray.exitPoint.x; y1: ray.exitPoint.y; x2: ray.footX; y2: root.baseY
+            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.09) }
+            GradientStop { position: 0.57; color: Commons.Util.alpha(ray.tint, 0.025) }
+            GradientStop { position: 1; color: Commons.Util.alpha(ray.tint, 0.12) }
+          }
+          PathLine { x: ray.footX - root.bevel * 0.5; y: root.baseY - root.bevel * 0.2 }
+          PathLine { x: ray.footX + root.bevel * 0.5; y: root.baseY - root.bevel * 0.2 }
+          PathLine { x: ray.lowerEdge.x; y: ray.lowerEdge.y }
+          PathLine { x: ray.upperEdge.x; y: ray.upperEdge.y }
+        }
         ShapePath {
           strokeWidth: -1
           startX: root.entry.x; startY: root.entry.y
@@ -160,14 +269,17 @@ Item {
         start: root.entry
         end: ray.exitPoint
         tint: ray.tint
-        strength: ray.level * 0.52
+        strength: ray.drive * 0.52
         taper: 1
       }
       Beam {
         start: ray.exitPoint
         end: ray.tip
         tint: ray.tint
-        strength: 0.50 + 0.50 * ray.level
+        strength: 0.09 + 0.91 * ray.drive
+        opacity: 0.24 + 0.76 * ray.drive
+        front: ray.travel
+        attack: ray.impulse
       }
     }
   }
@@ -182,7 +294,6 @@ Item {
       startX: root.cx; startY: root.apexY
       PathLine { x: root.baseRight; y: root.baseY }
     }
-
   }
 
   Shape {

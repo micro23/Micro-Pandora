@@ -18,11 +18,12 @@ Flickable {
   required property color accent
   required property color accentAlt
   required property color background
+  readonly property real readingSize: Style.font.body * (width >= Style.space(1030) ? 1.40 : 1.22)
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
   readonly property bool useOmarchyTheme: hasThemePreference && service.useOmarchyTheme
   readonly property color formSurface: useOmarchyTheme
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
-    : Qt.tint(background, Qt.rgba(0, 0, 0, 0.34))
+    : Qt.tint(Qt.darker(background, 1.48), Util.alpha(accentAlt, 0.07))
   readonly property string displayFamily: "Adwaita Sans"
   readonly property var nativeBackend: service ? service.nativeBackend : null
   readonly property bool directSignIn: !!(nativeBackend && nativeBackend.ready && !nativeBackend.restoring && !service.connected)
@@ -68,15 +69,21 @@ Flickable {
 
   GridLayout {
     id: layout
-    width: Math.min(root.width - Style.space(24), Style.space(850))
+    readonly property int accountRow: root.directSignIn || !root.hasThemePreference ? 0 : 1
+    readonly property int launcherRow: accountRow + (columns === 1 ? 1 : 0)
+    readonly property int themeRow: root.directSignIn ? launcherRow + 1 : 0
+    readonly property int lyricsRow: Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
+    width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn && root.width < Style.space(1030) ? 740 : 1080)))
     anchors.horizontalCenter: parent.horizontalCenter
     y: Style.space(18)
-    columns: width >= Style.space(730) ? 2 : 1
+    columns: width >= Style.space(780) ? 2 : 1
     columnSpacing: Style.space(14)
     rowSpacing: Style.space(12)
 
     DeckSurface {
       objectName: "playerAppearance"
+      Layout.row: layout.themeRow
+      Layout.column: 0
       visible: root.hasThemePreference
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
@@ -86,13 +93,15 @@ Flickable {
       themed: true
       radius: Style.space(15)
 
-      ColumnLayout {
+      GridLayout {
         id: appearance
+        columns: width >= Style.space(470) ? 2 : 1
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Style.space(21)
-        spacing: Style.space(10)
+        rowSpacing: Style.space(10)
+        columnSpacing: Style.space(16)
 
         CardHeading {
           Layout.fillWidth: true
@@ -102,12 +111,14 @@ Flickable {
         }
 
         RowLayout {
-          spacing: Style.space(8)
+          spacing: Style.space(4)
 
           Repeater {
             model: ["Album cover", "Omarchy theme"]
 
             Button {
+              fontSize: root.readingSize
+              verticalPadding: Style.space(7)
               required property int index
               required property string modelData
               readonly property bool followsOmarchy: index === 1
@@ -116,6 +127,10 @@ Flickable {
               text: modelData
               foreground: root.foreground
               accent: root.accent
+              color: selected ? (root.formSurface.hslLightness > 0.55
+                && Style.selectedStateColor(foreground, accent).hslLightness > 0.55
+                  ? Qt.darker(root.accent, 1.22) : Util.alpha(root.accent, 0.37))
+                : Util.alpha(root.accent, hot ? 0.18 : 0.045)
               fontFamily: root.displayFamily
               radius: Style.space(8)
               bordered: true
@@ -133,6 +148,10 @@ Flickable {
 
     DeckSurface {
       objectName: "nativePandoraAccount"
+      Layout.row: layout.accountRow
+      Layout.column: 0
+      litEdge: root.directSignIn
+      emphasized: root.directSignIn
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
       Layout.fillWidth: true
@@ -144,11 +163,12 @@ Flickable {
 
       ColumnLayout {
         id: nativeSignIn
+        readonly property bool compactForm: root.directSignIn && root.height < Style.space(600)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Style.space(21)
-        spacing: Style.space(11)
+        spacing: Style.space(nativeSignIn.compactForm ? 6 : 11)
 
         CardHeading {
           Layout.fillWidth: true
@@ -175,7 +195,7 @@ Flickable {
             : "Micro-Pandora sends your login directly to Pandora and saves the session in your desktop keyring when available."
           color: root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
 
@@ -201,7 +221,7 @@ Flickable {
           }
           color: root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
 
@@ -216,7 +236,7 @@ Flickable {
           visible: root.directSignIn
           enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
           Layout.fillWidth: true
-          Layout.preferredHeight: Style.space(40)
+          Layout.preferredHeight: Style.space(45)
           placeholderText: "Email address"
           Accessible.name: "Pandora email"
           maximumLength: 320
@@ -238,7 +258,7 @@ Flickable {
           visible: root.directSignIn
           enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
           Layout.fillWidth: true
-          Layout.preferredHeight: Style.space(40)
+          Layout.preferredHeight: Style.space(45)
           placeholderText: "Password"
           Accessible.name: "Pandora password"
           password: true
@@ -260,7 +280,7 @@ Flickable {
           checked: true
           text: "Keep me signed in"
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           palette.windowText: root.foreground
           palette.highlight: root.accent
           onVisibleChanged: if (!visible) checked = true
@@ -273,7 +293,7 @@ Flickable {
           text: "Save my email and password in the desktop keyring to sign in again automatically when my session expires."
           color: root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
 
@@ -284,10 +304,13 @@ Flickable {
           spacing: Style.space(10)
 
           Button {
+            fontSize: root.readingSize
+            verticalPadding: Style.space(7)
             objectName: "nativeSignInButton"
             enabled: !!(root.directSignIn && root.nativeBackend.canSignIn && directEmail.text.trim() && directPassword.length)
             text: root.nativeBackend && root.nativeBackend.pairing ? "Signing in…" : "Sign in with Pandora"
-            foreground: root.foreground
+            color: enabled ? (hot ? Qt.tint(root.accentAlt, Util.alpha(foreground, 0.09)) : root.accentAlt) : Util.alpha(root.accentAlt, 0.22)
+            foreground: enabled ? (Api.luma(root.accentAlt) > 0.179 ? "#101217" : "#ffffff") : root.foreground
             accent: root.accent
             fontFamily: root.displayFamily
             radius: Style.space(8)
@@ -297,6 +320,8 @@ Flickable {
           }
 
           Button {
+            fontSize: root.readingSize
+            verticalPadding: Style.space(7)
             objectName: "checkPandoraConnectionButton"
             visible: root.directSignIn
             enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
@@ -313,6 +338,8 @@ Flickable {
         }
 
         Button {
+          fontSize: root.readingSize
+          verticalPadding: Style.space(7)
           objectName: "nativeSignOutButton"
           visible: !!(root.nativeBackend && (root.service.connected || root.nativeBackend.snapshot.savedSession
             || root.nativeBackend.signingOut))
@@ -335,7 +362,7 @@ Flickable {
           text: root.nativeBackend ? root.nativeBackend.error || root.nativeBackend.sessionNotice : ""
           color: root.nativeBackend && root.nativeBackend.error ? Commons.Color.urgent : root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
       }
@@ -344,6 +371,8 @@ Flickable {
     DeckSurface {
       Layout.fillWidth: true
       Layout.fillHeight: true
+      Layout.row: layout.launcherRow
+      Layout.column: layout.columns - 1
       Layout.preferredWidth: Style.space(350)
       Layout.preferredHeight: launcher.implicitHeight + Style.space(42)
       baseColor: root.formSurface
@@ -372,11 +401,13 @@ Flickable {
           text: "Open Micro-Pandora from the Omarchy launcher as well as the music note in your bar."
           color: root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
 
         Button {
+          fontSize: root.readingSize
+          verticalPadding: Style.space(7)
           objectName: "registerLauncherButton"
           text: "Add to app launcher"
           enabled: !!root.account && !root.account.registeringLauncher
@@ -397,7 +428,7 @@ Flickable {
           text: root.account ? root.account.message : ""
           color: root.account && root.account.failed ? Commons.Color.urgent : root.accentAlt
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
       }
@@ -405,6 +436,8 @@ Flickable {
 
     DeckSurface {
       objectName: "lyricsPrivacyCard"
+      Layout.row: layout.lyricsRow
+      Layout.column: 0
       visible: !!root.service
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
@@ -414,13 +447,15 @@ Flickable {
       themed: true
       radius: Style.space(15)
 
-      ColumnLayout {
+      GridLayout {
         id: lyricsPrefs
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Style.space(21)
-        spacing: Style.space(10)
+        columns: 2
+        rowSpacing: Style.space(8)
+        columnSpacing: Style.space(12)
 
         CardHeading {
           Layout.fillWidth: true
@@ -429,36 +464,31 @@ Flickable {
           tone: root.accentAlt
         }
 
+        PreferenceSwitch {
+          objectName: "settingsLyricsButton"
+          Accessible.name: "Synced lyrics"
+          checked: !!(root.service && root.service.lyricsOn)
+          enabled: !!root.service
+          onToggled: if (root.service) root.service.lyricsOn = checked
+        }
+
         Text {
+          Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
           text: "When Lyrics is on and the full player is open, Micro-Pandora sends the playing track's artist, title, album, and duration over HTTPS to lrclib.net. Turning Lyrics off or closing the full player stops and cancels lookups."
           color: root.muted
           font.family: root.displayFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
-        }
-
-        Button {
-          objectName: "settingsLyricsButton"
-          text: root.service && root.service.lyricsOn ? "Lyrics enabled" : "Lyrics disabled"
-          enabled: !!root.service
-          foreground: root.service && root.service.lyricsOn ? root.foreground : root.muted
-          accent: root.accentAlt
-          fontFamily: root.displayFamily
-          radius: Style.space(8)
-          bordered: true
-          focusable: true
-          background: root.service && root.service.lyricsOn ? Util.alpha(root.accentAlt, 0.14) : "transparent"
-          Accessible.checkable: true
-          Accessible.checked: !!(root.service && root.service.lyricsOn)
-          onClicked: if (root.service) root.service.lyricsOn = !root.service.lyricsOn
         }
       }
     }
 
     DeckSurface {
       objectName: "appUpdates"
+      Layout.row: layout.lyricsRow + (root.service ? 1 : 0)
+      Layout.column: 0
       visible: !!root.updater
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
@@ -469,47 +499,44 @@ Flickable {
       emphasized: !!(root.updater && root.updater.updateAvailable)
       radius: Style.space(15)
 
-      ColumnLayout {
+      GridLayout {
         id: updates
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Style.space(21)
-        spacing: Style.space(10)
+        columns: width >= Style.space(590) ? 2 : 1
+        rowSpacing: Style.space(9)
+        columnSpacing: Style.space(20)
 
-        CardHeading {
+        ColumnLayout {
           Layout.fillWidth: true
-          title: "App updates"
-          symbol: "󰚰"
-          tone: root.accent
-        }
+          spacing: Style.space(4)
 
-        Text {
-          Layout.fillWidth: true
-          textFormat: Text.PlainText
-          text: root.updater && root.updater.currentVersion
-            ? "Installed version " + root.updater.currentVersion : ""
-          color: root.muted
-          font.family: root.displayFamily
-          font.pixelSize: Style.font.bodySmall
-        }
+          CardHeading {
+            Layout.fillWidth: true
+            title: "App updates"
+            symbol: "󰚰"
+            tone: root.accent
+          }
 
-        Text {
-          Layout.fillWidth: true
-          visible: text !== ""
-          textFormat: Text.PlainText
-          text: root.updater ? root.updater.message : ""
-          color: root.updater && root.updater.failed ? Commons.Color.urgent : root.foreground
-          font.family: root.displayFamily
-          font.pixelSize: Style.font.body
-          wrapMode: Text.WordWrap
+          Text {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: root.updater && root.updater.currentVersion
+              ? "Installed version " + root.updater.currentVersion : ""
+            color: root.muted
+            font.family: root.displayFamily
+            font.pixelSize: root.readingSize * 0.92
+          }
         }
 
         RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(8)
+          spacing: Style.space(7)
 
           Button {
+            fontSize: root.readingSize
+            verticalPadding: Style.space(7)
             objectName: "checkUpdatesButton"
             text: "Check for updates"
             enabled: !!(root.updater && root.updater.currentVersion && !root.updater.busy)
@@ -523,52 +550,96 @@ Flickable {
           }
 
           Button {
-            visible: !!(root.updater && root.updater.updateAvailable)
-            enabled: visible && !root.updater.busy
-            objectName: "copyReleaseButton"
-            text: "Copy release link"
+            fontSize: root.readingSize
+            verticalPadding: Style.space(7)
+            objectName: "automaticUpdatesButton"
+            text: root.updater && root.updater.automaticChecks
+              ? "Automatic checks on" : "Automatic checks off"
+            enabled: !!root.updater
             foreground: root.foreground
-            accent: root.accent
+            accent: root.accentAlt
             fontFamily: root.displayFamily
             radius: Style.space(8)
-            focusable: true
             bordered: true
-            background: Util.alpha(root.accent, 0.17)
-            onClicked: root.updater.copyReleaseLink()
+            focusable: true
+            tooltipText: "Check GitHub for updates in the background"
+            Accessible.checkable: true
+            Accessible.checked: !!(root.updater && root.updater.automaticChecks)
+            onClicked: root.updater.automaticChecks = !root.updater.automaticChecks
           }
         }
 
+        Text {
+          Layout.columnSpan: updates.columns
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.updater ? root.updater.message : ""
+          color: root.updater && root.updater.failed ? Commons.Color.urgent : root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+          wrapMode: Text.WordWrap
+        }
+
         Button {
-          objectName: "automaticUpdatesButton"
-          text: root.updater && root.updater.automaticChecks
-            ? "Automatic checks on" : "Automatic checks off"
-          enabled: !!root.updater
-          foreground: root.muted
+          fontSize: root.readingSize
+          verticalPadding: Style.space(7)
+          visible: !!(root.updater && root.updater.updateAvailable)
+          enabled: visible && !root.updater.busy
+          objectName: "copyReleaseButton"
+          text: "Copy release link"
+          foreground: root.foreground
           accent: root.accent
           fontFamily: root.displayFamily
           radius: Style.space(8)
           bordered: true
           focusable: true
-          tooltipText: "Check GitHub for updates in the background"
-          Accessible.checkable: true
-          Accessible.checked: !!(root.updater && root.updater.automaticChecks)
-          onClicked: root.updater.automaticChecks = !root.updater.automaticChecks
+          background: Util.alpha(root.accent, 0.17)
+          onClicked: root.updater.copyReleaseLink()
         }
       }
     }
   }
+
+  component PreferenceSwitch: Controls.Switch {
+    id: toggle
+    implicitWidth: Style.space(52)
+    implicitHeight: Style.space(36)
+    hoverEnabled: true
+    focusPolicy: Qt.StrongFocus
+    contentItem: Item {}
+    indicator: Rectangle {
+      anchors.centerIn: parent
+      width: Style.space(46)
+      height: Style.space(24)
+      radius: height / 2
+      color: toggle.checked ? root.accentAlt : root.formSurface
+      border.width: toggle.visualFocus ? 2 : 1
+      border.color: toggle.visualFocus ? root.foreground : Util.alpha(root.foreground, 0.40)
+      Rectangle {
+        x: Style.space(3) + toggle.visualPosition * (parent.width - width - Style.space(6))
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.height - Style.space(6)
+        height: width
+        radius: width / 2
+        color: toggle.checked && root.accentAlt.hslLightness > 0.63 ? root.formSurface : root.foreground
+      }
+    }
+  }
+
   component FieldLabel: Text {
     Layout.fillWidth: true
     textFormat: Text.PlainText
     color: root.foreground
     font.family: root.displayFamily
-    font.pixelSize: Style.font.bodySmall
+    font.pixelSize: root.readingSize * 0.92
     font.weight: Font.DemiBold
   }
 
   component AccountField: TextField {
     id: input
     font.family: root.displayFamily
+    font.pixelSize: root.readingSize
     background: BorderSurface {
       radius: Style.space(8)
       color: Qt.tint(root.formSurface, Util.alpha(root.foreground, input.activeFocus ? 0.055 : 0.028))
@@ -581,15 +652,13 @@ Flickable {
     required property string title
     required property string symbol
     required property color tone
-    spacing: Style.space(9)
+    spacing: Style.space(10)
 
     Rectangle {
       Layout.preferredWidth: Style.space(34)
       Layout.preferredHeight: Style.space(34)
       radius: Style.space(9)
-      color: Util.alpha(heading.tone, 0.13)
-      border.width: 1
-      border.color: Util.alpha(heading.tone, 0.25)
+      color: "transparent"
 
       OpticalGlyph {
         anchors.centerIn: parent
@@ -608,7 +677,7 @@ Flickable {
       text: heading.title
       color: root.foreground
       font.family: root.displayFamily
-      font.pixelSize: Style.font.display
+      font.pixelSize: Style.font.display * (root.width >= Style.space(1030) ? 1.24 : 1.13)
       font.weight: Font.DemiBold
       elide: Text.ElideRight
     }

@@ -49,6 +49,7 @@ Item {
   property color accent: artPalette.accent
     || (!useOmarchyTheme && lightTheme ? Qt.tint(Commons.Color.accent, Qt.rgba(1, 1, 1, 0.55)) : Commons.Color.accent)
   property color accentAlt: artPalette.accentAlt || Qt.tint(accent, Util.alpha(foreground, 0.36))
+  readonly property color selectionAccent: useOmarchyTheme ? accent : volumeAccent
   property color volumeAccent: artPalette.volumeAccent || accentAlt
   property color artAccent: artPalette.artAccent || accentAlt
   property color detailAccent: artPalette.detailAccent || accent
@@ -501,6 +502,19 @@ Item {
           : ""
       }
 
+      // Give utility pages a quiet reading surface while retaining the album glow in the chrome.
+      Rectangle {
+        anchors.fill: parent
+        visible: root.currentTab !== "nowplaying"
+        readonly property color readingSurface: root.useOmarchyTheme ? root.background : Qt.darker(root.background, 1.55)
+        id: readingBackdrop
+        gradient: Gradient {
+          GradientStop { position: 0; color: Util.alpha(readingBackdrop.readingSurface, root.useOmarchyTheme ? 0.25 : 0.38) }
+          GradientStop { position: 0.32; color: Util.alpha(readingBackdrop.readingSurface, 0.91) }
+          GradientStop { position: 1; color: Util.alpha(readingBackdrop.readingSurface, 0.96) }
+        }
+      }
+
       Shortcut {
         sequence: "V"
         context: Qt.WindowShortcut
@@ -631,18 +645,19 @@ Item {
 
       Item {
         anchors.fill: parent
-        anchors.margins: Style.space(14)
+        anchors.margins: Style.space(12)
 
         Item {
           id: workspace
+          readonly property bool roomy: width >= Style.space(1120)
           z: visualizerPicker.popupOpen ? 30 : 0
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: parent.top
           anchors.bottom: playerFooter.top
           anchors.bottomMargin: Style.space(12)
-          readonly property real sidebarWidth: Math.min(Style.space(250),
-            Math.max(Style.space(194), width * 0.205))
+          readonly property real sidebarWidth: Math.min(Style.space(292),
+            Math.max(Style.space(194), width * 0.218))
 
           Item {
             id: sidebarSlot
@@ -661,7 +676,7 @@ Item {
               height: parent.height
               visible: sidebarSlot.width > 0
               enabled: !root.sidebarCollapsed
-              baseColor: Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
+              baseColor: Qt.tint(root.surface, Util.alpha(root.accentAlt, 0.06))
               accent: root.accentAlt
               secondaryAccent: root.detailAccent
               themed: true
@@ -703,7 +718,9 @@ Item {
                     text: "Micro-Pandora"
                     color: root.foreground
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.title * 1.19
+                    font.pixelSize: Style.font.title * 1.39
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: Style.font.body
                     font.weight: Font.Bold
                     elide: Text.ElideRight
                   }
@@ -715,7 +732,7 @@ Item {
 
                   StationTile {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Style.space(37)
+                    Layout.preferredHeight: Style.space(43)
                     text: "Search stations"
                     iconText: "󰍉"
                     foreground: root.muted
@@ -727,7 +744,7 @@ Item {
 
                   TransportButton {
                     objectName: "addStationSidebarButton"
-                    controlSize: Style.space(37)
+                    controlSize: Style.space(43)
                     glyphSize: Style.font.icon
                     glyphText: "󰐕"
                     foreground: root.currentTab === "stations" && root.stationMode === "discover"
@@ -742,9 +759,11 @@ Item {
 
                 DeckSurface {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(37)
+                  Layout.preferredHeight: Style.space(43)
                     + Math.min(pinnedContents.implicitHeight, Math.max(Style.space(32), sidebar.height * 0.22))
-                  baseColor: Qt.tint(root.surface, Util.alpha(root.accentAlt, 0.04))
+                  baseColor: root.surface
+                  color: "transparent"
+                  borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
                   accent: root.accentAlt
                   themed: false
                   emphasized: root.browseTarget === "nowplaying" && root.pinCursor >= 0
@@ -760,7 +779,7 @@ Item {
                       color: root.accentAlt
                       leftPadding: Style.space(5)
                       font.family: root.displayFamily
-                      font.pixelSize: Style.font.subtitle
+                      font.pixelSize: Style.font.title * 1.18
                       font.weight: Font.DemiBold
                     }
 
@@ -803,11 +822,11 @@ Item {
                             text: pin && pin.name ? pin.name : "Station"
                             iconText: "󰐃"
                             playingStation: currentStation && !!(root.service && root.service.playing)
-                            foreground: currentStation ? root.accentAlt : root.foreground
-                            accent: root.accentAlt
+                            foreground: root.foreground
+                            accent: root.selectionAccent
                             active: root.isPinnedCursor(index)
                             currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
-                            tooltipText: "Right-click to unpin"
+                            tooltipText: text + "\nRight-click to unpin"
                             onClicked: {
                               root.browseTarget = "nowplaying"
                               root.pinCursor = index
@@ -826,7 +845,9 @@ Item {
                   Layout.fillWidth: true
                   Layout.fillHeight: true
                   Layout.minimumHeight: Style.space(94)
-                  baseColor: Qt.tint(root.surface, Util.alpha(root.foreground, 0.025))
+                  baseColor: root.surface
+                  color: "transparent"
+                  borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
                   accent: root.accent
                   themed: false
                   emphasized: root.browseTarget === "stations"
@@ -842,7 +863,7 @@ Item {
                       color: root.accent
                       leftPadding: Style.space(5)
                       font.family: root.displayFamily
-                      font.pixelSize: Style.font.subtitle
+                      font.pixelSize: Style.font.title * 1.18
                       font.weight: Font.DemiBold
                     }
 
@@ -870,11 +891,11 @@ Item {
                           text: modelData.name || "Station"
                           iconText: "󰐹"
                           playingStation: currentStation && !!(root.service && root.service.playing)
-                          foreground: currentStation ? root.accent : root.foreground
-                          accent: root.accent
+                          foreground: root.foreground
+                          accent: root.selectionAccent
                           active: root.isCursor(modelData.path)
                           currentStation: !!(root.service && modelData.path === root.service.stationPath)
-                          tooltipText: "Right-click to pin"
+                          tooltipText: text + "\nRight-click to pin"
                           onClicked: {
                             root.chooseTab("nowplaying")
                             root.stationCursor = index
@@ -905,7 +926,7 @@ Item {
                 StationTile {
                   objectName: "sidebarSettingsButton"
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(34)
+                  Layout.preferredHeight: Style.space(40)
                   text: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Settings"
                   iconText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                   foreground: root.accentAlt
@@ -977,7 +998,7 @@ Item {
                     color: root.foreground
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.bodySmall
+                    font.pixelSize: Style.font.body * 1.15
                     font.weight: Font.DemiBold
                   }
                 }
@@ -994,8 +1015,8 @@ Item {
                 bordered: true
                 radius: Style.space(9)
                 fontFamily: root.displayFamily
-                fontSize: Style.font.bodySmall
-                color: Util.alpha(root.controlSurface, 0.56)
+                fontSize: Style.font.body * 1.15
+                color: Util.alpha(root.controlSurface, 0.78)
                 onClicked: {
                   root.chooseTab("nowplaying")
                   keyRoot.forceActiveFocus()
@@ -1009,7 +1030,7 @@ Item {
                 text: root.pageTitle()
                 color: root.foreground
                 font.family: root.displayFamily
-                font.pixelSize: Style.font.title * 1.18
+                font.pixelSize: Style.font.title * 1.52
                 font.weight: Font.DemiBold
                 leftPadding: Style.space(4)
                 elide: Text.ElideRight
@@ -1044,7 +1065,7 @@ Item {
                 readonly property bool lyricsActive: root.lyricsOn && state === "ready"
                 readonly property bool lyricsBusy: root.lyricsOn && state === "loading"
                 implicitWidth: lyricsRow.implicitWidth + Style.space(22)
-                implicitHeight: Style.space(37)
+                implicitHeight: Style.space(workspace.roomy ? 44 : 37)
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
                 radius: Style.space(12)
@@ -1082,7 +1103,7 @@ Item {
                     opacity: !root.lyricsOn ? 0.78
                       : (lyricsTogglePill.state === "none" || lyricsTogglePill.state === "unavailable") ? 0.65 : 1.0
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.bodySmall
+                    font.pixelSize: Style.font.body * 1.15
                     font.weight: lyricsTogglePill.lyricsActive ? Font.DemiBold : Font.Normal
                     anchors.verticalCenter: parent.verticalCenter
                     Behavior on color { ColorAnimation { duration: Style.duration(180) } }
@@ -1117,11 +1138,11 @@ Item {
                 objectName: "headerActionsPill"
                 Layout.alignment: Qt.AlignVCenter
                 implicitWidth: headerActionsRow.implicitWidth + Style.space(8)
-                implicitHeight: Style.space(37)
+                implicitHeight: Style.space(workspace.roomy ? 44 : 37)
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
                 radius: Style.space(12)
-                color: Util.alpha(root.controlSurface, 0.56)
+                color: Util.alpha(root.controlSurface, 0.78)
                 borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
 
                 Row {
@@ -1131,7 +1152,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰍉"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     visible: root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "library"
                       ? root.accentAlt : root.foreground
@@ -1142,7 +1164,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰐕"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     visible: root.sidebarCollapsed
                     foreground: root.currentTab === "stations" && root.stationMode === "discover"
                       ? root.accent : root.foreground
@@ -1154,7 +1177,8 @@ Item {
                   TransportButton {
                     objectName: "headerSettingsButton"
                     glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.currentTab === "setup" ? root.accentAlt : root.foreground
                     accent: root.accentAlt
                     tooltipText: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Pandora settings"
@@ -1163,7 +1187,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰖲"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: root.accentAlt
                     objectName: "showMiniButton"
@@ -1175,7 +1200,8 @@ Item {
                   TransportButton {
                     readonly property bool tiled: !!(root.service && root.service.windowTiled)
                     glyphText: tiled ? "󰕴" : "󰕰"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: root.accentAlt
                     objectName: "tileWindowButton"
@@ -1185,7 +1211,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰋗"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: root.accentAlt
                     objectName: "showShortcutsButton"
@@ -1195,7 +1222,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰑐"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: root.accentAlt
                     objectName: "refreshStationsButton"
@@ -1206,7 +1234,8 @@ Item {
 
                   TransportButton {
                     glyphText: "󰅖"
-                    controlSize: Style.space(30)
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: Commons.Color.urgent
                     objectName: "closePlayerButton"
@@ -1224,18 +1253,18 @@ Item {
               anchors.right: parent.right
               anchors.top: pageHeader.bottom
               anchors.topMargin: visible ? Style.space(8) : 0
-              height: visible ? Style.space(44) : 0
+              height: visible ? Style.space(50) : 0
               spacing: Style.space(8)
 
               TextField {
                 id: stationSearch
                 objectName: "stationSearchField"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Style.space(44)
+                Layout.preferredHeight: Style.space(50)
                 foreground: root.foreground
-                accent: root.stationMode === "discover" ? root.accent : root.accentAlt
+                accent: root.selectionAccent
                 font.family: root.displayFamily
-                font.pixelSize: Style.font.subtitle
+                font.pixelSize: Style.font.title * 1.10
                 rightPadding: clearSearchButton.visible ? clearSearchButton.width + Style.space(10) : horizontalPadding
                 placeholderText: root.stationMode === "discover"
                   ? "Search artists, songs, or genres on Pandora…"
@@ -1245,8 +1274,8 @@ Item {
                   : "Search stations"
                 background: BorderSurface {
                   radius: Style.space(10)
-                  color: Qt.tint(root.surface, Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt, 0.065))
-                  borderSpec: Border.flat(Util.alpha(root.stationMode === "discover" ? root.accent : root.accentAlt,
+                  color: Qt.tint(root.surface, Util.alpha(root.selectionAccent, 0.065))
+                  borderSpec: Border.flat(Util.alpha(root.selectionAccent,
                     stationSearch.activeFocus ? 0.52 : 0.22), 1)
                 }
                 maximumLength: root.stationMode === "discover" ? 128 : 32767
@@ -1282,18 +1311,20 @@ Item {
 
               Button {
                 visible: root.stationMode === "discover"
-                Layout.preferredHeight: Style.space(44)
+                Layout.preferredHeight: Style.space(50)
                 objectName: "discoverSearchButton"
                 text: root.service && root.service.musicSearching ? "Searching…" : "Search"
                 iconText: "󰍉"
                 enabled: root.connected && root.discoverQuery.trim() !== ""
                   && !(root.service && root.service.musicSearching)
-                foreground: root.foreground
-                accent: root.accent
+                foreground: enabled ? (Api.luma(root.selectionAccent) > 0.179 ? "#101217" : "#ffffff") : root.foreground
+                accent: root.selectionAccent
+                horizontalPadding: Style.space(18)
+                fontSize: Style.font.title * 1.10
                 fontFamily: root.displayFamily
                 radius: Style.space(10)
                 bordered: true
-                background: Util.alpha(root.accent, 0.16)
+                color: enabled ? (hot ? Qt.tint(root.selectionAccent, Util.alpha(foreground, 0.09)) : root.selectionAccent) : Util.alpha(root.selectionAccent, 0.16)
                 onClicked: root.submitDiscoverSearch()
               }
             }
@@ -1350,9 +1381,34 @@ Item {
                   clip: interactive
                   z: 1
 
+                  Canvas {
+                    x: nowPlayingHero.x + nowPlayingMeta.x - width * 0.125
+                    y: nowPlayingHero.y + nowPlayingMeta.y - height * 0.14
+                    width: nowPlayingMeta.width * 1.33
+                    height: nowPlayingMeta.height * 1.40
+                    visible: windowBackdrop.silhouetteReady
+                    z: -1
+                    readonly property color tone: root.controlSurface
+                    onToneChanged: requestPaint()
+                    onPaint: {
+                      if (width <= 0 || height <= 0) return
+                      const ctx = getContext("2d")
+                      ctx.reset()
+                      ctx.scale(width, height)
+                      const shade = ctx.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)
+                      shade.addColorStop(0, Util.alpha(tone, 0.67))
+                      shade.addColorStop(0.56, Util.alpha(tone, 0.47))
+                      shade.addColorStop(1, Util.alpha(tone, 0))
+                      ctx.fillStyle = shade
+                      ctx.fillRect(0, 0, 1, 1)
+                    }
+                  }
+
                   GridLayout {
                     id: nowPlayingHero
-                    readonly property real screenCenterX: (workspace.width / 2) - (sidebarSlot.width + Style.space(28))
+                    // With a visualizer or lyrics, keep the art over the transport and its audio stage.
+                    readonly property real screenCenterX: !visualizer.visualizing && !lyricsStage.visible
+                      ? heroStage.width / 2 : workspace.width / 2 - sidebarSlot.width - Style.space(28)
                     readonly property real maxCenteredWidth: Math.max(0, 2 * Math.min(screenCenterX, heroStage.width - screenCenterX))
                     readonly property real centeredLimit: heroStage.compact
                       ? (maxCenteredWidth >= coverSize + columnSpacing + Style.space(180) ? maxCenteredWidth : heroStage.width)
@@ -1364,7 +1420,7 @@ Item {
                       ? Math.min(heroStage.width, centeredLimit, coverSize + columnSpacing
                           + Math.max(textWidth, heroTitle.implicitWidth))
                       : Math.min(heroStage.width, centeredLimit, Math.max(coverSize, textWidth, heroTitle.implicitWidth + Style.space(32)))
-                    rowSpacing: Style.space(23)
+                    rowSpacing: Style.space(18)
                     columnSpacing: Style.space(34)
                     readonly property real coverSize: heroStage.compact
                       ? Math.max(1, Math.min(Style.space(264), heroStage.height, heroStage.width * 0.36))
@@ -1388,16 +1444,17 @@ Item {
 
                       CoverTransition {
                         id: heroArt
+                        cornerRadius: Style.space(13)
                         objectName: "nowPlayingCover"
                         anchors.fill: parent
-                        anchors.margins: Style.space(4)
+                        anchors.margins: Style.space(1)
                         requestedSource: root.opened && root.service ? root.service.artUrl : ""
                         decodeSize: 1080
                       }
 
                       FallbackCover {
                         anchors.fill: parent
-                        anchors.margins: Style.space(4)
+                        anchors.margins: Style.space(1)
                         visible: !heroArt.hasArtwork
                         baseColor: root.background
                         accent: root.accent
@@ -1428,14 +1485,14 @@ Item {
                           ? root.service.title : "Nothing playing"
                         onTextChanged: heroStage.contentY = 0
                         color: root.foreground
-                        style: windowBackdrop.silhouetteReady ? Text.Outline : Text.Normal
+                        style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
                         font.pixelSize: Math.round(Math.min(Style.font.displayLarge * 2.52,
                           Math.max(Style.font.displayLarge * 1.10, heroStage.height * 0.112),
                           heroStage.compact ? nowPlayingHero.textWidth * 0.18 : heroStage.width * 0.112))
                         font.weight: Font.Bold
-                        font.letterSpacing: -Style.space(1.7)
+                        font.letterSpacing: -Style.space(0.9)
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         wrapMode: Text.Wrap
                       }
@@ -1464,8 +1521,8 @@ Item {
                         visible: root.service && root.service.artist !== ""
                         textFormat: Text.PlainText
                         text: root.service ? root.service.artist : ""
-                        color: root.accent
-                        style: windowBackdrop.silhouetteReady ? Text.Outline : Text.Normal
+                        color: root.foreground
+                        style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
                         font.pixelSize: Math.round(Style.font.title * 1.88)
@@ -1480,8 +1537,8 @@ Item {
                         visible: root.service && root.service.album !== ""
                         textFormat: Text.PlainText
                         text: root.service ? root.service.album : ""
-                        color: root.accentAlt
-                        style: windowBackdrop.silhouetteReady ? Text.Outline : Text.Normal
+                        color: Qt.tint(root.foreground, Util.alpha(root.accentAlt, 0.26))
+                        style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
                         font.pixelSize: Math.round(Style.font.title * 1.32)
@@ -1556,6 +1613,7 @@ Item {
 
                 LyricsStage {
                   id: lyricsStage
+                  background: root.controlSurface
                   objectName: "playerLyrics"
                   anchors.left: parent.left
                   anchors.right: parent.right
@@ -1646,7 +1704,7 @@ Item {
                     // Segmented switcher: Your stations | Add station
                     BorderSurface {
                       Layout.preferredWidth: stationsModeRow.implicitWidth + Style.space(8)
-                      Layout.preferredHeight: Style.space(36)
+                      Layout.preferredHeight: Style.space(44)
                       radius: Style.space(10)
                       color: Util.alpha(root.controlSurface, 0.52)
                       borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
@@ -1660,14 +1718,14 @@ Item {
                           text: "Your stations"
                           iconText: "󰐹"
                           active: root.stationMode === "library"
-                          height: Style.space(28)
+                          height: Style.space(36)
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
                           verticalPadding: 0
                           foreground: active ? root.foreground : root.muted
                           accent: root.accentAlt
                           fontFamily: root.displayFamily
-                          fontSize: Style.font.bodySmall
+                          fontSize: Style.font.title
                           color: active ? Util.alpha(root.accentAlt, 0.22)
                             : (hot ? Util.alpha(root.accentAlt, 0.10) : "transparent")
                           borderSpec: active ? Border.flat(Util.alpha(root.accentAlt, 0.38), 1) : Border.none()
@@ -1679,14 +1737,14 @@ Item {
                           text: "Add station"
                           iconText: "󰐕"
                           active: root.stationMode === "discover"
-                          height: Style.space(28)
+                          height: Style.space(36)
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
                           verticalPadding: 0
                           foreground: active ? root.foreground : root.muted
                           accent: root.accent
                           fontFamily: root.displayFamily
-                          fontSize: Style.font.bodySmall
+                          fontSize: Style.font.title
                           color: active ? Util.alpha(root.accent, 0.24)
                             : (hot ? Util.alpha(root.accent, 0.11) : "transparent")
                           borderSpec: active ? Border.flat(Util.alpha(root.accent, 0.42), 1) : Border.none()
@@ -1706,7 +1764,7 @@ Item {
                         : (root.stationFilter.trim() ? "Filtered library" : "All stations")
                       color: root.muted
                       font.family: root.displayFamily
-                      font.pixelSize: Style.font.bodySmall
+                      font.pixelSize: Style.font.body * 1.15
                       elide: Text.ElideRight
                     }
 
@@ -1722,7 +1780,7 @@ Item {
                       }
                       color: root.stationMode === "discover" ? root.accent : root.accentAlt
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Style.font.body
                     }
                   }
 
@@ -1753,37 +1811,72 @@ Item {
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
-                      delegate: RowLayout {
+                      delegate: Item {
                         id: searchResult
                         required property int index
                         required property var modelData
                         width: searchFlick.width - (searchScrollBar.visible ? searchScrollBar.width + Style.space(4) : 0)
-                        spacing: Style.space(6)
+                        height: Style.space(55)
+                        readonly property bool currentStation: !!(root.service && modelData.path === root.service.stationPath)
+                        readonly property bool selected: index === root.stationCursor
 
-                        StationTile {
-                          Layout.fillWidth: true
-                          Layout.preferredHeight: Style.space(41)
-                          objectName: "stationResult_" + searchResult.index
-                          text: searchResult.modelData.name || "Station"
-                          iconText: "󰐹"
-                          foreground: currentStation ? root.accent : root.foreground
-                          accent: root.accent
-                          active: searchResult.index === root.stationCursor
-                          currentStation: !!(root.service && searchResult.modelData.path === root.service.stationPath)
-                          playingStation: currentStation && !!(root.service && root.service.playing)
-                          onClicked: root.playStation(searchResult.modelData.path)
+                        Rectangle {
+                          anchors.fill: parent
+                          visible: searchResult.currentStation || searchResult.selected
+                          radius: Style.space(9)
+                          gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Util.alpha(root.selectionAccent, searchResult.currentStation ? 0.37 : 0.22) }
+                            GradientStop { position: 1; color: Util.alpha(root.accentAlt, searchResult.currentStation ? 0.28 : 0.16) }
+                          }
+                          border.width: 1
+                          border.color: Util.alpha(root.selectionAccent, searchResult.currentStation ? 0.58 : 0.34)
                         }
 
-                        TransportButton {
-                          Layout.alignment: Qt.AlignVCenter
-                          objectName: "stationPin_" + searchResult.index
-                          glyphText: root.service && root.service.isPinned(searchResult.modelData.path)
-                            ? "󰐃" : "󰤱"
-                          foreground: root.accentAlt
-                          accent: root.accentAlt
-                          tooltipText: root.service && root.service.isPinned(searchResult.modelData.path)
-                            ? "Unpin from My list" : "Pin to My list"
-                          onClicked: if (root.service) root.service.togglePin(searchResult.modelData)
+                        Rectangle {
+                          anchors.left: parent.left
+                          anchors.right: parent.right
+                          anchors.bottom: parent.bottom
+                          height: 1
+                          color: Util.alpha(root.foreground, 0.09)
+                          visible: !searchResult.currentStation && !searchResult.selected
+                        }
+
+                        RowLayout {
+                          anchors.fill: parent
+                          anchors.rightMargin: Style.space(5)
+                          spacing: Style.space(6)
+                          StationTile {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Style.space(55)
+                            objectName: "stationResult_" + searchResult.index
+                            text: searchResult.modelData.name || "Station"
+                            tooltipText: text
+                            iconText: currentStation ? "󰐊" : "󰐹"
+                            foreground: root.foreground
+                            accent: root.selectionAccent
+                            active: searchResult.selected
+                            background: "transparent"
+                            borderSpec: Border.none()
+                            currentStation: searchResult.currentStation
+                            playingStation: currentStation && !!(root.service && root.service.playing)
+                            onClicked: root.playStation(searchResult.modelData.path)
+
+                          }
+
+                          TransportButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            controlSize: Style.space(40)
+                            glyphSize: Style.font.icon * 1.35
+                            objectName: "stationPin_" + searchResult.index
+                            glyphText: root.service && root.service.isPinned(searchResult.modelData.path)
+                              ? "󰐃" : "󰤱"
+                            foreground: root.accentAlt
+                            accent: root.accentAlt
+                            tooltipText: root.service && root.service.isPinned(searchResult.modelData.path)
+                              ? "Unpin from My list" : "Pin to My list"
+                            onClicked: if (root.service) root.service.togglePin(searchResult.modelData)
+                          }
                         }
                       }
                     }
@@ -1841,7 +1934,7 @@ Item {
                       wrapMode: Text.WordWrap
                       color: root.muted
                       font.family: root.displayFamily
-                      font.pixelSize: Style.font.subtitle
+                      font.pixelSize: Style.font.title * 1.20
                     }
                   }
 
@@ -1905,7 +1998,7 @@ Item {
                           required property int index
                           required property var modelData
                           width: discoverFlick.width - (discoverScrollBar.visible ? discoverScrollBar.width + Style.space(6) : 0)
-                          height: Style.space(60)
+                          height: Style.space(workspace.roomy ? 76 : 65)
                           radius: Style.space(11)
                           readonly property string kind: String(modelData.type || "artist")
                           readonly property color kindColor: kind === "song" ? root.accentAlt
@@ -1915,11 +2008,11 @@ Item {
                           readonly property bool isCreatingThis: !!(root.service
                             && root.service.creatingStation
                             && root.service.creatingMusicId === modelData.musicId)
-                          color: resultHover.containsMouse
+                          color: resultHover.hovered
                             ? Qt.tint(root.surface, Util.alpha(kindColor, 0.13))
                             : Qt.tint(root.surface, Util.alpha(kindColor, 0.055))
                           borderSpec: Border.flat(Util.alpha(kindColor,
-                            resultHover.containsMouse ? 0.42 : 0.18), 1)
+                            resultHover.hovered ? 0.42 : 0.18), 1)
 
                           Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
@@ -1962,7 +2055,7 @@ Item {
                                 text: String(resultCard.modelData.title || "")
                                 color: root.foreground
                                 font.family: root.displayFamily
-                                font.pixelSize: Style.font.subtitle
+                                font.pixelSize: Style.font.title * 1.20
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                               }
@@ -1973,7 +2066,7 @@ Item {
                                 text: String(resultCard.modelData.subtitle || "")
                                 color: root.muted
                                 font.family: root.displayFamily
-                                font.pixelSize: Style.font.bodySmall
+                                font.pixelSize: Style.font.body * 1.15
                                 elide: Text.ElideRight
                               }
                             }
@@ -1995,7 +2088,7 @@ Item {
                                   : resultCard.kind === "station" ? "Station" : "Artist"
                                 color: resultCard.kindColor
                                 font.family: root.displayFamily
-                                font.pixelSize: Style.font.caption
+                                font.pixelSize: Style.font.body
                                 font.weight: Font.DemiBold
                               }
                             }
@@ -2007,6 +2100,9 @@ Item {
                               foreground: root.foreground
                               accent: root.accentAlt
                               fontFamily: root.displayFamily
+                              fontSize: Style.font.title
+                              verticalPadding: Style.space(7)
+                              horizontalPadding: Style.space(14)
                               radius: Style.space(8)
                               bordered: true
                               background: Util.alpha(root.accentAlt, 0.14)
@@ -2022,6 +2118,9 @@ Item {
                               foreground: root.foreground
                               accent: resultCard.kindColor
                               fontFamily: root.displayFamily
+                              fontSize: Style.font.title
+                              verticalPadding: Style.space(7)
+                              horizontalPadding: Style.space(14)
                               radius: Style.space(8)
                               bordered: true
                               background: Util.alpha(resultCard.kindColor, 0.18)
@@ -2204,8 +2303,8 @@ Item {
                 spacing: Style.space(10)
 
                 AlbumFrame {
-                  Layout.preferredWidth: Style.space(53)
-                  Layout.preferredHeight: Style.space(53)
+                  Layout.preferredWidth: Style.space(workspace.roomy ? 66 : 53)
+                  Layout.preferredHeight: Style.space(workspace.roomy ? 66 : 53)
                   radius: Style.space(8)
                   color: root.surface
                   foreground: root.foreground
@@ -2215,6 +2314,7 @@ Item {
 
                   CoverTransition {
                     id: footerArtImage
+                    cornerRadius: Style.space(6)
                     anchors.fill: parent
                     anchors.margins: Style.space(2)
                     requestedSource: root.opened && root.service ? root.service.artUrl : ""
@@ -2241,7 +2341,7 @@ Item {
                     text: root.service && root.service.title ? root.service.title : "Nothing playing"
                     color: root.foreground
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.title * 1.06
+                    font.pixelSize: Style.font.title * 1.28
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                   }
@@ -2254,7 +2354,7 @@ Item {
                       : "Choose a station to play"
                     color: root.muted
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.bodySmall
+                    font.pixelSize: Style.font.body * 1.12
                     elide: Text.ElideRight
                   }
                 }
@@ -2289,8 +2389,8 @@ Item {
 
                   TransportButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(38)
-                    glyphSize: Style.font.icon * 1.20
+                    controlSize: Style.space(workspace.roomy ? 45 : 38)
+                    glyphSize: Style.font.icon * 1.55
                     objectName: "playerThumbDownButton"
                     glyphText: "󰔒"
                     foreground: root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
@@ -2307,11 +2407,11 @@ Item {
                   objectName: "playerPlayButton"
                   anchors.centerIn: parent
                   glyphText: root.service && root.service.playing ? "󰏤" : "󰐊"
-                  controlSize: Style.space(52)
-                  glyphSize: Style.font.iconLarge * 1.40
+                  controlSize: Style.space(workspace.roomy ? 60 : 52)
+                  glyphSize: Style.font.iconLarge * 1.62
                   foreground: root.foreground
                   accent: root.accent
-                  accentAlt: root.accentAlt
+                  accentAlt: root.volumeAccent
                   primary: true
                   tooltipText: root.service && root.service.playing ? "Pause" : "Play"
                   enabled: !!root.service && root.service.canTogglePlayback !== false
@@ -2328,8 +2428,8 @@ Item {
                     objectName: "playerStopButton"
                     anchors.verticalCenter: parent.verticalCenter
                     glyphText: "󰓛"
-                    controlSize: Style.space(38)
-                    glyphSize: Style.font.icon * 1.20
+                    controlSize: Style.space(workspace.roomy ? 45 : 38)
+                    glyphSize: Style.font.icon * 1.55
                     foreground: root.foreground
                     accent: root.accent
                     tooltipText: "Stop"
@@ -2339,8 +2439,8 @@ Item {
 
                   TransportButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(38)
-                    glyphSize: Style.font.icon * 1.20
+                    controlSize: Style.space(workspace.roomy ? 45 : 38)
+                    glyphSize: Style.font.icon * 1.55
                     objectName: "playerNextButton"
                     glyphText: "󰒭"
                     foreground: root.foreground
@@ -2352,8 +2452,8 @@ Item {
 
                   TransportButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(38)
-                    glyphSize: Style.font.icon * 1.20
+                    controlSize: Style.space(workspace.roomy ? 45 : 38)
+                    glyphSize: Style.font.icon * 1.55
                     objectName: "playerThumbUpButton"
                     glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
                     foreground: root.service && root.service.loved ? Commons.Color.urgent : root.muted
@@ -2367,7 +2467,7 @@ Item {
 
               ProgressTrack {
                 Layout.fillWidth: true
-                visible: root.service && root.service.lengthSeconds > 0
+                visible: !!(root.service && root.service.hasMedia && root.service.lengthSeconds > 0)
                 position: root.service ? root.service.positionSeconds : 0
                 duration: root.service ? root.service.lengthSeconds : 0
                 foreground: root.foreground
@@ -2449,7 +2549,7 @@ Item {
       Rectangle {
         anchors.fill: parent
         visible: root.shortcutHelpOpen
-        color: Util.alpha(Commons.Color.background, 0.82)
+        color: Util.alpha(root.background, 0.59)
         z: 20
 
         MouseArea {
@@ -2459,9 +2559,9 @@ Item {
 
         DeckSurface {
           anchors.centerIn: parent
-          width: Math.min(parent.width - Style.space(80), Style.space(560))
-          height: Math.min(parent.height - Style.space(40), helpColumn.implicitHeight + Style.space(36))
-          baseColor: root.surface
+          width: Math.min(parent.width - Style.space(48), Style.space(1040))
+          height: Math.min(parent.height - Style.space(40), helpColumn.implicitHeight + Style.space(44))
+          baseColor: Qt.tint(root.background, Util.alpha(root.accentAlt, 0.035))
           accent: root.accentAlt
           themed: true
           emphasized: true
@@ -2475,8 +2575,8 @@ Item {
           ColumnLayout {
             id: helpColumn
             anchors.fill: parent
-            anchors.margins: Style.space(18)
-            spacing: Style.space(8)
+            anchors.margins: Style.space(22)
+            spacing: Style.space(10)
 
             RowLayout {
               Layout.fillWidth: true
@@ -2487,7 +2587,7 @@ Item {
                 text: "Keyboard shortcuts"
                 color: root.foreground
                 font.family: root.displayFamily
-                font.pixelSize: Style.font.display
+                font.pixelSize: Style.font.display * 1.18
                 font.weight: Font.DemiBold
               }
 
@@ -2516,65 +2616,104 @@ Item {
               boundsBehavior: Flickable.StopAtBounds
               ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; interactive: true }
 
-              ColumnLayout {
+              GridLayout {
                 id: helpList
+                readonly property real groupWidth: Math.max(1, (width - (columns - 1) * columnSpacing) / columns)
                 width: parent.width
-                spacing: Style.space(7)
+                columns: width >= Style.space(750) ? 2 : 1
+                columnSpacing: Style.space(24)
+                rowSpacing: Style.space(18)
 
                 Repeater {
                   model: [
-                    ["Ctrl+F or /", "Search stations"],
-                    ["S", "Hide or show the station sidebar"],
-                    ["Tab / F6", "Cycle through My list, stations, and the player"],
-                    ["↑ / ↓", "Move within the current section"],
-                    ["Enter", "Play the highlighted station"],
-                    ["P", "Pin or unpin the highlighted station"],
-                    ["Play/Pause", "Play or pause from any window"],
-                    ["Next / Alt+Play", "Skip when Pandora allows it"],
-                    ["Shift+Play", "Switch media sources in Omarchy"],
-                    ["Volume / Mute", "Adjust or mute desktop audio"],
-                    ["Space", "Play or pause"],
-                    ["Media Stop", "Stop playback in the player"],
-                    ["Ctrl+→", "Skip to the next song"],
-                    ["Ctrl+↑ / Ctrl+↓", "Adjust Micro-Pandora volume"],
-                    ["M", "Mute or restore Micro-Pandora"],
-                    ["V", "Cycle visualizers"],
-                    ["L", "Toggle lyrics on or off"],
-                    ["[ / ] / \\", "Nudge or reset lyric sync timing"],
-                    ["Esc", "Close the active view"]
+                    { title: "Stations", shortcuts: [
+                      ["Ctrl+F or /", "Search stations"],
+                      ["S", "Hide or show the station sidebar"],
+                      ["Tab / F6", "Cycle through My list, stations, and the player"],
+                      ["↑ / ↓", "Move within the current section"],
+                      ["Enter", "Play the highlighted station"],
+                      ["P", "Pin or unpin the highlighted station"]
+                    ] },
+                    { title: "Media keys", shortcuts: [
+                      ["Play/Pause", "Play or pause from any window"],
+                      ["Next / Alt+Play", "Skip when Pandora allows it"],
+                      ["Shift+Play", "Switch media sources in Omarchy"],
+                      ["Volume / Mute", "Adjust or mute desktop audio"]
+                    ] },
+                    { title: "Player", shortcuts: [
+                      ["Space", "Play or pause"],
+                      ["Media Stop", "Stop playback in the player"],
+                      ["Ctrl+→", "Skip to the next song"],
+                      ["Ctrl+↑ / Ctrl+↓", "Adjust Micro-Pandora volume"],
+                      ["M", "Mute or restore Micro-Pandora"]
+                    ] },
+                    { title: "Visualizer and lyrics", shortcuts: [
+                      ["V", "Cycle visualizers"],
+                      ["L", "Toggle lyrics on or off"],
+                      ["[ / ] / \\", "Nudge or reset lyric sync timing"],
+                      ["Esc", "Close the active view"]
+                    ] }
                   ]
 
-                  RowLayout {
+                  ColumnLayout {
+                    id: helpGroup
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: Style.space(12)
-
-                    Rectangle {
-                      Layout.preferredWidth: Style.space(147)
-                      Layout.preferredHeight: Style.space(23)
-                      radius: Style.space(5)
-                      color: Util.alpha(root.accentAlt, 0.09)
-                      border.width: 1
-                      border.color: Util.alpha(root.accentAlt, 0.15)
-
-                      Text {
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: modelData[0]
-                        color: root.accentAlt
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.caption
-                      }
-                    }
+                    Layout.preferredWidth: helpList.groupWidth
+                    Layout.alignment: Qt.AlignTop
+                    spacing: Style.space(6)
 
                     Text {
                       Layout.fillWidth: true
                       textFormat: Text.PlainText
-                      text: modelData[1]
-                      color: root.muted
+                      text: helpGroup.modelData.title
+                      color: root.accentAlt
                       font.family: root.displayFamily
-                      font.pixelSize: Style.font.body
-                      wrapMode: Text.WordWrap
+                      font.pixelSize: Style.font.title * 1.12
+                      font.weight: Font.DemiBold
+                    }
+
+                    Repeater {
+                      model: helpGroup.modelData.shortcuts
+
+                      RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Style.space(12)
+
+                        Rectangle {
+                          Layout.preferredWidth: Math.min(helpList.groupWidth * 0.39, Style.space(170))
+                          Layout.preferredHeight: Style.space(29)
+                          radius: Style.space(5)
+                          color: Util.alpha(root.accentAlt, 0.09)
+                          border.width: 1
+                          border.color: Util.alpha(root.accentAlt, 0.15)
+
+                          Text {
+                            anchors.fill: parent
+                            anchors.margins: Style.space(3)
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Style.font.bodySmall
+                            textFormat: Text.PlainText
+                            text: modelData[0]
+                            color: root.accentAlt
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.body * 1.15
+                          }
+                        }
+
+                        Text {
+                          Layout.fillWidth: true
+                          textFormat: Text.PlainText
+                          text: modelData[1]
+                          color: root.foreground
+                          font.family: root.displayFamily
+                          font.pixelSize: Style.font.title
+                          wrapMode: Text.WordWrap
+                        }
+                      }
                     }
                   }
                 }

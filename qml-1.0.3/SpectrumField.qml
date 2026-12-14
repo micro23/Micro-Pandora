@@ -157,7 +157,7 @@ Item {
       readonly property real peakHeight: limit * (root.p32[index] || level)
 
       x: (index + 0.5) * root.pitch - width / 2
-      width: Math.max(1, root.pitch * (0.40 + level * 0.22))
+      width: Math.max(1, root.pitch * (0.47 + level * 0.25))
       height: root.height
       opacity: Math.min(1, (index + 2) / 2.5, (root.bands + 1 - index) / 2.5)
 
@@ -167,6 +167,7 @@ Item {
         y: root.floorY - height
         opacity: root.playing ? 1 : 0.30
         mirrored: band.index >= root.bands / 2
+        beveled: true
         pigment: Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.60))
         glint: root.coverLight
       }

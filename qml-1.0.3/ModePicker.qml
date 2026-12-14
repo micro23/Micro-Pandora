@@ -105,7 +105,7 @@ Item {
         text: root.currentLabel
         color: root.isOff ? root.muted : root.foreground
         font.family: "Adwaita Sans"
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: Style.font.title
         font.weight: root.isOff ? Font.Normal : Font.DemiBold
         Behavior on color { ColorAnimation { duration: Style.duration(180) } }
       }
@@ -116,7 +116,7 @@ Item {
         text: "󰅀"
         color: root.muted
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.body
         rotation: root.menuOpen ? 180 : 0
         Behavior on rotation { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
       }
@@ -151,7 +151,7 @@ Item {
     z: 100
     x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)
     y: root.height + Style.space(6)
-    width: Style.space(226)
+    width: Style.space(277)
     height: menuColumn.implicitHeight + Style.space(12)
     radius: Style.space(13)
     color: Qt.tint(Util.alpha(root.controlSurface, 0.96), Util.alpha(root.accent, 0.06))
@@ -212,7 +212,7 @@ Item {
           readonly property bool selected: index === root.current
           readonly property bool hot: rowHover.hovered || index === root.highlighted
           Layout.fillWidth: true
-          Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + Style.space(34)
+          Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + Style.space(39)
 
           Rectangle {
             visible: entryWrap.isOffRow && entryWrap.index > 0
@@ -230,7 +230,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: Style.space(34)
+            height: Style.space(39)
             radius: Style.space(9)
             color: entryWrap.selected
               ? Util.alpha(root.accent, 0.22)
@@ -261,7 +261,7 @@ Item {
                 text: entryWrap.modelData
                 color: entryWrap.selected ? root.foreground : entryWrap.isOffRow ? root.muted : root.foreground
                 font.family: "Adwaita Sans"
-                font.pixelSize: Style.font.bodySmall
+                font.pixelSize: Style.font.title
                 font.weight: entryWrap.selected ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
               }
@@ -270,9 +270,9 @@ Item {
                 textFormat: Text.PlainText
                 text: root.modeHint(entryWrap.modelData)
                 color: root.muted
-                opacity: entryWrap.selected ? 0.9 : 0.72
+                opacity: entryWrap.selected ? 0.94 : 0.84
                 font.family: "Adwaita Sans"
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Style.font.body
               }
 
               Text {
@@ -281,7 +281,7 @@ Item {
                 visible: entryWrap.selected
                 color: root.accent
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Style.font.body
               }
             }
 

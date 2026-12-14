@@ -30,12 +30,14 @@ Item {
   property real skyPad: height * 0.26
   property real progress: 0
   property var history: []
+  property var contours: []
   property var rearLevels: []
   property var slicePeaks: []
   readonly property real bass: Math.max(rearLevels[0] || 0, rearLevels[1] || 0, rearLevels[2] || 0)
 
   onRunningChanged: {
     history = []
+    contours = []
     rearLevels = []
     slicePeaks = []
     progress = 0
@@ -57,8 +59,18 @@ Item {
     slicePeaks = []
     const audible = slice.some(value => value > 0.015)
     if (!audible && !history.length) return
+    // A new attack rises against the measured level of the preceding slice.
+    // Holding a note keeps a ridge in the same lane. A falling note recedes.
+    const previous = history[0]
+    const profile = audible ? slice.map((level, i) => {
+      const delta = level - (previous ? previous[i] : 0)
+      const neighbors = (slice[Math.max(0, i - 1)] + slice[Math.min(bands - 1, i + 1)]) * 0.5
+      const relief = 0.51 * Math.max(0, delta) + 0.28 * Math.min(0, delta) + 0.16 * (level - neighbors)
+      return Math.max(0, Math.min(1, level + relief))
+    }) : null
     const rows = [audible ? slice : null].concat(history.slice(0, depth - 1))
     history = rows.some(row => row !== null) ? rows : []
+    contours = history.length ? [profile].concat(contours.slice(0, depth - 1)) : []
   }
 
   function group(values, offset) {
@@ -92,34 +104,34 @@ Item {
     readonly property vector4d rear5: root.group(root.rearLevels, 20)
     readonly property vector4d rear6: root.group(root.rearLevels, 24)
     readonly property vector4d rear7: root.group(root.rearLevels, 28)
-    readonly property vector4d s0a: root.group(root.history[0], 0)
-    readonly property vector4d s0b: root.group(root.history[0], 4)
-    readonly property vector4d s0c: root.group(root.history[0], 8)
-    readonly property vector4d s0d: root.group(root.history[0], 12)
-    readonly property vector4d s1a: root.group(root.history[1], 0)
-    readonly property vector4d s1b: root.group(root.history[1], 4)
-    readonly property vector4d s1c: root.group(root.history[1], 8)
-    readonly property vector4d s1d: root.group(root.history[1], 12)
-    readonly property vector4d s2a: root.group(root.history[2], 0)
-    readonly property vector4d s2b: root.group(root.history[2], 4)
-    readonly property vector4d s2c: root.group(root.history[2], 8)
-    readonly property vector4d s2d: root.group(root.history[2], 12)
-    readonly property vector4d s3a: root.group(root.history[3], 0)
-    readonly property vector4d s3b: root.group(root.history[3], 4)
-    readonly property vector4d s3c: root.group(root.history[3], 8)
-    readonly property vector4d s3d: root.group(root.history[3], 12)
-    readonly property vector4d s4a: root.group(root.history[4], 0)
-    readonly property vector4d s4b: root.group(root.history[4], 4)
-    readonly property vector4d s4c: root.group(root.history[4], 8)
-    readonly property vector4d s4d: root.group(root.history[4], 12)
-    readonly property vector4d s5a: root.group(root.history[5], 0)
-    readonly property vector4d s5b: root.group(root.history[5], 4)
-    readonly property vector4d s5c: root.group(root.history[5], 8)
-    readonly property vector4d s5d: root.group(root.history[5], 12)
-    readonly property vector4d s6a: root.group(root.history[6], 0)
-    readonly property vector4d s6b: root.group(root.history[6], 4)
-    readonly property vector4d s6c: root.group(root.history[6], 8)
-    readonly property vector4d s6d: root.group(root.history[6], 12)
+    readonly property vector4d s0a: root.group(root.contours[0], 0)
+    readonly property vector4d s0b: root.group(root.contours[0], 4)
+    readonly property vector4d s0c: root.group(root.contours[0], 8)
+    readonly property vector4d s0d: root.group(root.contours[0], 12)
+    readonly property vector4d s1a: root.group(root.contours[1], 0)
+    readonly property vector4d s1b: root.group(root.contours[1], 4)
+    readonly property vector4d s1c: root.group(root.contours[1], 8)
+    readonly property vector4d s1d: root.group(root.contours[1], 12)
+    readonly property vector4d s2a: root.group(root.contours[2], 0)
+    readonly property vector4d s2b: root.group(root.contours[2], 4)
+    readonly property vector4d s2c: root.group(root.contours[2], 8)
+    readonly property vector4d s2d: root.group(root.contours[2], 12)
+    readonly property vector4d s3a: root.group(root.contours[3], 0)
+    readonly property vector4d s3b: root.group(root.contours[3], 4)
+    readonly property vector4d s3c: root.group(root.contours[3], 8)
+    readonly property vector4d s3d: root.group(root.contours[3], 12)
+    readonly property vector4d s4a: root.group(root.contours[4], 0)
+    readonly property vector4d s4b: root.group(root.contours[4], 4)
+    readonly property vector4d s4c: root.group(root.contours[4], 8)
+    readonly property vector4d s4d: root.group(root.contours[4], 12)
+    readonly property vector4d s5a: root.group(root.contours[5], 0)
+    readonly property vector4d s5b: root.group(root.contours[5], 4)
+    readonly property vector4d s5c: root.group(root.contours[5], 8)
+    readonly property vector4d s5d: root.group(root.contours[5], 12)
+    readonly property vector4d s6a: root.group(root.contours[6], 0)
+    readonly property vector4d s6b: root.group(root.contours[6], 4)
+    readonly property vector4d s6c: root.group(root.contours[6], 8)
+    readonly property vector4d s6d: root.group(root.contours[6], 12)
     property var glassMap: glassTexture
     property var paletteStrip: root.paletteTexture
     fragmentShader: "echo.frag.qsb"
@@ -149,7 +161,7 @@ Item {
     anchors.topMargin: -root.skyPad
     visible: root.software && root.visible
     property real progress: root.progress
-    property var rows: root.history
+    property var rows: root.contours
     property var pigments: root.tones
     property color glint: root.coverLight
     onGlintChanged: if (visible) requestPaint()
@@ -173,7 +185,7 @@ Item {
         g.addColorStop(0, Qt.rgba(first.r, first.g, first.b, 0))
         for (let i = 0; i < colors.length; ++i) {
           const u = (i + 0.5) / colors.length, c = colors[i]
-          g.addColorStop(u, Qt.rgba(c.r, c.g, c.b, Math.min(1, u * 13, (1 - u) * 13)))
+          g.addColorStop(u, Qt.rgba(c.r, c.g, c.b, Math.min(1, u * 9.0, (1 - u) * 9.0)))
         }
         g.addColorStop(1, Qt.rgba(last.r, last.g, last.b, 0))
         return g
@@ -212,13 +224,17 @@ Item {
         const elevations = []
         const steps = Math.max(45, Math.min(150, Math.ceil(span / 5)))
         for (let j = 0; j <= steps; ++j) {
-          const pos = Math.min(14.9999, 15 * j / steps), i = Math.floor(pos), t = pos - i
+          const u = j / steps
+          const pos = Math.min(14.9999, Math.max(0, 15 * (u - 0.055) / 0.89))
+          const i = Math.floor(pos), t = pos - i
+          const edge = Math.min(1, Math.min(u, 1 - u) / 0.115)
+          const skirt = 0.78 + 0.22 * edge * edge * (3 - 2 * edge)
           const prev = slice[Math.max(0, i - 1)], leftBand = slice[i]
           const rightBand = slice[i + 1], next = slice[Math.min(15, i + 2)]
           const a = 0.5 * (-prev + 3 * leftBand - 3 * rightBand + next)
           const b = 0.5 * (2 * prev - 5 * leftBand + 4 * rightBand - next)
           const level = Math.min(1, Math.max(0, ((a * t + b) * t + 0.5 * (rightBand - prev)) * t + leftBand))
-          elevations.push(floorHeight * (0.014 + level * (0.38 + 0.34 * d)))
+          elevations.push(floorHeight * (0.014 + skirt * level * (0.38 + 0.34 * d)))
         }
         function trace(depth) {
           ctx.beginPath()

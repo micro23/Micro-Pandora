@@ -4,7 +4,7 @@
 
 [Install](#install) · [Controls](#controls) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
-[![Micro-Pandora with the station sidebar open, album art, Prism and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
+[![Micro-Pandora with the station sidebar open, album art, and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
 
 ## Install
 
@@ -54,7 +54,7 @@ Press **L** to follow the lyrics. The current word stays over the play button wh
 
 [![Timed lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Each half shows the same colors in order of their share of the cover. A 60% green cover gives green the outer 30% on each side. The rarest shade meets in the middle. Bars that match the background pick up a contrasting edge from the same palette. In Orbit, a moon circles the planet’s marbled surface while bass hits travel through the dust rings. Prism keeps its eight rainbow beams.
+Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Each half shows the same colors in order of their share of the cover. A 60% green cover gives green the outer 30% on each side. The rarest shade meets in the middle. Bars that match the background pick up a contrasting edge from the same palette. In Orbit, a moon circles the planet’s marbled surface while bass hits travel through the dust rings. Prism keeps its rainbow. Bass opens the red end of the fan, treble opens the violet end, and a new note sends a pulse down its own ray.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |
