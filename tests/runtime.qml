@@ -93,8 +93,8 @@ ShellRoot {
         visualizer.swatches = Array.from({length: 16}, (_, i) => ({
           color: "#" + (0x203040 + i * 0x050301).toString(16), weight: i === 0 ? 200 : 1
         }))
-        root.check(new Set(visualizer.barColors).size === 16 && new Set(visualizer.linearTones).size === 16,
-                   "Both spectrum renderers retain small accents on a strongly dominant cover")
+        root.check(new Set(visualizer.barColors).size === 16 && new Set(visualizer.colorStops.map(s => String(s.color))).size === 16,
+                   "The shared gradient retains every anchor on a strongly dominant cover")
         const prism = root.findVisualChild(visualizer, "prismVisualizer")
         root.check(prism.colors.length === 8 && prism.colors[0] === "#ff6253" && prism.colors[7] === "#c193f1",
                    "Prism retains its independent rainbow")
@@ -102,12 +102,22 @@ ShellRoot {
                          {color: "#ffb703", weight: 1}]
         visualizer.swatches = fixtureSwatches
         visualizer.playing = true
-        for (const bands of [visualizer.linearTones, visualizer.barColors]) {
-          root.check(new Set(bands).size === 3 && bands.every(c => fixtureSwatches.some(s => s.color === c)),
-                     "Every selected swatch appears and each band has a source color")
-          root.check(bands.filter(c => c === fixtureSwatches[0].color).length > bands.length * 0.80,
-                     "The cover's dominant swatch occupies most bands")
-        }
+        const bands = visualizer.barColors
+        root.check(new Set(bands).size === 3 && bands.every(c => fixtureSwatches.some(s => s.color === c)),
+                   "Every selected swatch contributes its exact source color")
+        root.check(bands.filter(c => c === fixtureSwatches[0].color).length > bands.length * 0.80,
+                   "The cover's dominant swatch occupies most bands")
+        root.check(new Set(visualizer.linearTones.map(String)).size > 10,
+                   "The spectrum blends continuously between weighted anchors")
+        visualizer.swatches = [{color: "#000000", weight: 95}, {color: "#3db659", weight: 4},
+                               {color: "#ffffff", weight: 1}]
+        visualizer.backdropColor = "#000000"
+        const dark = visualizer.colorStops.find(s => String(s.color) === "#000000")
+        root.check(String(dark.ink) === "#3db659" && String(visualizer.litTones[0]) === "#3db659",
+                   "Black bars keep their base and pick up a visible green edge from the artwork")
+        visualizer.backdropColor = "#ffffff"
+        root.check(String(visualizer.colorStops[0].ink) === "#000000",
+                   "Black bars retain black edges on a light stage")
         visualizer.destroy()
 
         var env = root.component("AudioEnvelope").createObject(null, { active: true })

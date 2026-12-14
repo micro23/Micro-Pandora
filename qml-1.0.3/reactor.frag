@@ -15,6 +15,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 lyric;   // lyricPulse, lyricPresence, vocal, 0
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float filament(float distance, float width)
 {
     return 1.0 - smoothstep(width * 0.25, width, abs(distance));
@@ -101,18 +104,25 @@ void main()
     float coreRing = filament(coreDist - coreRadius, 0.015 + 0.010 * bass) * (0.24 + 0.62 * bass + 0.32 * lyricPulse);
     float shockRing = filament(coreDist - (0.14 + pulse.x * 0.72), 0.017) * pulse.y * (1.0 - pulse.x) * 0.85;
 
+    // Richly contrasting album-cover colors gliding seamlessly across the ribbons
+    float u = (qt_TexCoord0.x - 0.1) / 0.8;
+    vec4 toneA = paletteAt(u);
+    vec4 toneB = paletteAt(1.0 - u);
+    vec4 toneC = paletteAt(0.5 + vocalWave);
+    vec4 crestA = inkAt(u);
+    vec4 crestB = inkAt(1.0 - u);
+    vec4 crestC = inkAt(0.5 + vocalWave);
+
     float activeBoost = 0.22 + 0.78 * clamp(totalEnergy * 1.35 + lyricPulse * 0.35, 0.0, 1.0);
-    float light = bloomA
-               + bloomB
-               + strandA * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + strandB * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + (vocalLine + vocalBloom)
-               + sparkle
-               + coreOrb
-               + (coreRing + shockRing);
+    vec4 light = toneA * bloomA
+               + toneB * bloomB
+               + crestA * strandA * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
+               + crestB * strandB * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
+               + crestC * (vocalLine + vocalBloom)
+               + crestB * sparkle
+               + toneC * coreOrb
+               + crestC * (coreRing + shockRing);
 
     light *= edge;
-    float alpha = clamp(light, 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2(clamp((qt_TexCoord0.x - 0.1) / 0.8, 0.0, 1.0), 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

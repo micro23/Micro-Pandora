@@ -32,6 +32,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 s6b;
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float sliceBand(int slice, int bin)
 {
     vec4 v;
@@ -74,9 +77,8 @@ void main()
     float worldX = (qt_TexCoord0.x - 0.5) / max(0.25, perspScale) + 0.5;
     float inGrid = smoothstep(0.0, 0.04, worldX) * (1.0 - smoothstep(0.96, 1.0, worldX));
 
-    float light = 0.0;
-    float palettePosition = clamp(worldX, 0.0, 1.0);
-
+    vec4 light = vec4(0.0);
+    vec4 horTone = inkAt(qt_TexCoord0.x);
 
     // Subtle album-colored sun/aurora behind horizon (restrained so 3D ridges dominate)
     vec2 sunCenter = vec2(fieldSize.x * 0.5, horizonY + 2.0);
@@ -85,14 +87,15 @@ void main()
     float sunBody = (1.0 - smoothstep(0.58, 1.0, sunDist)) * step(px.y, horizonY + 2.0);
     float sunStripes = 0.64 + 0.36 * sin(px.y * 0.55);
     float sunHalo = exp(-sunDist * 1.75) * (0.08 + 0.14 * bass + 0.12 * flash + 0.10 * lyricPulse);
-    light += (sunBody * sunStripes * (0.16 + 0.22 * bass) + sunHalo) * mix(0.35, 1.0, playing);
+    light += paletteAt(0.5 - sunDelta.y * 0.35)
+           * (sunBody * sunStripes * (0.16 + 0.22 * bass) + sunHalo) * mix(0.35, 1.0, playing);
 
     // Horizon baseline + live 16-band equalizer crown above horizon
     float horDist = abs(px.y - horizonY);
     float horWidth = 1.0 - smoothstep(0.36, 0.44, abs(qt_TexCoord0.x - 0.5));
     float horLine = (1.0 - smoothstep(0.5, 1.7, horDist)) * horWidth;
     float horGlow = exp(-horDist * (0.22 - 0.10 * wave.x)) * horWidth * (0.16 + 0.30 * bass + 0.16 * lyricPulse);
-    light += (horLine * 0.58 + horGlow) * mix(0.40, 1.0, playing);
+    light += horTone * (horLine * 0.58 + horGlow) * mix(0.40, 1.0, playing);
 
     if (px.y < horizonY && abs(qt_TexCoord0.x - 0.5) < 0.24) {
         float hu = (qt_TexCoord0.x - 0.26) / 0.48;
@@ -106,10 +109,9 @@ void main()
         float cell = abs(fract(barPos) - 0.5);
         float pillar = (1.0 - smoothstep(0.24, 0.36, cell))
                      * (1.0 - smoothstep(bH - 2.0, bH + 1.0, horizonY - px.y));
-
-        if (pillar > 0.1) palettePosition = hu;
+        vec4 bTone = paletteAt(hu);
         float tip = 1.0 - smoothstep(1.0, 4.0, abs(horizonY - px.y - bH));
-        light += pillar
+        light += mix(bTone, inkAt(hu), 0.45 + 0.55 * tip) * pillar
                * (0.38 + 0.62 * bVal + 0.35 * tip) * mix(0.30, 1.0, playing);
     }
 
@@ -122,8 +124,8 @@ void main()
         float crossDist = abs(fract(depthCoord) - 0.5) / max(0.001, fwidth(depthCoord));
         float crossLine = (1.0 - smoothstep(0.4, 1.6, crossDist)) * inGrid;
         float gridFade = smoothstep(0.0, 0.14, vDepth) * (1.0 - smoothstep(0.84, 1.0, vDepth));
-
-        light += (railLine * 0.18 + crossLine * 0.13) * gridFade * mix(0.32, 1.0, playing);
+        vec4 gridCol = paletteAt(clamp(worldX, 0.0, 1.0));
+        light += gridCol * (railLine * 0.18 + crossLine * 0.13) * gridFade * mix(0.32, 1.0, playing);
     }
 
     // 7 scrolling 3D mountain ridges painted back-to-front with crisp album hues & lyric highlight
@@ -149,19 +151,18 @@ void main()
         float rib = 0.86 + 0.14 * cos(rowU * 50.265);
         float depthFade = smoothstep(0.0, 0.12, d) * (1.0 - smoothstep(0.86, 1.0, d));
 
+        vec4 rTone = paletteAt(rowU);
         float vocalWave = (1.0 - d * 0.75) * exp(-pow((rowU - 0.5) * 2.2, 2.0)) * (lyricPulse * 0.75 + vocal * 0.35);
-        float slopeLight = (0.14 + 0.36 * pow(slopeShade, 1.5) + 0.18 * smoothedAmp) * rib;
-        float ridgeGlow = crestLine * (0.50 + 0.54 * smoothedAmp + 0.36 * vocalWave)
-                       + crestGlow;
+        vec4 slopeCol = rTone * (0.14 + 0.36 * pow(slopeShade, 1.5) + 0.18 * smoothedAmp) * rib;
+        vec4 ridgeGlow = inkAt(rowU) * crestLine * (0.50 + 0.54 * smoothedAmp + 0.36 * vocalWave)
+                       + rTone * crestGlow;
 
         float occ = bodyMask * depthFade * 0.85;
-        light = light * (1.0 - occ) + (slopeLight * bodyMask + ridgeGlow) * depthFade * mix(0.28, 1.0, playing);
-        if (occ > 0.1 || crestLine > 0.2) palettePosition = rowU;
+        light = light * (1.0 - occ) + (slopeCol * bodyMask + ridgeGlow) * depthFade * mix(0.28, 1.0, playing);
         ridgeAlpha = max(ridgeAlpha, occ);
     }
 
     light *= edgeFade;
-    float alpha = clamp(max(light, ridgeAlpha * 0.55 * edgeFade), 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2(palettePosition, 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    light.a = max(light.a, ridgeAlpha * 0.55 * edgeFade);
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

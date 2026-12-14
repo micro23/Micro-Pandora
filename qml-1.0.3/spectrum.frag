@@ -30,6 +30,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 p7;
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float bandAt(int idx)
 {
     int q = idx / 4;
@@ -103,6 +106,10 @@ void main()
     float peakH = max(barH, colLimit * peak);
     float halfW = max(1.6, slotWidth * (0.20 + level * 0.14));
 
+    vec4 colTone = paletteAt((float(idx) + 0.5) / 32.0);
+    vec4 envTone = paletteAt(qt_TexCoord0.x);
+    vec4 tipHighlight = inkAt((float(idx) + 0.5) / 32.0);
+
     // Vocal/lyric crest wave weaving cleanly across the columns
     float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
     float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
@@ -110,12 +117,14 @@ void main()
     float envY = floorY - max(3.0, limit * envLevel * 0.90);
     float underEnv = (1.0 - smoothstep(floorY - 4.0, floorY + 2.0, px.y)) * smoothstep(envY - 2.0, envY + 6.0, px.y);
     float envHeightNorm = clamp((floorY - px.y) / max(1.0, floorY - envY), 0.0, 1.0);
-    float light = underEnv * (0.04 + 0.13 * envLevel + 0.12 * envHeightNorm) * (0.42 + 0.58 * playing);
+    vec4 light = envTone * underEnv * (0.04 + 0.13 * envLevel + 0.12 * envHeightNorm) * (0.42 + 0.58 * playing);
 
     float envDist = abs(px.y - envY);
     float envLine = 1.0 - smoothstep(0.6, 2.1 + 1.2 * vocalBoost, envDist);
     float envBloom = exp(-envDist * 0.078) * (0.24 + 0.30 * vocalBoost);
-    light += (envLine * (0.38 + 0.50 * envLevel + 0.36 * vocalBoost) + envBloom * (0.25 * vocalBoost + envLevel))
+    vec4 crestCol = mix(envTone, inkAt(qt_TexCoord0.x), 0.22 + 0.48 * vocalBoost);
+    light += crestCol
+           * (envLine * (0.38 + 0.50 * envLevel + 0.36 * vocalBoost) + envBloom * (0.25 * vocalBoost + envLevel))
            * mix(0.32, 1.0, playing);
 
     // Richly saturated album-colored columns without whitewash
@@ -129,11 +138,12 @@ void main()
     float vFrac = clamp((floorY - px.y) / max(1.0, barH), 0.0, 1.0);
     float tipGlow = pow(vFrac, 1.65);
     float rib = 0.88 + 0.12 * sin(px.y * 0.68 - phase * 3.2 + float(idx) * 0.35);
-    light += mix(0.62, 1.0, tipGlow) * barBody * (0.32 + 0.68 * tipGlow + 0.16 * level) * rib * mix(0.30, 1.0, playing);
+    vec4 barCol = mix(colTone, tipHighlight, 0.42 + 0.58 * tipGlow);
+    light += barCol * barBody * (0.56 + 0.44 * tipGlow + 0.16 * level) * rib * mix(0.30, 1.0, playing);
 
     float halo = exp(-max(0.0, barDist) * 0.11) * (1.0 - smoothstep(floorY - 3.0, floorY + 3.0, px.y))
                * smoothstep(barTop - 24.0, barTop + 6.0, px.y);
-    light += halo * (0.12 + 0.28 * level + 0.16 * flash) * playing;
+    light += colTone * halo * (0.12 + 0.28 * level + 0.16 * flash) * playing;
 
     // Floating peak ember cap
     if (playing > 0.5 && peakH - barH > 4.0 && level > 0.08) {
@@ -141,7 +151,7 @@ void main()
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), (px.y - peakY) * 1.45));
         float cap = 1.0 - smoothstep(0.6, 2.1, pd);
         float capGlow = exp(-pd * 0.28) * 0.38;
-        light += (cap * 0.90 + capGlow);
+        light += tipHighlight * (cap * 0.90 + capGlow);
     }
 
     // Mirrored floor reflection
@@ -151,7 +161,7 @@ void main()
         float refFade = (1.0 - smoothstep(0.0, refMax, depth)) * 0.28;
         float refMask = (1.0 - smoothstep(-1.0, 1.5, abs(cellX) - halfW))
                       * step(depth, barH * 0.45);
-        light += refMask * refFade * (0.32 + 0.68 * level) * mix(0.28, 1.0, playing);
+        light += colTone * refMask * refFade * (0.32 + 0.68 * level) * mix(0.28, 1.0, playing);
     }
 
     // Horizon rail + kick shockwave
@@ -161,11 +171,9 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.15, abs(centerDist - wave.x * 1.15)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 14.0, railDist));
-    light += (rail * (0.42 + 0.45 * bass) + railGlow * (0.35 + 0.65 * bass));
-    light += shock * 0.85 * playing;
+    light += inkAt(qt_TexCoord0.x) * (rail * (0.42 + 0.45 * bass) + railGlow * (0.35 + 0.65 * bass));
+    light += tipHighlight * shock * 0.85 * playing;
 
     light *= edgeFade;
-    float alpha = clamp(light, 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2((float(idx) + 0.5) / 32.0, 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

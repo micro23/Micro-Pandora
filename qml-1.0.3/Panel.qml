@@ -1616,6 +1616,8 @@ Item {
                   active: root.opened && root.currentTab === "nowplaying"
                   lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
                   lyricSinging: lyricsStage.visible && lyricsStage.singingNow
+                  backdropColor: windowBackdrop.silhouetteReady && !root.useOmarchyTheme
+                    ? Qt.tint(root.visualizerSwatches[0].color, Qt.rgba(0, 0, 0, 0.40)) : root.background
                   swatches: root.visualizerSwatches
                   dimColor: root.muted
                 }

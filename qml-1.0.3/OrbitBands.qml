@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "Api.js" as Api
 
 Item {
   id: root
@@ -70,14 +69,15 @@ Item {
           const v = root.levels[u] || 0
           const reach = scale * (1.12 + e.mid * 0.14 + 0.47 * v)
           const flatten = 0.16 + e.mid * 0.05
-          ctx.strokeStyle = "white"
+          const tint = root.tones[u] || root.tones[0]
+          ctx.strokeStyle = tint
           ctx.lineWidth = Math.max(1.3, scale * 0.017)
           ctx.globalAlpha = (front ? 0.60 : 0.34) + 0.35 * v
           ctx.beginPath()
           ctx.moveTo(Math.cos(angle) * scale * 0.83, Math.sin(angle) * scale * 0.83 * flatten)
           ctx.lineTo(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten)
           ctx.stroke()
-          ctx.fillStyle = "white"
+          ctx.fillStyle = tint
           ctx.beginPath()
           ctx.arc(Math.cos(angle) * reach, Math.sin(angle) * reach * flatten,
             Math.max(0.8, scale * (0.007 + 0.016 * v + e.highAccent * 0.005)), 0, Math.PI * 2)
@@ -87,18 +87,15 @@ Item {
       arcLayer(false)
       ctx.globalAlpha = 1
       const sphere = ctx.createRadialGradient(-radius * 0.46, -radius * 0.52, 0, 0, 0, radius)
-      sphere.addColorStop(0, "white")
-      sphere.addColorStop(0.55, "rgba(255,255,255,0.76)")
-      sphere.addColorStop(1, "rgba(255,255,255,0.28)")
+      sphere.addColorStop(0, root.tones[Math.floor(root.tones.length * 0.55)])
+      sphere.addColorStop(0.55, root.tones[Math.floor(root.tones.length * 0.25)])
+      sphere.addColorStop(1, Qt.darker(root.tones[0], 3))
       ctx.fillStyle = sphere
       ctx.beginPath()
       ctx.arc(0, 0, radius, 0, Math.PI * 2)
       ctx.fill()
       arcLayer(true)
       ctx.restore()
-      ctx.globalCompositeOperation = "source-in"
-      ctx.fillStyle = Api.paletteBrush(ctx, root.tones, width / 2 - scale * 1.1, scale * 2.2)
-      ctx.fillRect(0, 0, width, height)
     }
   }
 }

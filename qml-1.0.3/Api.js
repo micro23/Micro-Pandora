@@ -165,13 +165,54 @@ function themeSwatches(text, fallback) {
               .map(color => ({color: color, weight: 1}))
 }
 
-// Qt merges stops at identical positions. Leave a subpixel gap at each boundary.
+function luma(color) {
+  const linear = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+// The centers of weighted runs anchor the gradient. Keep a second shade for
+// illuminated edges so a dark swatch can still form the body of a visible bar.
+function paletteStops(bands, backdrop) {
+  const background = luma(backdrop)
+  const contrast = c => (Math.max(background, luma(c)) + 0.05) / (Math.min(background, luma(c)) + 0.05)
+  let rim, best = -1
+  for (const value of new Set(bands)) {
+    const c = Qt.color(value)
+    const chroma = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
+    const score = Math.min(contrast(c) / 5, 1) * (1 + 0.65 * chroma)
+    if (score > best) { best = score; rim = c }
+  }
+  const stops = []
+  for (let first = 0; first < bands.length;) {
+    let end = first + 1
+    while (end < bands.length && bands[end] === bands[first]) end++
+    const color = Qt.color(bands[first])
+    const lift = clampUnit((3.5 - contrast(color)) / 2.5)
+    const ink = Qt.tint(color, Qt.rgba(rim.r, rim.g, rim.b, lift))
+    stops.push({at: (first + end) / (2 * bands.length), color, ink})
+    first = end
+  }
+  return stops
+}
+
+function gradientSamples(stops, count, role) {
+  if (!stops.length) return []
+  const samples = []
+  let right = 0
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count
+    while (right + 1 < stops.length && stops[right].at < t) right++
+    const a = stops[Math.max(0, right - 1)], b = stops[right]
+    const f = a === b ? 0 : clampUnit((t - a.at) / (b.at - a.at))
+    const c = b[role]
+    samples.push(Qt.tint(a[role], Qt.rgba(c.r, c.g, c.b, f)))
+  }
+  return samples
+}
+
 function paletteBrush(ctx, colors, left, width) {
   const brush = ctx.createLinearGradient(left, 0, left + width, 0)
-  for (let i = 0; i < colors.length; i++) {
-    if (i === 0 || colors[i] !== colors[i - 1]) brush.addColorStop(i / colors.length, colors[i])
-    if (i + 1 === colors.length || colors[i] !== colors[i + 1])
-      brush.addColorStop(i + 1 === colors.length ? 1 : (i + 1) / colors.length - 0.000001, colors[i])
-  }
+  for (let i = 0; i < colors.length; i++)
+    brush.addColorStop((i + 0.5) / colors.length, colors[i])
   return brush
 }

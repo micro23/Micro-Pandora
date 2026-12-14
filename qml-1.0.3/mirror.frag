@@ -19,6 +19,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 b3;
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float bandAt(int idx)
 {
     int q = idx / 4;
@@ -103,25 +106,29 @@ void main()
     float hVocal = ampVocal * mirrorScale;
     float hHigh = ampHigh * mirrorScale;
 
+    vec4 colA = paletteAt(u);
+    vec4 colB = paletteAt(clamp(1.0 - u * 0.7 + 0.15, 0.0, 1.0));
+    vec4 vocalCol = inkAt(1.0 - u);
+
     // Rich saturated album-cover aurora fill
     float fillMask = 1.0 - smoothstep(hMain - 4.0, hMain + 4.0, absDy);
     float vNorm = clamp(absDy / max(1.0, hMain), 0.0, 1.0);
     float mirrorAtten = mix(1.0, 0.44, isBelow);
-    float light = fillMask * (0.14 + 0.28 * (1.0 - vNorm * 0.55) + 0.20 * env) * mirrorAtten * mix(0.40, 1.0, playing);
+    vec4 light = colA * fillMask * (0.14 + 0.28 * (1.0 - vNorm * 0.55) + 0.20 * env) * mirrorAtten * mix(0.40, 1.0, playing);
 
     // Primary audio-faithful ribbon filament
     float dMain = absDy - hMain;
-    light += softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
-    light += exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
+    light += inkAt(u) * softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
+    light += colA * exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
 
     // Expressive vocal & lyric shimmer strand focused smoothly around center stage
     float dVocal = absDy - hVocal;
-    light += softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
-    light += exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
+    light += vocalCol * softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
+    light += colB * exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
 
     // Delicate high-frequency overtone thread on treble/hi-hat hits
     float dHigh = absDy - hHigh;
-    light += softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
+    light += inkAt(1.0 - u) * softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);
@@ -129,11 +136,9 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
-    light += (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
-    light += shock * 0.85 * playing;
+    light += inkAt(u) * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
+    light += vocalCol * shock * 0.85 * playing;
 
     light *= edgeFade;
-    float alpha = clamp(light, 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2(qt_TexCoord0.x, 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

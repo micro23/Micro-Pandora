@@ -14,6 +14,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 b3;
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float band(int index) {
     vec4 v = index < 4 ? b0 : index < 8 ? b1 : index < 12 ? b2 : b3;
     int lane = index - (index / 4) * 4;
@@ -44,8 +47,9 @@ void main() {
     float edge = exp(-abs(r - rim) / (1.4 * dw));
     float ticks = pow(0.5 + 0.5 * cos(112.0 * angle), 7.0);
     float sparks = ticks * exp(-abs(r - rim - 0.044 - 0.10 * amp) / (1.5 * dw));
-    float rings = dust
-               + (edge * (0.27 + amp * 0.7)
+    vec4 cold = inkAt(u);
+    vec4 rings = paletteAt(u) * dust
+               + cold * (edge * (0.27 + amp * 0.7)
                + sparks * (0.14 + 0.65 * amp + 0.75 * attacks.z));
     rings *= 0.76 + 0.24 * smoothstep(-0.1, 0.2, plane.y);
 
@@ -57,17 +61,16 @@ void main() {
     float sun = max(0.0, dot(normal, vec3(-0.52, -0.61, 0.59)));
     float latitude = xy.y + normal.z * 0.22;
     float cloud = sin(latitude * 18.0 + 1.1 * sin(xy.x * 3.0 + motion.w) * (0.16 + motion.y));
-    float surface = (0.48 + 0.10 * cloud) * (0.24 + 0.76 * sun)
-                  + pow(sun, 8.0) * (0.40 + 0.3 * attacks.w);
+    vec4 surface = paletteAt(0.5 + latitude * 0.32 + cloud * 0.07);
+    surface = surface * (0.12 + 0.97 * sun) + inkAt(0.5) * pow(sun, 8.0) * (0.40 + 0.3 * attacks.w);
     float limb = pow(1.0 - normal.z, 3.0);
-    surface += limb * (0.24 + 0.26 * motion.z);
-    float halo = exp(-abs(dist - radius) / 0.055) * (0.16 + 0.45 * attacks.x);
-    float light = mix(halo + rings, surface, body);
+    surface += inkAt(0.5 + latitude * 0.32) * limb * (0.24 + 0.26 * motion.z);
+    vec4 halo = inkAt(0.5) * exp(-abs(dist - radius) / 0.055) * (0.16 + 0.45 * attacks.x);
+    surface.a = max(surface.a, 1.0);
+    vec4 light = mix(halo + rings, surface, body);
     // The near half of the disc crosses the planet, revealing the orbital plane.
     float front = body * smoothstep(-aa, aa, p.y);
     light = light * (1.0 - front * dust * 0.65) + rings * front;
-    light += edge * attacks.y * 0.22;
-    float alpha = clamp(light, 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2(body > 0.5 && front * dust < 0.1 ? clamp(0.5 + latitude * 0.5, 0.0, 1.0) : u, 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    light += cold * edge * attacks.y * 0.22;
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

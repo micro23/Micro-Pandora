@@ -16,6 +16,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 upperBands;
 };
 
+vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.25)); }
+vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.75)); }
+
 float hash21(vec2 p)
 {
     p = fract(p * vec2(123.34, 456.21));
@@ -124,14 +127,18 @@ void main()
     float curtainB = pow(exp(-abs(n2 - 0.48) * (9.2 - 2.6 * mid - 2.0 * vocalDrive)), 1.75);
     float cloud = smoothstep(0.34, 0.86, n1 * 0.60 + n2 * 0.40);
 
+    float u = qt_TexCoord0.x + (n1 - 0.5) * 0.20;
+    vec4 colA = paletteAt(u);
+    float v = 1.0 - qt_TexCoord0.x + (n2 - 0.5) * 0.20;
+    vec4 colB = inkAt(v);
 
     float activeBoost = 0.20 + 0.80 * energyDrive;
-    float light = cloud * (0.06 + 0.24 * bass + 0.26 * spec)
-               + curtainA * (0.14 + 0.62 * spec + 0.24 * flash) * activeBoost
-               + curtainB * (0.12 + 0.50 * mid + 0.58 * vocalDrive + 0.32 * midAccent) * activeBoost;
+    vec4 light = colA * cloud * (0.06 + 0.24 * bass + 0.26 * spec)
+               + inkAt(u) * curtainA * (0.14 + 0.62 * spec + 0.24 * flash) * activeBoost
+               + colB * curtainB * (0.12 + 0.50 * mid + 0.58 * vocalDrive + 0.32 * midAccent) * activeBoost;
 
     float halo = exp(-dot(uv * vec2(0.95, 1.3), uv * vec2(0.95, 1.3)) * 2.0);
-    light += halo * cloud * (0.45 * bass + 0.10 * flash);
+    light += colA * halo * cloud * (0.45 * bass + 0.10 * flash);
 
     // Stars stay in place as the curtain passes behind them.
     vec2 starGrid = uv * 14.0;
@@ -145,12 +152,11 @@ void main()
                * (0.02 + 0.88 * high + 0.40 * highAccent + 0.35 * lyricPulse) * twinkle;
     // Fine folds catch the sibilants and cymbals across the curtain.
     float fringe = exp(-abs(n2 - 0.52) * 35.0);
-    light += (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
+    light += colB
+           * (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
 
-    // Compress bright folds without changing the selected swatch.
-    light = light / (1.0 + light * 0.45);
+    // Preserve deep album cover saturation
+    light = light / (1.0 + light.a * 0.45);
     light *= mask * mix(0.26, 1.0, playing);
-    float alpha = clamp(light, 0.0, 1.0);
-    vec3 swatch = texture(paletteStrip, vec2(fract(qt_TexCoord0.x + (n1 - 0.5) * 0.24 + (n2 - 0.5) * 0.12), 0.5)).rgb;
-    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
+    fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

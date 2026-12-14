@@ -26,7 +26,10 @@ Item {
   property int lyricWordIndex: -1
   property bool lyricSinging: false
   property int modeIndex: 0
-  readonly property var linearTones: Api.paletteBands(swatches, barCount)
+  property color backdropColor: "#111111"
+  readonly property var colorStops: Api.paletteStops(barColors, backdropColor)
+  readonly property var linearTones: Api.gradientSamples(colorStops, barCount, "color")
+  readonly property var litTones: Api.gradientSamples(colorStops, barCount, "ink")
   // Persisted IDs stay stable independently of the picker order.
   readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Reactor", "Echo", "Nebula", "Prism"]
   readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
@@ -299,21 +302,21 @@ Item {
     }
   }
 
-  // A nearest-filtered, one-pixel-high image is a shared palette lookup for
-  // every GPU visualizer. Rebuild it only when the cover or theme changes.
+  // Two smoothly filtered rows share one texture. Shaders sample the cover
+  // gradient for surfaces and the contrast-aware gradient for illuminated edges.
   Image {
     id: strip
     objectName: "visualizerPaletteStrip"
     visible: false
-    smooth: false
+    smooth: true
     cache: false
     source: {
-      if (root.software || !root.barColors.length) return ""
-      const pixels = root.barColors.map(value => {
-        const c = Qt.color(value)
-        return [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" ")
-      })
-      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + pixels.length + " 1\n255\n" + pixels.join("\n") + "\n")
+      if (root.software || !root.colorStops.length) return ""
+      const width = 256
+      const tones = Api.gradientSamples(root.colorStops, width, "color")
+        .concat(Api.gradientSamples(root.colorStops, width, "ink"))
+      const pixels = tones.map(c => [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" "))
+      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 2\n255\n" + pixels.join("\n") + "\n")
     }
   }
 
@@ -345,6 +348,7 @@ Item {
       levels: visible ? root.displayLevels : []
       peaks: visible ? root.peakLevels : []
       tones: root.linearTones
+      litTones: root.litTones
       heightLimit: renderLayer.heightLimit
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -399,7 +403,7 @@ Item {
       visible: root.modeIndex === 1 || opacity > 0.01
       levels: visible ? root.displayLevels : []
       peakLevels: visible && root.animateLevels ? root.peakLevels : []
-      tones: root.barColors
+      tones: root.litTones
       playing: root.playing
 
       Behavior on opacity {
@@ -419,7 +423,7 @@ Item {
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
-      tones: root.linearTones
+      tones: root.litTones
       envelope: audioEnv
 
       Behavior on opacity {
@@ -430,7 +434,7 @@ Item {
     NebulaVisualizer {
       paletteTexture: strip
       anchors.fill: parent
-      tones: root.barColors
+      tones: root.litTones
       playing: root.playing
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -489,7 +493,7 @@ Item {
       active: scene.visible && root.modeIndex === 4
       sourceComponent: ReactorVisualizer {
         paletteTexture: strip
-        tones: root.barColors
+        tones: root.litTones
         envelope: audioEnv
       }
     }
@@ -500,9 +504,9 @@ Item {
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
         id: echo
-        pillarTones: Api.paletteBands(root.swatches, 16)
+        pillarTones: Api.gradientSamples(root.colorStops, 16, "ink")
         paletteTexture: strip
-        tones: root.barColors
+        tones: root.litTones
         running: root.shouldCapture && !Commons.Style.reduceMotion
         phase: audioEnv.phase
         flash: audioEnv.flash

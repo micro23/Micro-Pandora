@@ -9,6 +9,7 @@ Item {
 
   required property var levels
   required property var peaks
+  required property var litTones
   required property var tones
   required property var heightLimit
   required property real centerHeight
@@ -99,7 +100,7 @@ Item {
     anchors.fill: parent
     visible: root.software && root.visible
     property var points: root.envelope
-    property var colors: root.tones
+    property var colors: root.litTones
     onPointsChanged: if (visible) requestPaint()
     onColorsChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
@@ -137,6 +138,7 @@ Item {
       id: band
       required property int index
       readonly property color tone: root.tones[index] || root.mid
+      readonly property color rim: root.litTones[index] || tone
       readonly property real level: root.levels[index] || 0.03
       readonly property real limit: root.headroom[index] || 0
       readonly property real stemHeight: Math.max(2, limit * level)
@@ -153,8 +155,8 @@ Item {
         y: root.floorY - height + 1
         opacity: root.playing ? 1 : 0.27
         gradient: Gradient {
-          GradientStop { position: 0; color: band.tone }
-          GradientStop { position: 0.44; color: Commons.Util.alpha(band.tone, 0.71) }
+          GradientStop { position: 0; color: band.rim }
+          GradientStop { position: 0.44; color: Commons.Util.alpha(Qt.tint(band.tone, Commons.Util.alpha(band.rim, 0.50)), 0.85) }
           GradientStop { position: 1; color: Commons.Util.alpha(band.tone, 0.10) }
         }
       }
@@ -165,7 +167,7 @@ Item {
         y: root.floorY + 3
         opacity: 0.20 * Math.min(1, band.level * 1.65)
         gradient: Gradient {
-          GradientStop { position: 0; color: band.tone }
+          GradientStop { position: 0; color: band.rim }
           GradientStop { position: 1; color: Commons.Util.alpha(band.tone, 0) }
         }
       }
@@ -175,7 +177,7 @@ Item {
         height: Math.max(1, width * 0.35)
         y: Math.max(2, root.floorY - band.peakHeight)
         visible: root.showPeaks && band.peakHeight - band.stemHeight > 6 && band.level > 0.1
-        color: Commons.Util.alpha(band.tone, 0.58)
+        color: Commons.Util.alpha(band.rim, 0.85)
       }
     }
   }

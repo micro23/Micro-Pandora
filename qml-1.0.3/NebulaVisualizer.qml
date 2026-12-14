@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "Api.js" as Api
 
 Item {
   id: root
@@ -57,6 +56,8 @@ Item {
     onHeightChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
     property vector3d drive: Qt.vector3d(root.bass, root.mid, root.high)
+    property real phase: root.phase
+    onPhaseChanged: if (visible) requestPaint()
     property var colors: root.tones
     onColorsChanged: if (visible) requestPaint()
     onDriveChanged: if (visible) requestPaint()
@@ -66,23 +67,23 @@ Item {
       if (!ctx || width <= 0 || height <= 0) return
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-      var energies = [root.bass, root.mid, root.high]
-      for (var i = 0; i < 3; i++) {
-        var cx = root.targetCenterX + (i - 1) * width * 0.22
-        var cy = height - root.centerHeight * (0.45 + i * 0.16)
-        cy -= root.centerHeight * energies[i] * 0.13
-        var r = Math.max(40, width * (0.20 + energies[i] * 0.075))
-        var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
-        var strength = root.playing ? (0.14 + energies[i] * 0.34) : 0.07
-        grad.addColorStop(0, Qt.rgba(1, 1, 1, strength))
-        grad.addColorStop(0.5, Qt.rgba(1, 1, 1, strength * 0.38))
-        grad.addColorStop(1, "transparent")
+      const energies = [root.bass, root.mid, root.high]
+      const count = Math.min(16, colors.length)
+      for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) / count
+        const energy = energies[Math.min(2, Math.floor(u * 3))]
+        const cx = root.targetCenterX + (u - 0.5) * width * 0.78
+        const cy = height - root.centerHeight * (0.46 + 0.18 * Math.sin(u * 5 + phase * 0.35) + energy * 0.15)
+        const r = Math.max(40, width * (0.12 + energy * 0.07))
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+        const tone = colors[Math.min(colors.length - 1, Math.floor(u * colors.length))]
+        const strength = root.playing ? 0.10 + energy * 0.22 : 0.05
+        grad.addColorStop(0, Qt.rgba(tone.r, tone.g, tone.b, strength))
+        grad.addColorStop(0.5, Qt.rgba(tone.r, tone.g, tone.b, strength * 0.38))
+        grad.addColorStop(1, Qt.rgba(tone.r, tone.g, tone.b, 0))
         ctx.fillStyle = grad
-        ctx.fillRect(0, 0, width, height)
+        ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r)
       }
-      ctx.globalCompositeOperation = "source-in"
-      ctx.fillStyle = Api.paletteBrush(ctx, colors, width * 0.12, width * 0.76)
-      ctx.fillRect(0, 0, width, height)
     }
   }
 }
