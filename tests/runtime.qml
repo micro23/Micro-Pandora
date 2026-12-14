@@ -109,6 +109,23 @@ ShellRoot {
                    "The cover's dominant swatch occupies most bands")
         root.check(new Set(visualizer.linearTones.map(String)).size > 10,
                    "The spectrum blends continuously between weighted anchors")
+        root.check(bands[0] === "#f06553" && bands[bands.length - 1] === "#f06553"
+                   && Math.abs(bands.indexOf("#ffb703") - bands.length / 2) <= 1,
+                   "A dominant color wraps both ends around the rare central accent")
+        visualizer.swatches = [{color: "#db333e", weight: 32}, {color: "#2458c2", weight: 27},
+                               {color: "#bbe442", weight: 4}, {color: "#ab2736", weight: 17},
+                               {color: "#346cce", weight: 18}, {color: "#f2cb35", weight: 2}]
+        const grouped = visualizer.barColors
+        const runs = grouped.filter((c, i) => !i || grouped[i - 1] !== c)
+        root.check(runs.join(",") === "#db333e,#ab2736,#f2cb35,#bbe442,#346cce,#2458c2"
+                   || runs.join(",") === "#db333e,#ab2736,#bbe442,#f2cb35,#346cce,#2458c2",
+                   "Related red and blue shades occupy opposite wings, with the rare colors together in the middle")
+        visualizer.swatches = [{color: "#10204c", weight: 90}, {color: "#4389ee", weight: 5},
+                               {color: "#ffc953", weight: 5}]
+        visualizer.backdropColor = "#111111"
+        const navy = visualizer.colorStops.find(s => String(s.color) === "#10204c")
+        root.check(navy.ink.b > navy.ink.r && navy.ink.b > 0.65,
+                   "A dark blue bar borrows its visible edge from a lighter blue on the same cover")
         visualizer.swatches = [{color: "#000000", weight: 95}, {color: "#3db659", weight: 4},
                                {color: "#ffffff", weight: 1}]
         visualizer.backdropColor = "#000000"
@@ -118,6 +135,12 @@ ShellRoot {
         visualizer.backdropColor = "#ffffff"
         root.check(String(visualizer.colorStops[0].ink) === "#000000",
                    "Black bars retain black edges on a light stage")
+        visualizer.selectMode(6)
+        visualizer.levels = Array(56).fill(1)
+        visualizer.displayLevels = visualizer.blankLevels()
+        visualizer.settleLevels(0.016)
+        root.check(visualizer.displayLevels[0] > 0 && visualizer.displayLevels[0] < 0.04,
+                   "Nebula eases into a sudden loud note over several frames")
         visualizer.destroy()
 
         var env = root.component("AudioEnvelope").createObject(null, { active: true })
@@ -410,6 +433,9 @@ ShellRoot {
                    "the player follows live light Omarchy colors across track changes")
         root.check(panel.visualizerSwatches === panel.themeSwatches && new Set(panelVisualizer.barColors).size >= 3,
                    "Theme mode uses the theme palette across the spectrum")
+        const themeBands = panelVisualizer.barColors
+        root.check(Qt.colorEqual(themeBands[0], panel.accent) || Qt.colorEqual(themeBands[themeBands.length - 1], panel.accent),
+                   "The theme accent anchors an outer edge")
         albumTheme.clicked()
         root.check(new Set(panelVisualizer.barColors).size === fixtureSwatches.length
                    && panelVisualizer.barColors.includes("#00b4d8"), "Switch back to all cover colors")

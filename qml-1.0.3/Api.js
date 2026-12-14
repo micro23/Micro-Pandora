@@ -131,11 +131,28 @@ function downsampleBands(values, targetCount, peakWeight) {
   return out
 }
 
-// Give every swatch at least one band, then apportion the rest by cover area.
-// Split broad swatches across two runs to carry the palette across the spectrum.
+// Group shades around their strongest representative. Gray tones use
+// lightness because their hue is unstable, especially near black or white.
+function chroma(c) {
+  return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
+}
+
+function hueDistance(a, b) {
+  const delta = Math.abs(a.hslHue - b.hslHue)
+  return Math.min(delta, 1 - delta)
+}
+
+function shadeDistance(a, b) {
+  const neutralA = chroma(a) < 0.11, neutralB = chroma(b) < 0.11
+  if (neutralA !== neutralB) return Infinity
+  const light = Math.abs(a.hslLightness - b.hslLightness)
+  if (neutralA) return light / 0.24
+  return hueDistance(a, b) / 0.095 + light * 0.32
+}
+
 function paletteBands(swatches, count) {
   if (!swatches.length || count < 1) return []
-  const entries = swatches.slice(0, count)
+  const entries = swatches.slice().sort((a, b) => b.weight - a.weight).slice(0, count)
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0)
   const sizes = entries.map(() => 1)
   const quotas = entries.map(entry => count * entry.weight / total)
@@ -145,24 +162,64 @@ function paletteBands(swatches, count) {
       if (quotas[i] - sizes[i] > quotas[best] - sizes[best]) best = i
     sizes[best]++
   }
-  const colors = []
-  for (let run = 0; run < 2; run++) {
-    for (let i = 0; i < entries.length; i++) {
-      const n = run === 0 ? Math.ceil(sizes[i] / 2) : Math.floor(sizes[i] / 2)
-      for (let band = 0; band < n; band++) colors.push(entries[i].color)
+
+  const families = []
+  entries.forEach((entry, i) => {
+    const color = Qt.color(entry.color)
+    let family, closest = 1
+    for (const candidate of families) {
+      const distance = shadeDistance(color, candidate.anchor)
+      if (distance < closest) { family = candidate; closest = distance }
+    }
+    if (!family) {
+      family = {anchor: color, weight: 0, size: 0, shades: []}
+      families.push(family)
+    }
+    family.weight += entry.weight
+    family.size += sizes[i]
+    family.shades.push({color: entry.color, size: sizes[i]})
+  })
+  families.sort((a, b) => b.weight - a.weight)
+
+  // Build inward from both ends. Keep each family together on one side
+  // where it fits. An oversized family can occupy both outer shoulders.
+  const left = [], right = []
+  const middle = Math.ceil(count / 2)
+  for (const family of families) {
+    const roomL = middle - left.length, roomR = count - middle - right.length
+    const first = roomL >= roomR ? left : right
+    const second = first === left ? right : left
+    const space = Math.max(roomL, roomR)
+    const firstShare = family.size <= space ? family.size
+      : Math.ceil((family.size + Math.abs(roomL - roomR)) / 2)
+    const wings = [{bands: first, room: firstShare}, {bands: second, room: family.size - firstShare}]
+    for (const shade of family.shades) {
+      // Take the larger remaining share first so a shade stays contiguous.
+      wings.sort((a, b) => b.room - a.room)
+      const n = Math.min(wings[0].room, shade.size)
+      wings[0].bands.push(...Array(n).fill(shade.color))
+      wings[1].bands.push(...Array(shade.size - n).fill(shade.color))
+      wings[0].room -= n
+      wings[1].room -= shade.size - n
     }
   }
-  return colors
+  return left.concat(right.reverse())
 }
 
 function themeSwatches(text, fallback) {
-  const values = []
+  const weights = new Map()
   for (const line of text.split("\n")) {
-    const match = /^\s*(?:accent|(?:bright_)?(?:red|orange|yellow|green|cyan|blue|magenta|brown)|color(?:[0-9]|1[0-5])|foreground|background|muted)\s*=\s*["']?(#[\da-f]{6})["']?\s*(?:#.*)?$/i.exec(line)
-    if (match) values.push(match[1].toLowerCase())
+    const match = /^\s*(accent|(?:bright_)?(?:red|orange|yellow|green|cyan|blue|magenta|brown)|color(?:[0-9]|1[0-5])|foreground|background|muted)\s*=\s*["']?(#[\da-f]{6})["']?\s*(?:#.*)?$/i.exec(line)
+    if (match) {
+      const color = match[2].toLowerCase()
+      weights.set(color, Math.max(weights.get(color) || 0, match[1].toLowerCase() === "accent" ? 4 : 1))
+    }
   }
-  return Array.from(new Set(values.length ? values : fallback.map(String)))
-              .map(color => ({color: color, weight: 1}))
+  if (!weights.size) fallback.forEach((c, i) => {
+    const color = String(c)
+    weights.set(color, Math.max(weights.get(color) || 0, i === 0 ? 4 : 1))
+  })
+  return Array.from(weights, ([color, weight]) => ({color, weight}))
 }
 
 function luma(color) {
@@ -176,10 +233,10 @@ function paletteStops(bands, backdrop) {
   const background = luma(backdrop)
   const contrast = c => (Math.max(background, luma(c)) + 0.05) / (Math.min(background, luma(c)) + 0.05)
   let rim, best = -1
-  for (const value of new Set(bands)) {
-    const c = Qt.color(value)
-    const chroma = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
-    const score = Math.min(contrast(c) / 5, 1) * (1 + 0.65 * chroma)
+  const colors = [...new Set(bands)].map(value => Qt.color(value))
+  const readable = colors.filter(c => contrast(c) >= 3 && chroma(c) >= 0.11)
+  for (const c of colors) {
+    const score = Math.min(contrast(c) / 5, 1) * (1 + 0.65 * chroma(c))
     if (score > best) { best = score; rim = c }
   }
   const stops = []
@@ -188,7 +245,15 @@ function paletteStops(bands, backdrop) {
     while (end < bands.length && bands[end] === bands[first]) end++
     const color = Qt.color(bands[first])
     const lift = clampUnit((3.5 - contrast(color)) / 2.5)
-    const ink = Qt.tint(color, Qt.rgba(rim.r, rim.g, rim.b, lift))
+    let edge = rim
+    if (lift > 0 && chroma(color) >= 0.11) {
+      let closest = 0.17
+      for (const candidate of readable) {
+        const distance = hueDistance(color, candidate) + 0.04 * Math.abs(color.hslLightness - candidate.hslLightness)
+        if (distance < closest) { closest = distance; edge = candidate }
+      }
+    }
+    const ink = Qt.tint(color, Qt.rgba(edge.r, edge.g, edge.b, lift))
     stops.push({at: (first + end) / (2 * bands.length), color, ink})
     first = end
   }

@@ -42,9 +42,9 @@ Item {
       case "Spectrum": return "Harmonic bars"
       case "Mirror": return "Liquid waves"
       case "Orbit": return "Celestial rings"
-      case "Reactor": return "Bass-driven iris"
+      case "Reactor": return "Liquid metal"
       case "Echo": return "32 bars · ridges"
-      case "Nebula": return "Kick waves · treble stars"
+      case "Nebula": return "Drifting aurora"
       case "Prism": return "Bass below · treble above"
       case "Off": return "Hide visualizer"
       default: return ""
@@ -140,7 +140,7 @@ Item {
     PanelToolTip {
       visible: triggerHover.hovered && !root.menuOpen
       text: root.currentLabel === "Nebula"
-        ? "Kicks ripple, mids lift the cloud, treble lights the stars · V to cycle"
+        ? "Bass widens the cloud, mids lift its folds, treble stretches the stars · V to cycle"
         : (root.isOff ? "Visualizer off" : root.currentLabel + " visualizer") + " · Click to choose · V to cycle"
       fontFamily: Style.font.family
     }

@@ -107,8 +107,7 @@ void main()
     float hHigh = ampHigh * mirrorScale;
 
     vec4 colA = paletteAt(u);
-    vec4 colB = paletteAt(clamp(1.0 - u * 0.7 + 0.15, 0.0, 1.0));
-    vec4 vocalCol = inkAt(1.0 - u);
+    vec4 edge = inkAt(u);
 
     // Rich saturated album-cover aurora fill
     float fillMask = 1.0 - smoothstep(hMain - 4.0, hMain + 4.0, absDy);
@@ -118,17 +117,17 @@ void main()
 
     // Primary audio-faithful ribbon filament
     float dMain = absDy - hMain;
-    light += inkAt(u) * softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
+    light += edge * softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
     light += colA * exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
 
     // Expressive vocal & lyric shimmer strand focused smoothly around center stage
     float dVocal = absDy - hVocal;
-    light += vocalCol * softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
-    light += colB * exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
+    light += edge * softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
+    light += colA * exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
 
     // Delicate high-frequency overtone thread on treble/hi-hat hits
     float dHigh = absDy - hHigh;
-    light += inkAt(1.0 - u) * softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
+    light += edge * softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);
@@ -136,8 +135,8 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
-    light += inkAt(u) * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
-    light += vocalCol * shock * 0.85 * playing;
+    light += edge * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
+    light += edge * shock * 0.85 * playing;
 
     light *= edgeFade;
     fragColor = light / max(1.0, light.a) * qt_Opacity;

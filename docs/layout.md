@@ -72,7 +72,7 @@ The lyrics ticker highlights the current word when word timing is available.
 
 ### Spectrum
 
-A frequency trace with peak markers shows how the audio changes across the spectrum.
+Each bar tracks a frequency band and holds a marker at its latest peak. The visualizers group related album shades together, with the dominant color families at the edges and rarer accents near the center. In Omarchy theme mode the theme accent gets extra weight.
 
 [![Spectrum bars and peaks below the album artwork](screenshots/spectrum.webp)](screenshots/spectrum.webp)
 
@@ -90,9 +90,9 @@ A tilted spectral disc surrounds a shaded planet. Bass notes expand its core, mi
 
 ### Reactor
 
-Bass opens the central iris and sends a pulse out through the coils. Midrange notes twist the coils, and treble hits throw sparks from their tips. The segments around the iris track individual frequency bands.
+A shallow pool of liquid metal rises into peaks. Bass lifts the tallest peak and kicks send a ripple toward each end. Individual frequency bands shape the smaller peaks, and treble bends the narrow reflections on the surface.
 
-[![Reactor iris and coils in the full player](screenshots/reactor.webp)](screenshots/reactor.webp)
+[![Liquid-metal peaks in the full player](screenshots/reactor.webp)](screenshots/reactor.webp)
 
 ### Echo
 
@@ -102,7 +102,7 @@ The 32 bars above the horizon show the current spectrum, from bass on the left t
 
 ### Nebula
 
-Watch the cloud just above the controls. Each kick sends a wave out from the lower center. Midrange phrases lift a luminous fold, and sharp treble hits make the fixed stars flare.
+Sustained bass spreads the cloud sideways. Midrange phrases slowly lift its folds, and treble gently lengthens the stars. The stars hold their brightness through individual drum hits.
 
 [![Nebula aurora and fixed stars](screenshots/nebula.webp)](screenshots/nebula.webp)
 

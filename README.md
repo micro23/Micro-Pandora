@@ -54,13 +54,13 @@ Press **L** to follow the lyrics. The current word stays over the play button wh
 
 [![Timed lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Colors blend across each visualizer in proportion to their area on the cover. Bars that match the background pick up a contrasting edge from the same palette. In Orbit, bass hits send waves through the rings while a moon and its trail pass around the planet. Prism keeps its rainbow beams.
+Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Related shades blend together. The most common color families occupy the outer edges, with rarer accents near the center. Bars that match the background pick up a contrasting edge from the same palette. In Orbit, bass hits send waves through the rings while a moon and its trail pass around the planet. Prism keeps its rainbow beams.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |
 | ![Frequency bars](docs/screenshots/spectrum.webp) | ![Reflected waves](docs/screenshots/mirror.webp) | ![Ringed planet](docs/screenshots/orbit.webp) |
 | **[Reactor](docs/screenshots/reactor.webp)** | **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
-| ![Pulsing iris and coils](docs/screenshots/reactor.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
+| ![Liquid-metal peaks](docs/screenshots/reactor.webp) | ![Perspective trail](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
 
 [Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [See all the modes, themes, and player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 

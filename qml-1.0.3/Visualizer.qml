@@ -37,7 +37,7 @@ Item {
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
-  // Keep the track details above the rear row of Echo and the Reactor core.
+  // Keep the track details above the rear row of Echo and the Reactor peaks.
   readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
     ? scene.anchors.bottomMargin + scene.height + (modeIndex === 5 ? scene.echoSkyPad : 0)
     : centerHeight * (modeIndex === 2 || modeIndex === 7 ? 1 : lyricsBelow ? 0.85 : 0.72)
@@ -155,8 +155,8 @@ Item {
   function settleLevels(seconds) {
     const dt = Math.min(0.064, Math.max(0, seconds))
     const ambient = modeIndex === 6 || modeIndex === 7
-    const attack = 1 - Math.exp(-dt / (ambient ? 0.16 : 0.075))
-    const release = 1 - Math.exp(-dt / (ambient ? 0.36 : 0.23))
+    const attack = 1 - Math.exp(-dt / (modeIndex === 6 ? 0.56 : ambient ? 0.16 : 0.075))
+    const release = 1 - Math.exp(-dt / (modeIndex === 6 ? 0.90 : ambient ? 0.36 : 0.23))
     const holdDecay = Math.exp(-dt / 0.070)
     const peakAttack = 1 - Math.exp(-dt / 0.035)
     const next = [], held = [], peaks = []
@@ -433,7 +433,6 @@ Item {
     }
 
     NebulaVisualizer {
-      swatches: root.swatches
       paletteTexture: strip
       anchors.fill: parent
       tones: root.litTones
@@ -443,18 +442,11 @@ Item {
       protectedWidth: renderLayer.protectedWidth
       targetCenterX: renderLayer.targetCenterX
       phase: audioEnv.phase
-      flash: audioEnv.flash
-      wave: Qt.vector4d(audioEnv.pulseAge, audioEnv.pulseStrength, audioEnv.oldPulseAge, audioEnv.oldPulseStrength)
       bass: audioEnv.bass
       mid: audioEnv.mid
       high: audioEnv.high
-      midAccent: audioEnv.midAccent
-      highAccent: audioEnv.highAccent
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
-      lyricPulse: audioEnv.lyricPulse
-      lyricPresence: audioEnv.lyricPresence
-      vocal: audioEnv.vocal
       opacity: root.modeIndex === 6 ? 1 : 0
       visible: root.modeIndex === 6 || opacity > 0.01
 
