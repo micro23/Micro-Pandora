@@ -6,8 +6,10 @@ import "Api.js" as Api
 
 Item {
   id: root
+  required property var paletteTexture
   objectName: "echoVisualizer"
 
+  required property var pillarTones
   required property var tones
   required property bool running
   property real phase: 0
@@ -103,11 +105,7 @@ Item {
     readonly property vector4d s5b: root.sliceHalf(5, true)
     readonly property vector4d s6a: root.sliceHalf(6, false)
     readonly property vector4d s6b: root.sliceHalf(6, true)
-    readonly property color tone0: root.tone(0)
-    readonly property color tone1: root.tone(2)
-    readonly property color tone2: root.tone(5)
-    readonly property color tone3: root.tone(7)
-    readonly property color tone4: root.tone(9)
+    property var paletteStrip: root.paletteTexture
     fragmentShader: "echo.frag.qsb"
   }
 
@@ -141,7 +139,7 @@ Item {
       orientation: Gradient.Horizontal
       GradientStop { position: 0; color: "transparent" }
       GradientStop { position: 0.24; color: root.tone(0) }
-      GradientStop { position: 0.50; color: Qt.lighter(root.horizonTone, 1.32) }
+      GradientStop { position: 0.50; color: root.horizonTone }
       GradientStop { position: 0.76; color: root.tone(root.bands - 1) }
       GradientStop { position: 1; color: "transparent" }
     }
@@ -157,7 +155,7 @@ Item {
       width: Math.max(2, root.width * 0.020)
       height: 1 + Math.max(0, root.height * 0.147 + root.skyPad - 3) * level * (2 - level)
       y: root.height * 0.147 - height
-      color: Qt.lighter(root.tone(index * root.bands / 16), 1.42)
+      color: root.pillarTones[index]
       opacity: 0.32 + 0.68 * level
       radius: Math.min(2, height / 3)
     }
@@ -205,7 +203,7 @@ Item {
           }
           opacity: 0.10 + signalLevel * 0.89
           gradient: Gradient {
-            GradientStop { position: 0; color: Qt.lighter(tile.tint, 1.48) }
+            GradientStop { position: 0; color: tile.tint }
             GradientStop { position: 0.32; color: tile.tint }
             GradientStop { position: 1; color: Commons.Util.alpha(tile.tint, 0.28) }
           }

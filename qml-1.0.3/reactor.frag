@@ -3,15 +3,13 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
+layout(binding = 1) uniform sampler2D paletteStrip;
 layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 drive;   // bass, mids, high, phase
     vec2 pulse;   // age, strength
     vec2 accents; // mid and treble onsets
-    vec4 lowTone;
-    vec4 highTone;
-    vec4 coreTone;
     vec4 lowerBands;
     vec4 upperBands;
     vec4 lyric;   // lyricPulse, lyricPresence, vocal, 0
@@ -103,25 +101,18 @@ void main()
     float coreRing = filament(coreDist - coreRadius, 0.015 + 0.010 * bass) * (0.24 + 0.62 * bass + 0.32 * lyricPulse);
     float shockRing = filament(coreDist - (0.14 + pulse.x * 0.72), 0.017) * pulse.y * (1.0 - pulse.x) * 0.85;
 
-    // Richly contrasting album-cover colors gliding seamlessly across the ribbons
-    vec3 toneA = mix(lowTone.rgb, coreTone.rgb, clamp(x * 0.85, 0.0, 0.65));
-    vec3 toneB = mix(highTone.rgb, coreTone.rgb, clamp((1.0 - x) * 0.35 + 0.15 * mid, 0.0, 0.50));
-    vec3 toneC = mix(coreTone.rgb, lowTone.rgb, 0.32);
-    vec3 crestA = mix(toneA, vec3(1.0), 0.18);
-    vec3 crestB = mix(toneB, vec3(1.0), 0.18);
-    vec3 crestC = mix(toneC, vec3(1.0), 0.28);
-
     float activeBoost = 0.22 + 0.78 * clamp(totalEnergy * 1.35 + lyricPulse * 0.35, 0.0, 1.0);
-    vec3 light = toneA * bloomA
-               + toneB * bloomB
-               + crestA * strandA * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + crestB * strandB * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
-               + crestC * (vocalLine + vocalBloom)
-               + mix(toneB, vec3(1.0), 0.45) * sparkle
-               + toneC * coreOrb
-               + crestC * (coreRing + shockRing);
+    float light = bloomA
+               + bloomB
+               + strandA * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
+               + strandB * (0.38 + 0.68 * spec + 0.45 * packetEnv) * activeBoost
+               + (vocalLine + vocalBloom)
+               + sparkle
+               + coreOrb
+               + (coreRing + shockRing);
 
     light *= edge;
-    float alpha = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
-    fragColor = vec4(min(light, vec3(alpha)), alpha) * qt_Opacity;
+    float alpha = clamp(light, 0.0, 1.0);
+    vec3 swatch = texture(paletteStrip, vec2(clamp((qt_TexCoord0.x - 0.1) / 0.8, 0.0, 1.0), 0.5)).rgb;
+    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
 }

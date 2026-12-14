@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -41,6 +42,17 @@ class ArtworkFallbackTests(unittest.TestCase):
         with patch.dict(os.environ, {"PATH": ""}):
             self.assertEqual(load_artwork(COVER, opener=opener), result)
         opener.open.assert_called_once()
+
+    def test_point_sampling_keeps_exact_cover_colors_without_imagemagick(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cover.png"
+            rgb = bytes.fromhex("003355") * 13 + bytes.fromhex("aa4422") * 4
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                            "-s", "170x170", "-i", "pipe:0", "-frames:v", "1", str(path)],
+                           input=rgb * 1700, check=True)
+            self.use_only("ffmpeg")
+            swatches = cover_art.extract_art_palette(path.as_uri())["swatches"]
+            self.assertEqual([entry["color"] for entry in swatches], ["#003355", "#aa4422"])
 
     def test_no_cache_for_truncated_image(self):
         self.use_only("ffmpeg")

@@ -90,12 +90,24 @@ ShellRoot {
         var quietLevels = visualizer.levels
         visualizer.parseFrame("0;".repeat(56))
         root.check(quietLevels === visualizer.levels, "repeated silence leaves the spectrum settled")
-        visualizer.barColors = ["#f06553", "#00b4d8", "#ffb703"]
+        visualizer.swatches = Array.from({length: 16}, (_, i) => ({
+          color: "#" + (0x203040 + i * 0x050301).toString(16), weight: i === 0 ? 200 : 1
+        }))
+        root.check(new Set(visualizer.barColors).size === 16 && new Set(visualizer.linearTones).size === 16,
+                   "Both spectrum renderers retain small accents on a strongly dominant cover")
+        const prism = root.findVisualChild(visualizer, "prismVisualizer")
+        root.check(prism.colors.length === 8 && prism.colors[0] === "#ff6253" && prism.colors[7] === "#c193f1",
+                   "Prism retains its independent rainbow")
+        const fixtureSwatches = [{color: "#f06553", weight: 90}, {color: "#00b4d8", weight: 9},
+                         {color: "#ffb703", weight: 1}]
+        visualizer.swatches = fixtureSwatches
         visualizer.playing = true
-        var firstTone = Qt.color(visualizer.circularTones[0])
-        var secondTone = Qt.color(visualizer.circularTones[Math.round(visualizer.barCount / 3)])
-        root.check(firstTone.r > 0.85 && firstTone.b < 0.45 && secondTone.b > 0.7 && secondTone.r < 0.15,
-                   "circularTones preserve saturated album hex strings without whiteout")
+        for (const bands of [visualizer.linearTones, visualizer.barColors]) {
+          root.check(new Set(bands).size === 3 && bands.every(c => fixtureSwatches.some(s => s.color === c)),
+                     "Every selected swatch appears and each band has a source color")
+          root.check(bands.filter(c => c === fixtureSwatches[0].color).length > bands.length * 0.80,
+                     "The cover's dominant swatch occupies most bands")
+        }
         visualizer.destroy()
 
         var env = root.component("AudioEnvelope").createObject(null, { active: true })
@@ -134,7 +146,7 @@ ShellRoot {
         env.destroy()
 
         var echo = root.component("EchoVisualizer").createObject(null, {
-          width: 900, height: 260, tones: [], running: true
+          width: 900, height: 260, tones: [], pillarTones: [], paletteTexture: null, running: true
         })
         echo.sample(bassHit, 1/60)
         root.check(echo.rearLevels[0] > 0.7 && echo.rearLevels[15] === 0 && echo.history.length === 0,
@@ -377,12 +389,16 @@ ShellRoot {
         Commons.Color.background = "#f2eee5"
         Commons.Color.foreground = "#232323"
         Commons.Color.accent = "#275a76"
-        service.applyStatus({ artPalette: { background: "#804030", accent: "#fa972a" } })
+        service.applyStatus({ artPalette: { background: "#804030", accent: "#fa972a", swatches: fixtureSwatches } })
         root.check(Qt.colorEqual(panel.background, "#f2eee5")
                    && Qt.colorEqual(panel.foreground, "#232323")
                    && Qt.colorEqual(panel.accent, "#275a76"),
                    "the player follows live light Omarchy colors across track changes")
+        root.check(panel.visualizerSwatches === panel.themeSwatches && new Set(panelVisualizer.barColors).size >= 3,
+                   "Theme mode uses the theme palette across the spectrum")
         albumTheme.clicked()
+        root.check(new Set(panelVisualizer.barColors).size === fixtureSwatches.length
+                   && panelVisualizer.barColors.includes("#00b4d8"), "Switch back to all cover colors")
         root.check(!service.useOmarchyTheme && root.testedBackdrop.showArtwork
                    && Qt.colorEqual(panel.background, "#804030") && Qt.colorEqual(panel.accent, "#fa972a"),
                    "switching back uses the current album palette")

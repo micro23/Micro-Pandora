@@ -33,6 +33,7 @@ def load_artwork(url, *, opener=None):
             return {}
         key = hashlib.sha256(url.encode("utf-8")).hexdigest()
         target = cache / (key + ".cover.png")
+        data = None
         if not target.is_file():
             opener = opener or build_opener(CoverRedirects())
             with opener.open(url, timeout=5) as response:
@@ -45,7 +46,7 @@ def load_artwork(url, *, opener=None):
             cache_image(rendered, target)
             prune_cache(cache, ".cover.png", 23, exclude=target)
         local_url = target.as_uri()
-        return {"artUrl": local_url, "artPalette": extract_art_palette(local_url),
+        return {"artUrl": local_url, "artPalette": extract_art_palette(local_url, original=data),
                 "backdropUrl": cover_backdrop_url(local_url)}
     except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
         return {}

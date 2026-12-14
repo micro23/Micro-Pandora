@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -53,10 +54,26 @@ Item {
   property color detailAccent: artPalette.detailAccent || accent
   property color muted: artPalette.muted
     || (!useOmarchyTheme && lightTheme ? "#b1b5c2" : Qt.tint(foreground, Util.alpha(background, 0.30)))
-  readonly property var coverBarColors: !useOmarchyTheme && artPalette && artPalette.viz0
-    ? [artPalette.viz1 || accentAlt, artPalette.viz2 || volumeAccent,
-       artPalette.viz0 || accent, artPalette.viz3 || detailAccent, artPalette.viz4 || artAccent]
-    : [root.accentAlt, root.detailAccent, root.accent, root.artAccent, root.volumeAccent]
+  FileView {
+    id: themeFile
+    path: Commons.Color.currentThemePath + "/colors.toml"
+    watchChanges: true
+    printErrors: false
+    property string contents: ""
+    onFileChanged: reload()
+    onLoaded: contents = text()
+    onLoadFailed: contents = ""
+  }
+  Connections {
+    target: Commons.Color
+    function onAccentChanged() { themeFile.reload() }
+    function onShellValuesChanged() { themeFile.reload() }
+  }
+  readonly property var themeSwatches: Api.themeSwatches(themeFile.contents,
+    [Commons.Color.accent, Commons.Color.urgent, Commons.Color.warning,
+     Commons.Color.foreground, Commons.Color.muted, Commons.Color.background])
+  readonly property var visualizerSwatches: artPalette.swatches && artPalette.swatches.length
+    ? artPalette.swatches : themeSwatches
   WindowLook { id: windowLook }
   readonly property color surface: useOmarchyTheme
     ? Util.alpha(background, windowLook.opaque ? 1 : 0.94)
@@ -1302,9 +1319,9 @@ Item {
                   anchors.fill: parent
                   anchors.margins: Style.space(2)
                   baseColor: root.background
-                  primary: root.accent
-                  secondary: root.accentAlt
-                  bounceLight: root.artAccent
+                  primary: root.visualizerSwatches[0].color
+                  secondary: root.visualizerSwatches[Math.min(1, root.visualizerSwatches.length - 1)].color
+                  bounceLight: root.visualizerSwatches[Math.min(2, root.visualizerSwatches.length - 1)].color
                   artworkVisible: windowBackdrop.silhouetteReady
                   horizon: 0.69
                   centerX: visualizer.x + visualizer.targetCenterX - x
@@ -1599,7 +1616,7 @@ Item {
                   active: root.opened && root.currentTab === "nowplaying"
                   lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
                   lyricSinging: lyricsStage.visible && lyricsStage.singingNow
-                  barColors: root.coverBarColors
+                  swatches: root.visualizerSwatches
                   dimColor: root.muted
                 }
               }

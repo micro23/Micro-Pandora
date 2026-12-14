@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import qs.Commons as Commons
+import "Api.js" as Api
 
 Item {
   id: root
+  required property var paletteTexture
   objectName: "nebulaVisualizer"
 
   required property var tones
@@ -27,10 +28,6 @@ Item {
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
-  function toneAt(index) {
-    return tones.length ? tones[index % tones.length] : Commons.Color.accent
-  }
-
   ShaderEffect {
     objectName: "nebulaShader"
     anchors.fill: parent
@@ -48,11 +45,7 @@ Item {
     readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
-    readonly property color tone0: root.toneAt(0)
-    readonly property color tone1: root.toneAt(1)
-    readonly property color tone2: root.toneAt(2)
-    readonly property color tone3: root.toneAt(3)
-    readonly property color tone4: root.toneAt(4)
+    property var paletteStrip: root.paletteTexture
     fragmentShader: "nebula.frag.qsb"
   }
 
@@ -64,11 +57,14 @@ Item {
     onHeightChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
     property vector3d drive: Qt.vector3d(root.bass, root.mid, root.high)
+    property var colors: root.tones
+    onColorsChanged: if (visible) requestPaint()
     onDriveChanged: if (visible) requestPaint()
 
     onPaint: {
       var ctx = getContext("2d")
       if (!ctx || width <= 0 || height <= 0) return
+      ctx.reset()
       ctx.clearRect(0, 0, width, height)
       var energies = [root.bass, root.mid, root.high]
       for (var i = 0; i < 3; i++) {
@@ -78,12 +74,15 @@ Item {
         var r = Math.max(40, width * (0.20 + energies[i] * 0.075))
         var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
         var strength = root.playing ? (0.14 + energies[i] * 0.34) : 0.07
-        grad.addColorStop(0, Commons.Util.alpha(root.toneAt(i * 2), strength))
-        grad.addColorStop(0.5, Commons.Util.alpha(root.toneAt(i * 2), strength * 0.38))
-        grad.addColorStop(1, Commons.Util.alpha(root.toneAt(i * 2), 0))
+        grad.addColorStop(0, Qt.rgba(1, 1, 1, strength))
+        grad.addColorStop(0.5, Qt.rgba(1, 1, 1, strength * 0.38))
+        grad.addColorStop(1, "transparent")
         ctx.fillStyle = grad
         ctx.fillRect(0, 0, width, height)
       }
+      ctx.globalCompositeOperation = "source-in"
+      ctx.fillStyle = Api.paletteBrush(ctx, colors, width * 0.12, width * 0.76)
+      ctx.fillRect(0, 0, width, height)
     }
   }
 }

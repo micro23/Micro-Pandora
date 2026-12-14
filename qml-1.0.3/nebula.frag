@@ -3,6 +3,7 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
+layout(binding = 1) uniform sampler2D paletteStrip;
 layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -13,11 +14,6 @@ layout(std140, binding = 0) uniform Params {
     vec4 lyric;      // lyricPulse, lyricPresence, vocal, 0
     vec4 lowerBands;
     vec4 upperBands;
-    vec4 tone0;
-    vec4 tone1;
-    vec4 tone2;
-    vec4 tone3;
-    vec4 tone4;
 };
 
 float hash21(vec2 p)
@@ -66,16 +62,6 @@ float bandAt(float t)
     int i1 = i0 + 1;
     float f = fract(s);
     return mix(bandVal(i0), bandVal(i1), f * f * (3.0 - 2.0 * f));
-}
-
-vec3 paletteAt(float t)
-{
-    float s = clamp(t, 0.0, 0.9999) * 4.0;
-    int i = int(floor(s));
-    float f = fract(s);
-    vec3 a = i == 0 ? tone0.rgb : i == 1 ? tone1.rgb : i == 2 ? tone2.rgb : tone3.rgb;
-    vec3 b = i == 0 ? tone1.rgb : i == 1 ? tone2.rgb : i == 2 ? tone3.rgb : tone4.rgb;
-    return mix(a, b, f);
 }
 
 float stageEnvelope(vec2 px, float breathReach)
@@ -138,16 +124,14 @@ void main()
     float curtainB = pow(exp(-abs(n2 - 0.48) * (9.2 - 2.6 * mid - 2.0 * vocalDrive)), 1.75);
     float cloud = smoothstep(0.34, 0.86, n1 * 0.60 + n2 * 0.40);
 
-    vec3 colA = paletteAt(clamp(qt_TexCoord0.x * 0.78 + n1 * 0.28, 0.0, 1.0));
-    vec3 colB = paletteAt(clamp(1.0 - qt_TexCoord0.x * 0.72 + n2 * 0.26, 0.0, 1.0));
 
     float activeBoost = 0.20 + 0.80 * energyDrive;
-    vec3 light = colA * cloud * (0.06 + 0.24 * bass + 0.26 * spec)
-               + mix(colA, vec3(1.0), 0.16) * curtainA * (0.14 + 0.62 * spec + 0.24 * flash) * activeBoost
-               + mix(colB, vec3(1.0), 0.18) * curtainB * (0.12 + 0.50 * mid + 0.58 * vocalDrive + 0.32 * midAccent) * activeBoost;
+    float light = cloud * (0.06 + 0.24 * bass + 0.26 * spec)
+               + curtainA * (0.14 + 0.62 * spec + 0.24 * flash) * activeBoost
+               + curtainB * (0.12 + 0.50 * mid + 0.58 * vocalDrive + 0.32 * midAccent) * activeBoost;
 
     float halo = exp(-dot(uv * vec2(0.95, 1.3), uv * vec2(0.95, 1.3)) * 2.0);
-    light += colA * halo * cloud * (0.45 * bass + 0.10 * flash);
+    light += halo * cloud * (0.45 * bass + 0.10 * flash);
 
     // Stars stay in place as the curtain passes behind them.
     vec2 starGrid = uv * 14.0;
@@ -161,12 +145,12 @@ void main()
                * (0.02 + 0.88 * high + 0.40 * highAccent + 0.35 * lyricPulse) * twinkle;
     // Fine folds catch the sibilants and cymbals across the curtain.
     float fringe = exp(-abs(n2 - 0.52) * 35.0);
-    light += mix(colB, vec3(1.0), 0.40)
-           * (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
+    light += (star + fringe * (0.55 * high + 0.17 * highAccent)) * playing;
 
-    // Preserve deep album cover saturation
-    light = light / (vec3(1.0) + light * 0.45);
+    // Compress bright folds without changing the selected swatch.
+    light = light / (1.0 + light * 0.45);
     light *= mask * mix(0.26, 1.0, playing);
-    float alpha = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
-    fragColor = vec4(min(light, vec3(alpha)), alpha) * qt_Opacity;
+    float alpha = clamp(light, 0.0, 1.0);
+    vec3 swatch = texture(paletteStrip, vec2(fract(qt_TexCoord0.x + (n1 - 0.5) * 0.24 + (n2 - 0.5) * 0.12), 0.5)).rgb;
+    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
 }

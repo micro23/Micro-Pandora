@@ -1,24 +1,21 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import qs.Commons as Commons
 import "Api.js" as Api
 
 Item {
   id: root
+  required property var paletteTexture
 
   required property var levels
   required property var peaks
   required property var tones
   required property var heightLimit
   required property real centerHeight
-  required property color low
   required property color mid
-  required property color high
   required property bool playing
   required property bool showPeaks
   property bool lyricsBelow: false
-  property var paletteTones: [low, mid, high]
   property real protectedCenterX: width / 2
   property real protectedWidth: 0
   property real targetCenterX: width / 2
@@ -38,12 +35,6 @@ Item {
   readonly property real pitch: width / Math.max(1, bands)
   readonly property var b32: visible && !software ? Api.downsampleBands(levels, 32, 0.42) : []
   readonly property var p32: visible && !software ? Api.downsampleBands(peaks, 32, 0.72) : []
-
-  function paletteColor(slot) {
-    if (!playing) return root.tones[0] || root.mid
-    const arr = paletteTones && paletteTones.length ? paletteTones : [low, mid, high]
-    return arr[slot % arr.length]
-  }
 
   function vec4At(arr, q) {
     const i = q * 4
@@ -79,11 +70,7 @@ Item {
     readonly property vector4d p5: root.vec4At(root.p32, 5)
     readonly property vector4d p6: root.vec4At(root.p32, 6)
     readonly property vector4d p7: root.vec4At(root.p32, 7)
-    readonly property color tone0: root.paletteColor(0)
-    readonly property color tone1: root.paletteColor(1)
-    readonly property color tone2: root.paletteColor(2)
-    readonly property color tone3: root.paletteColor(3)
-    readonly property color tone4: root.paletteColor(4)
+    property var paletteStrip: root.paletteTexture
     fragmentShader: "spectrum.frag.qsb"
   }
 
@@ -108,64 +95,38 @@ Item {
     return points
   }
 
-  function trace(first, last) {
-    var samples = envelope
-    var count = samples.length
-    last = Math.min(last, count - 1)
-    if (count < 2 || last < first) return ""
-    var x = pitch * first
-    var y = first > 0 ? (samples[first - 1] + samples[first]) / 2 : samples[0]
-    var points = ["M", x, y.toFixed(1)]
-    for (var i = first; i <= last; i++) {
-      var nextY = i < count - 1 ? (samples[i] + samples[i + 1]) / 2 : samples[i]
-      points.push("Q", (pitch * (i + 0.5)).toFixed(1), samples[i].toFixed(1),
-        (pitch * (i + 1)).toFixed(1), nextY.toFixed(1))
-    }
-    return points.join(" ")
-  }
-
-  Shape {
+  Canvas {
     anchors.fill: parent
-    preferredRendererType: Shape.CurveRenderer
-    visible: root.software && root.bands > 1
-
-    ShapePath {
-      strokeWidth: -1
-      fillGradient: LinearGradient {
-        x2: root.width
-        GradientStop { position: 0; color: Commons.Util.alpha(root.low, 0) }
-        GradientStop { position: 0.12; color: Commons.Util.alpha(root.low, root.playing ? 0.15 : 0.07) }
-        GradientStop { position: 0.50; color: Commons.Util.alpha(root.mid, root.playing ? 0.11 : 0.06) }
-        GradientStop { position: 0.88; color: Commons.Util.alpha(root.high, root.playing ? 0.15 : 0.07) }
-        GradientStop { position: 1; color: Commons.Util.alpha(root.high, 0) }
+    visible: root.software && root.visible
+    property var points: root.envelope
+    property var colors: root.tones
+    onPointsChanged: if (visible) requestPaint()
+    onColorsChanged: if (visible) requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      if (!points.length) return
+      const brush = Api.paletteBrush(ctx, colors, 0, width)
+      const floor = root.floorY
+      ctx.beginPath()
+      ctx.moveTo(0, points[0])
+      for (let i = 0; i < points.length; i++) {
+        const next = points[Math.min(i + 1, points.length - 1)]
+        ctx.quadraticCurveTo((i + 0.5) * root.pitch, points[i], (i + 1) * root.pitch, (points[i] + next) / 2)
       }
-      PathSvg {
-        path: {
-          var top = root.trace(0, root.bands - 1)
-          return top ? top + " L " + root.width + " " + root.floorY + " L 0 " + root.floorY + " Z" : ""
-        }
-      }
-    }
-
-    ShapePath {
-      fillColor: "transparent"
-      strokeWidth: 1.2
-      strokeColor: Commons.Util.alpha(root.low, root.playing ? 0.49 : 0.20)
-      PathSvg { path: root.trace(0, Math.floor(root.bands * 0.33) - 1) }
-    }
-
-    ShapePath {
-      fillColor: "transparent"
-      strokeWidth: 1.2
-      strokeColor: Commons.Util.alpha(root.mid, root.playing ? 0.45 : 0.16)
-      PathSvg { path: root.trace(Math.floor(root.bands * 0.33), Math.floor(root.bands * 0.67) - 1) }
-    }
-
-    ShapePath {
-      fillColor: "transparent"
-      strokeWidth: 1.2
-      strokeColor: Commons.Util.alpha(root.high, root.playing ? 0.49 : 0.20)
-      PathSvg { path: root.trace(Math.floor(root.bands * 0.67), root.bands - 1) }
+      ctx.strokeStyle = brush
+      ctx.globalAlpha = root.playing ? 0.49 : 0.20
+      ctx.stroke()
+      ctx.lineTo(width, floor)
+      ctx.lineTo(0, floor)
+      ctx.closePath()
+      ctx.fillStyle = brush
+      ctx.globalAlpha = root.playing ? 0.13 : 0.07
+      ctx.fill()
+      ctx.globalAlpha = root.playing ? 0.51 : 0.20
+      ctx.fillRect(0, floor + 1, width, 1)
     }
   }
 
@@ -192,7 +153,7 @@ Item {
         y: root.floorY - height + 1
         opacity: root.playing ? 1 : 0.27
         gradient: Gradient {
-          GradientStop { position: 0; color: Qt.lighter(band.tone, 1.18 + band.level * 0.19) }
+          GradientStop { position: 0; color: band.tone }
           GradientStop { position: 0.44; color: Commons.Util.alpha(band.tone, 0.71) }
           GradientStop { position: 1; color: Commons.Util.alpha(band.tone, 0.10) }
         }
@@ -214,24 +175,9 @@ Item {
         height: Math.max(1, width * 0.35)
         y: Math.max(2, root.floorY - band.peakHeight)
         visible: root.showPeaks && band.peakHeight - band.stemHeight > 6 && band.level > 0.1
-        color: Commons.Util.alpha(Qt.lighter(band.tone, 1.34), 0.58)
+        color: Commons.Util.alpha(band.tone, 0.58)
       }
     }
   }
 
-  Rectangle {
-    visible: root.software
-    width: parent.width
-    height: 1
-    y: Math.round(root.floorY) + 1
-    opacity: root.playing ? 0.51 : 0.20
-    gradient: Gradient {
-      orientation: Gradient.Horizontal
-      GradientStop { position: 0; color: Commons.Util.alpha(root.low, 0) }
-      GradientStop { position: 0.13; color: root.low }
-      GradientStop { position: 0.50; color: root.mid }
-      GradientStop { position: 0.87; color: root.high }
-      GradientStop { position: 1; color: Commons.Util.alpha(root.high, 0) }
-    }
-  }
 }

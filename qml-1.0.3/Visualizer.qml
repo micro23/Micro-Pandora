@@ -13,7 +13,8 @@ Item {
   property string streamName: ""
   property bool lyricsBelow: false
   clip: lyricsBelow
-  property var barColors: [Commons.Color.accent]
+  property var swatches: [{color: String(Commons.Color.accent), weight: 1}]
+  readonly property var barColors: Api.paletteBands(swatches, 32)
   property color dimColor: Commons.Color.muted
   property int barCount: 56
   property real centerHeight: height
@@ -25,7 +26,7 @@ Item {
   property int lyricWordIndex: -1
   property bool lyricSinging: false
   property int modeIndex: 0
-  readonly property var linearTones: bandTones(false)
+  readonly property var linearTones: Api.paletteBands(swatches, barCount)
   // Persisted IDs stay stable independently of the picker order.
   readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Reactor", "Echo", "Nebula", "Prism"]
   readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
@@ -49,7 +50,6 @@ Item {
   property bool settling: false
   readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && visualizing
   readonly property bool trackPeaks: modeIndex <= 1
-  readonly property var circularTones: bandTones(true)
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
@@ -67,13 +67,6 @@ Item {
 
   function selectMode(index) {
     if (index >= 0 && index < modeLabels.length) modeIndex = index
-  }
-
-  function bandTones(circular) {
-    var colors = []
-    for (var i = 0; i < barCount; i++)
-      colors.push(playing ? gradientColor(i, circular) : dimColor)
-    return colors
   }
 
   function refreshMonitor() {
@@ -154,25 +147,6 @@ Item {
     }
     if (audioEnv.active) audioEnv.sample(next)
     else if (shouldCapture && changed) audioEnv.updateBands(next)
-  }
-
-  function toColor(value) {
-    return typeof value === "string" ? Qt.color(value) : value
-  }
-
-  function gradientColor(index, circular) {
-    if (!barColors.length) return dimColor
-    var position = circular ? index / Math.max(1, barCount) * barColors.length
-      : index / Math.max(1, barCount - 1) * (barColors.length - 1)
-    var start = toColor(barColors[Math.floor(position) % barColors.length])
-    var end = toColor(barColors[Math.ceil(position) % barColors.length])
-    var fraction = position % 1
-    return Qt.rgba(
-      start.r + (end.r - start.r) * fraction,
-      start.g + (end.g - start.g) * fraction,
-      start.b + (end.b - start.b) * fraction,
-      1
-    )
   }
 
   function settleLevels(seconds) {
@@ -325,6 +299,24 @@ Item {
     }
   }
 
+  // A nearest-filtered, one-pixel-high image is a shared palette lookup for
+  // every GPU visualizer. Rebuild it only when the cover or theme changes.
+  Image {
+    id: strip
+    objectName: "visualizerPaletteStrip"
+    visible: false
+    smooth: false
+    cache: false
+    source: {
+      if (root.software || !root.barColors.length) return ""
+      const pixels = root.barColors.map(value => {
+        const c = Qt.color(value)
+        return [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" ")
+      })
+      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + pixels.length + " 1\n255\n" + pixels.join("\n") + "\n")
+    }
+  }
+
   Item {
     id: renderLayer
 
@@ -347,12 +339,12 @@ Item {
     }
 
     SpectrumField {
+      paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
       levels: visible ? root.displayLevels : []
       peaks: visible ? root.peakLevels : []
       tones: root.linearTones
-      paletteTones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
       heightLimit: renderLayer.heightLimit
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -367,9 +359,7 @@ Item {
       lyricPulse: audioEnv.lyricPulse
       lyricPresence: audioEnv.lyricPresence
       vocal: audioEnv.vocal
-      low: root.linearTones[0] || root.dimColor
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
-      high: root.linearTones[root.linearTones.length - 1] || root.dimColor
       playing: root.playing
       showPeaks: root.animateLevels
       opacity: root.modeIndex === 0 ? 1 : 0
@@ -381,6 +371,7 @@ Item {
     }
 
     MirrorRibbon {
+      paletteTexture: strip
       anchors.fill: parent
       lyricsBelow: root.lyricsBelow
       centerHeight: renderLayer.centerHeight
@@ -408,7 +399,7 @@ Item {
       visible: root.modeIndex === 1 || opacity > 0.01
       levels: visible ? root.displayLevels : []
       peakLevels: visible && root.animateLevels ? root.peakLevels : []
-      tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      tones: root.barColors
       playing: root.playing
 
       Behavior on opacity {
@@ -418,6 +409,7 @@ Item {
 
     OrbitBands {
       id: orbit
+      paletteTexture: strip
       objectName: "orbitVisualizer"
       originX: root.targetCenterX / root.canvasScale
       anchors.left: parent.left
@@ -427,7 +419,7 @@ Item {
       opacity: root.modeIndex === 2 ? 1 : 0
       visible: root.modeIndex === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
-      tones: root.circularTones
+      tones: root.linearTones
       envelope: audioEnv
 
       Behavior on opacity {
@@ -436,8 +428,9 @@ Item {
     }
 
     NebulaVisualizer {
+      paletteTexture: strip
       anchors.fill: parent
-      tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      tones: root.barColors
       playing: root.playing
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
@@ -469,7 +462,7 @@ Item {
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
         renderLayer.width - renderLayer.targetCenterX), height * 7))
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
-      tones: root.playing && root.barColors.length ? root.barColors : [root.dimColor]
+      tones: root.barColors
       envelope: audioEnv
       opacity: root.modeIndex === 7 ? 1 : 0
       visible: root.modeIndex === 7 || opacity > 0.01
@@ -495,6 +488,7 @@ Item {
       anchors.fill: parent
       active: scene.visible && root.modeIndex === 4
       sourceComponent: ReactorVisualizer {
+        paletteTexture: strip
         tones: root.barColors
         envelope: audioEnv
       }
@@ -506,6 +500,8 @@ Item {
       active: scene.visible && root.modeIndex === 5
       sourceComponent: EchoVisualizer {
         id: echo
+        pillarTones: Api.paletteBands(root.swatches, 16)
+        paletteTexture: strip
         tones: root.barColors
         running: root.shouldCapture && !Commons.Style.reduceMotion
         phase: audioEnv.phase

@@ -12,6 +12,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 
@@ -56,7 +57,7 @@ def ffmpeg_image(data, decoder, *, sample=False, blur=False):
     codec = codecs[decoder.split(":")[0]]
     size = 96 if sample else 960
     filters = (f"scale=w='min(iw,{size})':h='min(ih,{size})':"
-               "force_original_aspect_ratio=decrease:flags=area")
+               f"force_original_aspect_ratio=decrease:flags={'neighbor' if sample else 'area'}")
     if blur:
         filters += ",gblur=sigma=4"
     # Never autodetect playlists or permit the demuxer to open other URLs.
@@ -111,6 +112,45 @@ def cover_decoder(data):
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "WEBP:-[0]"
     raise ValueError("Unsupported cover format.")
+
+
+def visualizer_swatches(pixels, limit=16):
+    """Return observed sRGB pixels and their populations, including neutrals."""
+    counts = Counter(pixels)
+    if len(counts) <= limit:
+        ranked = counts.most_common()
+    else:
+        # Choose representatives from occupied RGB cells. Weight distance by area
+        # so solid backgrounds and distinct small details both earn a place.
+        cells = {}
+        for rgb, weight in counts.items():
+            key = tuple(channel >> 4 for channel in rgb)
+            cells.setdefault(key, Counter())[rgb] = weight
+        samples = [cell.most_common(1)[0][0] for cell in cells.values()]
+        weights = [cell.total() for cell in cells.values()]
+        if len(samples) < limit:
+            # A low-contrast photograph can fit in only one or two coarse cells.
+            samples = list(counts)
+            weights = list(counts.values())
+        distance = [float("inf")] * len(samples)
+        cluster = [0] * len(samples)
+        chosen = []
+        best = max(range(len(samples)), key=weights.__getitem__)
+        for index in range(min(limit, len(samples))):
+            center = samples[best]
+            chosen.append(center)
+            for i, (r, g, b) in enumerate(samples):
+                delta = 2 * (r - center[0]) ** 2 + 4 * (g - center[1]) ** 2 + (b - center[2]) ** 2
+                if delta < distance[i]:
+                    distance[i], cluster[i] = delta, index
+            best = max(range(len(samples)), key=lambda i: distance[i] * weights[i])
+        totals = Counter()
+        for i, weight in enumerate(weights):
+            totals[chosen[cluster[i]]] += weight
+        ranked = totals.most_common()
+
+    return [{"color": "#{:02x}{:02x}{:02x}".format(*rgb), "weight": weight}
+            for rgb, weight in ranked]
 
 
 def ranked_swatches(pixels, count):
@@ -279,7 +319,7 @@ def cache_image(data, target):
             pass
 
 
-def extract_art_palette(url):
+def extract_art_palette(url, original=None):
     if not url.startswith("file://"):
         return {}
     cache = None
@@ -293,7 +333,8 @@ def extract_art_palette(url):
         except OSError:
             cache = None
         if cache is not None:
-            palette_file = cache / (key + ".palette.json")
+            palette_key = hashlib.sha256(("swatches-v1:" + key).encode("ascii")).hexdigest()
+            palette_file = cache / (palette_key + ".palette.json")
             if palette_file.is_file():
                 try:
                     cached = json.loads(palette_file.read_text(encoding="utf-8"))
@@ -301,10 +342,10 @@ def extract_art_palette(url):
                         return cached
                 except (OSError, ValueError):
                     pass
-        data, decoder = cover_input(source)
+        data, decoder = (original, cover_decoder(original)) if original is not None else cover_input(source)
         if shutil.which("magick"):
             rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
-                          "-thumbnail", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
+                          "-sample", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
         else:
             rgba = ffmpeg_image(data, decoder, sample=True)
         if len(rgba) > 96 * 96 * 4 or len(rgba) % 4:
@@ -346,22 +387,8 @@ def extract_art_palette(url):
             color = readable_tint(sample, lightest_surface, lightness, saturation, 5.5)
         colors[role] = color
 
-    # Vivid, saturation-preserving swatches for visualizers so deep reds,
-    # blues, and golds from the artwork aren't washed out to text pastels.
-    viz_targets = ((0.54, 0.94), (0.58, 0.90), (0.50, 0.95), (0.62, 0.88), (0.48, 0.92))
-    for index, (v_light, v_sat) in enumerate(viz_targets):
-        sample = accents[index % len(accents)]
-        hue, orig_light, orig_sat = colorsys.rgb_to_hls(*(c / 255 for c in sample))
-        if orig_sat < 0.05:
-            viz_rgb = tuple(round(c * 255) for c in colorsys.hls_to_rgb(0.0, v_light, 0.0))
-        else:
-            repeat_shift = 0.06 * (index // len(accents))
-            target_light = max(0.42, min(0.70, orig_light * 0.45 + v_light * 0.55 + repeat_shift))
-            target_sat = max(orig_sat, min(0.96, v_sat))
-            viz_rgb = tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, target_light, target_sat))
-        colors[f"viz{index}"] = viz_rgb
-
     result = {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
+    result["swatches"] = visualizer_swatches(pixels)
     if cache is not None and palette_file is not None:
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache, delete=False) as tmp:
@@ -416,3 +443,9 @@ def cover_backdrop_url(url):
         return target.as_uri()
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Expected a local cover URL")
+    print(json.dumps(extract_art_palette(sys.argv[1])))

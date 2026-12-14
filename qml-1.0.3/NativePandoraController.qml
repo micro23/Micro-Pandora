@@ -24,6 +24,31 @@ Item {
   readonly property bool resumeAllowed: !signedOutOrigins().includes("pandora-direct")
   signal stationResponse(var message)
 
+  // A detached player may survive an upgrade and still send the old palette
+  // format. Sample its local cover once, including when playback is paused.
+  Process {
+    id: legacyPalette
+    readonly property string wanted: root.cover.artUrl && !root.cover.artPalette.swatches
+      ? root.cover.artUrl : ""
+    property string pending: ""
+    function sample() {
+      if (running || !wanted) return
+      pending = wanted
+      command = ["python3", "-ISB", Api.helperPath(Qt.resolvedUrl("../helpers/cover_art.py")), pending]
+      running = true
+    }
+    onWantedChanged: sample()
+    stdout: StdioCollector { id: sampledPalette; waitForEnd: true }
+    onExited: function(code) {
+      if (pending !== wanted) { sample(); return }
+      const palette = code === 0 ? Api.parseStatus(sampledPalette.text) : null
+      if (wanted && palette && palette.swatches && palette.swatches.length) {
+        root.cover = Object.assign({}, root.cover, {artPalette: palette})
+        root.snapshot = Object.assign({}, root.snapshot, root.cover)
+      }
+    }
+  }
+
   Core.Settings {
     id: sessionPreferences
     location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-native-session.ini")

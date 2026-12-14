@@ -54,7 +54,7 @@ Press **L** to follow the lyrics. The current word stays over the play button wh
 
 [![Timed lyrics beneath the Mirror visualizer](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme.
+Press **V** or open the visualizer menu to switch scenes. **Off** stops visualizer capture while your station keeps playing. Under **Settings → Player theme**, choose colors from the album cover or follow your live Omarchy theme. Album mode samples up to 16 colors directly from the artwork. Dominant colors fill more of each visualizer, and smaller accents get their own bands. Prism keeps its rainbow beams.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |

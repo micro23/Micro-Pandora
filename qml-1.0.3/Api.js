@@ -130,3 +130,48 @@ function downsampleBands(values, targetCount, peakWeight) {
   }
   return out
 }
+
+// Give every swatch at least one band, then apportion the rest by cover area.
+// Split broad swatches across two runs to carry the palette across the spectrum.
+function paletteBands(swatches, count) {
+  if (!swatches.length || count < 1) return []
+  const entries = swatches.slice(0, count)
+  const total = entries.reduce((sum, entry) => sum + entry.weight, 0)
+  const sizes = entries.map(() => 1)
+  const quotas = entries.map(entry => count * entry.weight / total)
+  for (let left = count - sizes.length; left > 0; left--) {
+    let best = 0
+    for (let i = 1; i < sizes.length; i++)
+      if (quotas[i] - sizes[i] > quotas[best] - sizes[best]) best = i
+    sizes[best]++
+  }
+  const colors = []
+  for (let run = 0; run < 2; run++) {
+    for (let i = 0; i < entries.length; i++) {
+      const n = run === 0 ? Math.ceil(sizes[i] / 2) : Math.floor(sizes[i] / 2)
+      for (let band = 0; band < n; band++) colors.push(entries[i].color)
+    }
+  }
+  return colors
+}
+
+function themeSwatches(text, fallback) {
+  const values = []
+  for (const line of text.split("\n")) {
+    const match = /^\s*(?:accent|(?:bright_)?(?:red|orange|yellow|green|cyan|blue|magenta|brown)|color(?:[0-9]|1[0-5])|foreground|background|muted)\s*=\s*["']?(#[\da-f]{6})["']?\s*(?:#.*)?$/i.exec(line)
+    if (match) values.push(match[1].toLowerCase())
+  }
+  return Array.from(new Set(values.length ? values : fallback.map(String)))
+              .map(color => ({color: color, weight: 1}))
+}
+
+// Qt merges stops at identical positions. Leave a subpixel gap at each boundary.
+function paletteBrush(ctx, colors, left, width) {
+  const brush = ctx.createLinearGradient(left, 0, left + width, 0)
+  for (let i = 0; i < colors.length; i++) {
+    if (i === 0 || colors[i] !== colors[i - 1]) brush.addColorStop(i / colors.length, colors[i])
+    if (i + 1 === colors.length || colors[i] !== colors[i + 1])
+      brush.addColorStop(i + 1 === colors.length ? 1 : (i + 1) / colors.length - 0.000001, colors[i])
+  }
+  return brush
+}

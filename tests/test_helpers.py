@@ -61,7 +61,7 @@ class AlbumPaletteTests(unittest.TestCase):
             palette = cover_art.extract_art_palette(cover.as_uri())
 
         self.assertTrue(all(len(set(bytes.fromhex(value[1:]))) == 1
-                            for value in palette.values()))
+                            for role, value in palette.items() if role != "swatches"))
 
     def test_the_most_prevalent_hue_leads_the_palette(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,8 +78,27 @@ class AlbumPaletteTests(unittest.TestCase):
             self.assertLess(green, blue)
         self.assertTrue(len({palette[role] for role in
                              ("accent", "accentAlt", "volumeAccent", "detailAccent", "artAccent")}) == 5)
-        viz_swatches = [tuple(bytes.fromhex(palette[f"viz{i}"][1:])) for i in range(5)]
-        self.assertTrue(all(len(set(rgb)) > 1 and max(rgb) - min(rgb) > 80 for rgb in viz_swatches))
+        self.assertEqual(palette["swatches"], [
+            {"color": color, "weight": width * 96} for color, width in
+            [("#527f9a", 45), ("#f01e54", 21), ("#f2a21c", 15), ("#53a633", 9), ("#8d52aa", 6)]
+        ])
+
+    def test_large_art_samples_real_pixels_without_blending_boundaries(self):
+        colors = ["#{:02x}{:02x}{:02x}".format(i * 17, 255 - i * 17, i * 9) for i in range(16)]
+        with tempfile.TemporaryDirectory() as tmp:
+            cover = Path(tmp) / "stripes.png"
+            write_cover(cover, 647, 585, colors[0], [
+                (c, (i * 40, 0, (i + 1) * 40, 585)) for i, c in enumerate(colors)])
+            swatches = cover_art.extract_art_palette(cover.as_uri())["swatches"]
+        self.assertEqual({s["color"] for s in swatches}, set(colors))
+        self.assertEqual(sum(s["weight"] for s in swatches), 96 * 87)
+
+    def test_photo_clusters_are_source_pixels_and_preserve_nearby_shades(self):
+        pixels = [(100 + i % 10, 100 + i // 10, 100) for i in range(70)]
+        swatches = cover_art.visualizer_swatches(pixels)
+        self.assertEqual(len(swatches), 16)
+        self.assertTrue(all(tuple(bytes.fromhex(s["color"][1:])) in pixels for s in swatches))
+        self.assertEqual(sum(s["weight"] for s in swatches), len(pixels))
 
     def test_sparse_accent_colors_survive_a_white_cover(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -135,7 +135,7 @@ Item {
       anchors.fill: parent
       readonly property real fraction: index / 7
       readonly property real level: root.bands[index]
-      readonly property color tint: Qt.tint(root.colors[index], Commons.Util.alpha(root.glass, 0.12))
+      readonly property color tint: root.colors[index]
       readonly property real facet: 0.56 + (0.5 - fraction) * 0.20
       readonly property point exitPoint: root.rightFace(facet)
       readonly property point upperEdge: root.rightFace(facet - 0.20 / 14)

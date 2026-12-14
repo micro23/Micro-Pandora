@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
+import "Api.js" as Api
 import qs.Commons as Commons
 
 Item {
   id: root
+  required property var paletteTexture
 
   required property var levels
   required property var peakLevels
@@ -36,14 +37,6 @@ Item {
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real axis: height - (lyricsBelow ? Math.min(14, height * 0.08) : centerHeight * 0.44)
   readonly property int segments: Math.min(24, Math.ceil(levels.length / 2))
-  readonly property color leftTone: tones[0] || Commons.Color.accent
-  readonly property color middleTone: tones[Math.floor(tones.length / 2)] || leftTone
-  readonly property color rightTone: tones[tones.length - 1] || middleTone
-
-  function toneAt(index) {
-    return tones.length ? tones[index % tones.length] : Commons.Color.accent
-  }
-
   ShaderEffect {
     objectName: "mirrorShader"
     anchors.fill: parent
@@ -60,11 +53,7 @@ Item {
     readonly property vector4d b1: root.bands1
     readonly property vector4d b2: root.bands2
     readonly property vector4d b3: root.bands3
-    readonly property color tone0: root.toneAt(0)
-    readonly property color tone1: root.toneAt(1)
-    readonly property color tone2: root.toneAt(2)
-    readonly property color tone3: root.toneAt(3)
-    readonly property color tone4: root.toneAt(4)
+    property var paletteStrip: root.paletteTexture
     fragmentShader: "mirror.frag.qsb"
   }
 
@@ -79,7 +68,7 @@ Item {
     return result
   }
   readonly property var curves: {
-    if (!software || !visible) return { main: "", peak: "" }
+    if (!software || !visible) return { main: [], peak: [] }
     const main = []
     const peak = []
     for (let i = 0; i < segments; i++) {
@@ -98,71 +87,51 @@ Item {
       main.push(2 + energy * limits[i])
       if (peakLevels.length) peak.push(2 + (energy + crest) * 0.5 * limits[i])
     }
-    return { main: root.path(main), peak: root.path(peak) }
+    return { main: main, peak: peak }
   }
 
-  function path(values) {
-    if (!values.length) return ""
-    const dx = width / (values.length + 1)
-    let svg = "M 0 0"
-    for (let i = 0; i < values.length; i++) {
-      const x = (i + 1) * dx
-      const next = values[i + 1] || 0
-      svg += " Q " + x.toFixed(1) + " " + (-values[i]).toFixed(1)
-          + " " + (x + dx * 0.5).toFixed(1) + " " + (-(values[i] + next) * 0.5).toFixed(1)
-    }
-    return svg + " L " + width + " 0"
-  }
-
-  component Ribbon: Shape {
-    id: ribbon
-    required property string command
-    required property real heightScale
-    required property real intensity
-    required property bool fill
-    property real lineWidth: 1.3
-    width: root.width
-    y: root.axis
-    preferredRendererType: Shape.CurveRenderer
-    visible: root.software && command !== ""
-    transform: Scale { yScale: ribbon.heightScale }
-
-    ShapePath {
-      strokeColor: Commons.Util.alpha(root.middleTone, ribbon.intensity)
-      strokeWidth: ribbon.lineWidth
-      fillColor: "transparent"
-      fillGradient: ribbon.fill ? ribbonPaint : null
-      PathSvg { path: ribbon.command + (ribbon.fill && ribbon.command ? " Z" : "") }
-    }
-    LinearGradient {
-      id: ribbonPaint
-      x2: root.width
-      GradientStop { position: 0.0; color: "transparent" }
-      GradientStop { position: 0.20; color: Commons.Util.alpha(root.leftTone, ribbon.intensity * 0.28) }
-      GradientStop { position: 0.50; color: Commons.Util.alpha(root.middleTone, ribbon.intensity * 0.19) }
-      GradientStop { position: 0.80; color: Commons.Util.alpha(root.rightTone, ribbon.intensity * 0.28) }
-      GradientStop { position: 1.0; color: "transparent" }
-    }
-  }
-
-  Ribbon { command: root.curves.main; heightScale: -0.33; intensity: 0.43; fill: true }
-  Ribbon { command: root.curves.peak; heightScale: 1; intensity: 0.23; fill: false }
-  Ribbon { command: root.curves.main; heightScale: 1; intensity: root.playing ? 0.86 : 0.33; fill: true; lineWidth: 2.25 }
-  Ribbon { command: root.curves.main; heightScale: 0.71; intensity: 0.33; fill: false }
-  Ribbon { command: root.curves.main; heightScale: 0.39; intensity: 0.22; fill: false }
-
-  Rectangle {
-    visible: root.software
-    y: root.axis
-    width: root.width
-    height: 1
-    gradient: Gradient {
-      orientation: Gradient.Horizontal
-      GradientStop { position: 0; color: "transparent" }
-      GradientStop { position: 0.18; color: Commons.Util.alpha(root.leftTone, 0.53) }
-      GradientStop { position: 0.50; color: Commons.Util.alpha(root.middleTone, 0.49) }
-      GradientStop { position: 0.82; color: Commons.Util.alpha(root.rightTone, 0.53) }
-      GradientStop { position: 1; color: "transparent" }
+  Canvas {
+    anchors.fill: parent
+    visible: root.software && root.visible
+    property var curves: root.curves
+    property var colors: root.tones
+    onCurvesChanged: if (visible) requestPaint()
+    onColorsChanged: if (visible) requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      const brush = Api.paletteBrush(ctx, colors, 0, width)
+      ctx.fillStyle = brush
+      ctx.strokeStyle = brush
+      const axis = root.axis
+      function ribbon(values, scale, intensity, filled, lineWidth) {
+        if (!values.length) return
+        const dx = width / (values.length + 1)
+        ctx.beginPath()
+        ctx.moveTo(0, axis)
+        for (let i = 0; i < values.length; i++) {
+          const next = values[i + 1] || 0
+          ctx.quadraticCurveTo((i + 1) * dx, axis - scale * values[i],
+            (i + 1.5) * dx, axis - scale * (values[i] + next) / 2)
+        }
+        ctx.lineTo(width, axis)
+        ctx.lineWidth = lineWidth
+        ctx.globalAlpha = intensity
+        ctx.stroke()
+        if (filled) {
+          ctx.globalAlpha = intensity * 0.24
+          ctx.fill()
+        }
+      }
+      ribbon(curves.main, -0.33, 0.43, true, 1.3)
+      ribbon(curves.peak, 1, 0.23, false, 1.3)
+      ribbon(curves.main, 1, root.playing ? 0.86 : 0.33, true, 2.25)
+      ribbon(curves.main, 0.71, 0.33, false, 1.3)
+      ribbon(curves.main, 0.39, 0.22, false, 1.3)
+      ctx.globalAlpha = 0.5
+      ctx.fillRect(0, axis, width, 1)
     }
   }
 }

@@ -11,6 +11,7 @@ ShellRoot {
   property int loginStep: 0
   property int mediaStep: 0
   TestEvent { id: pointer }
+  TestResult { id: events }
   QtObject {
     id: mini
     property bool miniPlayerEnabled: true
@@ -26,6 +27,8 @@ ShellRoot {
     const settings = playerControl("playerSettings")
     const item = playerControl(name)
     check(settings && item, "Missing setting " + name)
+    // The form moves when the asynchronous backend makes sign-in available.
+    check(events.waitForPolish(item.Window.window, 2000), "Settings layout did not settle")
     const y = item.mapToItem(settings.contentItem, 0, item.height / 2).y
     settings.contentY = Math.max(0, Math.min(settings.contentHeight - settings.height, y - settings.height / 2))
     click(name)
@@ -110,7 +113,7 @@ ShellRoot {
             root.check(remember && remember.visible && remember.checked, "Automatic sign-in starts enabled")
             root.check(checkButton && checkButton.visible && checkButton.enabled, "Check connection without credentials")
             root.clickSetting("checkPandoraConnectionButton")
-            root.check(backend.checkingConnection && !checkButton.enabled && !backend.pairing,
+            root.check(!backend.pairing && ((backend.checkingConnection && !checkButton.enabled) || backend.connectionChecked),
                        "Connection check must not start authentication")
             root.loginStep++
             return

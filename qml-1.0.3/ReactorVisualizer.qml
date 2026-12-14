@@ -1,19 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
+import "Api.js" as Api
 import qs.Commons as Commons
 
 Item {
   id: root
+  required property var paletteTexture
   objectName: "reactorVisualizer"
 
   required property var tones
   required property AudioEnvelope envelope
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-
-  function tone(index) {
-    return tones.length ? tones[index % tones.length] : Commons.Color.accent
-  }
 
   ShaderEffect {
     objectName: "reactorShader"
@@ -22,46 +19,48 @@ Item {
     readonly property vector4d drive: Qt.vector4d(root.envelope.bass, root.envelope.mid, root.envelope.high, root.envelope.phase)
     readonly property vector2d accents: Qt.vector2d(root.envelope.midAccent, root.envelope.highAccent)
     readonly property vector2d pulse: Qt.vector2d(root.envelope.pulseAge, root.envelope.pulseStrength)
-    readonly property color lowTone: root.tone(2)
-    readonly property color highTone: root.tone(0)
-    readonly property color coreTone: root.tone(1)
     readonly property vector4d lowerBands: root.envelope.lowerBands
     readonly property vector4d upperBands: root.envelope.upperBands
     readonly property vector4d lyric: Qt.vector4d(root.envelope.lyricPulse, root.envelope.lyricPresence, root.envelope.vocal, 0)
+    property var paletteStrip: root.paletteTexture
     fragmentShader: "reactor.frag.qsb"
   }
 
-  // The software scene graph does not support ShaderEffect. Keep a small
-  // reactive version visible for remote sessions and older drivers.
-  Shape {
-    visible: root.software
-    width: 200
-    height: 100
-    x: (root.width - width) / 2
-    y: (root.height - height) / 2
-    transform: Scale {
-      origin.x: 100
-      origin.y: 50
-      xScale: root.width / 200
-      yScale: root.height / 100 * (0.55 + root.envelope.bass * 0.23 + root.envelope.mid * 0.40)
-    }
-    ShapePath {
-      strokeWidth: 1.2
-      strokeColor: Commons.Util.alpha(root.tone(0), 0.48 + root.envelope.mid * 0.48)
-      fillColor: "transparent"
-      PathSvg { path: "M 3 51 C 43 51 43 13 74 34 S 89 53 100 50 S 107 42 126 66 S 158 51 197 51" }
-    }
-    ShapePath {
-      strokeWidth: 1.2
-      strokeColor: Commons.Util.alpha(root.tone(3), 0.30 + root.envelope.high * 0.44 + root.envelope.highAccent * 0.25)
-      fillColor: "transparent"
-      PathSvg { path: "M 3 49 C 43 49 43 87 74 66 S 89 47 100 50 S 107 58 126 34 S 158 49 197 49" }
-    }
-    ShapePath {
-      strokeWidth: 1
-      strokeColor: Commons.Util.alpha(root.tone(2), 0.35 + root.envelope.bass * 0.60)
-      fillColor: "transparent"
-      PathSvg { path: "M 90 50 L 100 28 L 110 50 L 100 72 Z" }
+  Canvas {
+    anchors.fill: parent
+    visible: root.software && root.visible
+    property var colors: root.tones
+    property vector4d drive: Qt.vector4d(root.envelope.bass, root.envelope.mid,
+      root.envelope.high, root.envelope.highAccent)
+    onDriveChanged: if (visible) requestPaint()
+    onColorsChanged: if (visible) requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      ctx.translate(0, height / 2)
+      ctx.scale(width / 200, height / 100 * (0.55 + drive.x * 0.23 + drive.y * 0.40))
+      ctx.strokeStyle = Api.paletteBrush(ctx, colors, 3, 194)
+      ctx.lineWidth = 1.2
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.moveTo(3, side)
+        ctx.bezierCurveTo(43, side, 43, -37 * side, 74, -16 * side)
+        ctx.bezierCurveTo(89, -5 * side, 89, 3 * side, 100, 0)
+        ctx.bezierCurveTo(111, -3 * side, 107, -8 * side, 126, 16 * side)
+        ctx.bezierCurveTo(145, 40 * side, 158, side, 197, side)
+        ctx.globalAlpha = side > 0 ? 0.48 + drive.y * 0.48 : 0.30 + drive.z * 0.44 + drive.w * 0.25
+        ctx.stroke()
+      }
+      ctx.globalAlpha = 0.35 + drive.x * 0.60
+      ctx.beginPath()
+      ctx.moveTo(90, 0)
+      ctx.lineTo(100, -22)
+      ctx.lineTo(110, 0)
+      ctx.lineTo(100, 22)
+      ctx.closePath()
+      ctx.stroke()
     }
   }
 }

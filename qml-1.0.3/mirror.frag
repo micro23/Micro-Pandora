@@ -3,6 +3,7 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
+layout(binding = 1) uniform sampler2D paletteStrip;
 layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -16,11 +17,6 @@ layout(std140, binding = 0) uniform Params {
     vec4 b1;
     vec4 b2;
     vec4 b3;
-    vec4 tone0;
-    vec4 tone1;
-    vec4 tone2;
-    vec4 tone3;
-    vec4 tone4;
 };
 
 float bandAt(int idx)
@@ -38,16 +34,6 @@ float smoothBand(float xNorm)
     float f = fract(pos);
     f = f * f * (3.0 - 2.0 * f);
     return mix(bandAt(i0), bandAt(i0 + 1), f);
-}
-
-vec3 paletteAt(float t)
-{
-    float s = clamp(t, 0.0, 0.9999) * 4.0;
-    int i = int(floor(s));
-    float f = fract(s);
-    vec3 a = i == 0 ? tone0.rgb : i == 1 ? tone1.rgb : i == 2 ? tone2.rgb : tone3.rgb;
-    vec3 b = i == 0 ? tone1.rgb : i == 1 ? tone2.rgb : i == 2 ? tone3.rgb : tone4.rgb;
-    return mix(a, b, f);
 }
 
 float limitAt(float xPx)
@@ -117,29 +103,25 @@ void main()
     float hVocal = ampVocal * mirrorScale;
     float hHigh = ampHigh * mirrorScale;
 
-    vec3 colA = paletteAt(u);
-    vec3 colB = paletteAt(clamp(1.0 - u * 0.7 + 0.15, 0.0, 1.0));
-    vec3 vocalCol = mix(tone2.rgb, vec3(1.0), 0.22 + 0.15 * lyricPulse);
-
     // Rich saturated album-cover aurora fill
     float fillMask = 1.0 - smoothstep(hMain - 4.0, hMain + 4.0, absDy);
     float vNorm = clamp(absDy / max(1.0, hMain), 0.0, 1.0);
     float mirrorAtten = mix(1.0, 0.44, isBelow);
-    vec3 light = colA * fillMask * (0.14 + 0.28 * (1.0 - vNorm * 0.55) + 0.20 * env) * mirrorAtten * mix(0.40, 1.0, playing);
+    float light = fillMask * (0.14 + 0.28 * (1.0 - vNorm * 0.55) + 0.20 * env) * mirrorAtten * mix(0.40, 1.0, playing);
 
     // Primary audio-faithful ribbon filament
     float dMain = absDy - hMain;
-    light += mix(colA, vec3(1.0), 0.26) * softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
-    light += colA * exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
+    light += softLine(dMain, 2.2) * (0.48 + 0.52 * env) * mirrorAtten * mix(0.38, 1.0, playing);
+    light += exp(-abs(dMain) * 0.09) * (0.18 + 0.28 * bass) * mirrorAtten * playing;
 
     // Expressive vocal & lyric shimmer strand focused smoothly around center stage
     float dVocal = absDy - hVocal;
-    light += vocalCol * softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
-    light += mix(tone2.rgb, tone3.rgb, 0.30) * exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
+    light += softLine(dVocal, 1.8 + 0.9 * lyricPulse) * (0.32 + 0.74 * vocalDrive + 0.28 * midAccent) * mirrorAtten * mix(0.25, 1.0, playing);
+    light += exp(-abs(dVocal) * 0.095) * (0.12 + 0.30 * vocalDrive) * mirrorAtten * playing;
 
     // Delicate high-frequency overtone thread on treble/hi-hat hits
     float dHigh = absDy - hHigh;
-    light += mix(colB, vec3(1.0), 0.30) * softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
+    light += softLine(dHigh, 1.2) * (0.16 + 0.52 * high + 0.45 * highAccent) * mirrorAtten * playing;
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);
@@ -147,10 +129,11 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
-    light += mix(colA, vec3(1.0), 0.22) * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
-    light += mix(tone2.rgb, vec3(1.0), 0.42) * shock * 0.85 * playing;
+    light += (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
+    light += shock * 0.85 * playing;
 
     light *= edgeFade;
-    float alpha = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
-    fragColor = vec4(min(light, vec3(alpha)), alpha) * qt_Opacity;
+    float alpha = clamp(light, 0.0, 1.0);
+    vec3 swatch = texture(paletteStrip, vec2(qt_TexCoord0.x, 0.5)).rgb;
+    fragColor = vec4(swatch * alpha, alpha) * qt_Opacity;
 }
