@@ -173,6 +173,16 @@ public class Player extends Activity {
           }
 
           @Override
+          public void onSkipToPrevious() {
+            openStations();
+          }
+
+          @Override
+          public void onRewind() {
+            openStations();
+          }
+
+          @Override
           public void onPlay() {
             if (foreground && !closed) play();
           }
@@ -623,6 +633,7 @@ public class Player extends Activity {
     boolean playing = player.isPlaying();
     long actions =
         PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
+    actions |= PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
     if (track.optBoolean("can_skip"))
       actions |= PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_FAST_FORWARD;
     transport.setPlaybackState(
@@ -634,6 +645,10 @@ public class Player extends Activity {
                 playing ? 1f : 0f)
             .build());
     transport.setActive(true);
+  }
+
+  void openStations() {
+    if (!closed && foreground && mode == 4 && deck != null) deck.openStations();
   }
 
   void skip() {
@@ -655,6 +670,11 @@ public class Player extends Activity {
             && foreground
             && !closed;
     switch (key) {
+      case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+      case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:
+      case KeyEvent.KEYCODE_MEDIA_REWIND:
+        if (first) openStations();
+        return true;
       case KeyEvent.KEYCODE_MEDIA_NEXT:
       case KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD:
       case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
