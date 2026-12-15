@@ -20,7 +20,7 @@ The player queues up to 256 KiB of compressed audio from the current track in me
 
 ## Optional launcher entry
 
-Only **Settings → Add to app launcher** calls [the launcher helper](../helpers/setup-deps) with `--launcher`. It uses Bash and standard desktop tools to create the following files under `$XDG_DATA_HOME`, which defaults to `~/.local/share`.
+Only **Preferences → Add to app launcher** calls [the launcher helper](../helpers/setup-deps) with `--launcher`. It uses Bash and standard desktop tools to create the following files under `$XDG_DATA_HOME`, which defaults to `~/.local/share`.
 
 - `applications/io.github.micro23.MicroPandora.desktop`
 - `icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png`

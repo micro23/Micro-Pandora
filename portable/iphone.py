@@ -59,6 +59,13 @@ def link_media(project):
     if len(frameworks) != 5:
         raise RuntimeError("Incomplete Qt FFmpeg kit")
     for library in frameworks:
+        metadata = library / "Info.plist"
+        details = plistlib.loads(metadata.read_bytes())
+        for variant in details.get("AvailableLibraries", []):
+            symbols = variant.get("DebugSymbolsPath")
+            if symbols and not (library / variant["LibraryIdentifier"] / symbols).exists():
+                variant.pop("DebugSymbolsPath")
+        metadata.write_bytes(plistlib.dumps(details))
         ref = add("PBXFileReference", lastKnownFileType="wrapper.xcframework",
                   name=library.name, path=str(library), sourceTree="<absolute>")
         section("PBXGroup", "Frameworks")["children"].append(ref)
@@ -69,18 +76,22 @@ def link_media(project):
         settings = item.get("buildSettings", {})
         if "OTHER_LDFLAGS" in settings:
             settings["OTHER_LDFLAGS"] += (" -framework MediaPlayer -framework AVFAudio"
-                                          " -Wl,-u,_registerCommands -Wl,-u,_updateNowPlaying -Wl,-export_dynamic")
+                                          " -Wl,-u,_registerCommands -Wl,-u,_updateNowPlaying -Wl,-export_dynamic"
+                                          " -Wl,-exported_symbol,_registerCommands"
+                                          " -Wl,-exported_symbol,_updateNowPlaying")
         if "INFOPLIST_FILE" in settings:
             settings["TARGETED_DEVICE_FAMILY"] = "1"
     pbx.write_bytes(plistlib.dumps(config))
     main = project.parent / "main.mm"
-    media = (HERE / "media.m").read_text().replace("void registerCommands(", 'extern "C" void registerCommands(')
-    media = media.replace("void updateNowPlaying(", 'extern "C" void updateNowPlaying(')
+    media = (HERE / "media.m").read_text().replace(
+        "void registerCommands(", 'extern "C" __attribute__((visibility("default"))) void registerCommands(')
+    media = media.replace(
+        "void updateNowPlaying(", 'extern "C" __attribute__((visibility("default"))) void updateNowPlaying(')
     main.write_text(main.read_text() + "\n" + media)
 
 
 def generate():
-    source = assemble()
+    source = assemble(build_mac_media=False)
     target = ROOT / "build" / "iphone"
     target.mkdir(exist_ok=True)
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.dylib"))

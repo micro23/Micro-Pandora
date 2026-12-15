@@ -117,6 +117,7 @@ Item {
     property bool autoHideStations: true
     property bool useOmarchyTheme: false
     property string lyricsOffsetsJson: "{}"
+    property string stationOrderJson: "[]"
   }
 
   property string preferredScreenName: ""
@@ -436,6 +437,21 @@ Item {
       if (!isPinned(all[i].path)) out.push(all[i])
     return out
   }
+  readonly property var orderedStations: {
+    var order = []
+    try {
+      var saved = JSON.parse(viewPreferences.stationOrderJson || "[]")
+      if (Array.isArray(saved)) order = saved.map(String)
+    } catch (e) {}
+    var rank = new Map(order.map((path, index) => [path, index]))
+    var sortGroup = source => source.map((station, index) => ({station: station, index: index}))
+      .sort((a, b) => {
+        var ar = rank.has(String(a.station.path)) ? rank.get(String(a.station.path)) : 1000000000
+        var br = rank.has(String(b.station.path)) ? rank.get(String(b.station.path)) : 1000000000
+        return ar === br ? a.index - b.index : ar - br
+      }).map(entry => entry.station)
+    return sortGroup(pinnedStations).concat(sortGroup(unpinnedStations))
+  }
 
   function setting(key, fallback) {
     if (settings && settings[key] !== undefined && settings[key] !== null)
@@ -589,6 +605,19 @@ Item {
     for (var i = 0; i < list.length; i++)
       if (String(list[i].path) === key) return true
     return false
+  }
+
+  function setStationOrder(paths) {
+    if (!connected || !Array.isArray(paths)) return
+    var known = orderedStations.map(station => String(station.path))
+    var next = []
+    for (var path of paths) {
+      var key = String(path || "")
+      if (key && known.indexOf(key) !== -1 && next.indexOf(key) === -1) next.push(key)
+    }
+    for (var remaining of known)
+      if (next.indexOf(remaining) === -1) next.push(remaining)
+    viewPreferences.stationOrderJson = JSON.stringify(next)
   }
 
   function togglePin(station) {

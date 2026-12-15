@@ -16,15 +16,17 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 
 ## Inside the player
 
-`Ctrl+/` or **?** in the header opens the list in the player. Press **Ctrl+F** or **/** to search your stations inside the full player. Pandora determines whether you can skip each track.
+`Ctrl+/` or **?** in the header opens the list in the player. Use **Command+F** on Mac or **Ctrl+F** elsewhere to toggle full screen. Press **F** or **/** to find stations, and **P** to open Preferences. Pandora determines whether you can skip each track.
 
 | Shortcut | Action |
 | --- | --- |
+| `Command+F` on Mac / `Ctrl+F` elsewhere | Toggle full screen |
+| `F` or `/` | Find stations |
+| `P` | Open Preferences |
 | `S` | Hide or show the station sidebar |
 | `Tab` / `F6` | Cycle **My list**, **Your stations**, then the **big player** |
 | `↑` / `↓` | Move highlight inside the current Tab group (wraps) |
 | `Enter` | Play the highlighted station (or play/pause on the big player) |
-| `P` | Pin or unpin the highlighted station |
 | `Space` | Play or pause |
 | Media Stop key | Stop playback |
 | `Ctrl+Right` | Next song |
@@ -34,11 +36,10 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 | `Alt+V` | Open the visualizer picker and use the arrow keys to choose a scene |
 | `L` | Toggle synced lyrics |
 | `[` / `]` / `\` | Delay or advance lyrics by 50 ms, or reset timing for the track |
-| `/` or `Ctrl+F` | Search stations |
 | `Ctrl+/` | Shortcut list |
 | `Esc` | Return from station search, or close the player and keep listening |
 
-Use **Ctrl+F** to filter your library by words in any order. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
+Use **F** to filter your library by words in any order. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
 
 ## Tab groups
 

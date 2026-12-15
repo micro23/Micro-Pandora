@@ -81,6 +81,12 @@ def configure_buildozer_hook():
         text, replaced = re.subn(r"(?m)^version = .*?$", f"version = {app_version}", text, count=1)
         if replaced != 1:
             raise RuntimeError("Could not set the Fire TV package version from manifest.json")
+        text, replaced = re.subn(r"(?m)^package\.name = .*?$", "package.name = micropandora", text, count=1)
+        if replaced != 1:
+            raise RuntimeError("Could not set a valid Fire TV Android package name")
+        text, replaced = re.subn(r"(?m)^package\.domain = .*?$", "package.domain = org.micro23", text, count=1)
+        if replaced != 1:
+            raise RuntimeError("Could not set the Fire TV Android package domain")
         text = text.replace("[app]\n", f"[app]\nandroid.skip_update = True\np4a.hook = {hook_source()}\n", 1)
         spec.write_text(text)
 

@@ -27,9 +27,9 @@ Search, create, and switch stations or leave feedback directly in Micro-Pandora.
 - **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
 - **My list** — pinned stations (Tab group 1)
 - **Your stations** — remaining stations (Tab group 2)
-- **Settings** includes the player theme, account, launcher, lyrics, and updates.
+- **Preferences** includes the player theme, account, launcher, lyrics, and updates.
 
-Press **S** or click the header’s sidebar icon to give the stage the full window width. Settings stays in the top-right corner and at the bottom of the expanded stations menu. Search and Add station move into the header when the sidebar is hidden.
+Press **S** or click the header’s sidebar icon to give the stage the full window width. Preferences stays in the top-right corner and at the bottom of the expanded stations menu. Search and Add station move into the header when the sidebar is hidden.
 
 ### Now Playing
 
@@ -43,7 +43,7 @@ Pandora determines whether you can skip or rate the current track. Unavailable c
 
 ## Theme
 
-**Settings → Player theme** switches the full and mini players between **Album cover** and **Omarchy theme**. The choice persists across restarts.
+**Preferences → Player theme** switches the full and mini players between **Album cover** and **Omarchy theme**. The choice persists across restarts.
 
 - **Album cover** uses swatches from the current cover for the controls, stage, and visualizers. A softened copy of the artwork fills the full-player backdrop.
 - **Omarchy theme** uses the desktop’s live foreground, background, and accent colors for the player and visualizers. The track cover remains visible as artwork.
@@ -123,7 +123,7 @@ Turns off the visualizer and audio capture while Pandora keeps playing.
 | Station library | Add station |
 | --- | --- |
 | [![Searchable station library with pin controls](screenshots/stations.webp)](screenshots/stations.webp) | [![Pandora catalog search results with Add station buttons](screenshots/add-station.webp)](screenshots/add-station.webp) |
-| **Settings** | **Pandora sign-in** |
-| [![Settings with Album cover selected and a signed-in Pandora session](screenshots/settings.webp)](screenshots/settings.webp) | [![Pandora account form and Check connection button](screenshots/sign-in.webp)](screenshots/sign-in.webp) |
+| **Preferences** | **Pandora sign-in** |
+| [![Preferences with Album cover selected and a signed-in Pandora session](screenshots/settings.webp)](screenshots/settings.webp) | [![Pandora account form and Check connection button](screenshots/sign-in.webp)](screenshots/sign-in.webp) |
 | **Omarchy theme** | **Keyboard shortcuts** |
 | [![Full player following a blue Omarchy theme](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay in the full player](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |

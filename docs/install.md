@@ -24,7 +24,7 @@ omarchy plugin update io.github.micro23.micro-pandora
 
 Micro-Pandora 1.0 handles playback itself. Older playback preferences are ignored. If you used another player, sign in inside Micro-Pandora once. A previous external account stays with its original app.
 
-In **Settings → App updates**, use **Check for updates** to check the latest GitHub release. **Copy release link** lets you read the notes. Automatic checks are on by default and can be turned off. Checks never replace plugin files.
+In **Preferences → App updates**, use **Check for updates** to check the latest GitHub release. **Copy release link** lets you read the notes. Automatic checks are on by default and can be turned off. Checks never replace plugin files.
 
 If an older interface is still in memory after updating, restart the shell. The first restart from 1.0.3 or earlier interrupts playback. Start a station once in the updated player and [future shell restarts can reconnect](troubleshooting.md#restarting-the-shell-while-listening).
 

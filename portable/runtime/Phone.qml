@@ -14,6 +14,9 @@ Window {
   color: base
   property string page: "setup"
   property bool discover: false
+  property bool stationReordering: false
+  property real stationDragStartY: 0
+  property int fullscreenRestoreVisibility: Window.Windowed
   // A desktop preview can be visible alongside other apps without keyboard focus.
   readonly property bool showingPlayer: visible && page === "player"
     && (Qt.platform.os !== "ios" || Qt.application.state === Qt.ApplicationActive)
@@ -30,6 +33,100 @@ Window {
     Qt.inputMethod.hide()
     mode.close()
     page = name
+  }
+  function textEntryFocused() {
+    var item = activeFocusItem
+    while (item) {
+      if (item instanceof TextInput || item instanceof TextEdit) return true
+      item = item.parent
+    }
+    return false
+  }
+  function focusFind() {
+    discover = false
+    openPage("stations")
+    Qt.callLater(function() {
+      query.forceActiveFocus()
+      query.selectAll()
+    })
+  }
+  function toggleFullscreen() {
+    if (Qt.platform.os === "ios" || AppPlatform.tv) return
+    if (visibility === Window.FullScreen) {
+      if (fullscreenRestoreVisibility === Window.Maximized) showMaximized()
+      else showNormal()
+    } else {
+      fullscreenRestoreVisibility = visibility
+      showFullScreen()
+    }
+  }
+  function refreshStationRows() {
+    if (stationReordering) return
+    var terms = query.text.trim().toLowerCase().split(/\s+/)
+    var source = discover ? player.musicSearchResults : player.orderedStations
+    var rows = discover ? source : source.filter(
+      station => terms.every(term => String(station.name || "").toLowerCase().includes(term)))
+    stationRowsModel.clear()
+    for (var i = 0; i < rows.length; i++) {
+      var station = rows[i]
+      stationRowsModel.append({
+        stationPath: String(station.path || ""),
+        stationName: String(station.name || station.title || ""),
+        musicId: String(station.musicId || "")
+      })
+    }
+  }
+  function beginStationReorder(row) {
+    stationReordering = true
+    stationDragStartY = row.mapToItem(stationList.contentItem, 0, 0).y + row.height / 2
+  }
+  function updateStationReorder(row, offsetY) {
+    if (!stationReordering || stationRowsModel.count < 2) return
+    var stride = row.height + stationList.spacing
+    var target = Math.max(0, Math.min(stationRowsModel.count - 1,
+      Math.floor((stationDragStartY + offsetY) / stride)))
+    if (target !== row.index) stationRowsModel.move(row.index, target, 1)
+  }
+  function finishStationReorder() {
+    if (!stationReordering) return
+    var order = []
+    for (var i = 0; i < stationRowsModel.count; i++)
+      order.push(stationRowsModel.get(i).stationPath)
+    player.setStationOrder(order)
+    stationReordering = false
+    refreshStationRows()
+  }
+
+  ListModel { id: stationRowsModel }
+
+  Connections {
+    target: player
+    function onOrderedStationsChanged() { phone.refreshStationRows() }
+    function onMusicSearchResultsChanged() { phone.refreshStationRows() }
+    function onConnectedChanged() { phone.refreshStationRows() }
+  }
+  Component.onCompleted: Qt.callLater(refreshStationRows)
+  onDiscoverChanged: Qt.callLater(refreshStationRows)
+
+  Shortcut {
+    sequence: "Ctrl+F"
+    context: Qt.WindowShortcut
+    autoRepeat: false
+    onActivated: phone.toggleFullscreen()
+  }
+  Shortcut {
+    sequence: "F"
+    context: Qt.WindowShortcut
+    autoRepeat: false
+    enabled: !phone.textEntryFocused()
+    onActivated: phone.focusFind()
+  }
+  Shortcut {
+    sequence: "P"
+    context: Qt.WindowShortcut
+    autoRepeat: false
+    enabled: !phone.textEntryFocused()
+    onActivated: phone.openPage("setup")
   }
 
   Player.Service {
@@ -56,8 +153,9 @@ Window {
   }
 
   component Action: Player.TransportButton {
-    controlSize: 44
-    glyphSize: 23
+    // Keep the full touch target compact so the visualizer has more room.
+    controlSize: 40
+    glyphSize: 20
     foreground: phone.ink
     accent: phone.accent
     accentAlt: phone.secondary
@@ -78,7 +176,7 @@ Window {
     anchors.rightMargin: SafeArea.margins.right + 12
     anchors.bottomMargin: Math.max(SafeArea.margins.bottom + 8,
       Qt.inputMethod.visible && phone.page !== "player" ? Qt.inputMethod.keyboardRectangle.height : 0)
-    spacing: 8
+    spacing: 5
 
     RowLayout {
       z: 10
@@ -94,7 +192,7 @@ Window {
         Layout.fillWidth: true
         font.pixelSize: 21
         font.weight: Font.DemiBold
-        text: phone.page === "setup" ? "Settings" : phone.page === "stations" ? "Stations" : ""
+        text: phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
       }
       Action {
         visible: phone.page === "player"
@@ -111,6 +209,7 @@ Window {
         foreground: phone.ink
         muted: phone.muted
         accent: phone.accent
+        Layout.preferredWidth: Math.min(142, phone.width * 0.38)
         onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
       }
       Action {
@@ -122,7 +221,7 @@ Window {
       Action {
         visible: phone.page !== "setup"
         glyphText: "󰒓"
-        tooltipText: "Settings"
+        tooltipText: "Preferences"
         onClicked: phone.openPage("setup")
       }
     }
@@ -177,6 +276,7 @@ Window {
           font.family: phone.family
           font.pixelSize: 17
           maximumLength: 128
+          onTextChanged: Qt.callLater(phone.refreshStationRows)
           onAccepted: {
             if (phone.discover) player.searchPandoraMusic(text)
             Qt.inputMethod.hide()
@@ -213,44 +313,77 @@ Window {
                              : !player.stations.length ? "Tap + to add a station" : ""
       }
       ListView {
+        id: stationList
         Layout.fillHeight: true
         Layout.fillWidth: true
         clip: true
         spacing: 4
-        model: {
-          if (phone.discover) return player.musicSearchResults
-          const terms = query.text.trim().toLowerCase().split(/\s+/)
-          return player.pinnedStations.concat(player.unpinnedStations).filter(
-            station => terms.every(term => station.name.toLowerCase().includes(term)))
+        model: stationRowsModel
+        move: Transition {
+          NumberAnimation { properties: "y"; duration: 130; easing.type: Easing.OutCubic }
         }
-        delegate: RowLayout {
-          required property var modelData
+        delegate: Item {
+          id: stationRow
+          required property int index
+          required property string stationPath
+          required property string stationName
+          required property string musicId
           width: ListView.view.width
-          height: 50
-          Player.StationTile {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            text: modelData.name || modelData.title || ""
-            foreground: phone.ink
-            accent: phone.accent
-            currentStation: !!modelData.path && modelData.path === player.stationPath
-            playingStation: currentStation && player.playing
-            enabled: !player.creatingStation
-            onClicked: {
-              if (phone.discover) player.createPandoraStation(modelData.musicId, true)
-              else {
-                player.activateStation(modelData.path)
-                if (player.autoHideStations !== false) phone.openPage("player")
+          height: 46
+
+          RowLayout {
+            anchors.fill: parent
+            Item {
+              Layout.preferredWidth: 28
+              Layout.fillHeight: true
+              Accessible.role: Accessible.Button
+              Accessible.name: "Reorder station"
+              opacity: phone.discover || query.text.trim() !== "" ? 0 : stationDrag.active ? 0.58 : 0.72
+              Text {
+                anchors.centerIn: parent
+                text: "⠿"
+                color: phone.muted
+                font.pixelSize: 19
+              }
+              DragHandler {
+                id: stationDrag
+                enabled: !phone.discover && query.text.trim() === "" && !player.creatingStation
+                target: null
+                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Mouse
+                acceptedButtons: Qt.LeftButton
+                onActiveChanged: {
+                  if (active) phone.beginStationReorder(stationRow)
+                  else phone.finishStationReorder()
+                }
+                onTranslationChanged: phone.updateStationReorder(stationRow, translation.y)
               }
             }
-          }
-          Action {
-            visible: !phone.discover
-            glyphText: "󰐃"
-            active: player.isPinned(modelData.path)
-            tooltipText: active ? "Unpin" : "Pin"
-            foreground: active ? phone.accent : phone.muted
-            onClicked: player.togglePin(modelData)
+            Player.StationTile {
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              text: stationName
+              foreground: phone.ink
+              accent: phone.accent
+              fontSize: 19
+              currentStation: !!stationPath && stationPath === player.stationPath
+              playingStation: currentStation && player.playing
+              enabled: !player.creatingStation
+              onClicked: {
+                if (phone.discover) player.createPandoraStation(musicId, true)
+                else {
+                  player.activateStation(stationPath)
+                  if (player.autoHideStations !== false) phone.openPage("player")
+                }
+              }
+            }
+            Action {
+              visible: !phone.discover
+              glyphText: "󰐃"
+              active: player.isPinned(stationPath)
+              tooltipText: active ? "Unpin" : "Pin"
+              foreground: active ? phone.accent : phone.muted
+              onClicked: player.togglePin({ path: stationPath, name: stationName })
+            }
           }
         }
       }
@@ -269,19 +402,18 @@ Window {
         modeIndex: player.visualizerMode
         swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
         backdropColor: phone.base
-        centerHeight: height * 0.30
+        lyricsBelow: words.visible
+        centerHeight: height * (words.visible ? 0.41 : 0.42)
         protectedWidth: art.width
         lyricWordIndex: words.current
         lyricSinging: words.singingNow
       }
-      Column {
-        width: parent.width
-        spacing: 5
-        y: Math.max(0, (parent.height - height) * 0.24)
-        Player.AlbumFrame {
+      Player.AlbumFrame {
           id: art
           anchors.horizontalCenter: parent.horizontalCenter
-          width: Math.max(0, Math.min(parent.width * 0.79, parent.parent.height * 0.59))
+          anchors.top: parent.top
+          anchors.topMargin: 2
+          width: Math.max(0, Math.min(parent.width * 0.78, parent.height * 0.52))
           height: width
           radius: 14
           tinted: true
@@ -305,36 +437,44 @@ Window {
             decodeSize: 800
             requestedSource: player.artUrl
           }
-        }
-        Label {
-          width: parent.width
-          topPadding: 8
-          text: player.title || player.stationName || "Choose a station"
-          font.pixelSize: 28
-          font.weight: Font.Bold
-        }
-        Label { width: parent.width; text: player.artist; font.pixelSize: 20 }
-        Label { width: parent.width; text: player.album; color: phone.muted }
-        Label { width: parent.width; text: player.stationName; color: phone.secondary; font.pixelSize: 14 }
       }
     }
 
-    Player.LyricsStage {
-      id: words
-      visible: phone.page === "player" && player.lyricsOn && player.lyricLines.length > 0
+    ColumnLayout {
+      visible: phone.page === "player"
       Layout.fillWidth: true
-      timedLines: player.lyricLines
-      position: player.lyricPositionSeconds
-      trackDuration: player.lengthSeconds
-      playing: player.playing
-      fontFamily: phone.family
-      foreground: phone.ink
-      background: phone.base
-      accent: phone.accent
-      accentAlt: phone.secondary
-      syncOffset: player.lyricsOffsetSeconds
-      onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
-      onResetRequested: player.resetLyricsOffset()
+      spacing: 1
+      Player.LyricsStage {
+        id: words
+        visible: player.lyricsOn && player.lyricLines.length > 0
+        Layout.fillWidth: true
+        timedLines: player.lyricLines
+        position: player.lyricPositionSeconds
+        trackDuration: player.lengthSeconds
+        playing: player.playing
+        fontFamily: phone.family
+        foreground: phone.ink
+        background: phone.base
+        accent: phone.accent
+        accentAlt: phone.secondary
+        syncOffset: player.lyricsOffsetSeconds
+        onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
+        onResetRequested: player.resetLyricsOffset()
+      }
+      Column {
+        id: trackDetails
+        Layout.fillWidth: true
+        spacing: 1
+        Label {
+          width: parent.width
+          text: player.title || player.stationName || "Choose a station"
+          font.pixelSize: 23
+          font.weight: Font.Bold
+        }
+        Label { width: parent.width; visible: !!text; text: player.artist; font.pixelSize: 17 }
+        Label { width: parent.width; visible: !!text; text: player.album; color: phone.muted; font.pixelSize: 14 }
+        Label { width: parent.width; visible: !!text; text: player.stationName; color: phone.secondary; font.pixelSize: 13 }
+      }
     }
 
     Player.DeckSurface {

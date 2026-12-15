@@ -9,6 +9,7 @@ typedef void (*StatusAction)(const char *);
 @property NSButton *skip;
 @property NSImage *logo;
 @property NSImage *wideLogo;
+@property NSImageView *logoView;
 @property NSTextField *trackLabel;
 @property NSString *trackText;
 @property StatusAction action;
@@ -38,7 +39,11 @@ typedef void (*StatusAction)(const char *);
         textWidth = MIN(250, ceil(measured) + 8);
     }
     self.item.length = textStart + textWidth;
-    self.item.button.image = compact ? self.wideLogo : self.logo;
+    // NSStatusBarButton centers its image in the full item width. Once the
+    // track label widens the item, that puts the logo on top of the text.
+    // Keep the logo in a fixed leading slot while the label is visible.
+    self.item.button.image = compact ? self.wideLogo : (textWidth ? nil : self.logo);
+    self.logoView.hidden = compact || textWidth == 0;
     self.trackLabel.hidden = textWidth == 0;
     self.trackLabel.stringValue = self.trackText ?: @"";
     self.trackLabel.frame = NSMakeRect(textStart, 0, textWidth,
@@ -58,7 +63,7 @@ typedef void (*StatusAction)(const char *);
         NSMenu *menu = [[NSMenu alloc] init];
         for (NSArray *entry in @[@[@"Open player", @"full"], @[@"Mini player", @"mini"],
                                  @[@"Play / Pause", @"toggle"], @[@"Next", @"next"], @[@"Stop", @"stop"],
-                                 @[@"Settings", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
+                                 @[@"Preferences", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
             if ([entry[1] isEqual:@"quit"]) [menu addItem:NSMenuItem.separatorItem];
             NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(menuAction:) keyEquivalent:@""];
             item.representedObject = entry[1];
@@ -90,6 +95,12 @@ void installStatusItem(StatusAction action, const char *iconPath) {
         [logo drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
         return YES;
     }];
+    player.logoView = [NSImageView new];
+    player.logoView.image = logo;
+    player.logoView.frame = NSMakeRect(4, 0, 17, 17);
+    player.logoView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    player.logoView.hidden = YES;
+    [player.item.button addSubview:player.logoView];
     player.trackLabel = [NSTextField labelWithString:@""];
     player.trackLabel.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
     player.trackLabel.lineBreakMode = NSLineBreakByTruncatingTail;

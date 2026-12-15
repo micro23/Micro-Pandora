@@ -12,7 +12,7 @@ ROOT = HERE.parent
 STAGE = ROOT / "build" / "app"
 
 
-def assemble():
+def assemble(*, build_mac_media=True):
     manifest = json.loads((ROOT / "manifest.json").read_text())
     source = ROOT / Path(manifest["entryPoints"]["panel"]).parent
     if STAGE.exists():
@@ -93,7 +93,7 @@ def assemble():
     ])
     for name in ("Service", "UpdateController", "NativePandoraController"):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])
-    if sys.platform == "darwin":
+    if build_mac_media and sys.platform == "darwin":
         subprocess.run(["clang", "-dynamiclib", "-mmacosx-version-min=14.4", "-fobjc-arc", "-framework", "Foundation",
                         "-framework", "MediaPlayer", "-framework", "AppKit", str(HERE / "media.m"), str(HERE / "status.m"),
                         "-o", str(STAGE / "media.dylib")], check=True)

@@ -60,7 +60,7 @@ Item {
     if (!updateAvailable || preferences.lastNotified === latestVersion) return
     preferences.lastNotified = latestVersion
     Quickshell.execDetached(["notify-send", "--app-name=Micro-Pandora",
-      "Micro-Pandora update available", "See the release and installation instructions in Micro-Pandora Settings."])
+      "Micro-Pandora update available", "See the release and installation instructions in Micro-Pandora Preferences."])
   }
 
   Core.Settings {

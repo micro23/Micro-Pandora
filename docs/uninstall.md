@@ -1,6 +1,6 @@
 # Remove Micro-Pandora
 
-Open **Settings → Pandora account → Sign out** first to clear the saved session and request sign-out from Pandora. Resolve any keyring error before removing the player.
+Open **Preferences → Pandora account → Sign out** first to clear the saved session and request sign-out from Pandora. Resolve any keyring error before removing the player.
 
 ```bash
 omarchy plugin remove io.github.micro23.micro-pandora

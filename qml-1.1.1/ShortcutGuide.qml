@@ -13,6 +13,7 @@ FocusScope {
   required property color accent
   required property color secondaryAccent
   property int section: 0
+  readonly property string primaryModifier: Qt.platform.os === "osx" ? "⌘" : "Ctrl"
   signal dismissed()
 
   readonly property var sections: [
@@ -21,13 +22,13 @@ FocusScope {
       ["Ctrl + ↑ / ↓", "Adjust player volume"], ["M", "Mute or restore volume"],
       ["V  /  Alt + V", "Cycle visualizers or open the chooser"], ["L", "Toggle synced lyrics"],
       ["[  /  ]", "Shift lyric timing by 50 ms"], ["\\", "Reset lyric timing"],
+      [primaryModifier + " + F", "Toggle full screen"],
       ["Esc", "Close the active view"], ["Ctrl + /", "Open or close shortcuts"]
     ] },
     { title: "Stations", rows: [
-      ["Ctrl + F  or  /", "Search stations"], ["S", "Show or hide the station sidebar"],
+      ["F  or  /", "Find stations"], ["P", "Open preferences"], ["S", "Show or hide the station sidebar"],
       ["Tab  /  F6", "Cycle through My list, stations, and the player"],
-      ["↑  /  ↓", "Move within the current section"], ["Enter", "Play the highlighted station"],
-      ["P", "Pin or unpin the highlighted station"]
+      ["↑  /  ↓", "Move within the current section"], ["Enter", "Play the highlighted station"]
     ] },
     { title: "Media keys", rows: [
       ["Play/Pause", "Play or pause from any window"], ["Next / Alt+Play", "Skip when Pandora allows it"],
