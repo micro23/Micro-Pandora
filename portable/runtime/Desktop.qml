@@ -1,0 +1,55 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import "player" as Player
+
+Item {
+  id: host
+  property alias service: player
+  property alias panel: panel
+  property alias mini: mini
+  signal presentPlayer()
+  function serviceFor(id) { return player }
+  function isPluginOpen(id) { return panel.opened }
+  function openMiniPlayer() { mini.open() }
+  function hide(id) { panel.close() }
+  function summon(id, payload) {
+    panel.open(payload)
+    if (Qt.platform.os === "osx") presentPlayer()
+  }
+  function toggle(id, payload) { if (panel.opened) panel.close(); else summon(id, payload) }
+  Player.Service { id: player; shell: host; manifest: AppManifest }
+  Player.Panel { id: panel; shell: host; service: player; manifest: AppManifest }
+  Player.BarWidget {
+    id: mini
+    bar: QtObject {
+      readonly property var shell: host
+      readonly property color foreground: Commons.Color.foreground
+      readonly property color barForeground: foreground
+      readonly property color background: Commons.Color.background
+      readonly property string fontFamily: Style.font.family
+    }
+  }
+  Connections {
+    target: AppPlatform
+    function onTrayAction(action) {
+      if (action === "full") {
+        if (Qt.platform.os === "osx") {
+          mini.close()
+          panel.opened = true
+          host.presentPlayer()
+        } else player.openFullPlayer()
+      }
+      if (action === "mini") {
+        if (Qt.platform.os === "osx") mini.open()
+        else mini.toggle()
+      }
+      if (action === "hide") panel.close()
+      if (action === "toggle") player.togglePlayback()
+      if (action === "next") player.next()
+      if (action === "stop") player.stopPlayback()
+      if (action === "settings") player.openFullPlayer("", "setup")
+    }
+  }
+  Component.onCompleted: panel.open('{"page":"stations"}')
+}

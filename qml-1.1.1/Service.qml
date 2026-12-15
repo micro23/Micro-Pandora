@@ -105,6 +105,7 @@ Item {
   property alias visualizerMode: viewPreferences.visualizerMode
   property alias lyricsOn: viewPreferences.lyricsOn
   property alias useOmarchyTheme: viewPreferences.useOmarchyTheme
+  property alias autoHideStations: viewPreferences.autoHideStations
 
   Core.Settings {
     id: viewPreferences
@@ -113,6 +114,7 @@ Item {
     property bool sidebarCollapsed: false
     property int visualizerMode: 0
     property bool lyricsOn: true
+    property bool autoHideStations: true
     property bool useOmarchyTheme: false
     property string lyricsOffsetsJson: "{}"
   }

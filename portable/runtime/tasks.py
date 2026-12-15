@@ -1,0 +1,327 @@
+"""Route the plugin's fixed helper operations to in-process platform services."""
+from hashlib import sha256
+from http.client import HTTPException
+import json
+from math import ceil, exp
+import sys
+from pathlib import Path
+from queue import Full
+from threading import Event, Thread
+from urllib.request import build_opener
+
+from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QUrl, Signal, Slot, Qt
+from PySide6.QtGui import QDesktopServices, QImage, QPainter
+from PySide6.QtMultimedia import QMediaDevices
+
+import lyrics
+import release_update
+from audio import AudioEngine, Track
+from cover_art import cover_decoder, palette_from_rgba, prune_cache
+from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
+from native_pandora_bridge import PlaybackBridge
+from native_pandora_rest import DirectPandora
+from pins_store import set_pin
+from vault import vault
+
+
+def save_image(image, target):
+    file = QSaveFile(str(target))
+    if not file.open(QIODevice.WriteOnly) or not image.save(file, "PNG") or not file.commit():
+        raise OSError
+
+
+def smooth_backdrop(cover):
+    """Separable Gaussian in the artwork worker, independent of the screen or GPU."""
+    w, h = cover.width(), cover.height()
+    sigma = max(1, min(w, h) * 0.008)
+    radius = ceil(3 * sigma)
+    weights = [exp(-0.5 * (i / sigma) ** 2) for i in range(-radius, radius + 1)]
+    # Each source replaces its fraction of the running weighted average.
+    cumulative = 0
+    taps = []
+    for i, weight in enumerate(weights):
+        cumulative += weight
+        taps.append((i, round(256 * weight / cumulative) / 256))
+
+    # Extend edge pixels to avoid a dark frame. Keep fractional color values
+    # between passes, especially for the very dark gradients behind the text.
+    fmt = QImage.Format_RGBA64_Premultiplied
+    image = cover.convertToFormat(fmt)
+    for dx, dy in ((1, 0), (0, 1)):
+        x, y = dx * radius, dy * radius
+        padded = QImage(w + 2 * x, h + 2 * y, fmt)
+        with QPainter(padded) as painter:
+            painter.setCompositionMode(QPainter.CompositionMode_Source)
+            painter.drawImage(x, y, image)
+            if dx:
+                painter.drawImage(QRect(0, 0, x, h), image, QRect(0, 0, 1, h))
+                painter.drawImage(QRect(w + x, 0, x, h), image, QRect(w - 1, 0, 1, h))
+            else:
+                painter.drawImage(QRect(0, 0, w, y), image, QRect(0, 0, w, 1))
+                painter.drawImage(QRect(0, h + y, w, y), image, QRect(0, h - 1, w, 1))
+        image.fill(Qt.transparent)
+        with QPainter(image) as painter:
+            painter.setCompositionMode(QPainter.CompositionMode_Source)
+            for i, opacity in taps:
+                painter.setOpacity(opacity)
+                painter.drawImage(-i * dx, -i * dy, padded)
+    return image.convertToFormat(QImage.Format_RGBA8888)
+
+
+def artwork(cache, url):
+    try:
+        key = sha256(supported_url(url).encode()).hexdigest()
+        cache.mkdir(parents=True, exist_ok=True)
+        cover = cache / (key + ".cover.png")
+        # Reuse the original download but never display an old 65px thumbnail.
+        backdrop = cache / (sha256(("gaussian-v2:" + key).encode()).hexdigest() + ".backdrop.png")
+        image = QImage(str(cover)) if cover.is_file() else QImage()
+        if image.isNull():
+            with build_opener(CoverRedirects()).open(url, timeout=6) as response:
+                data = response.read(MAX_COVER_BYTES + 1)
+            if len(data) > MAX_COVER_BYTES:
+                return {}
+            cover_decoder(data)
+            image = QImage.fromData(data)
+            if image.isNull() or max(image.size().toTuple()) > 8 * min(image.size().toTuple()):
+                return {}
+            if max(image.size().toTuple()) > 960:
+                image = image.scaled(960, 960, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            save_image(image, cover)
+            prune_cache(cache, ".cover.png", 23, cover)
+        if not backdrop.exists():
+            save_image(smooth_backdrop(image), backdrop)
+            prune_cache(cache, ".backdrop.png", 23, backdrop)
+        sample = image.scaled(96, 96, Qt.KeepAspectRatio).convertToFormat(QImage.Format_RGBA8888)
+        return {"artUrl": cover.as_uri(), "backdropUrl": backdrop.as_uri(),
+                "artPalette": palette_from_rgba(bytes(sample.constBits()))}
+    except (OSError, ValueError, HTTPException):
+        return {}
+
+
+class Platform(QObject):
+    notifyRequested = Signal(str, str)
+    layoutRequested = Signal(bool)
+    trayAction = Signal(str)
+    metadata = Signal(object)
+    themeModeChanged = Signal()
+    last_metadata = None
+
+    def __init__(self, state, cache, mobile, client=None, tv=False):
+        super().__init__()
+        self.directory = state
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.pins = state / "pins.json"
+        self.files = {"micro-pandora-native-pins.json": self.pins,
+                      "micro-pandora-window.json": state / "window.json"}
+        self.is_mobile = mobile
+        self.is_tv = tv
+        self._theme_mode = "album"
+        self.audio = AudioEngine()
+        self.backend = None
+        self.stopping = Event()
+        self.client = client or DirectPandora(session_store=None if "--smoke-test" in sys.argv else vault(state))
+        self.bridge = PlaybackBridge(self.client, self.emit_message, render=self.audio.render,
+                                     artwork=lambda url: artwork(cache, url),
+                                     volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio))
+        self.worker = Thread(target=self.serve, daemon=True)
+
+    @Property(str, constant=True)
+    def stateDirectory(self):
+        return self.directory.as_posix()
+
+    @Property(str, constant=True)
+    def stateUrl(self):
+        return self.directory.as_uri()
+
+    @Property(bool, constant=True)
+    def mobile(self):
+        return self.is_mobile
+
+    @Property(bool, constant=True)
+    def tv(self):
+        return self.is_tv
+
+    @Property(str, notify=themeModeChanged)
+    def themeMode(self):
+        return self._theme_mode
+
+    @themeMode.setter
+    def themeMode(self, mode):
+        mode = mode if mode in ("album", "light", "dark") else "dark"
+        if mode != self._theme_mode:
+            self._theme_mode = mode
+            self.themeModeChanged.emit()
+
+    @Slot(str)
+    def setThemeMode(self, mode):
+        self.themeMode = mode
+
+    @Slot(str, str)
+    def notify(self, title, message):
+        self.notifyRequested.emit(title, message)
+
+    @Slot(str, result="QVariantMap")
+    def readFile(self, name):
+        file = self.files.get(Path(name).name)
+        if not file or not file.exists():
+            return {"error": 0}
+        try:
+            return {"text": file.read_text(encoding="utf-8")}
+        except (OSError, UnicodeError):
+            return {"error": 1}
+
+    @Slot(str, str, result=bool)
+    def writeFile(self, name, text):
+        if Path(name).name != "micro-pandora-window.json":
+            return False
+        file = QSaveFile(str(self.files[Path(name).name]))
+        data = text.encode()
+        return file.open(QIODevice.WriteOnly) and file.write(data) == len(data) and file.commit()
+
+    def media(self, command):
+        try:
+            self.bridge.inbox.put_nowait(("media", 0, (command, None)))
+        except Full:
+            pass
+
+    def emit_message(self, kind, data):
+        if not self.stopping.is_set() and self.backend:
+            if kind == "state":
+                identity = data["trackId"], data["status"], data["canGoNext"], data["stationPath"]
+                if self.last_metadata != identity:
+                    self.last_metadata = identity
+                    self.metadata.emit(data)
+            self.backend.line.emit(json.dumps({"type": kind, **data}))
+
+    def serve(self):
+        try:
+            self.bridge.snapshot()
+            while not self.stopping.is_set():
+                entry = self.bridge.inbox.get()
+                if entry is None:
+                    break
+                self.bridge.dispatch(*entry)
+                del entry
+        finally:
+            self.bridge.close()
+
+    @Slot()
+    def shutdown(self):
+        self.stopping.set()
+        self.audio.release()
+        try:
+            self.bridge.inbox.put_nowait(None)
+        except Full:
+            pass
+        if self.worker.is_alive():
+            self.worker.join(timeout=0.3)
+
+
+class PortableTask(QObject):
+    platform: Platform
+    started = Signal()
+    line = Signal(str)
+    finished = Signal(int, str, str)
+    completed = Signal(int, int, str, str)
+    activeChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.action = ""
+        self.serial = 0
+        self.completed.connect(self.complete, Qt.QueuedConnection)
+
+    @Property(bool, notify=activeChanged)
+    def active(self):
+        return bool(self.action)
+
+    @Slot("QVariantList", bool)
+    def start(self, args, stdin):
+        host = self.platform
+        self.serial += 1
+        index = {"timeout": 2, "python3": 2}.get(args[0], 0)
+        if args[1:2] == ["-k"]:
+            index = 4
+        self.action = Path(args[index]).name
+        self.activeChanged.emit()
+        options = args[index + 1:]
+        if self.action == "native_pandora_link.py":
+            host.backend = self
+            if not host.worker.is_alive():
+                host.worker.start()
+        self.started.emit()
+        if stdin:
+            return
+        if self.action == "audio-monitor":
+            if options[0] == "--stream-source":
+                host.audio.capture = True
+                host.audio.spectrum.connect(self.line)
+                return
+            self.complete(self.serial, 0, "player.monitor 1", "")
+        elif self.action == "bash":
+            self.complete(self.serial, 0, "opaque", "")
+        elif self.action == "hyprctl":
+            host.layoutRequested.emit('action = "unset"' in options[-1])
+            self.complete(self.serial, 0, "", "")
+        elif self.action == "setup-deps":
+            folder = Path(sys.executable).resolve().parent
+            if folder.name == "runtime":
+                folder = folder.parent
+            elif folder.name == "MacOS":
+                folder = folder.parents[2]
+            ok = QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+            self.complete(self.serial, int(not ok), "", "")
+        elif self.action == "native_pandora_pulse.py":
+            fmt = QMediaDevices.defaultAudioOutput().preferredFormat()
+            quality = f"{fmt.sampleRate() / 1000:g} kHz · {fmt.channelCount()} channels" if fmt.isValid() else ""
+            self.complete(self.serial, 0, quality, "")
+        else:
+            self.background(options)
+
+    def background(self, options):
+        action, serial = self.action, self.serial
+
+        def run():
+            try:
+                if action == "lyrics":
+                    record = lyrics.lookup(*options)
+                    result = record["syncedLyrics"] if record else ""
+                elif action == "release-update":
+                    result = release_update.latest_version()
+                elif action == "pins_store.py":
+                    result = json.dumps({"pins": set_pin(self.platform.pins, json.loads(options[0]))})
+                else:
+                    raise ValueError
+                response = (0, result, "")
+            except (ValueError, OSError, HTTPException, RecursionError, KeyError, TypeError):
+                response = (1, "", "Could not complete the request. Try again.")
+            if not self.platform.stopping.is_set():
+                self.completed.emit(serial, *response)
+
+        Thread(target=run, daemon=True).start()
+
+    @Slot(str)
+    def write(self, line):
+        if self.action == "native_pandora_link.py":
+            try:
+                self.platform.bridge.inbox.put_nowait(("input", 0, line))
+            except Full:
+                self.line.emit(json.dumps({"type": "error", "message": "Player busy. Try again."}))
+        elif self.action == "pins_store.py":
+            self.background([line])
+
+    @Slot(int, int, str, str)
+    def complete(self, serial, code, output, errors):
+        if self.action and serial == self.serial:
+            self.action = ""
+            self.activeChanged.emit()
+            self.finished.emit(code, output, errors)
+
+    @Slot()
+    def cancel(self):
+        if self.action == "audio-monitor":
+            self.platform.audio.capture = False
+            self.platform.audio.spectrum.disconnect(self.line)
+        if self.action and self.action != "native_pandora_link.py":
+            self.complete(self.serial, 1, "", "")

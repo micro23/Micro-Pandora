@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] - 2026-12-15
+
+Standalone desktop apps are now available for macOS and Windows, with the same player, station browser, lyrics, visualizers and settings as the Omarchy version. The Mac menu bar shows the current artist and song, and audio follows the system's default output when headphones connect. The mini player closes when you click elsewhere or press Escape.
+
+The portable app also includes iPhone and Fire TV build targets. Fire TV uses the shared full player in landscape with remote controls; device builds require local signing or Android SDK setup.
+
 ## [1.1.1] - 2026-12-14
 
 The mini player reconnects to playback services carried over from older plugin versions. If the service link is unavailable, its popup offers a direct route to the full player instead of remaining on a connection screen.

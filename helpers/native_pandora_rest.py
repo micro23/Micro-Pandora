@@ -45,8 +45,11 @@ def _cover(row):
             url = supported_art_url(entry.get("url"))
         except ValueError:
             continue
-        sizes.append((abs(entry["size"] - 640), url))
-    return min(sizes)[1] if sizes else ""
+        # Prefer the smallest size that fills our 960px texture, or the
+        # highest resolution offered if all available versions are smaller.
+        size = entry["size"]
+        sizes.append((size < 960, size if size >= 960 else -size, url))
+    return min(sizes)[2] if sizes else ""
 
 
 def _enabled(value):

@@ -24,6 +24,7 @@ Item {
   property int stationCursor: 0
   property int pinCursor: -1
   property string browseTarget: "nowplaying"
+  property bool firstOpen: true
   property bool shortcutHelpOpen: false
   property Item shortcutReturnFocus: null
   property point shortcutSelection: Qt.point(-1, -1)
@@ -47,7 +48,18 @@ Item {
   property bool localLyricsOn: true
   property bool lyricsOn: service && service.lyricsOn !== undefined ? service.lyricsOn : localLyricsOn
   property bool localSidebarCollapsed: false
-  Connections { target: root.service; function onVisualizerModeChanged() { if (root.service && root.service.visualizerMode !== undefined) visualizer.selectMode(root.service.visualizerMode) } }
+  Connections {
+    target: root.service
+    function onVisualizerModeChanged() {
+      if (root.service && root.service.visualizerMode !== undefined)
+        visualizer.selectMode(root.service.visualizerMode)
+    }
+    function onStationCreated() {
+      if (root.opened && root.currentTab === "stations"
+          && root.service && root.service.autoHideStations !== false)
+        root.chooseTab("nowplaying")
+    }
+  }
   property bool returnAfterNativeSignIn: false
   readonly property bool sidebarCollapsed: service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed
@@ -156,6 +168,8 @@ Item {
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
     var showStations = !!(options && options.page === "stations")
+      || ((!options || !options.page) && firstOpen)
+    firstOpen = false
     shortcutHelpOpen = false
     opened = true
     browseTarget = sidebarCollapsed ? "player" : "nowplaying"
@@ -176,7 +190,10 @@ Item {
       root.applyPreferredScreen()
       if (root.service && typeof root.service.pinWindowToPreferredScreen === "function")
         root.service.pinWindowToPreferredScreen()
-      if (showStations && root.currentTab === "stations") stationSearch.forceActiveFocus()
+      if (showStations && root.currentTab === "stations") {
+        if (typeof AppPlatform !== "undefined" && AppPlatform.tv) keyRoot.forceActiveFocus()
+        else stationSearch.forceActiveFocus()
+      }
       else keyRoot.forceActiveFocus()
     })
   }
@@ -357,6 +374,7 @@ Item {
     if (!service || !path) return
     if (currentTab === "stations") closeSearch()
     service.activateStation(path)
+    if (service.autoHideStations !== false) chooseTab("nowplaying")
   }
 
   function focusStationField() {
@@ -605,7 +623,27 @@ Item {
         var ctrl = !!(event.modifiers & Qt.ControlModifier)
         var typing = stationSearch.activeFocus
 
-        if (visualizerPicker.popupOpen && event.key === Qt.Key_Escape) {
+        var back = event.key === Qt.Key_Escape
+          || (typeof AppPlatform !== "undefined" && AppPlatform.tv && event.key === Qt.Key_Back)
+        var tv = typeof AppPlatform !== "undefined" && AppPlatform.tv
+        if (tv && root.currentTab === "nowplaying") {
+          if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            if (root.service) root.service.togglePlayback()
+            event.accepted = true
+            return
+          }
+          if (event.key === Qt.Key_Menu) {
+            root.chooseTab("setup")
+            event.accepted = true
+            return
+          }
+        }
+        if (visualizerPicker.popupOpen && back) {
           visualizerPicker.close()
           keyRoot.forceActiveFocus()
           event.accepted = true
@@ -613,7 +651,7 @@ Item {
         }
 
         if (root.shortcutHelpOpen) {
-          if (event.key === Qt.Key_Escape || (ctrl && event.key === Qt.Key_Slash)) {
+          if (back || (ctrl && event.key === Qt.Key_Slash)) {
             root.dismissShortcutHelp()
             event.accepted = true
           }
@@ -627,7 +665,7 @@ Item {
         }
 
         if (root.currentTab === "setup") {
-          if (event.key === Qt.Key_Escape) {
+          if (back) {
             root.chooseTab("nowplaying")
             keyRoot.forceActiveFocus()
             event.accepted = true
@@ -647,8 +685,12 @@ Item {
         } else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_F6)) {
           root.cycleRegion()
           event.accepted = true
-        } else if (event.key === Qt.Key_Escape) {
-          if (root.currentTab === "stations") root.closeSearch()
+        } else if (back) {
+          if (root.currentTab === "stations" && tv)
+            root.chooseTab("nowplaying")
+          else if (tv)
+            root.chooseTab("stations")
+          else if (root.currentTab === "stations") root.closeSearch()
           else root.requestClose()
           event.accepted = true
         } else if (!typing && ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
@@ -999,6 +1041,19 @@ Item {
             anchors.left: sidebarSlot.right
             anchors.right: parent.right
             height: parent.height
+
+            // Keep the frameless Mac window draggable from the unused toolbar space.
+            // This sits underneath the controls so buttons continue to receive clicks.
+            MouseArea {
+              z: 0
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              height: pageHeader.height
+              enabled: window.cocoa
+              acceptedButtons: Qt.LeftButton
+              onPressed: window.startSystemMove()
+            }
 
             RowLayout {
               id: pageHeader

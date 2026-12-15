@@ -20,6 +20,10 @@ Flickable {
   required property color background
   readonly property real readingSize: Style.font.body * (width >= Style.space(1030) ? 1.39 : 1.30)
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
+    && (typeof AppPlatform === "undefined" || !AppPlatform.mobile)
+  readonly property bool hasThemeModePreference: typeof AppPlatform !== "undefined"
+    && !AppPlatform.mobile
+    && !!(service && service.themeMode !== undefined)
   readonly property bool useOmarchyTheme: hasThemePreference && service.useOmarchyTheme
   readonly property color formSurface: useOmarchyTheme
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
@@ -115,16 +119,20 @@ Flickable {
           spacing: Style.space(4)
 
           Repeater {
-            model: ["Album cover", "Omarchy theme"]
+            model: root.hasThemeModePreference
+              ? ["Album cover", "Light mode", "Dark mode"]
+              : ["Album cover", "Omarchy theme"]
 
             PlayerButton {
               fontSize: root.readingSize
               verticalPadding: Style.space(7)
               required property int index
               required property string modelData
-              readonly property bool followsOmarchy: index === 1
+              readonly property string selectedMode: root.hasThemeModePreference
+                ? ["album", "light", "dark"][index] : index === 1 ? "omarchy" : "album"
 
-              objectName: followsOmarchy ? "omarchyThemeOption" : "albumThemeOption"
+              objectName: root.hasThemeModePreference ? "themeOption" + selectedMode
+                : (index === 1 ? "omarchyThemeOption" : "albumThemeOption")
               text: modelData
               foreground: root.foreground
               accent: root.accent
@@ -136,11 +144,16 @@ Flickable {
               radius: Style.space(8)
               bordered: true
               focusable: true
-              selected: root.useOmarchyTheme === followsOmarchy
+              selected: root.hasThemeModePreference
+                ? root.service.themeMode === selectedMode
+                : root.useOmarchyTheme === (index === 1)
               Accessible.role: Accessible.RadioButton
               Accessible.checkable: true
               Accessible.checked: selected
-              onClicked: if (root.hasThemePreference) root.service.useOmarchyTheme = followsOmarchy
+              onClicked: {
+                if (root.hasThemeModePreference) root.service.themeMode = selectedMode
+                else if (root.hasThemePreference) root.service.useOmarchyTheme = index === 1
+              }
             }
           }
         }
@@ -459,6 +472,37 @@ Flickable {
           Layout.fillWidth: true
           textFormat: Text.PlainText
           text: "With lyrics on, the open player sends the song’s artist, title, album, and duration to lrclib.net over HTTPS. Turn lyrics off or close the player to cancel lookups."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+          wrapMode: Text.WordWrap
+        }
+
+        CardHeading {
+          Layout.row: 2
+          Layout.column: 0
+          Layout.fillWidth: true
+          title: "Station list"
+          symbol: "󰀘"
+          tone: root.accent
+        }
+
+        PreferenceSwitch {
+          objectName: "settingsAutoHideStationsButton"
+          Layout.row: 2
+          Layout.column: 1
+          Accessible.name: "Auto-hide station list"
+          checked: !root.service || root.service.autoHideStations !== false
+          enabled: !!root.service
+          onToggled: if (root.service) root.service.autoHideStations = checked
+        }
+
+        Text {
+          Layout.row: 3
+          Layout.columnSpan: 2
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: "Return to Now Playing after you choose a station. Turn this off to keep the station list open."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize

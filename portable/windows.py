@@ -1,0 +1,70 @@
+"""Build a portable Windows x64 distribution, including CPython and Qt."""
+from io import BytesIO
+import shutil
+import struct
+import subprocess
+import sys
+from urllib.request import urlretrieve
+from zipfile import ZipFile
+
+from PIL import Image
+
+from stage import ROOT, HERE, STAGE, assemble
+
+
+def icon_resource(image, resource):
+    """Wrap the ICO directory and its images in a Win32 .res for the cross linker."""
+    stream = BytesIO()
+    with Image.open(image) as logo:
+        logo.save(stream, format="ICO")
+    ico = stream.getvalue()
+
+    def entry(kind, index, payload):
+        header = struct.pack("<IIHHHHIHHII", len(payload), 32, 0xffff, kind, 0xffff,
+                             index, 0, 0x30 if kind else 0, 0, 0, 0)
+        return header + payload + bytes(-len(payload) % 4)
+
+    data = bytearray(entry(0, 0, b""))
+    group = bytearray(ico[:6])
+    for i in range(int.from_bytes(ico[4:6], "little")):
+        start = 6 + i * 16
+        length, offset = struct.unpack_from("<II", ico, start + 8)
+        data.extend(entry(3, i + 1, ico[offset:offset + length]))  # RT_ICON
+        group.extend(ico[start:start + 12] + struct.pack("<H", i + 1))
+    data.extend(entry(14, 1, group))  # RT_GROUP_ICON
+    resource.write_bytes(data)
+
+
+def build():
+    wheels = ROOT / "build" / "wheels"
+    wheels.mkdir(exist_ok=True)
+    python = wheels / "python-3.13.9-embed-amd64.zip"
+    if not python.exists():
+        urlretrieve("https://www.python.org/ftp/python/3.13.9/" + python.name, python)
+    subprocess.run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform",
+                    "win_amd64", "--python-version", "3.13", "--dest", str(wheels),
+                    "PySide6_Addons==6.12.1"], check=True)
+    folder = ROOT / "build" / "windows" / "Micro-Pandora"
+    if folder.exists():
+        shutil.rmtree(folder)
+    runtime = folder / "runtime"
+    shutil.copytree(STAGE, folder / "app", ignore=shutil.ignore_patterns("__pycache__", "*.dylib"))
+    with ZipFile(python) as archive:
+        archive.extractall(runtime)
+    for package in ("pyside6_addons", "pyside6_essentials", "shiboken6"):
+        wheel, = wheels.glob(f"{package}-6.12.1-*-win_amd64.whl")
+        with ZipFile(wheel) as archive:
+            archive.extractall(runtime)
+    (runtime / "python313._pth").write_text("python313.zip\n.\n../app\nimport site\n")
+    resource = folder.parent / "player.res"
+    icon_resource(STAGE / "assets" / "micro-pandora.png", resource)
+    subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu",
+                    "-municode", "-Wl,--subsystem,windows", "-Os", "-s", str(HERE / "launcher.c"),
+                    str(resource), "-o", str(folder / "Micro-Pandora.exe")], cwd=folder.parent, check=True)
+    (ROOT / "dist").mkdir(exist_ok=True)
+    shutil.make_archive(str(ROOT / "dist" / "Micro-Pandora-Windows-x64"), "zip", folder.parent, folder.name)
+
+
+if __name__ == "__main__":
+    assemble()
+    build()

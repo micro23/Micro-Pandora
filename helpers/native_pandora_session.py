@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-import fcntl
 from hashlib import sha256
 import json
 import os
@@ -56,6 +55,8 @@ class KeyringSessionStore:
 
     @contextmanager
     def transaction(self):
+        import fcntl
+
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
