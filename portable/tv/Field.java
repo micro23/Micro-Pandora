@@ -11,10 +11,13 @@ import java.io.*;
 import java.util.*;
 
 final class Field extends TextureView implements TextureView.SurfaceTextureListener {
+
   volatile Renderer renderer;
   volatile Frame frame;
 
   synchronized void submit(Frame next) {
+
+    if ((next.mode == 3 || next.mode == 7) && frame != null && frame.mode == next.mode) return;
     frame = next;
     notifyAll();
   }
@@ -32,12 +35,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   Field(Player p) {
     super(p);
+
     setOpaque(false);
     setSurfaceTextureListener(this);
   }
 
   public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
-    surface.setDefaultBufferSize(640, 360);
+    surface.setDefaultBufferSize(1920, 1080);
     renderer = new Renderer(surface);
     renderer.start();
   }
@@ -46,7 +50,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
     Renderer r = renderer;
-    int width = r == null ? 640 : r.width;
+    int width = r == null ? 1920 : r.width;
     s.setDefaultBufferSize(width, width * 9 / 16);
   }
 
@@ -65,7 +69,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile boolean done;
     int program;
     float sx, sy;
-    volatile int width = 640;
+    volatile int width = 1920;
+    final Contours contours = new Contours();
     final RenderBudget budget = new RenderBudget();
     final int[] programs = new int[8], textures = new int[5];
     final Map<String, Integer> locs = new HashMap<>();
@@ -94,16 +99,18 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       int v =
           shader(
               GL_VERTEX_SHADER,
-              name.equals("prism-beam")
-                  ? "#version 300 es\n"
-                        + "out vec2 qt_TexCoord0;uniform vec4 ray;uniform float breadth;void"
-                        + " main(){vec2 uv=vec2(float(gl_VertexID &"
-                        + " 1),float(gl_VertexID>>1));qt_TexCoord0=uv;vec2"
-                        + " d=normalize(ray.zw-ray.xy);vec2"
-                        + " p=mix(ray.xy,ray.zw,uv.x)+vec2(-d.y,d.x)*(uv.y-.5)*breadth;gl_Position=vec4(p.x/480.-1.,1.-p.y/270.,0.,1.);}"
-                  : "#version 300 es\n"
-                        + "out vec2 qt_TexCoord0;void main(){ vec2"
-                        + " p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));qt_TexCoord0=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}");
+              name.equals("contours")
+                  ? Contours.VERTEX
+                  : name.equals("prism-beam")
+                      ? "#version 300 es\n"
+                            + "out vec2 qt_TexCoord0;uniform vec4 ray;uniform float breadth;void"
+                            + " main(){vec2 uv=vec2(float(gl_VertexID &"
+                            + " 1),float(gl_VertexID>>1));qt_TexCoord0=uv;vec2"
+                            + " d=normalize(ray.zw-ray.xy);vec2"
+                            + " p=mix(ray.xy,ray.zw,uv.x)+vec2(-d.y,d.x)*(uv.y-.5)*breadth;gl_Position=vec4(p.x/480.-1.,1.-p.y/270.,0.,1.);}"
+                      : "#version 300 es\n"
+                            + "out vec2 qt_TexCoord0;void main(){ vec2"
+                            + " p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));qt_TexCoord0=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}");
       int f = shader(GL_FRAGMENT_SHADER, src);
       int p = glCreateProgram();
       glAttachShader(p, v);
@@ -136,7 +143,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glBindTexture(GL_TEXTURE_2D, textures[i]);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      int wrap = i >= 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+      int wrap = i >= 1 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
       GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
@@ -148,12 +155,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
       if (m == 3 || m == 7) return;
+      if (Contours.handles(m)) m = 0;
       if (programs[m] == 0) {
         try {
           programs[m] =
-              make(
-                  new String[] {"spectrum", "mirror", "orbit", "", "echo", "nebula", "prism-beam"}
-                      [m]);
+              make(new String[] {"contours", "", "orbit", "", "", "nebula", "prism-beam"}[m]);
         } catch (Exception e) {
           Log.e("MicroField", "Mode " + m, e);
           programs[m] = -1;
@@ -164,6 +170,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         program = programs[m];
         glUseProgram(program);
         locs.clear();
+      }
+      if (m == 0) {
+        contours.draw(a, sx, sy);
+        return;
       }
       if (m == 6) {
         prism(a);
@@ -183,7 +193,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         texture(0, b);
       }
       glUniform1i(u("paletteStrip"), 0);
-      glUniform1i(u("glassMap"), 1);
+      glUniform1i(u("noiseMap"), 1);
       glUniform1i(u("weatherMap"), 2);
       glUniform1i(u("dustProfile"), 3);
       glUniform1i(u("dustMap"), 4);
@@ -193,15 +203,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         w = Math.min(h * 4.7f, 2 * Math.min(c, w - c));
         x = a.center - w / 2;
       }
-      if (m == 4) {
-        h = sp * .62f;
-        glUniform1f(u("skyPad"), sp - h);
-      }
       glViewport(
           Math.round(x * sx),
           Math.round((540 - a.bottom) * sy),
           Math.round(w * sx),
-          Math.round((m == 4 ? sp : h) * sy));
+          Math.round(h * sy));
       glUniform2f(u("fieldSize"), w, h);
       glUniform1f(u("qt_Opacity"), 1);
       float play = a.playing ? 1 : 0,
@@ -210,37 +216,19 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           mid = a.mid,
           hi = a.high,
           hit = a.beat;
-      vec("geom", c, a.safe, sp, m == 0 ? h - Math.min(sp * .28f, 30) : m == 1 ? h - sp * .48f : c);
-      vec("motion", c, phase, a.flash, play);
-      vec("audio", b, mid, hi, a.body);
-      vec("wave", a.age, hit, m == 1 ? a.air : b, hi);
-      vec("lyric", a.voice, a.voice, a.vocal, 127);
+      vec("geom", c, a.safe, sp, c);
       if (m == 2) {
         vec("motion", b, mid, hi, phase);
         vec("attacks", a.flash, a.body, a.air, a.voice);
         glUniform2f(u("pulse"), a.age, hit);
       }
-      if (m == 4) {
-        vec("motion", (a.position % 95) / 95f, phase, b, play);
-        vec("wave", hi, a.flash, a.age, hit);
-        for (int k = 0; k < 7; k++)
-          for (int j = 0; j < 4; j++)
-            glUniform4fv(u("s" + k + (char) ('a' + j)), 1, a.history[k], 4 * j);
-      }
       if (m == 5) {
         vec("motion", phase, b, mid, hi);
         glUniform1f(u("playing"), play);
-      }
-      for (int k = 0; k < 8; k++) {
-        int j = 4 * k;
-        float[] v = a.values;
-        if (m == 0) {
-          glUniform4fv(u("b" + k), 1, v, j);
-          glUniform4fv(u("p" + k), 1, a.peaks, j);
-        }
-        if (m == 4) glUniform4fv(u("rear" + k), 1, v, j);
-        if (k < 4 && (m == 1 || m == 2)) glUniform4fv(u("b" + k), 1, a.history[0], j);
-        if (k == 0 || k == 1) glUniform4fv(u(k == 0 ? "lowerBands" : "upperBands"), 1, a.coarse, j);
+        glUniform4fv(u("lowerBands"), 1, a.coarse, 0);
+        glUniform4fv(u("upperBands"), 1, a.coarse, 4);
+      } else {
+        for (int k = 0; k < 4; k++) glUniform4fv(u("b" + k), 1, a.history[0], 4 * k);
       }
       glDrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -353,9 +341,15 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         sy = info[1] / 540f;
         Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
         glGenTextures(5, textures, 0);
-        int k = 1;
-        for (String name :
-            new String[] {"meter-glass", "orbit-clouds", "orbit-dust", "nebula-dust"})
+        // The GPU interpolates a repeatable lattice instead of evaluating four
+        // procedural hashes per noise sample for every pixel of the cloud.
+        Bitmap lattice = Bitmap.createBitmap(256, 256, Bitmap.Config.ALPHA_8);
+        byte[] data = new byte[lattice.getByteCount()];
+        new Random(931).nextBytes(data);
+        lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
+        texture(1, lattice);
+        int k = 2;
+        for (String name : new String[] {"orbit-clouds", "orbit-dust", "nebula-dust"})
           try (InputStream in = getContext().getAssets().open(name + ".png")) {
             texture(k++, BitmapFactory.decodeStream(in));
           }
@@ -389,7 +383,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                     current.full,
                     current.playing,
                     android.os.SystemClock.elapsedRealtime());
-            if (next != width) {
+            if (!idle && next != width) {
               width = next;
               surface.setDefaultBufferSize(width, width * 9 / 16);
               settling = 4;
