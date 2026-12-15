@@ -24,7 +24,7 @@ omarchy plugin update io.github.micro23.micro-pandora
 
 Micro-Pandora 1.0 handles playback itself. Older playback preferences are ignored. If you used another player, sign in inside Micro-Pandora once. A previous external account stays with its original app.
 
-In **Preferences → App updates**, use **Install update** to apply the latest version. On Omarchy, this updates the installed plugin; restart the Omarchy shell if prompted. On Apple silicon, the app downloads and verifies the Mac release, then replaces and relaunches the app. **Release notes** opens the changelog. Automatic checks are on by default and can be turned off. Windows, iPhone, and Fire TV updates are installed from their platform packages on the [release page](https://github.com/micro23/Micro-Pandora/releases/latest).
+In **Preferences → App updates**, use **Install update** to apply the latest version. On Omarchy, restart the shell if prompted after the plugin updates. On Apple silicon, the app downloads and verifies the Mac release, then replaces and relaunches the app. **Release notes** opens the changelog. Automatic checks are on by default and can be turned off. Windows and Fire TV updates use their platform packages on the [release page](https://github.com/micro23/Micro-Pandora/releases/latest). Update iPhone and CarPlay builds through [Xcode](../portable/README.md#build-locally).
 
 If an older interface is still in memory after updating, restart the shell. The first restart from 1.0.3 or earlier interrupts playback. Start a station once in the updated player and [future shell restarts can reconnect](troubleshooting.md#restarting-the-shell-while-listening).
 

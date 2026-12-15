@@ -12,12 +12,12 @@ ROOT = HERE.parent
 STAGE = ROOT / "build" / "app"
 
 
-def assemble(*, build_mac_media=True):
+def assemble(*, build_mac_media=True, destination=STAGE):
     manifest = json.loads((ROOT / "manifest.json").read_text())
     source = ROOT / Path(manifest["entryPoints"]["panel"]).parent
-    if STAGE.exists():
-        shutil.rmtree(STAGE)
-    assets = STAGE / "assets"
+    if destination.exists():
+        shutil.rmtree(destination)
+    assets = destination / "assets"
     assets.mkdir(parents=True)
     for name in ("imports", "fonts"):
         shutil.copytree(HERE / name, assets / name)
@@ -31,12 +31,12 @@ def assemble(*, build_mac_media=True):
     for name in ("native_pandora", "native_pandora_bridge", "native_pandora_rest",
                  "native_pandora_session", "native_pandora_rest_session",
                  "native_pandora_pulse", "native_pandora_art", "cover_art", "pins_store"):
-        shutil.copy(ROOT / "helpers" / (name + ".py"), STAGE)
+        shutil.copy(ROOT / "helpers" / (name + ".py"), destination)
     for name in ("lyrics", "release-update", "spectrum-feed"):
-        shutil.copy(ROOT / "helpers" / name, STAGE / (name.replace("-", "_") + ".py"))
+        shutil.copy(ROOT / "helpers" / name, destination / (name.replace("-", "_") + ".py"))
     for file in (HERE / "runtime").iterdir():
         if file.suffix == ".py":
-            shutil.copy(file, STAGE)
+            shutil.copy(file, destination)
         elif file.suffix == ".qml":
             shutil.copy(file, assets)
 
@@ -96,8 +96,8 @@ def assemble(*, build_mac_media=True):
     if build_mac_media and sys.platform == "darwin":
         subprocess.run(["clang", "-dynamiclib", "-mmacosx-version-min=14.4", "-fobjc-arc", "-framework", "Foundation",
                         "-framework", "MediaPlayer", "-framework", "AppKit", str(HERE / "media.m"), str(HERE / "status.m"),
-                        "-o", str(STAGE / "media.dylib")], check=True)
-    return STAGE
+                        "-o", str(destination / "media.dylib")], check=True)
+    return destination
 
 
 if __name__ == "__main__":

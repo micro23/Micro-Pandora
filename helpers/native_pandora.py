@@ -30,6 +30,10 @@ class PandoraError(Exception):
     """An error we can safely display without exposing a response or token."""
 
 
+class ConnectionUnavailable(PandoraError):
+    """A temporary transport failure. Only retry recoverable playback operations."""
+
+
 class AudioUrlExpired(PandoraError):
     """The media server rejected the short-lived URL before decoding began."""
 

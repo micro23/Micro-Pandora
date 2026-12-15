@@ -13,9 +13,10 @@ Item {
   property string message: ""
   property bool failed: false
   property bool installing: false
+  property string installedVersion: ""
   readonly property bool busy: process.running
   readonly property bool canInstall: Qt.platform.os === "osx" || Qt.platform.os === "linux"
-  readonly property bool updateAvailable: isNewer(latestVersion, currentVersion)
+  readonly property bool updateAvailable: isNewer(latestVersion, installedVersion || currentVersion)
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/release-update"))
 
   function isNewer(candidate, installed) {
@@ -37,7 +38,7 @@ Item {
   }
 
   function install() {
-    if (busy || !updateAvailable) return
+    if (busy || !canInstall || !updateAvailable) return
     failed = false
     installing = true
     message = "Installing Micro-Pandora " + latestVersion + "…"
@@ -49,9 +50,12 @@ Item {
 
   function checked(version) {
     latestVersion = version
-    message = updateAvailable
-      ? "Micro-Pandora " + latestVersion + (canInstall ? " is ready to install." : " is available. Open Release notes for downloads.")
-      : "You’re up to date."
+    if (updateAvailable) {
+      message = "Micro-Pandora " + latestVersion + (canInstall ? " is ready to install."
+        : Qt.platform.os === "ios" ? " is available. Update your iPhone build through Xcode."
+        : " is available. Open Release notes for downloads.")
+    } else if (!installedVersion) message = "You’re up to date."
+    else message = "Update installed. Restart to load the new version."
     if (!updateAvailable || preferences.lastNotified === latestVersion) return
     preferences.lastNotified = latestVersion
     Quickshell.execDetached(["notify-send", "--app-name=Micro-Pandora",
@@ -62,6 +66,7 @@ Item {
 
   function installed(result) {
     installing = false
+    installedVersion = latestVersion
     failed = false
     message = result
   }

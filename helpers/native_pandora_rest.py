@@ -8,10 +8,11 @@ from collections import deque
 from dataclasses import replace
 from http.client import HTTPException
 import re
+from ssl import SSLCertVerificationError
 from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from native_pandora import Item, MediaRedirects, PandoraError, STATION_ID, media_url
+from native_pandora import ConnectionUnavailable, Item, MediaRedirects, PandoraError, STATION_ID, media_url
 from native_pandora_art import supported_url as supported_art_url
 from native_pandora_rest_session import FormatUnavailable, RestSession, SourceUnavailable
 
@@ -181,9 +182,13 @@ def _receipt(url):
         error.close()
         if error.code == 429:
             raise PandoraError("Pandora’s playback request limit has been reached.") from None
+        if error.code == 408 or 500 <= error.code < 600:
+            raise ConnectionUnavailable("Pandora could not confirm playback yet.") from None
         raise PandoraError(f"Pandora declined the playback request (HTTP {error.code}).") from None
-    except (OSError, HTTPException):
-        raise PandoraError("Could not reach Pandora to confirm playback. Check your connection.") from None
+    except (OSError, HTTPException) as error:
+        if isinstance(getattr(error, "reason", error), SSLCertVerificationError):
+            raise PandoraError("Could not verify Pandora’s playback server.") from None
+        raise ConnectionUnavailable("Could not reach Pandora to confirm playback. Check your connection.") from None
 
 
 class DirectPandora(RestSession):
@@ -194,6 +199,7 @@ class DirectPandora(RestSession):
         self.seeds = {}
         self.queue = deque()
         self.index = 0
+        self.receipted_index = None
         self.current = {}
         self.playback_source = ""
         self.started = False
@@ -371,6 +377,23 @@ class DirectPandora(RestSession):
             return self._advance(station, start=True)
         return self._accept_playback(station, source, result)
 
+    def recover_end(self, item, milliseconds):
+        # If the response was lost after the server advanced, take that item
+        # instead of submitting a second end event against the new song.
+        if self.playback_source:
+            result = self._station_audio("/v1/playback/current", {
+                "sourceId": self.playback_source, "deviceUuid": self._device,
+                "includeItem": True, "includeSource": True,
+            })
+            row = result.get("item")
+            if not isinstance(row, dict) or "index" not in row:
+                raise PandoraError("Pandora did not confirm the current track.")
+            if (row["index"] != self.current["index"] or
+                    any(row.get(key) and row[key] != self.current.get(key)
+                        for key in ("sourceId", "trackToken", "pandoraId"))):
+                return self._accept_playback(item.source, self.playback_source, result, advancing=True)
+        return self.event("ended", item, milliseconds)
+
     def event(self, event, item, milliseconds):
         if item.index != self.index:
             raise PandoraError("This track is no longer current.")
@@ -389,8 +412,10 @@ class DirectPandora(RestSession):
                 raise PandoraError("Pandora does not allow skipping this item.")
             url = (_skip_url(self.current) if event == "skip" else
                    self.current.get("audioReceiptURL") or self.current.get("audioReceiptUrl"))
-            if url:
+            if url and (event != "ended" or self.receipted_index != item.index):
                 self.receipt(media_url(url))
+                if event == "ended":
+                    self.receipted_index = item.index
             return self._advance(item.source)
         return None
 

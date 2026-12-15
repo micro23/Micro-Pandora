@@ -11,11 +11,15 @@ The desktop app loads the original full player, mini player, shaders and service
 
 Choose **Check connection** before signing in. The app uses the plugin's unofficial Pandora interface. You need a Pandora account in a supported region. **Keep me signed in** also saves your login for renewal. Apple platforms use Keychain and Windows uses DPAPI for the signed-in Windows user. Sign out to clear the saved session.
 
-On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, tap the stations icon to search, create or pin a station. Tap the gear for settings.
+On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, tap the stations icon to search, create or pin a station. Tap the gear for Preferences. In an unfiltered library, drag the six-dot handle to rearrange stations within a pin group. Swipe elsewhere on the row to scroll.
+
+Choose **Random** in the visualizer menu to shuffle through all seven effects. The player changes effects every 30 seconds, and pausing playback pauses the countdown.
+
+When iPhone loses service during playback, the player holds the buffered song and resumes when connectivity returns. Tap Pause to cancel automatic resume. The player retries temporary download and playback failures with increasing delays up to 30 seconds. Stop, sign-out and changing stations cancel the old request.
 
 ## Build locally
 
-Run these commands from the repository root on a Mac with Python 3.12 and the Apple command line tools. Build one target at a time. Each script regenerates `build/app` from the source tree. The Windows and iOS scripts download target runtimes and cache them locally.
+Run these commands from the repository root on a Mac with Python 3.12 and the Apple command line tools. The preview and Mac build use `build/app`. The Windows and iOS scripts stage the app separately and cache target runtimes locally.
 
 ```sh
 python3.12 -m venv .venv
@@ -39,6 +43,8 @@ The Mac script builds for the host architecture, checks the signature, launches 
 
 The [Qt for Python iOS deployment tool](https://doc.qt.io/qtforpython-6/deployment/deployment-pyside6-ios-deploy.html) generates a device project at `build/iphone/deployment/ios_arm64/MicroPandora.xcodeproj`. Regenerate it after moving the repository because it contains local paths. Open it in full Xcode with the iOS SDK installed, select a development team under Signing & Capabilities, choose an attached iPhone, and run. The project includes the original icon, FFmpeg frameworks, system media commands and background audio mode. Regeneration replaces local project settings.
 
+For the native CarPlay interface, run `python portable/iphone.py --carplay`. The separate project at `build/iphone-carplay/deployment/ios_arm64/MicroPandora.xcodeproj` needs a profile with the [CarPlay audio entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.carplay-audio). The standard iPhone project retains system Now Playing and media commands. The CarPlay project adds Stations, timed lyrics, and feedback controls. On displays with room for a third tab, **Visualizers** controls the effect shown on the iPhone. The car screen shows the selected mode and the current effect in Random.
+
 The Fire TV build uses Qt for Python's Android deployment tool and requires JDK 17 and the Android SDK/NDK. Accept the Android SDK license once, then run `python portable/firetv.py`; the APK is written to `dist/firetv/`. Install it by enabling developer options and ADB debugging on the Fire TV, connecting to its network address, then running `adb install -r <apk-file>`. No hosted build service is used.
 
 ## Verify
@@ -50,7 +56,7 @@ python portable/check.py --phone
 python -m unittest discover -s tests
 ```
 
-The first two checks use a temporary profile, simulated Pandora responses, and a muted 30-second WAV processed through Qt Multimedia. They cover sign-in, pins, stations, lyrics, visualizer input, ratings, playback, volume, and sign-out. The desktop check also exercises mini-player sizing and restoring the full window. Use `QT_QPA_PLATFORM=offscreen` for a headless run. The upstream plugin suite includes ImageMagick and Linux FIFO locking tests.
+The first two checks use a temporary profile, simulated Pandora responses, and a muted WAV processed through Qt Multimedia. They cover sign-in, station dragging and search, pins, lyrics, visualizer input and shuffle cycles, ratings, playback, volume, and sign-out. Append `--rotation-test` to either check to time a real 30-second switch. The phone check simulates CarPlay commands, service loss and manual pause during an outage. The desktop check also exercises mini-player sizing and restoring the full window. Use `QT_QPA_PLATFORM=offscreen` for a headless run. The upstream plugin suite includes ImageMagick and Linux FIFO locking tests.
 
 ## Platform differences
 

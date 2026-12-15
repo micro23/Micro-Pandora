@@ -33,7 +33,7 @@ Press **S** or click the header’s sidebar icon to give the stage the full wind
 
 ### Now Playing
 
-The stage centers the album cover, track details, and active station. Choose a visualizer mode in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, and Off. The current lyric phrase sits above the play button, with the next phrase just below it. At shorter window sizes the artist and track move beside the cover.
+The stage centers the album cover, track details, and active station. Choose a visualizer in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, Random, and Off. **Random** switches to the next effect in a shuffled sequence every 30 seconds of playback. The current lyric phrase sits above the play button, with the next phrase just below it. At shorter window sizes the artist and track move beside the cover.
 
 ### Footer
 

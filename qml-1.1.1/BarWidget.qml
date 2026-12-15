@@ -377,8 +377,12 @@ BarWidget {
         } else if (event.key === Qt.Key_L && event.modifiers === Qt.NoModifier && !event.isAutoRepeat && popup.connected && root.pandora.hasMedia && root.pandora.canRate !== false) {
           if (root.pandora) root.pandora.toggleLove()
           event.accepted = true
-        } else if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
-          root.openFullPanel()
+        } else if ((event.key === Qt.Key_F || event.key === Qt.Key_Slash)
+                   && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
+          root.openFullPanel("stations")
+          event.accepted = true
+        } else if (event.key === Qt.Key_P && event.modifiers === Qt.NoModifier && !event.isAutoRepeat) {
+          root.openFullPanel("setup")
           event.accepted = true
         }
       }
@@ -464,7 +468,7 @@ BarWidget {
           foreground: popup.accentAlt
           accent: popup.accentAlt
           bordered: true
-          tooltipText: "Open full player · F"
+          tooltipText: "Open full player"
           onClicked: root.openFullPanel()
         }
 
@@ -518,7 +522,8 @@ BarWidget {
         width: parent.width
         visible: text !== ""
         textFormat: Text.PlainText
-        text: root.pandora ? root.pandora.lastError || "" : ""
+        text: root.pandora && root.pandora.reconnecting ? "Waiting for service…"
+          : root.pandora ? root.pandora.lastError || "" : ""
         font.family: root.displayFamily
         font.pixelSize: Style.font.body
         color: Commons.Color.urgent
@@ -585,7 +590,7 @@ BarWidget {
             HoverHandler { id: metadataHover }
             PanelToolTip {
               visible: metadataHover.hovered && (miniTitle.truncated || miniArtist.truncated || miniAlbum.truncated || stationText.truncated)
-              text: root.pandora ? [root.pandora.stationName, miniTitle.text, miniArtist.text, miniAlbum.text].filter(Boolean).join("\n") : ""
+              text: [stationText.text, miniTitle.text, miniArtist.text, miniAlbum.text].filter(Boolean).join("\n")
               width: Math.min(implicitWidth, Math.max(1, popup.contentWidth - Style.space(24)))
             }
 
@@ -597,7 +602,7 @@ BarWidget {
 
             Rectangle {
               Layout.alignment: Qt.AlignLeft
-              visible: root.pandora && root.pandora.stationName !== ""
+              visible: stationText.text !== ""
               Layout.preferredWidth: Math.min(miniMetadata.width, miniStationContent.implicitWidth + Style.space(16))
               Layout.preferredHeight: Style.space(20)
               radius: height / 2
@@ -623,7 +628,8 @@ BarWidget {
                   id: stationText
                   width: Math.max(0, Math.min(implicitWidth, miniMetadata.width - Style.space(36)))
                   textFormat: Text.PlainText
-                  text: root.pandora ? root.pandora.stationName : ""
+                  text: root.pandora && Api.metadataIsDistinct(root.pandora.stationName,
+                    [miniTitle.text, miniArtist.text, miniAlbum.text]) ? root.pandora.stationName : ""
                   color: popup.accentAlt
                   font.family: root.displayFamily
                   font.pixelSize: Style.font.caption
@@ -656,7 +662,8 @@ BarWidget {
               horizontalAlignment: Text.AlignLeft
               visible: text !== ""
               textFormat: Text.PlainText
-              text: root.pandora ? root.pandora.artist : ""
+              text: root.pandora && Api.metadataIsDistinct(root.pandora.artist, [miniTitle.text])
+                ? root.pandora.artist : ""
               color: popup.foreground
               font.family: root.displayFamily
               font.pixelSize: Style.font.title
@@ -669,7 +676,8 @@ BarWidget {
               horizontalAlignment: Text.AlignLeft
               visible: text !== ""
               textFormat: Text.PlainText
-              text: root.pandora ? root.pandora.album : ""
+              text: root.pandora && Api.metadataIsDistinct(root.pandora.album, [miniTitle.text, miniArtist.text])
+                ? root.pandora.album : ""
               color: popup.muted
               font.family: root.displayFamily
               font.pixelSize: Style.font.body
@@ -754,7 +762,7 @@ BarWidget {
               focusable: true
               anchors.centerIn: parent
               objectName: "miniPlayButton"
-              glyphText: popup.playing ? "󰏤" : "󰐊"
+              glyphText: popup.playing || (root.pandora && root.pandora.reconnecting) ? "󰏤" : "󰐊"
               glyphSize: Style.font.iconLarge * 1.44
               controlSize: Math.min(Style.space(54), miniTransportRow.width * 0.23)
               foreground: popup.foreground
@@ -762,7 +770,8 @@ BarWidget {
               accentAlt: popup.volumeAccent
               primary: true
               ringed: true
-              tooltipText: popup.playing ? "Pause" : "Play"
+              tooltipText: root.pandora && root.pandora.reconnecting ? "Cancel automatic resume"
+                : popup.playing ? "Pause" : "Play"
               enabled: !!root.pandora && root.pandora.canTogglePlayback !== false
               onClicked: if (root.pandora) root.pandora.togglePlayback()
             }

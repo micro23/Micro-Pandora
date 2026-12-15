@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0] - 2026-12-15
+
+- Choose **Random** to shuffle all seven visualizers and switch every 30 seconds during playback.
+- iPhone holds your place when service drops. Playback resumes on reconnect unless you pause, stop, change stations or sign out.
+- Desktop and iPhone share station ordering, search and drag handles. CarPlay follows the iPhone station order and playback state.
+- The optional CarPlay build adds native station browsing, lyrics, feedback and iPhone visualizer controls.
+- Mac updates check the downloaded app’s identity and version and restore the previous app if macOS rejects the launch.
+
 ## [1.2.2] - 2026-12-15
 
 Install updates directly from Preferences on Mac and Omarchy Linux. The Mac updater verifies the release archive, replaces the app, and relaunches it. The Omarchy updater applies the repository update from inside the player. Release notes remain available in the app.

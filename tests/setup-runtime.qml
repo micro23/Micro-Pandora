@@ -309,7 +309,7 @@ ShellRoot {
           root.check(!root.service.createStationError, root.service.createStationError)
           if (root.service.creatingStation || !root.service.playing || root.service.title !== "Indie song") return
           root.check(root.service.stationName === "Indie radio", "Play the new station")
-          root.click("headerSettingsButton")
+          root.click("headerPreferencesButton")
         } else if (root.phase === 29) {
           root.check(root.panel.currentTab === "setup", "Settings opens from search")
           root.checkSettings()
@@ -334,8 +334,9 @@ ShellRoot {
         } else if (root.phase === 31) {
           if (root.service.updater.busy || (!root.service.updater.failed && !root.service.updater.latestVersion)) return
           root.check(root.service.updater.updateAvailable, "Manual update result " + root.service.updater.message)
-          root.clickSetting("copyReleaseButton")
-          root.check(root.service.updater.message.includes("Copied"), "Copy the release link")
+          root.check(root.playerControl("releaseNotesButton").visible, "Offer release notes")
+          root.check(root.playerControl("installUpdateButton").visible === root.service.updater.canInstall,
+                     "Offer installation on supported platforms")
           root.clickSetting("nativeSignOutButton")
         } else if (root.phase === 32) {
           const backend = root.service.nativeBackend

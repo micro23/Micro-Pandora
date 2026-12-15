@@ -50,7 +50,8 @@ class MacStatus(QObject):
 
     @Slot(object)
     def update(self, data):
-        label = " — ".join(filter(None, (data.get("artist"), data.get("title"))))
+        artist, title = data.get("artist", ""), data.get("title", "")
+        label = title if artist.casefold() == title.casefold() else " — ".join(filter(None, (artist, title)))
         self.api.updateStatusItem((label or "Micro-Pandora").encode(), bool(data.get("stationPath")),
                                   data.get("status") == "Playing", bool(data.get("canGoNext")))
 
@@ -63,17 +64,41 @@ class MacStatus(QObject):
 class AppleMedia(QObject):
     def __init__(self, host):
         super().__init__(host)
+        self.host = host
         library = Path(__file__).parent / "media.dylib"
         self.api = ct.CDLL(None if sys.platform == "ios" else str(library))
         self.handler = ct.CFUNCTYPE(None, ct.c_char_p)(lambda command: host.media(command.decode()))
+        self.api.registerCommands.argtypes = [type(self.handler)]
+        self.api.registerCommands.restype = None
         self.api.registerCommands(self.handler)
-        self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 3 + [ct.c_double] * 2 + [ct.c_bool] * 2
+        self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 2
         self.api.updateNowPlaying.restype = None
         host.metadata.connect(self.update)
+        if sys.platform == "ios" and hasattr(self.api, "registerCarPlayActionHandler"):
+            self.carplay_handler = ct.CFUNCTYPE(None, ct.c_char_p, ct.c_char_p)(self.carplay_action)
+            self.api.registerCarPlayActionHandler.argtypes = [type(self.carplay_handler)]
+            self.api.registerCarPlayActionHandler.restype = None
+            for setter in (self.api.updateCarPlayStations, self.api.updateCarPlayState):
+                setter.argtypes = [ct.c_char_p]
+                setter.restype = None
+            host.carPlayStationsChanged.connect(self.update_carplay_stations)
+            host.carPlayStateChanged.connect(self.update_carplay_state)
+            self.api.registerCarPlayActionHandler(self.carplay_handler)
+
+    def carplay_action(self, action, value):
+        action = action.decode("utf-8", "replace") if action else ""
+        value = value.decode("utf-8", "replace") if value else ""
+        self.host.carplay_action(action, value)
+
+    def update_carplay_stations(self, value):
+        self.api.updateCarPlayStations(value.encode())
+
+    def update_carplay_state(self, value):
+        self.api.updateCarPlayState(value.encode())
 
     @Slot(object)
     def update(self, data):
-        self.api.updateNowPlaying(*(data[key].encode() for key in ("title", "artist", "album")),
+        self.api.updateNowPlaying(*(data[key].encode() for key in ("title", "artist", "album", "artUrl")),
                                   data["lengthMs"] / 1000, data["positionMs"] / 1000,
                                   data["status"] == "Playing", data["canGoNext"])
 

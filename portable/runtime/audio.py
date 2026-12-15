@@ -1,4 +1,6 @@
 """Qt Multimedia runs on the GUI thread. The bridge owns track lifetimes."""
+from http.client import HTTPException
+from ssl import SSLCertVerificationError
 from threading import Event
 from urllib.error import HTTPError
 from urllib.request import build_opener
@@ -6,7 +8,7 @@ from urllib.request import build_opener
 from PySide6.QtCore import QObject, QBuffer, QIODevice, Signal, Slot, Qt
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer
 
-from native_pandora import AudioControl, AudioUrlExpired, MediaRedirects, PandoraError, media_url
+from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
 from spectrum_feed import pcm_spectra, RATE
 
 
@@ -28,7 +30,7 @@ class Track(AudioControl):
         self.engine.changed.emit(self)
 
 
-def download(url, control):
+def _download(url, control):
     # Keep validated CDN URLs out of the decoder, logs and persistent storage.
     try:
         response = build_opener(MediaRedirects()).open(media_url(url), timeout=12)
@@ -36,6 +38,8 @@ def download(url, control):
         with error:
             if error.code in (401, 403, 410):
                 raise AudioUrlExpired("Pandora’s audio link expired.") from None
+            if error.code == 408 or 500 <= error.code < 600:
+                raise ConnectionUnavailable("Pandora’s audio server is unavailable.") from None
         raise PandoraError("Pandora could not open the audio stream.") from None
     with response:
         content = bytearray()
@@ -49,6 +53,15 @@ def download(url, control):
             if len(content) > 64 * 1024 * 1024:
                 raise PandoraError("The audio track exceeds the player’s memory limit.")
     return b""
+
+
+def download(url, control):
+    try:
+        return _download(url, control)
+    except (OSError, HTTPException) as error:
+        if isinstance(getattr(error, "reason", error), SSLCertVerificationError):
+            raise PandoraError("Could not verify Pandora’s audio server.") from None
+        raise ConnectionUnavailable("Waiting for a connection to Pandora.") from None
 
 
 class AudioEngine(QObject):

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -105,6 +106,17 @@ def download_asset(release, name, destination):
         raise ValueError("The downloaded release failed its SHA-256 check.")
 
 
+def validate_macos_bundle(replacement, release):
+    try:
+        info = plistlib.loads((replacement / "Contents/Info.plist").read_bytes())
+    except (OSError, plistlib.InvalidFileException):
+        raise ValueError("The Mac update archive is incomplete.") from None
+    if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != "io.github.micro23.micro-pandora"
+            or info.get("CFBundleShortVersionString") != release["tag_name"][1:]):
+        raise ValueError("The Mac application does not match the selected release.")
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(replacement)], check=True)
+
+
 def install_macos(release):
     if platform.machine() != "arm64":
         raise ValueError("Automatic Mac updates are available for Apple silicon only.")
@@ -125,17 +137,18 @@ def install_macos(release):
                 raise ValueError("The Mac update archive has an unexpected layout.")
         subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(root)], check=True)
         replacement = root / "Micro-Pandora.app"
-        if not replacement.is_dir():
-            raise ValueError("The Mac update archive is incomplete.")
-        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(replacement)], check=True)
+        validate_macos_bundle(replacement, release)
         script = root / "install.sh"
         backup = app.with_name(app.name + f".previous-{os.getpid()}")
         script.write_text("#!/bin/sh\n"
             "pid=$1; app=$2; replacement=$3; backup=$4; temp=$5\n"
             "while /bin/kill -0 \"$pid\" 2>/dev/null; do /bin/sleep 0.5; done\n"
-            "if ! /bin/mv \"$app\" \"$backup\"; then exit 1; fi\n"
+            "if [ -e \"$backup\" ] || ! /bin/mv \"$app\" \"$backup\"; then exit 1; fi\n"
             "if ! /bin/mv \"$replacement\" \"$app\"; then /bin/mv \"$backup\" \"$app\"; exit 1; fi\n"
-            "/usr/bin/open \"$app\"\n"
+            "if ! /usr/bin/open \"$app\"; then\n"
+            "  /bin/mv \"$app\" \"$replacement\" && /bin/mv \"$backup\" \"$app\" && /usr/bin/open \"$app\"\n"
+            "  exit 1\n"
+            "fi\n"
             "/bin/rm -rf \"$backup\" \"$temp\"\n")
         script.chmod(0o700)
         subprocess.Popen(["/bin/sh", str(script), str(os.getpid()), str(app),

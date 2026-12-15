@@ -32,7 +32,7 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 | `Ctrl+Right` | Next song |
 | `Ctrl+Up` / `Ctrl+Down` | Volume |
 | `M` | Mute or restore volume |
-| `V` | Cycle Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, and Off in the full player |
+| `V` | Cycle Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, Random, and Off. Random shuffles the seven effects every 30 seconds. |
 | `Alt+V` | Open the visualizer picker and use the arrow keys to choose a scene |
 | `L` | Toggle synced lyrics |
 | `[` / `]` / `\` | Delay or advance lyrics by 50 ms, or reset timing for the track |

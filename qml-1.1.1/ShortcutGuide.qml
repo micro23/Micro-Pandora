@@ -18,19 +18,22 @@ FocusScope {
 
   readonly property var sections: [
     { title: "Player", rows: [
-      ["Space", "Play or pause"], ["Media Stop", "Stop playback"], ["Ctrl + →", "Skip to the next song"],
-      ["Ctrl + ↑ / ↓", "Adjust player volume"], ["M", "Mute or restore volume"],
+      ["Space", "Play or pause"], ["Media Stop", "Stop playback"], [primaryModifier + " + →", "Skip to the next song"],
+      [primaryModifier + " + ↑ / ↓", "Adjust player volume"], ["M", "Mute or restore volume"],
       ["V  /  Alt + V", "Cycle visualizers or open the chooser"], ["L", "Toggle synced lyrics"],
       ["[  /  ]", "Shift lyric timing by 50 ms"], ["\\", "Reset lyric timing"],
       [primaryModifier + " + F", "Toggle full screen"],
-      ["Esc", "Close the active view"], ["Ctrl + /", "Open or close shortcuts"]
+      ["Esc", "Close the active view"], [primaryModifier + " + /", "Open or close shortcuts"]
     ] },
     { title: "Stations", rows: [
       ["F  or  /", "Find stations"], ["P", "Open preferences"], ["S", "Show or hide the station sidebar"],
       ["Tab  /  F6", "Cycle through My list, stations, and the player"],
       ["↑  /  ↓", "Move within the current section"], ["Enter", "Play the highlighted station"]
     ] },
-    { title: "Media keys", rows: [
+    { title: "Media keys", rows: Qt.platform.os !== "linux" ? [
+      ["Play/Pause", "Play or pause from any window"], ["Next", "Skip when Pandora allows it"],
+      ["Volume / Mute", "Adjust or mute system audio"]
+    ] : [
       ["Play/Pause", "Play or pause from any window"], ["Next / Alt+Play", "Skip when Pandora allows it"],
       ["Shift + Play", "Switch media sources in Omarchy"], ["Volume / Mute", "Adjust or mute desktop audio"]
     ] }

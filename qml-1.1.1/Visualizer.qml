@@ -80,17 +80,50 @@ Item {
   readonly property var canvasEdges: Api.gradientSamples(materialStops, canvasSamples, "edge")
   readonly property var canvasGlints: Api.gradientSamples(materialStops, canvasSamples, "shine")
   // Persisted IDs stay stable independently of the picker order.
-  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism"]
-  readonly property var modeOrder: [0, 1, 2, 4, 5, 6, 7, 3]
+  readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism", "Random"]
+  readonly property int randomId: 8
+  readonly property var effects: [0, 1, 2, 4, 5, 6, 7]
+  readonly property var modeOrder: effects.concat([randomId, 3])
   readonly property var modeNames: modeOrder.map(id => modeLabels[id])
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
   readonly property string modeName: modeLabels[modeIndex] || "Spectrum"
   readonly property bool visualizing: modeIndex !== 3
+  // Only the selection is persisted. Shuffle without replacement so each
+  // effect plays once per cycle and a new cycle never repeats the last one.
+  readonly property int displayMode: modeIndex === randomId ? rotation.current : modeIndex
+  property bool rotationVisible: active
+  function advanceRandom() {
+    if (modeIndex !== randomId) return
+    const remaining = rotation.remaining.length ? rotation.remaining.slice() : effects.slice()
+    let index = Math.floor(Math.random() * remaining.length)
+    if (remaining[index] === rotation.current && remaining.length > 1)
+      index = (index + 1 + Math.floor(Math.random() * (remaining.length - 1))) % remaining.length
+    rotation.current = remaining.splice(index, 1)[0]
+    rotation.remaining = remaining
+  }
+  onModeIndexChanged: {
+    if (!initialized) return
+    if (modeIndex === randomId) advanceRandom()
+    else {
+      rotation.remaining = []
+      rotation.current = modeIndex
+    }
+  }
+  SequentialAnimation {
+    id: rotation
+    property int current: 0
+    property var remaining: []
+    running: root.modeIndex === root.randomId
+    paused: running && !(root.rotationVisible && root.playing)
+    loops: Animation.Infinite
+    PauseAnimation { duration: 30000 }
+    ScriptAction { script: root.advanceRandom() }
+  }
   // Leave room below the track details for the flock and the rear row of Echo.
-  readonly property real reservedHeight: modeIndex === 4 || modeIndex === 5
-    ? scene.anchors.bottomMargin + scene.height + (modeIndex === 5 ? scene.echoSkyPad : 0)
-    : modeIndex === 7 ? centerHeight + prism.fanClearance * canvasScale
-    : centerHeight * (modeIndex === 2 ? 1 : lyricsBelow ? 0.85 : 0.72)
+  readonly property real reservedHeight: displayMode === 4 || displayMode === 5
+    ? scene.anchors.bottomMargin + scene.height + (displayMode === 5 ? scene.echoSkyPad : 0)
+    : displayMode === 7 ? centerHeight + prism.fanClearance * canvasScale
+    : centerHeight * (displayMode === 2 ? 1 : lyricsBelow ? 0.85 : 0.72)
   readonly property bool shouldCapture: active && playing && visualizing && streamName !== ""
   property bool initialized: false
   property string monitor: ""
@@ -102,7 +135,7 @@ Item {
   property var heldLevels: []
   property bool settling: false
   readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && visualizing
-  readonly property bool trackPeaks: modeIndex <= 1
+  readonly property bool trackPeaks: displayMode <= 1
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
@@ -180,6 +213,8 @@ Item {
   }
   Component.onCompleted: {
     initialized = true
+    if (modeIndex === randomId) advanceRandom()
+    else rotation.current = modeIndex
     refreshMonitor()
   }
 
@@ -218,9 +253,9 @@ Item {
 
   function settleLevels(seconds) {
     const dt = Math.min(0.064, Math.max(0, seconds))
-    const ambient = modeIndex === 6 || modeIndex === 7
-    const attack = 1 - Math.exp(-dt / (modeIndex === 6 ? 0.56 : ambient ? 0.16 : 0.075))
-    const release = 1 - Math.exp(-dt / (modeIndex === 6 ? 0.90 : ambient ? 0.36 : 0.23))
+    const ambient = displayMode === 6 || displayMode === 7
+    const attack = 1 - Math.exp(-dt / (displayMode === 6 ? 0.56 : ambient ? 0.16 : 0.075))
+    const release = 1 - Math.exp(-dt / (displayMode === 6 ? 0.90 : ambient ? 0.36 : 0.23))
     const holdDecay = Math.exp(-dt / 0.070)
     const peakAttack = 1 - Math.exp(-dt / 0.035)
     const next = [], held = [], peaks = []
@@ -276,7 +311,7 @@ Item {
       if (changed) root.settleLevels(dt)
       audioEnv.present(root.displayLevels, dt, changed)
       if (flockLoader.item) flockLoader.item.advance(dt)
-      if (root.modeIndex === 5) root.displayFrame(root.displayLevels, dt)
+      if (root.displayMode === 5) root.displayFrame(root.displayLevels, dt)
     }
   }
 
@@ -436,8 +471,8 @@ Item {
       vocal: audioEnv.vocal
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
       playing: root.playing
-      opacity: root.modeIndex === 0 ? 1 : 0
-      visible: root.modeIndex === 0 || opacity > 0.01
+      opacity: root.displayMode === 0 ? 1 : 0
+      visible: root.displayMode === 0 || opacity > 0.01
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
@@ -470,8 +505,8 @@ Item {
       bands1: audioEnv.bands1
       bands2: audioEnv.bands2
       bands3: audioEnv.bands3
-      opacity: root.modeIndex === 1 ? 1 : 0
-      visible: root.modeIndex === 1 || opacity > 0.01
+      opacity: root.displayMode === 1 ? 1 : 0
+      visible: root.displayMode === 1 || opacity > 0.01
       tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "silk")
       litTones: root.canvasEdges
       playing: root.playing
@@ -490,8 +525,8 @@ Item {
       anchors.right: parent.right
       anchors.bottom: parent.bottom
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.12)
-      opacity: root.modeIndex === 2 ? 1 : 0
-      visible: root.modeIndex === 2 || opacity > 0.01
+      opacity: root.displayMode === 2 ? 1 : 0
+      visible: root.displayMode === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
       tones: root.canvasTones
       litTones: root.canvasEdges
@@ -518,8 +553,8 @@ Item {
       high: audioEnv.high
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
-      opacity: root.modeIndex === 6 ? 1 : 0
-      visible: root.modeIndex === 6 || opacity > 0.01
+      opacity: root.displayMode === 6 ? 1 : 0
+      visible: root.displayMode === 6 || opacity > 0.01
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
@@ -531,15 +566,15 @@ Item {
       fanClearance: Math.max(0, Math.min(height * 0.20,
         (renderLayer.height - height) / 2))
       anchors.bottomMargin: fanClearance
-      motionEnabled: root.modeIndex === 7 && root.animateLevels
+      motionEnabled: root.displayMode === 7 && root.animateLevels
       anchors.bottom: parent.bottom
       x: renderLayer.targetCenterX - width / 2
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
         renderLayer.width - renderLayer.targetCenterX), height * 7))
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
       envelope: audioEnv
-      opacity: root.modeIndex === 7 ? 1 : 0
-      visible: root.modeIndex === 7 || opacity > 0.01
+      opacity: root.displayMode === 7 ? 1 : 0
+      visible: root.displayMode === 7 || opacity > 0.01
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
@@ -559,12 +594,12 @@ Item {
     height: Math.min(root.height, root.centerHeight, width * 0.34)
     anchors.bottom: parent.bottom
     anchors.bottomMargin: root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
-    visible: renderLayer.visible && (root.modeIndex === 4 || root.modeIndex === 5)
+    visible: renderLayer.visible && (root.displayMode === 4 || root.displayMode === 5)
 
     Loader {
       id: flockLoader
       anchors.fill: parent
-      active: scene.visible && root.modeIndex === 4
+      active: scene.visible && root.displayMode === 4
       sourceComponent: StarlingVisualizer {
         backdropColor: root.backdropColor
         tones: root.canvasTones
@@ -576,7 +611,7 @@ Item {
     Loader {
       id: echoLoader
       anchors.fill: parent
-      active: scene.visible && root.modeIndex === 5
+      active: scene.visible && root.displayMode === 5
       sourceComponent: EchoVisualizer {
         id: echo
         skyPad: scene.echoSkyPad

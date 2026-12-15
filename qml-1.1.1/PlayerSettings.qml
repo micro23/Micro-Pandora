@@ -471,7 +471,9 @@ Flickable {
           Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "With lyrics on, the open player sends the song’s artist, title, album, and duration to lrclib.net over HTTPS. Turn lyrics off or close the player to cancel lookups."
+          text: "With lyrics on, the open player sends the song’s artist, title, album, and duration to lrclib.net over HTTPS. "
+            + (Qt.platform.os === "ios" ? "Lookups continue while CarPlay is connected. Turn lyrics off to cancel them."
+              : "Turn lyrics off or close the player to cancel lookups.")
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize

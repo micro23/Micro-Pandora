@@ -8,7 +8,7 @@ Standalone apps are also available for [macOS (Apple silicon) and Windows x64](h
 
 [![Micro-Pandora with the station sidebar open, album art, and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
 
-**New in [1.2.0](CHANGELOG.md)** · Get the standalone Mac and Windows apps. Snooze a song with the sleeping note, sing along with a two-phrase lyric display, and watch Echo’s taller bars rise over the last few beats. [See the players in action](https://micro23.github.io/Micro-Pandora/#demos)
+**[What's new](CHANGELOG.md)** · Get the standalone Mac and Windows apps. Snooze a song with the sleeping note, sing along with a two-phrase lyric display, and watch Echo’s taller bars rise over the last few beats. [See the players in action](https://micro23.github.io/Micro-Pandora/#demos)
 
 ## Install
 
@@ -54,6 +54,7 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 | Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
 | Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
 | Find a station | Press **F** to search your library. Type words in any order, then use the arrow keys and **Enter**. |
+| Reorder stations | Clear the search field and drag the six dots beside a station. Pinned stations stay together at the top. Your order is saved on this device. |
 | Toggle full screen | Press **Command+F** on Mac or **Ctrl+F** elsewhere. |
 | Open Preferences | Press **P**. |
 | Make more room for artwork | **S** toggles the sidebar. Preferences stays at the top right and at the bottom of the open sidebar. |
@@ -69,7 +70,7 @@ Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correc
 
 [![Echo’s live bars above two lines of lyrics with the current word highlighted](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
 
-Press **V** to cycle through the seven visualizers or **Alt+V** to pick one. **Off** stops visualizer capture while the station keeps playing.
+Press **V** to cycle through the options or **Alt+V** to pick one. Choose **Random** to shuffle all seven visualizers, switching every 30 seconds of playback. Each one appears once before the next shuffle. **Off** stops visualizer capture while the station keeps playing.
 
 - **Echo** gives its 32 live bars more room to rise. Follow a beat from the bars into the rolling ridges below.
 - **Orbit** sends bass pulses through the rings as a moon circles the planet. **Starling** turns a drum hit into a gap in the flock.
@@ -90,9 +91,9 @@ Under **Preferences → Player theme**, choose **Album cover** or **Omarchy them
 Micro-Pandora requests high quality when your account supports it. Open **Preferences** during a song to see its bitrate and the active output format when available. [Understanding audio quality and playback gaps](docs/troubleshooting.md#audio-quality-and-playback-gaps)
 
 - **Account.** Micro-Pandora sends your credentials directly to Pandora over HTTPS. By default, **Keep me signed in** stores your session and login in the desktop keyring to renew expired sessions; uncheck it before signing in to store only a session token and device ID. **Sign out** removes the saved session and login. [Sign-in details](docs/native-sign-in.md)
-- **Lyrics.** Lyrics are on by default. While enabled with the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Closing the player or disabling lyrics cancels lookups.
+- **Lyrics.** Lyrics are on by default. With lyrics enabled and the full player open or CarPlay connected, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Turning off lyrics cancels lookups.
 - **Desktop.** Choose **Add to app launcher** in Preferences. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
-- **Updates.** The player checks GitHub for releases. In Preferences you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates)
+- **Updates.** The player checks GitHub for releases. Open **Preferences → App updates** to view release notes, install updates on Mac and Omarchy Linux, or turn off automatic checks. [Updating](docs/install.md#app-updates)
 
 ## Uninstall
 

@@ -1,4 +1,5 @@
 """Generate the device project with matching Qt for iOS wheels."""
+import argparse
 from pathlib import Path
 import plistlib
 import json
@@ -15,7 +16,7 @@ from PIL import Image
 from stage import HERE, ROOT, assemble
 
 
-def link_media(project):
+def link_media(project, carplay):
     """Embed Qt's FFmpeg XCFrameworks alongside Python and link system media controls."""
     pbx = project / "project.pbxproj"
     config = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(pbx)]))
@@ -53,6 +54,9 @@ def link_media(project):
     packages = section("PBXShellScriptBuildPhase", "Copy PySide6 Packages")
     packages["shellScript"] = packages["shellScript"].replace(
         "rsync -a --delete", "rsync -a --delete --exclude='/Qt/lib/'", 1)
+    python_phase = section("PBXShellScriptBuildPhase", "Process Python libraries")
+    python_phase["shellScript"] = python_phase["shellScript"].replace(
+        "set -e\n", 'set -e\nEXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"\n', 1)
 
     libs = project.parent / "_wheels" / "PySide6" / "Qt" / "lib" / "ffmpeg"
     frameworks = sorted(libs.glob("*.xcframework"))
@@ -72,29 +76,41 @@ def link_media(project):
         section("PBXFrameworksBuildPhase")["files"].append(add("PBXBuildFile", fileRef=ref))
         section("PBXCopyFilesBuildPhase", "Embed Frameworks")["files"].append(
             add("PBXBuildFile", fileRef=ref, settings={"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]}))
+    # Build the Objective-C bridges as ARC translation units. The Qt launcher
+    # is Objective-C++ and would otherwise mangle ctypes entry point names.
+    sources = ["media.m"]
+    symbols = ["registerCommands", "updateNowPlaying"]
+    flags = " -framework MediaPlayer -framework AVFAudio -framework Network -Wl,-export_dynamic"
+    if carplay:
+        sources.append("carplay.m")
+        symbols += ["registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState"]
+        flags += " -framework CarPlay"
+        entitlements = {"com.apple.developer.carplay-audio": True}
+        (project.parent / "MicroPandora.entitlements").write_bytes(plistlib.dumps(entitlements))
+    for name in sources:
+        ref = add("PBXFileReference", lastKnownFileType="sourcecode.c.objc",
+                  name=name, path=str(HERE / name), sourceTree="<absolute>")
+        objects[section("PBXProject")["mainGroup"]]["children"].append(ref)
+        section("PBXSourcesBuildPhase")["files"].append(add(
+            "PBXBuildFile", fileRef=ref, settings={"COMPILER_FLAGS": "-fobjc-arc -fvisibility=default"}))
+    for name in symbols:
+        flags += f" -Wl,-u,_{name} -Wl,-exported_symbol,_{name}"
     for item in objects.values():
         settings = item.get("buildSettings", {})
         if "OTHER_LDFLAGS" in settings:
-            settings["OTHER_LDFLAGS"] += (" -framework MediaPlayer -framework AVFAudio"
-                                          " -Wl,-u,_registerCommands -Wl,-u,_updateNowPlaying -Wl,-export_dynamic"
-                                          " -Wl,-exported_symbol,_registerCommands"
-                                          " -Wl,-exported_symbol,_updateNowPlaying")
+            settings["OTHER_LDFLAGS"] += flags
         if "INFOPLIST_FILE" in settings:
             settings["TARGETED_DEVICE_FAMILY"] = "1"
+            if carplay:
+                settings["CODE_SIGN_ENTITLEMENTS"] = "MicroPandora.entitlements"
     pbx.write_bytes(plistlib.dumps(config))
-    main = project.parent / "main.mm"
-    media = (HERE / "media.m").read_text().replace(
-        "void registerCommands(", 'extern "C" __attribute__((visibility("default"))) void registerCommands(')
-    media = media.replace(
-        "void updateNowPlaying(", 'extern "C" __attribute__((visibility("default"))) void updateNowPlaying(')
-    main.write_text(main.read_text() + "\n" + media)
 
 
-def generate():
-    source = assemble(build_mac_media=False)
-    target = ROOT / "build" / "iphone"
-    target.mkdir(exist_ok=True)
+def generate(*, carplay=False):
+    target = ROOT / "build" / ("iphone-carplay" if carplay else "iphone")
+    source = assemble(build_mac_media=False, destination=target.with_name(target.name + "-stage"))
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.dylib"))
+    shutil.rmtree(source)
     (target / "media.dylib").unlink(missing_ok=True)
     wheels = ROOT / "build" / "wheels"
     wheels.mkdir(exist_ok=True)
@@ -125,17 +141,28 @@ def generate():
     ios_deploy.main(main_file=target / "main.py", name="MicroPandora",
                     bundle_id=manifest["id"], app_version=manifest["version"], **options)
     project, = target.glob("deployment/*/*.xcodeproj")
-    link_media(project)
+    link_media(project, carplay)
     info = project.parent / "Info.plist"
     values = plistlib.loads(info.read_bytes())
     # The generic template adds unrelated camera, microphone and personal data permissions.
     values = {k: v for k, v in values.items() if not k.endswith("UsageDescription")}
     values.update(CFBundleDisplayName="Micro-Pandora", UIBackgroundModes=["audio"],
                   UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
+    if carplay:
+        scenes = values.setdefault("UIApplicationSceneManifest", {})
+        scenes["UIApplicationSupportsMultipleScenes"] = True
+        configurations = scenes.setdefault("UISceneConfigurations", {})
+        configurations["CPTemplateApplicationSceneSessionRoleApplication"] = [{
+            "UISceneClassName": "CPTemplateApplicationScene",
+            "UISceneConfigurationName": "CarPlay",
+            "UISceneDelegateClassName": "MicroPandoraCarPlaySceneDelegate",
+        }]
     info.write_bytes(plistlib.dumps(values))
     subprocess.run(["plutil", "-lint", str(project / "project.pbxproj"), str(info)], check=True)
     print(project)
 
 
 if __name__ == "__main__":
-    generate()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement and scene")
+    generate(carplay=parser.parse_args().carplay)

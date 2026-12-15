@@ -107,8 +107,11 @@ class Platform(QObject):
     layoutRequested = Signal(bool)
     trayAction = Signal(str)
     metadata = Signal(object)
+    carPlayRequested = Signal(str, str)
+    carPlayConnectedChanged = Signal()
+    carPlayStationsChanged = Signal(str)
+    carPlayStateChanged = Signal(str)
     themeModeChanged = Signal()
-    last_metadata = None
 
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()
@@ -119,6 +122,11 @@ class Platform(QObject):
                       "micro-pandora-window.json": state / "window.json"}
         self.is_mobile = mobile
         self.is_tv = tv
+        self._carplay_connected = False
+        self.last_metadata = None
+        self.art_url = ""
+        self.media_track = ""
+        self.network_online = None
         self._theme_mode = "album"
         self.audio = AudioEngine()
         self.backend = None
@@ -184,17 +192,50 @@ class Platform(QObject):
 
     def media(self, command):
         try:
-            self.bridge.inbox.put_nowait(("media", 0, (command, None)))
+            if command in ("network-lost", "network-ready"):
+                # Keep the last path even if the event queue is temporarily full.
+                self.network_online = command == "network-ready"
+                self.bridge.inbox.put_nowait(("network", 0, self.network_online))
+                return
+            # Bind a repeated skip to the track the listener actually heard.
+            track = self.media_track if command == "next" else None
+            self.bridge.inbox.put_nowait(("media", 0, (command, track)))
         except Full:
             pass
+
+    @Property(bool, notify=carPlayConnectedChanged)
+    def carPlayConnected(self):
+        return self._carplay_connected
+
+    @Slot(str)
+    def publishCarPlayStations(self, value):
+        if self.carPlayConnected:
+            self.carPlayStationsChanged.emit(value)
+
+    @Slot(str)
+    def publishCarPlayState(self, value):
+        if self.carPlayConnected:
+            self.carPlayStateChanged.emit(value)
+
+    def carplay_action(self, action, value=""):
+        if action in ("connected", "disconnected"):
+            self._carplay_connected = action == "connected"
+            self.carPlayConnectedChanged.emit()
+        elif self.carPlayConnected:
+            self.carPlayRequested.emit(action, value)
 
     def emit_message(self, kind, data):
         if not self.stopping.is_set() and self.backend:
             if kind == "state":
-                identity = data["trackId"], data["status"], data["canGoNext"], data["stationPath"]
+                # Artwork is a delta and can arrive after the first playing snapshot.
+                if self.media_track != data["trackId"] or "artwork" in data:
+                    self.art_url = data.get("artwork", {}).get("artUrl", "")
+                self.media_track = data["trackId"]
+                identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
+                            data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url)
                 if self.last_metadata != identity:
                     self.last_metadata = identity
-                    self.metadata.emit(data)
+                    self.metadata.emit({**data, "artUrl": self.art_url})
             self.backend.line.emit(json.dumps({"type": kind, **data}))
 
     def serve(self):
@@ -205,6 +246,11 @@ class Platform(QObject):
                 if entry is None:
                     break
                 self.bridge.dispatch(*entry)
+                # Preserve the order of pause and network commands. Reconcile
+                # a path change dropped by a full inbox once the backlog clears.
+                online = self.network_online
+                if online is not None and self.bridge.offline == online and self.bridge.inbox.empty():
+                    self.bridge.dispatch("network", 0, online)
                 del entry
         finally:
             self.bridge.close()

@@ -19,6 +19,7 @@ Item {
   property var status: ({})
   property string commandError: ""
   readonly property string lastError: commandError || player.error || pinsError
+  readonly property bool reconnecting: !!status.reconnecting
   property var playerSurfaces: []
   property var stationRows: []
   property string stationSnapshot: "[]"
@@ -44,6 +45,7 @@ Item {
     readonly property alias sessionPending: root.sessionPending
     readonly property alias connected: root.connected
     readonly property alias playing: root.playing
+    readonly property alias reconnecting: root.reconnecting
     readonly property alias hasMedia: root.hasMedia
     readonly property alias canRate: root.canRate
     readonly property alias canSnooze: root.canSnooze
@@ -395,10 +397,10 @@ Item {
   }
 
   readonly property bool canGoNext: connected && !!status.canGoNext
-  readonly property bool canPlay: !playing
-  readonly property bool canPause: playing && hasMedia
-  readonly property bool canTogglePlayback: playing ? canPause : canPlay
-  readonly property bool canStop: connected && !!status.trackId
+  readonly property bool canPlay: !playing && !reconnecting
+  readonly property bool canPause: reconnecting || (playing && hasMedia)
+  readonly property bool canTogglePlayback: canPause || canPlay
+  readonly property bool canStop: connected && (!!status.trackId || reconnecting)
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
   readonly property bool showArtistName: Api.settingOn(setting("showArtistName", "Off"), "Off")
   readonly property bool showPausedTrack: Api.settingOn(setting("showPausedTrack", "On"), "On")
@@ -408,6 +410,19 @@ Item {
     if (!isFinite(value)) return 240
     if (value <= 0) return 0
     return Math.max(160, Math.min(560, value))
+  }
+  readonly property var stationRanks: {
+    let order = []
+    try {
+      const saved = JSON.parse(viewPreferences.stationOrderJson || "[]")
+      if (Array.isArray(saved)) order = saved.map(String)
+    } catch (e) {}
+    return new Map(order.map((path, index) => [path, index]))
+  }
+  function sortStations(group) {
+    const rank = stationRanks
+    if (!rank.size) return group
+    return group.sort((a, b) => (rank.get(a.path) ?? rank.size) - (rank.get(b.path) ?? rank.size))
   }
   readonly property var pinnedStations: {
     if (!connected) return []
@@ -428,30 +443,16 @@ Item {
       if (!station || !Api.isNativeStationPath(path)) continue
       out.push({ path: path, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "" })
     }
-    return out
+    return sortStations(out)
   }
   readonly property var unpinnedStations: {
     var all = stations
     var out = []
     for (var i = 0; i < all.length; i++)
       if (!isPinned(all[i].path)) out.push(all[i])
-    return out
+    return sortStations(out)
   }
-  readonly property var orderedStations: {
-    var order = []
-    try {
-      var saved = JSON.parse(viewPreferences.stationOrderJson || "[]")
-      if (Array.isArray(saved)) order = saved.map(String)
-    } catch (e) {}
-    var rank = new Map(order.map((path, index) => [path, index]))
-    var sortGroup = source => source.map((station, index) => ({station: station, index: index}))
-      .sort((a, b) => {
-        var ar = rank.has(String(a.station.path)) ? rank.get(String(a.station.path)) : 1000000000
-        var br = rank.has(String(b.station.path)) ? rank.get(String(b.station.path)) : 1000000000
-        return ar === br ? a.index - b.index : ar - br
-      }).map(entry => entry.station)
-    return sortGroup(pinnedStations).concat(sortGroup(unpinnedStations))
-  }
+  readonly property var orderedStations: pinnedStations.concat(unpinnedStations)
 
   function setting(key, fallback) {
     if (settings && settings[key] !== undefined && settings[key] !== null)
@@ -512,7 +513,7 @@ Item {
 
   function pause() { if (canPause) player.pause() }
   function stopPlayback() { if (canStop) player.stop() }
-  function togglePlayback() { playing ? pause() : play() }
+  function togglePlayback() { playing || reconnecting ? pause() : play() }
   function next() { if (canGoNext) player.next() }
   function snooze() { if (canSnooze) player.snooze() }
 

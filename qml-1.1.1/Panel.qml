@@ -132,24 +132,11 @@ Item {
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
-  readonly property string playbackError: service ? service.lastError || "" : ""
+  readonly property string playbackError: service && service.reconnecting
+    ? "Waiting for service… Playback will resume automatically." : service ? service.lastError || "" : ""
   // Fold only the local filter. Pandora gets the original spelling for catalog searches.
-  function stationSearchKey(value) {
-    return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  }
-
-  readonly property var filteredStations: {
-    var all = service && service.stations instanceof Array ? service.stations : []
-    var needle = stationSearchKey(stationFilter).trim()
-    if (!needle) return all
-    var terms = needle.split(/\s+/)
-    var out = []
-    for (var i = 0; i < all.length; i++) {
-      var name = stationSearchKey(all[i].name)
-      if (terms.every(term => name.includes(term))) out.push(all[i])
-    }
-    return out
-  }
+  readonly property var filteredStations: Api.filterStations(
+    service ? service.orderedStations || service.stations || [] : [], stationFilter)
   readonly property var pinnedStations: copyStations(service ? service.pinnedStations : null)
   readonly property var unpinnedStations: copyStations(service ? service.unpinnedStations : null)
   readonly property var keyboardStations: currentTab === "stations" ? filteredStations : unpinnedStations
@@ -383,9 +370,8 @@ Item {
 
   function playStation(path) {
     if (!service || !path) return
-    if (currentTab === "stations") closeSearch()
     service.activateStation(path)
-    if (service.autoHideStations !== false) chooseTab("nowplaying")
+    if (service.autoHideStations !== false && currentTab === "stations") closeSearch()
   }
 
   function focusStationField() {
@@ -1497,7 +1483,7 @@ Item {
                   artworkVisible: windowBackdrop.silhouetteReady
                   horizon: 0.69
                   centerX: visualizer.x + visualizer.targetCenterX - x
-                  mode: visualizer.modeIndex
+                  mode: visualizer.displayMode
                   cornerRadius: Style.space(16)
                 }
 
@@ -1660,7 +1646,7 @@ Item {
                       ElidedLabel {
                         width: parent.width
                         visible: root.service && Api.metadataIsDistinct(root.service.artist,
-                          [root.service.title, root.service.stationName])
+                          [root.service.title])
                         textFormat: Text.PlainText
                         text: root.service ? root.service.artist : ""
                         color: root.foreground
@@ -1938,8 +1924,12 @@ Item {
                     Layout.fillHeight: true
                     visible: root.stationMode === "library"
 
-                    ListView {
+                    StationList {
                       id: searchFlick
+                      service: root.service
+                      reorderable: !!root.service && typeof root.service.setStationOrder === "function"
+                        && !root.stationFilter.trim() && !root.service.creatingStation
+                      onReordered: index => root.stationCursor = index
                       anchors.left: parent.left
                       anchors.right: parent.right
                       anchors.top: parent.top
@@ -1948,7 +1938,7 @@ Item {
                       clip: true
                       reuseItems: true
                       spacing: Style.space(4)
-                      model: root.currentTab === "stations" && root.stationMode === "library"
+                      rows: root.currentTab === "stations" && root.stationMode === "library"
                         ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
@@ -1956,10 +1946,10 @@ Item {
                       delegate: Item {
                         id: searchResult
                         required property int index
-                        required property var modelData
+                        required property var station
                         width: searchFlick.width - (searchScrollBar.visible ? searchScrollBar.width + Style.space(4) : 0)
                         height: Style.space(55)
-                        readonly property bool currentStation: !!(root.service && modelData.path === root.service.stationPath)
+                        readonly property bool currentStation: !!(root.service && station.path === root.service.stationPath)
                         readonly property bool selected: index === root.stationCursor
 
                         Rectangle {
@@ -1989,11 +1979,16 @@ Item {
                           anchors.fill: parent
                           anchors.rightMargin: Style.space(5)
                           spacing: Style.space(6)
+                          StationHandle {
+                            view: searchFlick
+                            rowIndex: searchResult.index
+                            tone: root.muted
+                          }
                           StationTile {
                             Layout.fillWidth: true
                             Layout.preferredHeight: Style.space(55)
                             objectName: "stationResult_" + searchResult.index
-                            text: searchResult.modelData.name || "Station"
+                            text: searchResult.station.name || "Station"
                             tooltipText: text
                             iconText: currentStation ? "󰐊" : "󰐹"
                             foreground: root.foreground
@@ -2003,7 +1998,7 @@ Item {
                             borderSpec: Border.none()
                             currentStation: searchResult.currentStation
                             playingStation: currentStation && !!(root.service && root.service.playing)
-                            onClicked: root.playStation(searchResult.modelData.path)
+                            onClicked: root.playStation(searchResult.station.path)
 
                           }
 
@@ -2012,13 +2007,13 @@ Item {
                             controlSize: Style.space(40)
                             glyphSize: Style.font.icon * 1.35
                             objectName: "stationPin_" + searchResult.index
-                            glyphText: root.service && root.service.isPinned(searchResult.modelData.path)
+                            glyphText: root.service && root.service.isPinned(searchResult.station.path)
                               ? "󰐃" : "󰤱"
                             foreground: root.accentAlt
                             accent: root.accentAlt
-                            tooltipText: root.service && root.service.isPinned(searchResult.modelData.path)
+                            tooltipText: root.service && root.service.isPinned(searchResult.station.path)
                               ? "Unpin from My list" : "Pin to My list"
-                            onClicked: if (root.service) root.service.togglePin(searchResult.modelData)
+                            onClicked: if (root.service) root.service.togglePin(searchResult.station)
                           }
                         }
                       }
@@ -2560,14 +2555,15 @@ Item {
                   id: playerPlayButton
                   objectName: "playerPlayButton"
                   anchors.centerIn: parent
-                  glyphText: root.service && root.service.playing ? "󰏤" : "󰐊"
+                  glyphText: root.service && (root.service.playing || root.service.reconnecting) ? "󰏤" : "󰐊"
                   controlSize: Style.space(workspace.roomy ? 60 : 52)
                   glyphSize: Style.font.iconLarge * 1.62
                   foreground: root.foreground
                   accent: root.accent
                   accentAlt: root.volumeAccent
                   primary: true
-                  tooltipText: root.service && root.service.playing ? "Pause" : "Play"
+                  tooltipText: root.service && root.service.reconnecting ? "Cancel automatic resume"
+                    : root.service && root.service.playing ? "Pause" : "Play"
                   enabled: !!root.service && root.service.canTogglePlayback !== false
                   onClicked: if (root.service) root.service.togglePlayback()
                 }

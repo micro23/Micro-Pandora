@@ -2,6 +2,8 @@ import importlib.machinery
 import importlib.util
 import json
 import io
+import plistlib
+import tempfile
 from pathlib import Path
 import subprocess
 import unittest
@@ -40,7 +42,30 @@ class ReleaseUpdateTests(unittest.TestCase):
                 updater.latest_version()
         self.assertIsNone(updater.FixedOrigin().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
 
-    def test_release_helper_cannot_install(self):
+    def test_macos_requires_matching_app_version_and_signature(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "Contents").mkdir()
+        info = root / "Contents/Info.plist"
+        release = {"tag_name": "v1.2.3"}
+        with patch.object(updater.subprocess, "run") as run:
+            for bundle_id, version in (("wrong", "1.2.3"), ("io.github.micro23.micro-pandora", "1.2.2")):
+                info.write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version}))
+                with self.assertRaises(ValueError):
+                    updater.validate_macos_bundle(root, release)
+            run.assert_not_called()
+            info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "io.github.micro23.micro-pandora",
+                                            "CFBundleShortVersionString": "1.2.3"}))
+            updater.validate_macos_bundle(root, release)
+            run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(root)], check=True)
+
+    def test_linux_install_uses_the_installed_plugin_manager(self):
+        with patch.object(updater.shutil, "which", return_value="/usr/bin/omarchy"), \
+                patch.object(updater.subprocess, "run") as run:
+            updater.install_linux()
+            self.assertEqual(run.call_args.args[0],
+                             ["/usr/bin/omarchy", "plugin", "update", "io.github.micro23.micro-pandora", "--yes"])
+
+    def test_release_helper_rejects_user_supplied_install_arguments(self):
         result = subprocess.run([ROOT / "helpers/release-update", "install", "1.2.3", "a" * 40],
                                 capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 2)

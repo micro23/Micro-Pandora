@@ -6,10 +6,10 @@ from http.client import HTTPException
 import json
 from queue import Empty, Full, Queue
 import signal
-from threading import Thread
+from threading import Thread, Timer
 from time import monotonic
 
-from native_pandora import AudioControl, AudioUrlExpired, PandoraError, render_audio
+from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, PandoraError, render_audio
 from native_pandora_art import load_artwork
 from native_pandora_pulse import pulse_volume
 
@@ -43,6 +43,12 @@ class PlaybackBridge:
         self.position = 0
         self.started = False
         self.paused = False
+        # User pause and a temporary network hold have different resume rules.
+        self.offline = False
+        self.retry = ""
+        self.retry_timer = None
+        self.retry_delay = 1
+        self.retrying_download = False
         self.refresh_collection = False
         self.requested_volume = None
         self.track_volume = None
@@ -72,6 +78,7 @@ class PlaybackBridge:
             average = round(self.audio.source_bytes * 8 / item.length_ms)
             if 8 <= average <= 999:
                 bitrate, estimated = average, True
+        holding = bool(self.retry or self.retrying_download or (self.offline and item))
         snapshot = {
             "connected": self.client.session is not None,
             "sessionNotice": getattr(self.client, "session_notice", ""),
@@ -79,7 +86,8 @@ class PlaybackBridge:
             "keepSignedIn": getattr(self.client, "keep_signed_in", False) is True,
             "restoreRetryable": getattr(self.client, "restore_retryable", False) is True,
             "stationsPending": self.client.session is not None and not self.stations_loaded,
-            "status": "Paused" if self.paused else "Playing" if self.started else "Stopped",
+            "status": "Paused" if self.paused or holding else "Playing" if self.started else "Stopped",
+            "reconnecting": holding and not self.paused,
             "trackId": self.track_key,
             "title": item.name if item else "",
             "artist": item.artist if item else "",
@@ -90,11 +98,11 @@ class PlaybackBridge:
             "stationPath": station,
             "stationName": self.stations.get(station, ""),
             "isAd": bool(item and item.kind == "AudioAdItem"),
-            "canGoNext": bool(item and item.can_skip),
+            "canGoNext": bool(item and item.can_skip and not holding),
             "skipReason": ("Ads cannot be skipped." if item and item.kind == "AudioAdItem"
                            else "Pandora has not enabled skipping this track." if item and not item.can_skip else ""),
-            "canRate": bool(self.started and item and item.can_rate),
-            "canSnooze": bool(self.started and item and item.can_snooze),
+            "canRate": bool(self.started and item and item.can_rate and not holding),
+            "canSnooze": bool(self.started and item and item.can_snooze and not holding),
             "loved": bool(item and item.rating == "UP"),
             "thumbedDown": bool(item and item.rating == "DOWN"),
             "volume": self.track_volume,
@@ -124,6 +132,8 @@ class PlaybackBridge:
 
         try:
             self.render(item.url, report, control=audio)
+        except ConnectionUnavailable:
+            outcome = "download-interrupted"
         except AudioUrlExpired:
             outcome = "expired"
         except (PandoraError, OSError, ValueError, HTTPException):
@@ -158,7 +168,81 @@ class PlaybackBridge:
         self.volume_failures = 0
         self._volume_job()
 
+    def _cancel_retry_timer(self):
+        if self.retry_timer is not None:
+            self.retry_timer.cancel()
+            self.retry_timer = None
+
+    def _hold(self, operation):
+        self._cancel_retry_timer()
+        self.retrying_download = False
+        self.retry = operation
+        if self.audio and not self.audio.paused:
+            self.audio.set_paused(True)
+        if not self.paused and not self.offline:
+            # Network requests stay on the serialized player queue. A delayed
+            # callback cannot resume a different song or override a user pause.
+            generation = self.generation
+            timer = Timer(self.retry_delay, lambda: self.inbox.put(("retry", generation, timer)))
+            self.retry_timer = timer
+            self.retry_timer.daemon = True
+            self.retry_timer.start()
+            self.retry_delay = min(30, self.retry_delay * 2)
+        self.snapshot()
+
+    def _recover(self):
+        if self.offline or self.paused:
+            return
+        self._cancel_retry_timer()
+        operation = self.retry
+        try:
+            if operation == "select":
+                self._start(self.client.select(self.stopped_station))
+                return
+            if operation == "ended":
+                self._start(self.client.recover_end(self.item, self.position))
+                return
+            if operation == "started":
+                self._confirm_started()
+            if operation == "download":
+                # The portable renderer buffers the full song before decoding.
+                # No samples have played yet. Reuse this item's signed URL.
+                self.retrying_download = True
+                self._start_renderer()
+        except ConnectionUnavailable:
+            self._hold(operation)
+            return
+        except (PandoraError, OSError, ValueError, HTTPException, RecursionError):
+            self.close(stopped_station=self.item.source if self.item else self.stopped_station)
+            raise
+        self.retry = ""
+        if not self.retrying_download:
+            self.retry_delay = 1
+        if self.audio:
+            self.audio.set_paused(False)
+        self.snapshot()
+
+    def _network_changed(self, online):
+        if self.offline == (not online) and not (online and self.retry):
+            return
+        self.offline = not online
+        if self.item is None and not self.retry:
+            return
+        if self.offline:
+            self._cancel_retry_timer()
+            if self.audio:
+                self.audio.set_paused(True)
+            self.snapshot()
+        elif not self.paused:
+            self._recover()
+        else:
+            self.snapshot()
+
     def close(self, *, stopped_station=""):
+        self._cancel_retry_timer()
+        self.retry = ""
+        self.retry_delay = 1
+        self.retrying_download = False
         if self.audio is not None:
             self.audio.stop()
         self.generation += 1
@@ -175,14 +259,20 @@ class PlaybackBridge:
         self.cover = {}
         self.cover_changed = True
 
+    def _start_renderer(self):
+        Thread(target=self._render, daemon=True,
+               args=(self.item, self.audio, self.generation)).start()
+
     def _start(self, item, *, refresh_collection=False):
         self.close()
         if item is not None:
             self.item = item
             self.audio = self.audio_control()
             self.refresh_collection = refresh_collection
-            Thread(target=self._render, daemon=True,
-                   args=(item, self.audio, self.generation)).start()
+            if self.offline:
+                self._hold("download")
+            else:
+                self._start_renderer()
             if item.cover_url:
                 self.cover_requests.put_nowait((self.generation, item.cover_url))
                 if self.cover_worker is None:
@@ -245,8 +335,15 @@ class PlaybackBridge:
     def _play_station(self, station):
         if self.item is not None and self.item.source == station:
             self._transport("resume")
-        else:
-            self._start(self.client.select(station))
+            return
+        if not self.offline:
+            try:
+                self._start(self.client.select(station))
+                return
+            except ConnectionUnavailable:
+                pass
+        self.close(stopped_station=station)
+        self._hold("select")
 
     def _create(self, value):
         factory = value.get("factory")
@@ -280,9 +377,17 @@ class PlaybackBridge:
         self.emit(name, {"request": request, **result})
 
     def _transport(self, action):
+        if self.retry or (self.offline and self.item):
+            self.paused = not self.paused if action == "toggle" else action == "pause"
+            if self.paused or self.offline:
+                self._cancel_retry_timer()
+                self.snapshot()
+            else:
+                self._recover()
+            return
         if self.item is None:
             if action != "pause" and self.client.session is not None and self.stopped_station in self.stations:
-                self._start(self.client.select(self.stopped_station))
+                self._play_station(self.stopped_station)
             return
         paused = not self.paused if action == "toggle" else action == "pause"
         if self.paused == paused:
@@ -291,7 +396,11 @@ class PlaybackBridge:
         self.paused = paused
         self.snapshot()
         if self.started:
-            self.client.event("paused" if paused else "started", self.item, self.position)
+            try:
+                self.client.event("paused" if paused else "started", self.item, self.position)
+            except ConnectionUnavailable:
+                if not paused:
+                    self._hold("started")
 
     def _rate(self, value):
         if not isinstance(value, dict):
@@ -323,6 +432,8 @@ class PlaybackBridge:
             self._start(following)
 
     def command(self, name, value):
+        if name in ("next", "rate", "snooze") and (self.retry or self.offline or self.retrying_download):
+            return
         if name == "check-connection" and value is None:
             self.client.check_connection()
             self.emit("authFinished", {"action": "check-connection"})
@@ -363,14 +474,30 @@ class PlaybackBridge:
         elif name == "stop":
             item = self.item
             if item is None:
+                if self.retry:
+                    self.close(stopped_station=self.stopped_station)
+                    self.snapshot()
                 return
-            was_playing, position = self.started and not self.paused, self.position
+            was_playing, position = self.started and not self.paused and not self.offline and not self.retry, self.position
             self.close(stopped_station=item.source)
             self.snapshot()
             if was_playing:
                 self.client.event("paused", item, position)
         else:
             raise PandoraError("Unknown native player command.")
+
+    def _confirm_started(self):
+        self.client.event("started", self.item, self.position)
+        self.started = True
+        if self.refresh_collection:
+            self.refresh_collection = False
+            # Keep the confirmed station even if it has yet to reach the first collection pages.
+            with suppress(PandoraError, OSError, ValueError, HTTPException):
+                collection = dict(self.client.stations())
+                collection.setdefault(self.item.source, self.stations[self.item.source])
+                if list(collection.items()) != list(self.stations.items()):
+                    self.stations = collection
+                    self.library_changed = True
 
     def audio_event(self, event, generation, payload):
         if self.generation != generation or self.item is None:
@@ -389,27 +516,32 @@ class PlaybackBridge:
             self.volume_failures = self.volume_failures + 1 if level is None else 0
             self.track_volume = level
             self.snapshot()
+        elif event == "download-interrupted":
+            self._hold("download")
         elif event == "progress":
             if self.track_volume is None:
                 self._volume_job()
-            if self.paused:
+            if self.paused or self.offline or self.retry:
                 return
             self.position = max(self.position, payload)
+            if self.retrying_download and self.position:
+                self.retrying_download = False
+                self.retry_delay = 1
             if self.position and not self.started:
-                self.client.event("started", self.item, self.position)
-                self.started = True
-                if self.refresh_collection:
-                    self.refresh_collection = False
-                    # Keep the confirmed station even if it has yet to reach the first collection pages.
-                    with suppress(PandoraError, OSError, ValueError, HTTPException):
-                        collection = dict(self.client.stations())
-                        collection.setdefault(self.item.source, self.stations[self.item.source])
-                        if list(collection.items()) != list(self.stations.items()):
-                            self.stations = collection
-                            self.library_changed = True
+                try:
+                    self._confirm_started()
+                except ConnectionUnavailable:
+                    self._hold("started")
+                    return
             self.snapshot()
         elif event == "finished" and self.started:
-            self._start(self.client.event("ended", self.item, self.position))
+            if self.offline or self.paused:
+                self._hold("ended")
+                return
+            try:
+                self._start(self.client.event("ended", self.item, self.position))
+            except ConnectionUnavailable:
+                self._hold("ended")
         elif event == "expired":
             # Fetching another fragment could skip a song or ad. Wait for Play.
             raise PandoraError("The audio link expired. Press Play to reconnect to the station.")
@@ -418,7 +550,12 @@ class PlaybackBridge:
 
     def dispatch(self, kind, generation, value):
         try:
-            if kind == "input":
+            if kind == "network":
+                self._network_changed(value)
+            elif kind == "retry":
+                if generation == self.generation and value is self.retry_timer and value is not None:
+                    self._recover()
+            elif kind == "input":
                 request = json.loads(value)
                 if not isinstance(request, dict):
                     raise PandoraError("Malformed native player command.")
@@ -431,8 +568,8 @@ class PlaybackBridge:
         except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
             if self.client.session is None:
                 self.close()
-            elif kind not in ("input", "media") and self.item is not None:
-                self.close(stopped_station=self.item.source)
+            elif kind not in ("input", "media") and (self.item is not None or self.retry):
+                self.close(stopped_station=self.item.source if self.item else self.stopped_station)
             self.snapshot()
             message = str(error) if isinstance(error, PandoraError) else "The native player could not complete that action."
             self.emit("error", {"message": message})

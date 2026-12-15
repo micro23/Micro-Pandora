@@ -9,7 +9,7 @@ function barTrackText(title, artist, showTitle, showArtist, playing, showPaused)
   if (!playing && !showPaused) return ""
   var parts = []
   if (showTitle && title) parts.push(String(title))
-  if (showArtist && artist) parts.push(String(artist))
+  if (showArtist && metadataIsDistinct(artist, parts)) parts.push(String(artist))
   return parts.join(" — ")
 }
 
@@ -28,6 +28,19 @@ function metadataIsDistinct(value, otherValues) {
     if (other && normalized === other) return false
   }
   return true
+}
+
+function filterStations(stations, query) {
+  function key(value) {
+    return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  }
+  var needle = key(query).trim()
+  if (!needle) return stations
+  var terms = needle.split(/\s+/)
+  return stations.filter(station => {
+    var name = key(station.name)
+    return terms.every(term => name.includes(term))
+  })
 }
 
 function clampUnit(value) {

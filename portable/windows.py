@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from stage import ROOT, HERE, STAGE, assemble
+from stage import ROOT, HERE, assemble
 
 
 def icon_resource(image, resource):
@@ -36,6 +36,7 @@ def icon_resource(image, resource):
 
 
 def build():
+    source = assemble(build_mac_media=False, destination=ROOT / "build" / "windows-stage")
     wheels = ROOT / "build" / "wheels"
     wheels.mkdir(exist_ok=True)
     python = wheels / "python-3.13.9-embed-amd64.zip"
@@ -48,7 +49,7 @@ def build():
     if folder.exists():
         shutil.rmtree(folder)
     runtime = folder / "runtime"
-    shutil.copytree(STAGE, folder / "app", ignore=shutil.ignore_patterns("__pycache__", "*.dylib"))
+    shutil.copytree(source, folder / "app", ignore=shutil.ignore_patterns("__pycache__", "*.dylib"))
     with ZipFile(python) as archive:
         archive.extractall(runtime)
     for package in ("pyside6_addons", "pyside6_essentials", "shiboken6"):
@@ -57,7 +58,7 @@ def build():
             archive.extractall(runtime)
     (runtime / "python313._pth").write_text("python313.zip\n.\n../app\nimport site\n")
     resource = folder.parent / "player.res"
-    icon_resource(STAGE / "assets" / "micro-pandora.png", resource)
+    icon_resource(source / "assets" / "micro-pandora.png", resource)
     subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu",
                     "-municode", "-Wl,--subsystem,windows", "-Os", "-s", str(HERE / "launcher.c"),
                     str(resource), "-o", str(folder / "Micro-Pandora.exe")], cwd=folder.parent, check=True)
@@ -66,5 +67,4 @@ def build():
 
 
 if __name__ == "__main__":
-    assemble()
     build()

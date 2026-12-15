@@ -15,8 +15,6 @@ Window {
   color: base
   property string page: "setup"
   property bool discover: false
-  property bool stationReordering: false
-  property real stationDragStartY: 0
   property int fullscreenRestoreVisibility: Window.Windowed
   // A desktop preview can be visible alongside other apps without keyboard focus.
   readonly property bool showingPlayer: visible && page === "player"
@@ -61,53 +59,70 @@ Window {
       showFullScreen()
     }
   }
-  function refreshStationRows() {
-    if (stationReordering) return
-    var terms = query.text.trim().toLowerCase().split(/\s+/)
-    var source = discover ? player.musicSearchResults : player.orderedStations
-    var rows = discover ? source : source.filter(
-      station => terms.every(term => String(station.name || "").toLowerCase().includes(term)))
-    stationRowsModel.clear()
-    for (var i = 0; i < rows.length; i++) {
-      var station = rows[i]
-      stationRowsModel.append({
-        stationPath: String(station.path || ""),
-        stationName: String(station.name || station.title || ""),
-        musicId: String(station.musicId || "")
-      })
-    }
+  // Use the same timed phrases as the phone, including breaks and timing
+  // adjustments. Publish only changed rows while a CarPlay scene is attached.
+  readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
+    JSON.stringify(player.orderedStations.map(station => ({
+      name: station.name || "Station", path: station.path
+    })))
+  readonly property var carPlayLyrics: {
+    if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
+    const pages = words.score.pages
+    const active = words.page ? words.cue.page : -1
+    const next = words.nextPage < 0 ? pages.length : words.nextPage
+    const first = Math.max(0, (active >= 0 ? active : next) - 2)
+    return pages.slice(first, first + 10).map((page, index) =>
+      (first + index === active ? "♪  " : "") + page.text)
   }
-  function beginStationReorder(row) {
-    stationReordering = true
-    stationDragStartY = row.mapToItem(stationList.contentItem, 0, 0).y + row.height / 2
+  readonly property string carPlayTrack: player.status.trackId || ""
+  readonly property string carPlayState: !AppPlatform.carPlayConnected ? "" : JSON.stringify({
+    connected: player.connected,
+    track: carPlayTrack,
+    title: player.title,
+    artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
+    stationPath: player.stationPath,
+    playing: player.playing,
+    reconnecting: player.reconnecting,
+    canRate: player.canRate,
+    loved: player.loved,
+    thumbedDown: player.thumbedDown,
+    canSnooze: player.canSnooze,
+    autoHide: player.autoHideStations,
+    modes: visualizer.modeNames,
+    mode: visualizer.modeName,
+    effect: visualizer.modeLabels[visualizer.displayMode],
+    lyricsEnabled: player.lyricsOn,
+    lyricState: player.lyricState,
+    lines: carPlayLyrics
+  })
+  onCarPlayStationsChanged: Qt.callLater(publishCarPlayStations)
+  onCarPlayStateChanged: Qt.callLater(publishCarPlayState)
+  function publishCarPlayStations() {
+    if (carPlayStations) AppPlatform.publishCarPlayStations(carPlayStations)
   }
-  function updateStationReorder(row, offsetY) {
-    if (!stationReordering || stationRowsModel.count < 2) return
-    var stride = row.height + stationList.spacing
-    var target = Math.max(0, Math.min(stationRowsModel.count - 1,
-      Math.floor((stationDragStartY + offsetY) / stride)))
-    if (target !== row.index) stationRowsModel.move(row.index, target, 1)
+  function publishCarPlayState() {
+    if (carPlayState) AppPlatform.publishCarPlayState(carPlayState)
   }
-  function finishStationReorder() {
-    if (!stationReordering) return
-    var order = []
-    for (var i = 0; i < stationRowsModel.count; i++)
-      order.push(stationRowsModel.get(i).stationPath)
-    player.setStationOrder(order)
-    stationReordering = false
-    refreshStationRows()
-  }
-
-  ListModel { id: stationRowsModel }
 
   Connections {
-    target: player
-    function onOrderedStationsChanged() { phone.refreshStationRows() }
-    function onMusicSearchResultsChanged() { phone.refreshStationRows() }
-    function onConnectedChanged() { phone.refreshStationRows() }
+    target: AppPlatform
+    function onCarPlayRequested(action, value) {
+      if (action === "visualizer") {
+        const id = visualizer.modeLabels.indexOf(value)
+        if (id >= 0) player.visualizerMode = id
+        return
+      }
+      if (!player.connected) return
+      if (action === "play") {
+        if (player.stations.some(station => station.path === value)) player.activateStation(value)
+        return
+      }
+      if (!value || value !== phone.carPlayTrack) return
+      if (action === "love") player.toggleLove()
+      else if (action === "ban") player.ban()
+      else if (action === "snooze") player.snooze()
+    }
   }
-  Component.onCompleted: Qt.callLater(refreshStationRows)
-  onDiscoverChanged: Qt.callLater(refreshStationRows)
 
   Shortcut {
     sequence: "Ctrl+F"
@@ -116,7 +131,7 @@ Window {
     onActivated: phone.toggleFullscreen()
   }
   Shortcut {
-    sequence: "F"
+    sequences: ["F", "/"]
     context: Qt.WindowShortcut
     autoRepeat: false
     enabled: !phone.textEntryFocused()
@@ -134,7 +149,7 @@ Window {
     id: player
     shell: phone
     manifest: AppManifest
-    lyricsPanelVisible: phone.showingPlayer
+    lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
     onConnectedChanged: phone.openPage(connected ? "stations" : "setup")
     onStationCreated: if (player.autoHideStations !== false) phone.openPage("player")
   }
@@ -254,10 +269,10 @@ Window {
 
     Label {
       visible: text !== ""
-      text: player.lastError
+      text: player.reconnecting ? "Waiting for service… Playback will resume automatically." : player.lastError
       wrapMode: Text.Wrap
       Layout.fillWidth: true
-      color: Commons.Color.urgent
+      color: player.reconnecting ? phone.ink : Commons.Color.urgent
     }
 
     Player.PlayerSettings {
@@ -302,9 +317,15 @@ Window {
           font.family: phone.family
           font.pixelSize: 17
           maximumLength: 128
-          onTextChanged: Qt.callLater(phone.refreshStationRows)
           onAccepted: {
             if (phone.discover) player.searchPandoraMusic(text)
+            else if (text.trim() && stationList.rows.length) {
+              player.activateStation(stationList.rows[0].path)
+              if (player.autoHideStations) phone.openPage("player")
+            } else if (text.trim()) {
+              phone.discover = true
+              player.searchPandoraMusic(text)
+            }
             Qt.inputMethod.hide()
           }
         }
@@ -336,53 +357,32 @@ Window {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: phone.discover ? player.musicSearchError || player.createStationError || player.musicSearchMessage
-                             : !player.stations.length ? "Tap + to add a station" : ""
+             : !player.stations.length ? "Tap + to add a station"
+             : !stationList.rows.length ? "No matches. Press Return to search Pandora." : ""
       }
-      ListView {
+      Player.StationList {
         id: stationList
         Layout.fillHeight: true
         Layout.fillWidth: true
-        clip: true
+        service: player
         spacing: 4
-        model: stationRowsModel
-        move: Transition {
-          NumberAnimation { properties: "y"; duration: 130; easing.type: Easing.OutCubic }
-        }
+        rows: phone.discover ? player.musicSearchResults : Api.filterStations(player.orderedStations, query.text)
+        reorderable: !phone.discover && !query.text.trim() && !player.creatingStation
         delegate: Item {
           id: stationRow
           required property int index
-          required property string stationPath
-          required property string stationName
-          required property string musicId
+          required property var station
+          readonly property string stationPath: station.path || ""
+          readonly property string stationName: station.name || station.title || ""
           width: ListView.view.width
           height: 46
 
           RowLayout {
             anchors.fill: parent
-            Item {
-              Layout.preferredWidth: 28
-              Layout.fillHeight: true
-              Accessible.role: Accessible.Button
-              Accessible.name: "Reorder station"
-              opacity: phone.discover || query.text.trim() !== "" ? 0 : stationDrag.active ? 0.58 : 0.72
-              Text {
-                anchors.centerIn: parent
-                text: "⠿"
-                color: phone.muted
-                font.pixelSize: 19
-              }
-              DragHandler {
-                id: stationDrag
-                enabled: !phone.discover && query.text.trim() === "" && !player.creatingStation
-                target: null
-                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Mouse
-                acceptedButtons: Qt.LeftButton
-                onActiveChanged: {
-                  if (active) phone.beginStationReorder(stationRow)
-                  else phone.finishStationReorder()
-                }
-                onTranslationChanged: phone.updateStationReorder(stationRow, translation.y)
-              }
+            Player.StationHandle {
+              view: stationList
+              rowIndex: stationRow.index
+              tone: phone.muted
             }
             Player.StationTile {
               Layout.fillWidth: true
@@ -390,12 +390,12 @@ Window {
               text: stationName
               foreground: phone.ink
               accent: phone.accent
-              fontSize: 19
+              fontSize: 16
               currentStation: !!stationPath && stationPath === player.stationPath
               playingStation: currentStation && player.playing
               enabled: !player.creatingStation
               onClicked: {
-                if (phone.discover) player.createPandoraStation(musicId, true)
+                if (phone.discover) player.createPandoraStation(stationRow.station.musicId, true)
                 else {
                   player.activateStation(stationPath)
                   if (player.autoHideStations !== false) phone.openPage("player")
@@ -408,7 +408,7 @@ Window {
               active: player.isPinned(stationPath)
               tooltipText: active ? "Unpin" : "Pin"
               foreground: active ? phone.accent : phone.muted
-              onClicked: player.togglePin({ path: stationPath, name: stationName })
+              onClicked: player.togglePin(stationRow.station)
             }
           }
         }
@@ -421,8 +421,10 @@ Window {
       Layout.fillHeight: true
       Player.Visualizer {
         id: visualizer
+        objectName: "playerVisualizer"
         anchors.fill: parent
         active: phone.showingPlayer
+        rotationVisible: active || AppPlatform.carPlayConnected
         playing: player.playing
         streamName: player.nativeAudioStream
         modeIndex: player.visualizerMode
@@ -472,6 +474,7 @@ Window {
       spacing: 1
       Player.LyricsStage {
         id: words
+        active: visible && phone.showingPlayer
         visible: player.lyricsOn && player.lyricLines.length > 0
         Layout.fillWidth: true
         timedLines: player.lyricLines
@@ -512,7 +515,7 @@ Window {
         }
         Label {
           width: parent.width
-          visible: Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
+          visible: !!player.title && Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
           text: player.stationName
           color: phone.secondary
           font.pixelSize: 13
@@ -565,8 +568,8 @@ Window {
             Layout.alignment: Qt.AlignHCenter
             controlSize: 54
             primary: true
-            glyphText: player.playing ? "󰏤" : "󰐊"
-            tooltipText: player.playing ? "Pause" : "Play"
+            glyphText: player.canPause ? "󰏤" : "󰐊"
+            tooltipText: player.reconnecting ? "Cancel automatic resume" : player.playing ? "Pause" : "Play"
             onClicked: player.togglePlayback()
           }
           Action {

@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from test_native_sign_in import FixtureKeyring
 from test_rest_session import EMAIL, PASSWORD, TOKEN, head, login, response
-from native_pandora import PandoraError
+from native_pandora import ConnectionUnavailable, PandoraError
 from native_pandora_bridge import PlaybackBridge
 from native_pandora_rest import DirectPandora
 from native_pandora_rest_session import KEYRING_SCOPE
@@ -52,6 +52,123 @@ class StationPlaybackTests(TestCase):
 
     def paths(self):
         return [call.args[1] for call in self.requests()]
+
+    def test_service_loss_preserves_track_and_user_pause_wins(self):
+        track = self.play(response({}))
+        audio = self.bridge.audio
+        for manual in (False, True):
+            self.bridge.dispatch("network", 0, False)
+            self.assertTrue(self.events[-1][1]["reconnecting"])
+            self.assertTrue(audio.paused)
+            self.bridge.command("next", track)
+            self.bridge.audio_event("progress", self.bridge.generation, 14000)
+            if manual:
+                self.bridge.command("pause", None)
+            self.bridge.dispatch("network", 0, True)
+            self.assertEqual(audio.paused, manual)
+            self.assertFalse(self.events[-1][1]["reconnecting"])
+            self.assertEqual(self.bridge.position, 12345)
+            self.assertEqual(self.bridge.track_key, track)
+            self.assertIs(self.bridge.audio, audio)
+        self.bridge.command("resume", None)
+        self.assertFalse(audio.paused)
+        self.assertEqual(self.paths().count("/api/v1/playback/source"), 1)
+        self.assertNotIn("/api/v1/action/skip", self.paths())
+
+    def test_retry_download_backs_off_and_cannot_restart_after_stop(self):
+        self.enterContext(patch("native_pandora_bridge.Timer", side_effect=lambda *args: Mock(args=args)))
+        self.play()
+        self.bridge._start(self.bridge.item)
+        track = self.bridge.track_key
+        for delay in (1, 2, 4, 8, 16, 30, 30):
+            self.bridge.audio_event("download-interrupted", self.bridge.generation, 0)
+            timer = self.bridge.retry_timer
+            self.assertEqual(timer.args[0], delay)
+            timer.args[1]()
+            self.bridge.dispatch(*self.bridge.inbox.get_nowait())
+            self.assertEqual(self.bridge.track_key, track)
+            self.assertTrue(self.events[-1][1]["reconnecting"])
+        self.bridge.audio_event("download-interrupted", self.bridge.generation, 0)
+        self.bridge.retry_timer.args[1]()
+        self.bridge.command("stop", None)
+        self.bridge.dispatch(*self.bridge.inbox.get_nowait())
+        self.assertIsNone(self.bridge.item)
+        self.assertFalse(self.events[-1][1]["reconnecting"])
+
+    def test_offline_selection_resumes_only_the_latest_station(self):
+        self.play()
+        with patch.object(self.client, "select", return_value=None) as select:
+            self.bridge.dispatch("network", 0, False)
+            self.bridge.stations["ST:456"] = "Another"
+            self.bridge.command("play", "ST:456")
+            self.bridge.command("play", "ST:123")
+            select.assert_not_called()
+            self.bridge.dispatch("network", 0, True)
+            select.assert_called_once_with("ST:123")
+
+    def test_stale_retry_cannot_resume_an_old_station_after_switch_or_sign_out(self):
+        self.enterContext(patch("native_pandora_bridge.Timer", side_effect=lambda *args: Mock(args=args)))
+        self.play()
+        self.bridge.stations["ST:456"] = "Another"
+        with patch.object(self.client, "select", side_effect=ConnectionUnavailable) as select:
+            self.bridge.command("play", "ST:456")
+            old = self.bridge.retry_timer
+            self.bridge.command("play", "ST:123")
+            new = self.bridge.retry_timer
+            old.args[1]()
+            self.bridge.dispatch(*self.bridge.inbox.get_nowait())
+            self.assertIs(self.bridge.retry_timer, new)
+            self.assertEqual(self.bridge.stopped_station, "ST:123")
+            with patch.object(self.client, "sign_out", return_value=False):
+                self.bridge.command("sign-out", None)
+            new.args[1]()
+            self.bridge.dispatch(*self.bridge.inbox.get_nowait())
+            self.assertEqual(select.call_count, 2)
+            self.assertIsNone(self.bridge.item)
+            self.assertIsNone(self.bridge.retry_timer)
+
+    def test_permanent_error_ends_recovery_after_manual_resume(self):
+        self.play()
+        self.bridge.dispatch("network", 0, False)
+        self.bridge.stations["ST:456"] = "Another"
+        self.bridge.command("play", "ST:456")
+        self.bridge.command("pause", None)
+        self.bridge.dispatch("network", 0, True)
+        with patch.object(self.client, "select", side_effect=PandoraError("Station unavailable")):
+            self.bridge.dispatch("media", 0, ("resume", None))
+        self.assertEqual(self.events[-1], ("error", {"message": "Station unavailable"}))
+        self.assertFalse(self.events[-2][1]["reconnecting"])
+        self.assertIsNone(self.bridge.retry_timer)
+
+    def test_failed_start_acknowledgement_resumes_same_buffer(self):
+        self.enterContext(patch("native_pandora_bridge.Timer"))
+        track = self.play()
+        self.bridge.started = False
+        with patch.object(self.client, "event", side_effect=[ConnectionUnavailable(), None]) as event:
+            self.bridge.audio_event("progress", self.bridge.generation, 13000)
+            self.assertTrue(self.bridge.audio.paused)
+            self.bridge.dispatch("network", 0, True)
+            self.assertEqual(event.call_args_list[0], event.call_args_list[1])
+        self.assertTrue(self.bridge.started)
+        self.assertFalse(self.bridge.audio.paused)
+        self.assertEqual(self.bridge.track_key, track)
+
+    def test_end_response_lost_after_server_advanced(self):
+        self.enterContext(patch("native_pandora_bridge.Timer"))
+        self.play(TimeoutError(), response({"item": NEXT}))
+        self.bridge.dispatch("finished", self.bridge.generation, 0)
+        self.assertTrue(self.events[-1][1]["reconnecting"])
+        self.bridge.dispatch("network", 0, True)
+        self.assertEqual(self.bridge.item.name, NEXT["songName"])
+        self.assertEqual(self.paths()[-2:], ["/api/v1/event/ended", "/api/v1/playback/current"])
+
+    def test_outage_before_end_retries_only_if_server_is_on_same_track(self):
+        self.play(response({"item": TRACK}), response({"item": NEXT}))
+        self.bridge.dispatch("network", 0, False)
+        self.bridge.dispatch("finished", self.bridge.generation, 0)
+        self.bridge.dispatch("network", 0, True)
+        self.assertEqual(self.bridge.item.name, NEXT["songName"])
+        self.assertEqual(self.paths()[-2:], ["/api/v1/playback/current", "/api/v1/event/ended"])
 
     def test_expired_session_between_songs_renews_without_losing_playback(self):
         store = KeyringSessionStore(KEYRING_SCOPE, run=FixtureKeyring().run)

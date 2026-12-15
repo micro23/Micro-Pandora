@@ -34,6 +34,7 @@ Item {
       case "Echo": return "󰋁"
       case "Nebula": return "󰙴"
       case "Prism": return "󰜋"
+      case "Random": return "󰒟"
       case "Off": return "󰎊"
       default: return "󰈮"
     }
@@ -48,6 +49,7 @@ Item {
       case "Echo": return "32 bars · ridges"
       case "Nebula": return "Drifting aurora"
       case "Prism": return "Bass below · treble above"
+      case "Random": return "Shuffle every 30 seconds"
       case "Off": return "Hide visualizer"
       default: return ""
     }
@@ -153,7 +155,8 @@ Item {
 
     PanelToolTip {
       visible: triggerHover.hovered && !root.menuOpen
-      text: root.currentLabel === "Nebula"
+      text: root.currentLabel === "Random" ? "Shuffle all seven visualizers every 30 seconds"
+        : root.currentLabel === "Nebula"
         ? "Bass widens the cloud, mids lift its folds, treble stretches the stars · V to cycle"
         : (root.isOff ? "Visualizer off" : root.currentLabel + " visualizer") + " · Alt+V to choose · V to cycle"
       fontFamily: Style.font.family

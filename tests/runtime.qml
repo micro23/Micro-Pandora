@@ -58,7 +58,7 @@ ShellRoot {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })
         root.check(visualizer.modeName === "Spectrum", "initial visualizer")
-        for (var name of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
+        for (var name of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Random", "Off", "Spectrum"]) {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
@@ -387,8 +387,8 @@ ShellRoot {
                    && root.testedBackdrop.width === content.width, "the album backdrop fills the window")
         var sidebarToggle = root.findVisualChild(content, "stationSidebarToggle")
         root.check(sidebar && sidebarToggle && sidebar.width > 0, "station sidebar starts expanded")
-        var headerSettings = root.findVisualChild(root.findVisualChild(content, "headerActionsPill"), "headerSettingsButton")
-        var sidebarSettings = root.findVisualChild(sidebar, "sidebarSettingsButton")
+        var headerSettings = root.findVisualChild(root.findVisualChild(content, "headerActionsPill"), "headerPreferencesButton")
+        var sidebarSettings = root.findVisualChild(sidebar, "sidebarPreferencesButton")
         panel.chooseTab("stations")
         root.check(headerSettings.visible && headerSettings.enabled && sidebarSettings.visible && sidebarSettings.enabled,
                    "Settings is available in the header and the expanded stations menu")
@@ -464,6 +464,10 @@ ShellRoot {
                    && panelVisualizer.visualizing,
                    "the seventh picker slot selects the new Prism visualizer")
         picker.chosen(7)
+        root.check(service.visualizerMode === 8 && panelVisualizer.modeName === "Random"
+                   && panelVisualizer.effects.includes(panelVisualizer.displayMode),
+                   "Random saves its own ID and displays a live effect")
+        picker.chosen(8)
         root.check(service.visualizerMode === 3 && !panelVisualizer.visualizing
                    && !panelVisualizer.shouldCapture && panelVisualizer.stageEnergy === 0
                    && service.playing && panelVisualizer.playing,
@@ -559,11 +563,9 @@ ShellRoot {
         const previousManifest = service.manifest
         service.manifest = { version: "1.0.0" }
         service.updater.latestVersion = "99.0.0"
-        root.check(typeof service.updater.install === "undefined"
-                   && typeof service.updater.openReleaseNotes === "undefined"
+        root.check(typeof service.updater.install === "function" && service.updater.canInstall
                    && service.updater.releaseUrl === "https://github.com/micro23/Micro-Pandora/releases/tag/v99.0.0",
-                   "updates offer only a copyable GitHub release link")
-        service.updater.copyReleaseLink()
+                   "updates offer installation and a stable GitHub release link")
         service.updater.latestVersion = "invalid/path"
         root.check(!service.updater.releaseUrl, "invalid releases have no link")
         service.updater.latestVersion = ""
@@ -720,7 +722,7 @@ ShellRoot {
     click(control("stationSidebarToggle"))
     check(panel.sidebarCollapsed, "The stations toggle collapses the sidebar")
 
-    for (const name of ["Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off"]) {
+    for (const name of ["Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Random", "Off"]) {
       key(Qt.Key_V)
       check(picker.currentLabel === name && visualizer.modeName === name,
             "V keeps the header and visualizer in sync for " + name)
@@ -735,7 +737,7 @@ ShellRoot {
     key(Qt.Key_Return)
     check(!picker.popupOpen && visualizer.modeName === "Spectrum", "The picker wraps from Off to Spectrum")
 
-    for (const choice of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Spectrum"]) {
+    for (const choice of ["Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Random", "Off", "Spectrum"]) {
       click(picker)
       const row = findVisualChild(picker, "modeOption_" + choice)
       for (let i = 0; i < 20 && row && !row.visible; ++i) events.wait(20)
@@ -744,11 +746,11 @@ ShellRoot {
             "Clicking a menu row selects " + choice)
     }
     click(picker)
-    click(control("headerSettingsButton"))
+    click(control("headerPreferencesButton"))
     check(!picker.popupOpen && panel.currentTab === "nowplaying", "An outside click only dismisses the picker")
 
-    click(control("headerSettingsButton"))
-    check(panel.currentTab === "setup", "Header settings opens the account page")
+    key(Qt.Key_P)
+    check(panel.currentTab === "setup", "P opens Preferences")
     events.wait(60)
     click(control("albumThemeOption"))
     check(!service.useOmarchyTheme && testedBackdrop.showArtwork, "Album theme restores the artwork")
@@ -757,10 +759,10 @@ ShellRoot {
     key(Qt.Key_Escape)
     check(panel.currentTab === "nowplaying", "Escape leaves settings")
 
-    key(Qt.Key_F, Qt.ControlModifier)
+    key(Qt.Key_F)
     events.wait(60)
     const search = control("stationSearchField")
-    check(search.visible && search.activeFocus && panel.stationMode === "library", "Ctrl+F focuses the library")
+    check(search.visible && search.activeFocus && panel.stationMode === "library", "F focuses the library")
     const selectedSearch = search.selectedText
     key(Qt.Key_Slash, Qt.ControlModifier)
     check(panel.shortcutHelpOpen, "A search field can open the shortcut guide")

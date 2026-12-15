@@ -9,7 +9,7 @@ from ssl import SSLCertVerificationError
 from time import monotonic, sleep
 from uuid import uuid4
 
-from native_pandora import MAX_JSON, PandoraError
+from native_pandora import MAX_JSON, ConnectionUnavailable, PandoraError
 from native_pandora_session import InvalidSession, KeyringError, KeyringSessionStore, Login, TOKEN
 
 
@@ -60,6 +60,7 @@ class RestSession:
         self.keep_signed_in = False
         self.restore_retryable = False
         self._next_renewal = 0
+        self._renewal_interrupted = False
         self.high_quality_available = None
         self.high_quality_enabled = None
         self.session_notice = ""
@@ -88,8 +89,8 @@ class RestSession:
                         raise PandoraError("Pandora is busy. Wait a moment and try again.")
                     if method == "HEAD" and status in (405, 501):
                         return status, {}
-                    if status >= 500:
-                        raise PandoraError("Pandora is temporarily unavailable. Try again later.")
+                    if status >= 500 or status == 408:
+                        raise ConnectionUnavailable("Pandora is temporarily unavailable. Try again later.")
                     if status == 200:
                         self._update_cookie(response.headers)
                     if method in ("HEAD", "GET"):
@@ -101,7 +102,9 @@ class RestSession:
                     raw = response.read(MAX_JSON + 1)
         except SSLCertVerificationError:
             raise PandoraError("The secure connection to Pandora could not be verified.") from None
-        except (OSError, HTTPException, ValueError):
+        except (OSError, HTTPException):
+            raise ConnectionUnavailable("Could not connect to Pandora. Check the connection and try again.") from None
+        except ValueError:
             raise PandoraError("Could not connect to Pandora. Check the connection and try again.") from None
         if len(raw) > MAX_JSON:
             raise PandoraError("Pandora’s response exceeded the size limit.")
@@ -278,6 +281,8 @@ class RestSession:
         if not self.keep_signed_in:
             return False
         if monotonic() < self._next_renewal:
+            if self._renewal_interrupted:
+                raise ConnectionUnavailable("Pandora could not renew your session. Wait a minute and try again.")
             raise PandoraError("Pandora could not renew your session. Wait a minute and try again.")
         try:
             with self.session_store.transaction():
@@ -289,7 +294,13 @@ class RestSession:
                 self.session = saved.token
                 return True
             self._next_renewal = monotonic() + 60
-            token = self._authenticate(saved.login)
+            self._renewal_interrupted = False
+            try:
+                token = self._authenticate(saved.login)
+            except ConnectionUnavailable:
+                # Keep the login cooldown even while playback retries.
+                self._renewal_interrupted = True
+                raise
             with self.session_store.transaction():
                 # Sign-out or a new account may have won while HTTPS was in flight.
                 # If another process renewed this same device, adopt its token.

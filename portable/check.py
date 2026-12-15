@@ -1,6 +1,7 @@
 """Offline standalone regression check, run once per layout after stage.py."""
 from dataclasses import replace
 import io
+import json
 import math
 from pathlib import Path
 import struct
@@ -9,8 +10,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import wave
 
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt
 from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from stage import STAGE
@@ -63,13 +66,17 @@ def tone():
         file.setparams((2, 2, 32000, 0, "NONE", ""))
         second = b"".join(struct.pack("<hh", *([int(8000 * math.sin(math.tau * 440 * i / 32000))] * 2))
                           for i in range(32000))
-        file.writeframes(second * 30)
+        file.writeframes(second * (60 if "--rotation-test" in sys.argv else 30))
     return raw.getvalue()
 
 
 def wait(milliseconds=240):
     loop = QEventLoop()
-    QTimer.singleShot(milliseconds, loop.quit)
+    timer = QTimer(loop)
+    timer.setTimerType(Qt.PreciseTimer)
+    timer.setSingleShot(True)
+    timer.timeout.connect(loop.quit)
+    timer.start(milliseconds)
     loop.exec()
 
 
@@ -100,6 +107,25 @@ def verify(app, phone):
         js("service.updater.automaticChecks = false")
         js('service.nativeBackend.login("player@example.invalid", "fixture", false)')
         expect("service.connected && service.stations.length === 2")
+        js('openPage("stations")' if phone else 'panel.chooseTab("stations")')
+        wait()
+        window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        stations = window.findChild(QQuickItem, "stationList")
+        assert stations and stations.property("count") == 2 and stations.isVisible()
+        start = stations.mapToScene(QPoint(16, 23)).toPoint()
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+        for y in (9, 20, 33, 43, 52):
+            QTest.mouseMove(window, start + QPoint(0, y), 30)
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(0, 52))
+        expect('service.orderedStations[0].path === "ST:2"')
+        if phone:
+            js('query.text = "gláss radio"')
+            expect('stationList.count === 1 && stationList.rows[0].path === "ST:1" && !stationList.reorderable')
+            js('query.text = ""')
+        else:
+            js('panel.stationFilter = "gláss radio"')
+            expect('panel.filteredStations.length === 1 && panel.filteredStations[0].path === "ST:1"')
+            js('panel.stationFilter = ""')
         js("service.togglePin(service.stations[1])")
         expect("service.pinnedStations.length === 1")
         wait()
@@ -110,6 +136,70 @@ def verify(app, phone):
         expect("service.artUrl && service.backdropUrl && service.artPalette.swatches.length > 0")
         expect("service.lyricsPanelVisible")
         expect('service.lyricState === "ready"')
+        if phone:
+            states, collections = [], []
+            host.carPlayStateChanged.connect(lambda data: states.append(json.loads(data)))
+            host.carPlayStationsChanged.connect(lambda data: collections.append(json.loads(data)))
+            host.carplay_action("connected")
+            js('openPage("stations")')
+            expect('!showingPlayer && service.lyricsPanelVisible && carPlayLyrics.length > 0')
+            wait()
+            assert states[-1]["lines"] and collections[-1][0]["path"] == "ST:2"
+            host.carplay_action("visualizer", "Random")
+            expect('service.visualizerMode === 8 && mode.currentLabel === "Random"')
+            wait()
+            assert states[-1]["mode"] == "Random" and states[-1]["effect"] not in ("Random", "Off")
+            track = states[-1]["track"]
+            decoder = host.audio.player
+            host.media("network-lost")
+            expect("service.reconnecting && !service.playing && !service.canGoNext")
+            wait()
+            assert states[-1]["reconnecting"] and not states[-1]["playing"]
+            held = decoder.position()
+            wait(350)
+            assert decoder.position() == held and held > 0
+            host.media("network-ready")
+            expect("service.playing && !service.reconnecting")
+            wait()
+            assert host.audio.player is decoder and decoder.position() > held
+            assert states[-1]["track"] == track
+            host.media("network-lost")
+            expect("service.reconnecting")
+            js("service.togglePlayback()")
+            expect("!service.reconnecting && !service.playing")
+            host.media("network-ready")
+            wait()
+            assert js("!service.playing")
+            host.media("resume")
+            expect("service.playing")
+            host.carplay_action("disconnected")
+            js('openPage("player")')
+        view = window.findChild(QQuickItem, "playerVisualizer")
+        js("service.visualizerMode = 3")
+        js("service.visualizerMode = 8")
+        assert view.property("modeName") == "Random"
+        previous = None
+        for _ in range(3):
+            cycle = set()
+            for _ in range(7):
+                if previous is not None:
+                    view.advanceRandom()
+                current = view.property("displayMode")
+                assert current != previous and js("service.visualizerMode === 8")
+                cycle.add(current)
+                previous = current
+            assert cycle == {0, 1, 2, 4, 5, 6, 7}
+        if "--rotation-test" in sys.argv:
+            wait(26000)
+            js("service.togglePlayback()")
+            expect("!service.playing")
+            wait(5000)
+            assert view.property("displayMode") == previous
+            js("service.togglePlayback()")
+            expect("service.playing")
+            wait(5500)
+            assert view.property("displayMode") != previous and js("service.visualizerMode === 8")
+            print("Random preserved the remaining interval through pause and switched after 30 seconds of playback")
         for index in [0, 1, 2, 4, 5, 6, 7, 3]:
             js(f"service.visualizerMode = {index}")
             wait(120)

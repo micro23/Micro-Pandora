@@ -127,7 +127,7 @@ ShellRoot {
         const volume = root.find(content, item => item.Accessible.name === "Volume")
         const love = root.find(content, item => item.tooltipText && item.tooltipText.indexOf("Thumbs up") === 0)
         const ban = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Thumbs down"))
-        const settings = root.find(content, item => item.tooltipText === "Pandora settings")
+        const settings = root.find(content, item => item.tooltipText === "Pandora preferences")
         const expand = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Open full player"))
         const close = root.find(content, item => item.tooltipText === "Close Micro-Pandora")
         for (const button of [play, snooze, next, love, ban, mute, volume, settings, expand, close])
@@ -255,7 +255,7 @@ ShellRoot {
       try {
         const popup = Array.from(root.widget.data).find(child => child.owner === root.widget && child.focusTarget)
         const signIn = root.find(popup.focusTarget, item => item.objectName === "miniConnectButton")
-        const gear = root.find(popup.focusTarget, item => item.tooltipText === "Pandora settings")
+        const gear = root.find(popup.focusTarget, item => item.tooltipText === "Pandora preferences")
         if (step === 0) {
           root.check(!root.widget.pandora, "Replacement bar starts before the playback service")
           root.check(signIn.visible && !popup.sessionPending
