@@ -59,7 +59,11 @@ def ffmpeg_image(data, decoder, *, sample=False, blur=False):
     filters = (f"scale=w='min(iw,{size})':h='min(ih,{size})':"
                f"force_original_aspect_ratio=decrease:flags={'neighbor' if sample else 'area'}")
     if blur:
-        filters += ",gblur=sigma=4"
+        sigma = 4.0
+        if codec == "png" and len(data) >= 24:
+            width, height = struct.unpack_from(">II", data, 16)
+            sigma = max(1, min(width, height, size) * 0.008)
+        filters += f",gblur=sigma={sigma}:steps=3"
     # Never autodetect playlists or permit the demuxer to open other URLs.
     result = subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-max_alloc", "100663296",
@@ -319,47 +323,16 @@ def cache_image(data, target):
             pass
 
 
-def extract_art_palette(url, original=None):
-    if not url.startswith("file://"):
+def palette_from_rgba(rgba):
+    if len(rgba) > 96 * 96 * 4 or len(rgba) % 4:
         return {}
-    cache = None
-    palette_file = None
-    try:
-        source, key = local_cover_key(url)
-        if source is None:
-            return {}
-        try:
-            cache = cover_cache_dir()
-        except OSError:
-            cache = None
-        if cache is not None:
-            palette_key = hashlib.sha256(("swatches-v1:" + key).encode("ascii")).hexdigest()
-            palette_file = cache / (palette_key + ".palette.json")
-            if palette_file.is_file():
-                try:
-                    cached = json.loads(palette_file.read_text(encoding="utf-8"))
-                    if isinstance(cached, dict) and cached:
-                        return cached
-                except (OSError, ValueError):
-                    pass
-        data, decoder = (original, cover_decoder(original)) if original is not None else cover_input(source)
-        if shutil.which("magick"):
-            rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
-                          "-sample", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
-        else:
-            rgba = ffmpeg_image(data, decoder, sample=True)
-        if len(rgba) > 96 * 96 * 4 or len(rgba) % 4:
-            return {}
-        pixels = [(red, green, blue) for red, green, blue, alpha
-                  in zip(rgba[::4], rgba[1::4], rgba[2::4], rgba[3::4]) if alpha >= 128]
-        if not pixels:
-            return {}
-
-        ranked = ranked_swatches(pixels, 18)
-        vivid_ranked = hue_swatches(pixels)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    pixels = [(red, green, blue) for red, green, blue, alpha
+              in zip(rgba[::4], rgba[1::4], rgba[2::4], rgba[3::4]) if alpha >= 128]
+    if not pixels:
         return {}
 
+    ranked = ranked_swatches(pixels, 18)
+    vivid_ranked = hue_swatches(pixels)
     accents, base, surface, text_tone = choose_art_swatches(ranked, vivid_ranked)
     background = tint(accents[0] if vivid_ranked else base, 0.15, 0.65)
     background_alt = tint(surface, 0.21, 0.61)
@@ -389,6 +362,44 @@ def extract_art_palette(url, original=None):
 
     result = {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
     result["swatches"] = visualizer_swatches(pixels)
+    return result
+
+
+def extract_art_palette(url, original=None):
+    if not url.startswith("file://"):
+        return {}
+    cache = None
+    palette_file = None
+    try:
+        source, key = local_cover_key(url)
+        if source is None:
+            return {}
+        try:
+            cache = cover_cache_dir()
+        except OSError:
+            cache = None
+        if cache is not None:
+            palette_key = hashlib.sha256(("swatches-v1:" + key).encode("ascii")).hexdigest()
+            palette_file = cache / (palette_key + ".palette.json")
+            if palette_file.is_file():
+                try:
+                    cached = json.loads(palette_file.read_text(encoding="utf-8"))
+                    if isinstance(cached, dict) and cached:
+                        return cached
+                except (OSError, ValueError):
+                    pass
+        data, decoder = (original, cover_decoder(original)) if original is not None else cover_input(source)
+        if shutil.which("magick"):
+            rgba = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
+                          "-sample", "96x96>", "-alpha", "on", "-depth", "8", "RGBA:-").stdout
+        else:
+            rgba = ffmpeg_image(data, decoder, sample=True)
+        result = palette_from_rgba(rgba)
+        if not result:
+            return {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
     if cache is not None and palette_file is not None:
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache, delete=False) as tmp:
@@ -411,9 +422,9 @@ def cover_backdrop_url(url):
         if cache is None:
             return ""
         # Key the derivative by file identity so it follows replaced covers.
-        backdrop_key = hashlib.sha256(f"{key}:480px-blur".encode("ascii")).hexdigest()
+        backdrop_key = hashlib.sha256(f"{key}:gaussian-v2".encode("ascii")).hexdigest()
         use_magick = shutil.which("magick")
-        suffix = ".jpg" if use_magick else ".backdrop.png"
+        suffix = ".backdrop.png"
         target = cache / (backdrop_key + suffix)
         if target.is_file():
             return target.as_uri()
@@ -426,20 +437,18 @@ def cover_backdrop_url(url):
             cache_image(ffmpeg_image(data, decoder, blur=True), target)
             prune_cache(cache, suffix, 23, exclude=target)
             return target.as_uri()
-        # Blur large covers on a smaller working image, then restore the
-        # original backdrop dimensions. The blur radius scales with the image.
+        # Keep the whole working resolution and avoid JPEG blocks in gradients.
         rendered = magick(data, decoder, "-auto-orient", "-colorspace", "sRGB",
-                          "-thumbnail", "960x960>", "-alpha", "off", "-set", "option:backdrop",
-                          "%wx%h", "-resize", "480x480>", "-blur", "0x%[fx:min(w,h)*0.008]",
-                          "-resize", "%[option:backdrop]!", "-strip", "-quality", "88",
-                          "-write", "JPEG:-", "-format", "%w %h", "info:fd:2")
+                          "-thumbnail", "960x960>", "-alpha", "off",
+                          "-blur", "0x%[fx:max(1,min(w,h)*0.008)]", "-strip",
+                          "-write", "PNG24:-", "-format", "%w %h", "info:fd:2")
         if not re.fullmatch(rb"[0-9]+ [0-9]+", rendered.stderr.strip()) or not rendered.stdout:
             return ""
         width, height = map(int, rendered.stderr.split())
         if min(width, height) < 1 or max(width, height) > 8 * min(width, height):
             return ""
         cache_image(rendered.stdout, target)
-        prune_cache(cache, ".jpg", 23, exclude=target)
+        prune_cache(cache, suffix, 23, exclude=target)
         return target.as_uri()
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""

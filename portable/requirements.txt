@@ -1,0 +1,6 @@
+PySide6_Addons==6.12.1
+certifi==2026.11.20
+Pillow==13.0.0
+PyInstaller==6.22.3
+ziglang==0.14.1
+tqdm==4.70.1

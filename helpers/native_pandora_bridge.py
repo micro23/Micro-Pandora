@@ -18,12 +18,14 @@ MAX_COMMAND = 16384
 
 
 class PlaybackBridge:
-    def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork, volume=pulse_volume):
+    def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork,
+                 volume=pulse_volume, audio_control=AudioControl):
         self.client = client
         self.emit = emit
         self.render = render
         self.load_artwork = artwork
         self.update_volume = volume
+        self.audio_control = audio_control
         self.inbox = Queue(maxsize=64)
         self.cover_requests = Queue(maxsize=1)
         self.cover_worker = None
@@ -177,7 +179,7 @@ class PlaybackBridge:
         self.close()
         if item is not None:
             self.item = item
-            self.audio = AudioControl()
+            self.audio = self.audio_control()
             self.refresh_collection = refresh_collection
             Thread(target=self._render, daemon=True,
                    args=(item, self.audio, self.generation)).start()
@@ -414,6 +416,27 @@ class PlaybackBridge:
         else:
             raise PandoraError("The native audio stream stopped.")
 
+    def dispatch(self, kind, generation, value):
+        try:
+            if kind == "input":
+                request = json.loads(value)
+                if not isinstance(request, dict):
+                    raise PandoraError("Malformed native player command.")
+                self.command(request.get("action"), request.get("value"))
+            elif kind == "media":
+                self.emit("mediaCommand", {})
+                self.command(*value)
+            else:
+                self.audio_event(kind, generation, value)
+        except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
+            if self.client.session is None:
+                self.close()
+            elif kind not in ("input", "media") and self.item is not None:
+                self.close(stopped_station=self.item.source)
+            self.snapshot()
+            message = str(error) if isinstance(error, PandoraError) else "The native player could not complete that action."
+            self.emit("error", {"message": message})
+
 
 def serve(client, source, output, *, render=render_audio, artwork=load_artwork, volume=pulse_volume,
           media_keys=False, session=None):
@@ -478,29 +501,10 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
                     bridge.snapshot()
                 continue
             try:
-                if kind == "input":
-                    try:
-                        request = json.loads(value)
-                        if not isinstance(request, dict):
-                            raise PandoraError("Malformed native player command.")
-                        bridge.command(request.get("action"), request.get("value"))
-                    finally:
-                        # A login command contains a password. Drop it before waiting for more input.
-                        request = value = None
-                elif kind == "media":
-                    emit("mediaCommand", {})
-                    bridge.command(*value)
-                else:
-                    bridge.audio_event(kind, generation, value)
-            except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
-                if client.session is None:
-                    bridge.close()
-                elif kind not in ("input", "media") and bridge.item is not None:
-                    # Keep the station for an explicit Play retry, never the failed stream.
-                    bridge.close(stopped_station=bridge.item.source)
-                bridge.snapshot()
-                message = str(error) if isinstance(error, PandoraError) else "The native player could not complete that action."
-                emit("error", {"message": message})
+                bridge.dispatch(kind, generation, value)
+            finally:
+                # A login command contains a password. Drop it before waiting for more input.
+                value = None
     finally:
         bridge.close()
         if session is not None:

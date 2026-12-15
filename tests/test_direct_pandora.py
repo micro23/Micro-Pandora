@@ -196,13 +196,15 @@ class DirectTests(unittest.TestCase):
         self.assertIs(bridge.audio, audio)
         self.assertEqual([x["name"] for x in self.events[-1][1]["stations"]], ["Test radio", "New Radio"])
 
-    def test_cover_uses_nearest_supported_size_or_no_artwork(self):
+    def test_cover_uses_display_resolution_or_best_supported_size(self):
         unsupported = [None, {"size": "640", "url": "https://cont-1.p-cdn.com/unknown.jpg"},
                        {"size": 640, "url": "https://mediaserver-cont-ch1-1-v4v6.pandora.com/album.jpg"},
                        {"size": 640, "url": "https://cont-1.p-cdn.com.example.invalid/album.jpg"},
                        {"size": 640, "url": "http://cont-1.p-cdn.com/album.jpg"}]
         fallback = "https://cont-1.p-cdn.us/large.jpg"
         mixed = unsupported + [{"size": 130, "url": "https://cont-1.p-cdn.com/small.jpg"},
+                               {"size": 640, "url": "https://cont-1.p-cdn.com/medium.jpg"},
+                               {"size": 2048, "url": "https://cont-1.p-cdn.com/oversize.jpg"},
                                {"size": 1080, "url": fallback}]
         self.player(NO_SOURCE, {"tracks": [{**TRACK, "albumArt": mixed}]},
                     NO_SOURCE, {"tracks": [{**TRACK, "albumArt": unsupported}]})

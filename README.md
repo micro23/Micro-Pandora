@@ -2,11 +2,13 @@
 
 **Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
+Standalone apps are also available for [macOS (Apple silicon) and Windows x64](https://github.com/micro23/Micro-Pandora/releases/latest). The [build and testing guide](portable/README.md) covers Mac, Windows, iPhone and Fire TV.
+
 [Install](#install) · [Controls](#controls) · [Lyrics and visualizers](#lyrics-and-visualizers) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
 [![Micro-Pandora with the station sidebar open, album art, and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
 
-**New in [1.1.0](CHANGELOG.md)** · Snooze a song with the sleeping note, sing along with a two-phrase lyric display, and watch Echo’s taller bars rise over the last few beats. [See the players in action](https://micro23.github.io/Micro-Pandora/#demos)
+**New in [1.2.0](CHANGELOG.md)** · Get the standalone Mac and Windows apps. Snooze a song with the sleeping note, sing along with a two-phrase lyric display, and watch Echo’s taller bars rise over the last few beats. [See the players in action](https://micro23.github.io/Micro-Pandora/#demos)
 
 ## Install
 
@@ -17,6 +19,10 @@ omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 ```
 
 Review the source when Omarchy prompts you. You need internet access and a Pandora account where the service is available. The [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) shows which commit it has reviewed. See the [installation guide](docs/install.md) for upgrades.
+
+## macOS and Windows
+
+Download **Micro-Pandora-macOS-arm64.zip** or **Micro-Pandora-Windows-x64.zip** from the [latest release](https://github.com/micro23/Micro-Pandora/releases/latest). On Mac, extract and open Micro-Pandora.app. The Mac build is not notarized, so macOS may ask you to confirm the first launch. On Windows, extract the entire ZIP and open Micro-Pandora.exe; keep its `app` and `runtime` folders beside it. Both apps use the same stations, playback, lyrics, visualizers and settings as the Omarchy player.
 
 ## First listen
 

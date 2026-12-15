@@ -2,7 +2,6 @@
 """Store Micro-Pandora station pins without loading a playback backend."""
 
 from contextlib import contextmanager, suppress
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -37,10 +36,21 @@ def read_pins(path):
 @contextmanager
 def locked(path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path.with_name(f".{path.name}.lock"), os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(path.with_name(f".{path.name}.lock"), getattr(os, "O_NOFOLLOW", 0) | os.O_CREAT | os.O_RDWR, 0o600)
     with os.fdopen(fd, "rb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
 
 
 def write_pins(path, pins):
