@@ -179,47 +179,71 @@ Window {
       Qt.inputMethod.visible && phone.page !== "player" ? Qt.inputMethod.keyboardRectangle.height : 0)
     spacing: 5
 
-    RowLayout {
+    Item {
       z: 10
       Layout.fillWidth: true
-      spacing: 2
+      Layout.preferredHeight: 40
+
       Action {
+        id: pageAction
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
         glyphText: phone.page === "player" ? "󰍜" : "󰁍"
         tooltipText: phone.page === "player" ? "Stations" : "Now playing"
         visible: player.connected
         onClicked: phone.openPage(phone.page === "player" ? "stations" : "player")
       }
+
       Label {
-        Layout.fillWidth: true
+        anchors.centerIn: parent
+        width: parent.width
+        visible: phone.page !== "player"
         font.pixelSize: 21
         font.weight: Font.DemiBold
         text: phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
       }
-      Action {
+
+      RowLayout {
+        anchors.centerIn: parent
         visible: phone.page === "player"
-        glyphText: "󰎈"
-        tooltipText: "Synced lyrics"
-        active: player.lyricsOn
-        onClicked: player.lyricsOn = !player.lyricsOn
+        spacing: 3
+
+        Action {
+          glyphText: "󰎈"
+          tooltipText: "Synced lyrics"
+          active: player.lyricsOn
+          onClicked: player.lyricsOn = !player.lyricsOn
+        }
+
+        Player.ModePicker {
+          id: mode
+          modes: visualizer.modeNames
+          current: visualizer.modeSlot
+          foreground: phone.ink
+          muted: phone.muted
+          accent: phone.accent
+          controlSurface: phone.base
+          Layout.preferredWidth: Math.min(142, phone.width * 0.38)
+          Layout.preferredHeight: 40
+          onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
+        }
       }
-      Player.ModePicker {
-        id: mode
-        visible: phone.page === "player"
-        modes: visualizer.modeNames
-        current: visualizer.modeSlot
-        foreground: phone.ink
-        muted: phone.muted
-        accent: phone.accent
-        Layout.preferredWidth: Math.min(142, phone.width * 0.38)
-        onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
-      }
+
       Action {
+        id: refreshAction
+        anchors.right: preferencesAction.left
+        anchors.rightMargin: 2
+        anchors.verticalCenter: parent.verticalCenter
         visible: phone.page === "stations"
         glyphText: "󰑐"
         tooltipText: "Refresh stations"
         onClicked: player.refreshLibrary()
       }
+
       Action {
+        id: preferencesAction
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         visible: phone.page !== "setup"
         glyphText: "󰒓"
         tooltipText: "Preferences"
