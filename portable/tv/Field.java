@@ -14,10 +14,15 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   volatile Renderer renderer;
   volatile Frame frame;
 
+  synchronized void submit(Frame next) {
+    frame = next;
+    notifyAll();
+  }
+
   static class Frame {
     int mode, position;
     float left, top, right, bottom, center, space, safe, phase, beat, age, bass, mid, high, voice;
-    boolean playing;
+    boolean playing, full;
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
 
@@ -32,7 +37,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
-    surface.setDefaultBufferSize(Math.min(1920, w), Math.min(1080, h));
+    surface.setDefaultBufferSize(640, 360);
     renderer = new Renderer(surface);
     renderer.start();
   }
@@ -40,12 +45,17 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   public void onSurfaceTextureUpdated(SurfaceTexture s) {}
 
   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
-    s.setDefaultBufferSize(Math.min(1920, w), Math.min(1080, h));
+    Renderer r = renderer;
+    int width = r == null ? 640 : r.width;
+    s.setDefaultBufferSize(width, width * 9 / 16);
   }
 
   public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
     if (renderer == null) return true;
-    renderer.done = true;
+    synchronized (this) {
+      renderer.done = true;
+      notifyAll();
+    }
     renderer = null;
     return false;
   }
@@ -55,6 +65,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile boolean done;
     int program;
     float sx, sy;
+    volatile int width = 640;
+    final RenderBudget budget = new RenderBudget();
     final int[] programs = new int[8], textures = new int[5];
     final Map<String, Integer> locs = new HashMap<>();
     int[] last;
@@ -348,28 +360,49 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             texture(k++, BitmapFactory.decodeStream(in));
           }
         Frame prior = null;
+        int settling = 0;
         while (!done) {
-          Frame current = frame;
-          if (current != null && current != prior) {
-            boolean redraw =
-                prior == null
-                    || current.playing
-                    || prior.playing
-                    || current.mode != prior.mode
-                    || current.bottom != prior.bottom
-                    || current.left != prior.left
-                    || current.palette != prior.palette
-                    || current.space != prior.space;
-            prior = current;
-            if (redraw) {
-              paint(current);
-              if (!eglSwapBuffers(d, surf)) break;
+          Frame current;
+          synchronized (Field.this) {
+            while (!done && (frame == null || frame == prior)) Field.this.wait();
+            if (done) break;
+            current = frame;
+          }
+          boolean idle = current.mode == 7 || current.mode == 3;
+          boolean redraw =
+              prior == null
+                  || current.mode != prior.mode
+                  || (!idle
+                      && (current.playing
+                          || prior.playing
+                          || current.bottom != prior.bottom
+                          || current.left != prior.left
+                          || current.palette != prior.palette
+                          || current.space != prior.space));
+          prior = current;
+          if (redraw) {
+            paint(current);
+            if (!eglSwapBuffers(d, surf)) break;
+            int next =
+                budget.width(
+                    current.mode,
+                    current.full,
+                    current.playing,
+                    android.os.SystemClock.elapsedRealtime());
+            if (next != width) {
+              width = next;
+              surface.setDefaultBufferSize(width, width * 9 / 16);
+              settling = 4;
+            }
+            // A BufferQueue resize becomes visible after the next dequeue.
+            if (settling > 0) {
+              eglQuerySurface(d, surf, EGL_WIDTH, info, 0);
+              eglQuerySurface(d, surf, EGL_HEIGHT, info, 1);
+              sx = info[0] / 960f;
+              sy = info[1] / 540f;
+              if (--settling == 0) Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
             }
           }
-          Thread.sleep(
-              current == null || !current.playing || current.mode == 7 || current.mode == 3
-                  ? 40
-                  : 5);
         }
       } catch (Exception e) {
         Log.e("MicroField", "Graphics", e);

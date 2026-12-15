@@ -13,7 +13,7 @@ import android.widget.*;
 import java.util.*;
 import org.json.*;
 
-final class Deck extends View {
+final class Deck extends View implements Choreographer.FrameCallback {
   final Player p;
   final Field field;
   final ImageView background;
@@ -108,11 +108,11 @@ final class Deck extends View {
     background.setBackgroundColor(light ? 0xffdedfeb : 0xff121324);
     background.setImageBitmap(null);
     if (b != null && theme == 0) {
-      Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true).copy(Bitmap.Config.ARGB_8888, true);
+      Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true);
       int[] pix = new int[2304];
       tiny.getPixels(pix, 0, 48, 0, 0, 48, 48);
       int[] sw = new int[5];
-      float[] scores = new float[5], hsv = new float[3];
+      float[] hsv = new float[3];
       int[] bins = new int[24], tones = new int[24];
       float[] best = new float[24];
       for (int i = 0; i < pix.length; i++) {
@@ -146,21 +146,9 @@ final class Deck extends View {
         for (int k = -1; k <= 1; k++) bins[(chosen + k + 24) % 24] = 0;
       }
       palette = new int[] {sw[0], mix(sw[0], sw[1], .62f), mix(sw[2], WHITE, .16f), sw[1], sw[0]};
-      for (int k = 0; k < 2; k++) {
-        int[] out = pix.clone();
-        for (int i = 0; i < pix.length; i++) {
-          int l = i % 48 == 0 ? i : i - 1, r = i % 48 == 47 ? i : i + 1;
-          out[i] =
-              mix(
-                  mix(pix[l], pix[r], .5f),
-                  mix(pix[max(i - 48, i % 48)], pix[min(i + 48, 2256 + i % 48)], .5f),
-                  .5f);
-        }
-        pix = out;
-      }
-      tiny.setPixels(pix, 0, 48, 0, 0, 48, 48);
-      background.setImageBitmap(tiny);
-      background.setColorFilter(0x44080a1b, PorterDuff.Mode.SRC_ATOP);
+      // The swatch thumbnail is deliberately tiny. Display the original texture.
+      background.setImageBitmap(b);
+      background.setColorFilter(0x78080a1b, PorterDuff.Mode.SRC_ATOP);
       panel = alpha(mix(0xff151624, palette[0], .065f), 206);
     }
     accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
@@ -442,14 +430,16 @@ final class Deck extends View {
   void meter() {
     running = p.ready && p.player != null && p.player.isPlaying();
     pos = p.ready ? max(0, p.player.getCurrentPosition()) : 0;
-    duration = p.ready ? max(0, p.player.getDuration()) : 0;
+
     if (lastTrack != p.index) {
       lastTrack = p.index;
+      duration = 0;
       env = new Envelope();
       levels = env.display;
     }
+    if (p.ready && duration <= 0) duration = max(0, p.player.getDuration());
     viz = rotation.tick(SystemClock.elapsedRealtime(), running);
-    if (running) env.step(p.bands, pos, viz);
+    if (running && viz != 7) env.step(p.bands, pos, viz);
   }
 
   void stage(float left) {
@@ -470,8 +460,6 @@ final class Deck extends View {
     float space = max(37, bottom - sy - 12);
     Field.Frame a = new Field.Frame();
     a.mode = p.track == null ? 7 : viz;
-    a.playing = running;
-    a.position = pos;
     a.left = left + 6;
     a.right = 946;
     a.top = 46;
@@ -479,25 +467,7 @@ final class Deck extends View {
     a.center = cx;
     a.space = space;
     a.safe = max(size + 22, min(available * .65f, name.length() * title * .51f));
-    a.phase = env.phase;
-    a.bass = env.bass;
-    a.mid = env.mid;
-    a.high = env.high;
-    a.age = env.age;
-    a.beat = env.wave;
-    a.flash = env.flash;
-    a.body = env.body;
-    a.air = env.air;
-    a.energy = env.energy;
-    a.vocal = env.vocal;
-    a.palette = palette;
-    a.values = levels.clone();
-    a.peaks = env.caps.clone();
-    a.history = env.trail.clone();
-    a.history[0] = env.trail[0].clone();
-    a.coarse = env.coarse.clone();
-    a.front = env.rayAge.clone();
-    a.impulse = env.rayPower.clone();
+    layoutFrame = a;
     if (full) {
       a.left = 14;
       a.right = 946;
@@ -511,10 +481,8 @@ final class Deck extends View {
         round(451, 24, 58, 35, 17, shell);
         icon("󰏤", 480, 41, 23, ink);
       }
-      field.frame = a;
       return;
     }
-    field.frame = a;
     outline(left, 40, width, 430, 10, false);
     float span = min(cx - a.left, a.right - cx);
     if (p.track != null) {
@@ -708,7 +676,7 @@ final class Deck extends View {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.0   /   Fire TV"
+      "Micro-Pandora 1.3.1   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -762,11 +730,97 @@ final class Deck extends View {
     }
   }
 
+  Field.Frame layoutFrame;
+  boolean scheduled;
+  long lastTick, lastDraw;
+
+  // Keep the player display list cached between progress/lyrics changes.
+  // Only the birds and prism also animate Canvas content.
+  void publish() {
+    Field.Frame l = layoutFrame;
+    Field.Frame a = new Field.Frame();
+    a.mode = l.mode;
+    a.full = full;
+    a.playing = running;
+    a.position = pos;
+    a.left = l.left;
+    a.right = l.right;
+    a.top = l.top;
+    a.bottom = l.bottom;
+    a.space = l.space;
+    a.center = l.center;
+    a.safe = l.safe;
+    a.voice = l.voice;
+    a.phase = env.phase;
+    a.bass = env.bass;
+    a.mid = env.mid;
+    a.high = env.high;
+    a.age = env.age;
+    a.beat = env.wave;
+    a.flash = env.flash;
+    a.body = env.body;
+    a.air = env.air;
+    a.energy = env.energy;
+    a.vocal = env.vocal;
+    a.palette = palette;
+
+    if (viz == 0 || viz == 4) a.values = levels.clone();
+    if (viz == 0) a.peaks = env.caps.clone();
+    if (viz == 1 || viz == 2 || viz == 4) {
+      a.history = env.trail.clone();
+      a.history[0] = env.trail[0].clone();
+    }
+    if (viz == 6) {
+      a.front = env.rayAge.clone();
+      a.impulse = env.rayPower.clone();
+    }
+    a.coarse = env.coarse.clone();
+    field.submit(a);
+  }
+
+  void schedule() {
+    if (!scheduled && p.foreground && isAttachedToWindow()) {
+      scheduled = true;
+      Choreographer.getInstance().postFrameCallbackDelayed(this, running && viz != 7 ? 0 : 150);
+    }
+  }
+
+  @Override
+  public void doFrame(long ns) {
+    scheduled = false;
+    if (!p.foreground || !isAttachedToWindow()) return;
+    // Orbit in the panel, Starling and Prism have smaller GPU workloads.
+    boolean light = viz == 3 || viz == 6 || (viz == 2 && !full);
+    if (ns - lastTick >= (light ? 15000000L : 31000000L)) {
+      lastTick = ns;
+      int old = viz;
+      boolean active = running;
+      meter();
+      if (old != viz
+          || active != running
+          || viz == 3
+          || viz == 6
+          || layoutFrame.mode != viz
+          || SystemClock.uptimeMillis() - lastDraw >= (lyrics ? 65 : 160)) {
+        invalidate();
+      } else if (running && viz != 7) publish();
+    }
+    schedule();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    Choreographer.getInstance().removeFrameCallback(this);
+    scheduled = false;
+    super.onDetachedFromWindow();
+  }
+
   public void onDraw(Canvas canvas) {
     c = canvas;
     c.save();
     c.scale(getWidth() / 960f, getHeight() / 540f);
-    meter();
+    lastDraw = SystemClock.uptimeMillis();
+    if (layoutFrame == null) meter();
     float left = side ? 195 : 8;
     stage(left);
     if (!full) {
@@ -794,10 +848,8 @@ final class Deck extends View {
                         ? "Micro-Pandora station library"
                         : running ? "Playing with " + modes[selected()] : "Paused";
     if (!description.equals(getContentDescription())) setContentDescription(description);
-    if (p.foreground) {
-      if (running && viz != 7) postInvalidateOnAnimation();
-      else postInvalidateDelayed(180);
-    }
+    publish();
+    schedule();
   }
 
   void library() {
