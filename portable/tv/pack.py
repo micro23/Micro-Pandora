@@ -1,0 +1,97 @@
+import hashlib
+import json
+import shutil
+import zipfile as z
+from pathlib import Path as P
+
+
+def put(src, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+
+
+if P.cwd() != P(__file__).resolve().parent:
+    raise SystemExit("Run from portable/tv via build.sh")
+s = P(__file__).resolve().parents[2]
+qml = (
+    s / P(json.loads((s / "manifest.json").read_text())["entryPoints"]["panel"]).parent
+)
+d = P("deps")
+out = P("build/tv")
+if out.exists():
+    shutil.rmtree(out)
+
+a = out / "assets/chaquopy"
+put(d / "bootstrap-3.11.imy", a / "bootstrap.imy")
+put(d / "stdlib-pyc.zip", a / "stdlib-common.imy")
+with z.ZipFile(d / "certifi.whl") as ca:
+    (a / "cacert.pem").write_bytes(ca.read("certifi/cacert.pem"))
+    (out / "assets/certifi-LICENSE.txt").write_bytes(
+        ca.read(next(n for n in ca.namelist() if n.endswith("/LICENSE")))
+    )
+for abi in ("armeabi-v7a", "arm64-v8a"):
+    b = a / "bootstrap-native" / abi
+    put(d / f"chaquopy-3.11-{abi}.so", b / "java/chaquopy.so")
+    put(
+        d / f"libchaquopy_java-3.11-{abi}.so", out / "lib" / abi / "libchaquopy_java.so"
+    )
+    with (
+        z.ZipFile(d / (abi + ".zip")) as src,
+        z.ZipFile(a / ("stdlib-" + abi + ".imy"), "w", 8) as f,
+    ):
+        for n in src.namelist():
+            if not n.endswith(".so"):
+                continue
+            name = P(n).name
+            if n.startswith("jniLibs/"):
+                (out / "lib" / abi / name).write_bytes(src.read(n))
+            elif (
+                name.split(".")[0]
+                in "_bz2 _ctypes _datetime _lzma _random _sha512 _struct binascii math mmap zlib".split()
+            ):
+                (b / name).write_bytes(src.read(n))
+            else:
+                f.writestr(name, src.read(n))
+    for t in [abi, "common"] if abi == "armeabi-v7a" else [abi]:
+        with z.ZipFile(a / ("requirements-" + t + ".imy"), "w") as f:
+            f.writestr("empty.txt", "")
+with z.ZipFile(a / "app.imy", "w", 8) as f:
+    for name in "native_pandora native_pandora_pulse native_pandora_rest native_pandora_rest_session native_pandora_session native_pandora_art cover_art".split():
+        f.write(s / "helpers" / (name + ".py"), name + ".py")
+    f.write(s / "helpers/lyrics", "lyrics.py")
+    f.write("engine.py", "engine.py")
+    f.write("updates.py", "updates.py")
+(a / "build.json").write_text(
+    json.dumps(
+        dict(
+            python_version="3.11",
+            extract_packages=[],
+            assets={
+                str(p.relative_to(a)): hashlib.sha1(p.read_bytes()).hexdigest()
+                for p in a.rglob("*")
+                if p.is_file()
+            },
+        )
+    )
+)
+put(s / "helpers/micro-pandora.png", out / "res/drawable-nodpi/icon.png")
+put(s / "portable/firetv-banner.png", out / "res/drawable-nodpi/banner.png")
+put(s / "LICENSE", out / "assets/LICENSE.txt")
+import re
+
+for p in (s / "portable/fonts").iterdir():
+    put(p, out / "assets" / p.name)
+for p in qml.glob("*.png"):
+    put(p, out / "assets" / p.name)
+for p in qml.glob("*.frag"):
+    code = p.read_text().replace(
+        "#version 440", "#version 300 es\nprecision highp float;\nprecision highp int;"
+    )
+    code = re.sub(r"layout\(.*?\) (in |out |uniform sampler)", r"\1", code)
+    code = re.sub(
+        r"layout\(std140.*?\{(.*?)\};",
+        lambda m: re.sub(r"\n    (vec|float|mat)", r"\nuniform \1", m[1]),
+        code,
+        flags=re.S,
+    )
+    (out / "assets" / p.name).write_text(code)

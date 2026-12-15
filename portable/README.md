@@ -7,7 +7,7 @@ The desktop app loads the original full player, mini player, shaders and service
 - On Apple silicon, open `dist/Micro-Pandora.app`. Its menu bar icon shows the current artist and song, and expands to Play/Pause and Next while the app is hidden or minimized. Click the icon to show the mini player below it; click away or press Escape to dismiss it. Use **Open player** to restore the full window and **Quit Micro-Pandora** to exit. The player window has no native title bar; drag the unused top bar to move it. Closing the full window or pressing Command-W hides it and leaves playback running. Command-M minimizes it. Press Command-F to enter or leave full screen; press F to find stations and P to open Preferences. Escape leaves full screen first, then hides the player. Audio follows the system default output, including when Bluetooth headphones connect. The local build uses an ad hoc signature and has no Apple notarization. The minimum OS depends on the Python and Qt binaries used for the build.
 - On Windows x64, extract the entire ZIP and open `Micro-Pandora.exe`. Keep the `app` and `runtime` directories beside it. The launcher and its dependencies are bundled. The player window has no native title bar; use the in-player controls to maximize or restore.
 - On iPhone, use the Xcode project described below. A development team and device signing are required to install it.
-- On Fire TV, install the arm64 APK from `dist/firetv` with Amazon's Developer Tools or Android Debug Bridge (ADB). The TV build opens the same full player in landscape; use **Up/Down** for volume, **Select** for Play/Pause, **Back** to switch between Now Playing and Stations, and **Menu** for Preferences. In Stations, use **Up/Down** and **Select** to choose a station. Its station search uses the Fire TV on-screen keyboard. Use the APK on 64-bit Fire TV devices running Fire OS 8 or later.
+- On Fire TV, install [the TV APK](tv/README.md) for 32-bit or 64-bit ARM. Press **Menu** to choose a visualizer and **Down** from the playback controls for full screen. The remote controls volume through the TV.
 
 Choose **Check connection** before signing in. The app uses the plugin's unofficial Pandora interface. You need a Pandora account in a supported region. **Keep me signed in** also saves your login for renewal. Apple platforms use Keychain and Windows uses DPAPI for the signed-in Windows user. Sign out to clear the saved session.
 
@@ -45,7 +45,7 @@ The [Qt for Python iOS deployment tool](https://doc.qt.io/qtforpython-6/deployme
 
 For the native CarPlay interface, run `python portable/iphone.py --carplay`. The separate project at `build/iphone-carplay/deployment/ios_arm64/MicroPandora.xcodeproj` needs a profile with the [CarPlay audio entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.carplay-audio). The standard iPhone project retains system Now Playing and media commands. The CarPlay project adds Stations, timed lyrics, and feedback controls. On displays with room for a third tab, **Visualizers** controls the effect shown on the iPhone. The car screen shows the selected mode and the current effect in Random.
 
-The Fire TV build uses Qt for Python's Android deployment tool and requires JDK 17 and the Android SDK/NDK. Accept the Android SDK license once, then run `python portable/firetv.py`; the APK is written to `dist/firetv/`. Install it by enabling developer options and ADB debugging on the Fire TV, connecting to its network address, then running `adb install -r <apk-file>`. No hosted build service is used.
+Build the [universal Fire TV APK](tv/README.md#build) with JDK 17 and Android SDK 35. The earlier arm64-only Qt build remains available as a separate developer target through `python portable/firetv.py`.
 
 ## Verify
 
@@ -60,7 +60,7 @@ The first two checks use a temporary profile, simulated Pandora responses, and a
 
 ## Platform differences
 
-On Mac and Windows, **Preferences → Player theme** offers Album cover, Light mode and Dark mode. iPhone and Fire TV keep the album-cover theme. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
+On Mac and Windows, **Preferences → Player theme** offers Album cover, Light mode and Dark mode. iPhone keeps the album-cover theme. Fire TV offers the three themes in Settings. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
 
 ## Credits
 

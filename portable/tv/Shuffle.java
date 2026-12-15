@@ -1,0 +1,43 @@
+package org.micro23.micropandora.tv32;
+
+import java.util.Random;
+
+final class Shuffle {
+  private final Random source = new Random();
+  private final int[] bag = new int[7];
+  private int size, current;
+  private long last, elapsed;
+  boolean random;
+
+  int choose(int id) {
+    random = id == 8;
+    size = 0;
+    elapsed = last = 0;
+    if (random) advance();
+    else current = id;
+    return current;
+  }
+
+  void advance() {
+    if (size == 0) {
+      for (int i = 0; i < 7; i++) bag[i] = i;
+      size = 7;
+    }
+    int k = source.nextInt(size);
+    if (size > 1 && bag[k] == current) k = (k + 1 + source.nextInt(size - 1)) % size;
+    current = bag[k];
+    bag[k] = bag[--size];
+  }
+
+  int tick(long now, boolean playing) {
+    if (random && playing) {
+      if (last != 0) elapsed += Math.max(0, Math.min(500, now - last));
+      last = now;
+      if (elapsed >= 30000) {
+        advance();
+        elapsed -= 30000;
+      }
+    } else last = 0;
+    return current;
+  }
+}

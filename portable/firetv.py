@@ -113,6 +113,21 @@ def prepare_android_sdk():
                         f"platforms;android-{ANDROID_API}", f"build-tools;{ANDROID_BUILD_TOOLS}"], check=True)
 
 
+def tv_controls(project):
+    """Remove desktop actions from the legacy Qt TV copy only."""
+    player = project / "assets" / "player"
+    panel = player / "Panel.qml"
+    text = panel.read_text()
+    for name in ("showMiniButton", "tileWindowButton", "showShortcutsButton", "closePlayerButton"):
+        field = f'objectName: "{name}"'
+        text = text.replace(field, field + "\n                    visible: false")
+    panel.write_text(text)
+    settings = player / "PlayerSettings.qml"
+    text = settings.read_text().replace("visible: !AppPlatform.mobile\n      Layout.row: layout.launcherRow",
+                                        "visible: false\n      Layout.row: layout.launcherRow")
+    settings.write_text(text.replace("visible: !!root.updater\n", "visible: false\n"))
+
+
 def build():
     assemble()
     if PROJECT.exists():
@@ -124,6 +139,7 @@ def build():
         PROJECT.mkdir(parents=True)
     shutil.copytree(STAGE, PROJECT, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("*.dylib", "__pycache__", "*.pyc"))
+    tv_controls(PROJECT)
     icon = PROJECT / "assets" / "micro-pandora.png"
     banner_file(HERE / "firetv-banner.png")
     wheel_pyside = download_wheel("pyside6")

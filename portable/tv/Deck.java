@@ -1,0 +1,1112 @@
+package org.micro23.micropandora.tv32;
+
+import static android.view.KeyEvent.*;
+import static java.lang.Math.*;
+
+import android.app.AlertDialog;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import org.json.*;
+
+final class Deck extends View {
+  final Player p;
+  final Field field;
+  final ImageView background;
+  final SharedPreferences prefs;
+  final Typeface sans, icons;
+  final Bitmap glass, birds;
+  final Paint brush = new Paint(7);
+  int[] palette;
+  int ink, muted, panel, shell, accent;
+  final String[] modes = {
+    "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
+  };
+  final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
+  final String[] tools = {"󰒓", "󰋗", "󰑐"};
+  final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
+  final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
+  int theme, viz;
+  final Shuffle rotation = new Shuffle();
+
+  int selected() {
+    return rotation.random ? 8 : viz;
+  }
+
+  void setMode(int id) {
+    viz = rotation.choose(id);
+  }
+
+  boolean side, lyrics, full, results;
+  int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
+  String filter = "", notice = "";
+  long until;
+  final ArrayList<String[]> entries = new ArrayList<>();
+  final Set<String> pins;
+  Bitmap cover;
+  Canvas c;
+  int pos, duration;
+  Envelope env = new Envelope();
+  final Flight flight = new Flight();
+  int lastTrack = -1;
+  float[] levels = env.display;
+  boolean running;
+  static final int WHITE = 0xfffcfaff;
+
+  Deck(Player owner, ImageView bg, Field f) {
+    super(owner);
+    p = owner;
+    field = f;
+    background = bg;
+    prefs = p.getSharedPreferences("stage", 0);
+    pins = new HashSet<>(prefs.getStringSet("pins", Collections.emptySet()));
+    setMode(prefs.getInt("mode", 0));
+    theme = prefs.getInt("theme", 0);
+    side = prefs.getBoolean("side", true);
+    lyrics = prefs.getBoolean("lyrics", true);
+    sans = Typeface.createFromAsset(p.getAssets(), "AdwaitaSans-Regular.ttf");
+    icons = Typeface.createFromAsset(p.getAssets(), "JetBrainsMonoNLNerdFontMono-Regular.ttf");
+    glass = asset("prism-glass");
+    birds = asset("starling-flight");
+    setContentDescription("Micro-Pandora station library");
+    setFocusable(true);
+    setFocusableInTouchMode(true);
+    setArt(null);
+  }
+
+  Bitmap asset(String name) {
+    try (java.io.InputStream in = p.getAssets().open(name + ".png")) {
+      return BitmapFactory.decodeStream(in);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  static int mix(int a, int b, float f) {
+    return Color.rgb(
+        (int) (Color.red(a) * (1 - f) + Color.red(b) * f),
+        (int) (Color.green(a) * (1 - f) + Color.green(b) * f),
+        (int) (Color.blue(a) * (1 - f) + Color.blue(b) * f));
+  }
+
+  int alpha(int color, int value) {
+    return (color & 0xffffff) | (value << 24);
+  }
+
+  void setArt(Bitmap b) {
+    cover = b;
+    boolean light = theme == 2;
+    ink = light ? 0xff18172c : WHITE;
+    muted = light ? 0xff464158 : 0xffcfcadd;
+    panel = light ? 0xd8ffffff : 0xc71d1e30;
+    shell = light ? 0xe8f4f3ff : 0xc3090915;
+    palette = new int[] {0xff6354ca, 0xff9183e3, 0xffffb5b0, 0xff98a3ee, 0xff5b52ae};
+    background.setBackgroundColor(light ? 0xffdedfeb : 0xff121324);
+    background.setImageBitmap(null);
+    if (b != null && theme == 0) {
+      Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true).copy(Bitmap.Config.ARGB_8888, true);
+      int[] pix = new int[2304];
+      tiny.getPixels(pix, 0, 48, 0, 0, 48, 48);
+      int[] sw = new int[5];
+      float[] scores = new float[5], hsv = new float[3];
+      int[] bins = new int[24], tones = new int[24];
+      float[] best = new float[24];
+      for (int i = 0; i < pix.length; i++) {
+        Color.colorToHSV(pix[i], hsv);
+        if (hsv[1] < .10f || hsv[2] < .12f) continue;
+        int group = (int) hsv[0] / 15 % 24;
+        bins[group]++;
+        float score = hsv[1] * .55f + .45f * (1 - abs(hsv[2] - .82f));
+        if (score > best[group]) {
+          best[group] = score;
+          hsv[2] = max(.64f, hsv[2]);
+          hsv[1] = min(.78f, hsv[1]);
+          tones[group] = Color.HSVToColor(hsv);
+        }
+      }
+      for (int j = 0; j < 5; j++) {
+        int chosen = -1;
+        float high = 0;
+        for (int k = 0; k < 24; k++) {
+          float v = best[k] * (float) sqrt(bins[k]);
+          if (v > high) {
+            high = v;
+            chosen = k;
+          }
+        }
+        if (chosen < 0) {
+          sw[j] = j == 0 ? palette[0] : mix(sw[0], WHITE, j * .09f);
+          continue;
+        }
+        sw[j] = tones[chosen];
+        for (int k = -1; k <= 1; k++) bins[(chosen + k + 24) % 24] = 0;
+      }
+      palette = new int[] {sw[0], mix(sw[0], sw[1], .62f), mix(sw[2], WHITE, .16f), sw[1], sw[0]};
+      for (int k = 0; k < 2; k++) {
+        int[] out = pix.clone();
+        for (int i = 0; i < pix.length; i++) {
+          int l = i % 48 == 0 ? i : i - 1, r = i % 48 == 47 ? i : i + 1;
+          out[i] =
+              mix(
+                  mix(pix[l], pix[r], .5f),
+                  mix(pix[max(i - 48, i % 48)], pix[min(i + 48, 2256 + i % 48)], .5f),
+                  .5f);
+        }
+        pix = out;
+      }
+      tiny.setPixels(pix, 0, 48, 0, 0, 48, 48);
+      background.setImageBitmap(tiny);
+      background.setColorFilter(0x44080a1b, PorterDuff.Mode.SRC_ATOP);
+      panel = alpha(mix(0xff151624, palette[0], .065f), 206);
+    }
+    accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
+    invalidate();
+  }
+
+  void save() {
+    prefs
+        .edit()
+        .putInt("mode", selected())
+        .putInt("theme", theme)
+        .putBoolean("side", side)
+        .putBoolean("lyrics", lyrics)
+        .putStringSet("pins", new HashSet<>(pins))
+        .apply();
+  }
+
+  void say(String s) {
+    notice = s;
+    until = SystemClock.uptimeMillis() + 4000;
+    invalidate();
+  }
+
+  void rows(JSONArray data, boolean search) {
+    entries.clear();
+    results = search;
+    for (int k = 0; k < (search ? 1 : 2); k++)
+      for (int i = 0; i < data.length(); i++) {
+        JSONArray row = data.optJSONArray(i);
+        if (row == null) continue;
+        String id = row.optString(0), name = row.optString(1);
+        if (!search && pins.contains(id) != (k == 0)) continue;
+        boolean match = true;
+        if (!search)
+          for (String word : filter.toLowerCase(Locale.ROOT).split(" +"))
+            if (!name.toLowerCase(Locale.ROOT).contains(word)) match = false;
+        if (match) entries.add(new String[] {id, name});
+      }
+    sel = 0;
+    start = 0;
+    for (int i = 0; i < entries.size(); i++)
+      if (entries.get(i)[0].equals(
+          p.stationId.isEmpty() ? prefs.getString("last", "") : p.stationId)) sel = i;
+    if (entries.isEmpty()) sel = -2;
+    if (search || p.track == null) {
+      zone = 2;
+      side = true;
+      full = false;
+    }
+    invalidate();
+  }
+
+  void round(float x, float y, float w, float h, float r, int color) {
+    brush.setColor(color);
+    c.drawRoundRect(x, y, x + w, y + h, r, r, brush);
+  }
+
+  void outline(float x, float y, float w, float h, float r, boolean focus) {
+    brush.setStyle(Paint.Style.STROKE);
+    brush.setStrokeWidth(focus ? 1.6f : .65f);
+    round(x, y, w, h, r, focus ? ink : alpha(ink, 48));
+    brush.setStyle(Paint.Style.FILL);
+  }
+
+  void tile(float x, float y, float w, float h, boolean focus, int fill) {
+    round(x, y, w, h, 6, focus ? mix(shell, accent, .35f) : fill);
+    outline(x, y, w, h, 6, focus);
+  }
+
+  void text(
+      String s,
+      float x,
+      float y,
+      float size,
+      int color,
+      float width,
+      boolean center,
+      boolean bold,
+      boolean glyph) {
+    if (s == null || s.isEmpty()) return;
+    brush.setColor(color);
+    brush.setTextSize(size);
+    brush.setTypeface(glyph ? icons : sans);
+    brush.setFakeBoldText(bold);
+    brush.setTextAlign(center ? Paint.Align.CENTER : Paint.Align.LEFT);
+    if (!glyph && brush.measureText(s) > width) {
+      brush.setTextSize(max(size * .81f, size * width / brush.measureText(s)));
+      if (brush.measureText(s) > width)
+        s =
+            s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null))
+                + "…";
+    }
+    c.drawText(s, x, y - (brush.ascent() + brush.descent()) * .5f, brush);
+    brush.setFakeBoldText(false);
+  }
+
+  void icon(String s, float x, float y, float size, int color) {
+    text(s, x, y, size, color, 50, true, false, true);
+  }
+
+  void label(String s, float x, float y, float size, int color, float width) {
+    text(s, x, y, size, color, width, false, false, false);
+  }
+
+  void center(String s, float x, float y, float size, int color, float width) {
+    text(s, x, y, size, color, width, true, false, false);
+  }
+
+  void image(Bitmap b, float x, float y, float size) {
+    if (b != null) {
+      brush.setColor(-1);
+      c.drawBitmap(b, null, new RectF(x, y, x + size, y + size), brush);
+    } else {
+      round(x, y, size, size, 4, panel);
+      icon("󰝚", x + size / 2, y + size / 2, size * .38f, accent);
+    }
+  }
+
+  boolean focus(int z, int n) {
+    return popup == 0 && zone == z && (z == 2 ? sel : col) == n;
+  }
+
+  void sidebar() {
+    round(8, 8, 179, 462, 10, panel);
+    outline(8, 8, 179, 462, 10, false);
+    round(16, 16, 20, 20, 5, alpha(accent, 45));
+    icon("󰝚", 26, 26, 13, accent);
+    text("Micro-Pandora", 42, 26, 13, ink, 140, false, true, false);
+    tile(16, 44, 131, 26, focus(2, -2), alpha(ink, 10));
+    icon("󰍉", 28, 57, 11, muted);
+    label(filter.isEmpty() ? "Search stations" : filter, 39, 57, 11, muted, 103);
+    tile(152, 44, 27, 26, focus(2, -1), alpha(ink, 10));
+    icon("󰐕", 165, 57, 12, ink);
+    if (sel >= 0 && sel < entries.size()) {
+      if (sel < start) start = sel;
+      if (sel >= start + 11) start = sel - 10;
+    }
+    float y = 82;
+    for (int i = start; i < min(start + 11, entries.size()); i++) {
+      String[] row = entries.get(i);
+      boolean pin = pins.contains(row[0]), active = row[0].equals(p.stationId);
+      if (i == start || pins.contains(entries.get(i - 1)[0]) != pin) {
+        text(
+            results ? "Add station" : pin ? "My list" : "Your stations",
+            22,
+            y + 4,
+            10.5f,
+            accent,
+            150,
+            false,
+            true,
+            false);
+        y += 17;
+      }
+      if (active || focus(2, i)) tile(18, y, 158, 25, focus(2, i), alpha(accent, 56));
+      icon(pin ? "󰐃" : "󰐹", 29, y + 12, 11, ink);
+      label(row[1], 39, y + 12, 11, ink, active ? 114 : 132);
+      if (active) indicator(164, y + 12);
+      y += 27;
+    }
+    if (entries.size() == 0) label("No stations found", 22, 105, 11, muted, 155);
+    if (entries.size() > 11)
+      round(
+          182,
+          82 + 328f * start / entries.size(),
+          1.8f,
+          328f * 11 / entries.size(),
+          1,
+          alpha(ink, 100));
+    if (results || !filter.isEmpty()) label("Back to clear search", 23, 420, 10, accent, 148);
+    else if (zone == 2 && sel >= 0 && sel < entries.size())
+      label(
+          pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin to My list",
+          23,
+          420,
+          10,
+          accent,
+          148);
+    int n = entries.size();
+    if (focus(2, n)) tile(16, 436, 163, 26, true, panel);
+    icon("󰒓", 27, 449, 11, accent);
+    label("Settings", 38, 449, 11, accent, 125);
+  }
+
+  void indicator(float x, float y) {
+    for (int i = 0; i < 4; i++) {
+      float h = running ? 2 + 7 * levels[3 + i * 6] : i % 2 == 0 ? 6 : 3;
+      round(x - 4 + i * 2.4f, y - h / 2, 1.3f, h, .65f, accent);
+    }
+  }
+
+  void header(float x) {
+    tile(x, 9, 72, 24, focus(1, 0), shell);
+    outline(x + 8, 16, 10, 9, 1, false);
+    round(x + 11, 16, 1, 9, 0, muted);
+    center("Stations", x + 44, 21, 11, ink, 51);
+    float tx = side ? 853 : 789;
+    tile(tx - 144, 9, 80, 24, focus(1, 1), shell);
+    icon(marks[selected()], tx - 132, 21, 11, accent);
+    center(modes[selected()], tx - 102, 21, 10, ink, 46);
+    icon("󰅀", tx - 73, 21, 10, muted);
+    tile(tx - 59, 9, 54, 24, focus(1, 2), lyrics ? alpha(accent, 65) : shell);
+    center("♪ Lyrics", tx - 32, 21, 11, ink, 50);
+    tile(tx, 9, 952 - tx, 24, false, shell);
+    for (int i = side ? 0 : -2; i < 3; i++) {
+      float cx = 870 + 32 * i;
+      if (focus(1, 5 + i)) tile(cx - 14, 7, 28, 28, true, shell);
+      icon(i < 0 ? (i == -2 ? "󰍉" : "󰐕") : tools[i], cx, 21, 15, ink);
+    }
+  }
+
+  String val(String k) {
+    return p.track == null ? "" : p.track.optString(k);
+  }
+
+  void footer() {
+    round(8, 478, 944, 55, 10, panel);
+    outline(8, 478, 944, 55, 10, false);
+    brush.setShader(new LinearGradient(0, 478, 0, 504, 0x21ffffff, 0, Shader.TileMode.CLAMP));
+    round(8, 478, 944, 55, 10, WHITE);
+    brush.setShader(null);
+    image(cover, 17, 486, 39);
+    text(
+        p.track == null ? "Nothing playing" : val("name"),
+        64,
+        497,
+        12,
+        ink,
+        255,
+        false,
+        true,
+        false);
+    label(val("artist"), 64, 514, 11, muted, 255);
+    float[] xs = {408, 442, 480, 518, 552};
+    for (int k = 0; k < 5; k++) {
+      boolean enabled =
+          p.track != null
+              && (k == 2
+                  || p.track.optBoolean(k == 3 ? "can_skip" : k == 1 ? "can_snooze" : "can_rate"));
+      int color = enabled ? ink : alpha(ink, 88);
+      if ((k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP")))
+        color = 0xffff6657;
+      float x = xs[k];
+      boolean focused = focus(0, k);
+      if (k == 2) {
+        brush.setShader(
+            new LinearGradient(
+                x - 16,
+                485,
+                x + 18,
+                507,
+                accent,
+                mix(palette[0], WHITE, .52f),
+                Shader.TileMode.CLAMP));
+        round(x - 17, 482, 34, 34, 17, -1);
+        brush.setShader(null);
+        if (focused) outline(x - 19, 480, 38, 38, 19, true);
+        icon(running ? "󰏤" : "󰐊", x, 499, 20, 0xff14121e);
+      } else {
+        if (focused) tile(x - 14, 485, 28, 28, true, shell);
+        icon(k == 4 && color == 0xffff6657 ? "󰔓" : footer[k], x, 499, 15, color);
+        if (k == 1) {
+          text("z", x + 5, 496, 8, color, 10, false, true, false);
+          text("Z", x + 8, 491, 6, color, 10, false, true, false);
+        }
+      }
+    }
+    center(p.stamp(pos), 350, 524, 9.5f, muted, 44);
+    center(p.stamp(duration), 610, 524, 9.5f, muted, 44);
+    round(367, 522, 226, 3, 2, alpha(muted, 65));
+    float progress = min(226, 226f * pos / max(1, duration));
+    round(367, 522, progress, 3, 2, accent);
+    round(365 + progress, 521, 5, 5, 3, ink);
+    tile(776, 490, 160, 30, focus(0, 5), shell);
+    icon("󰊓", 791, 505, 15, accent);
+    center("Full screen", 863, 505, 13, ink, 133);
+  }
+
+  void meter() {
+    running = p.ready && p.player != null && p.player.isPlaying();
+    pos = p.ready ? max(0, p.player.getCurrentPosition()) : 0;
+    duration = p.ready ? max(0, p.player.getDuration()) : 0;
+    if (lastTrack != p.index) {
+      lastTrack = p.index;
+      env = new Envelope();
+      levels = env.display;
+    }
+    viz = rotation.tick(SystemClock.elapsedRealtime(), running);
+    if (running) env.step(p.bands, pos, viz);
+  }
+
+  void stage(float left) {
+    float width = 952 - left, cx = 480, available = 2 * min(cx - left, 952 - cx) - 18;
+    boolean singing = lyrics && p.lrc.length() > 0;
+    float bottom = singing ? 401 : 467;
+    float size = new float[] {215, 215, 187, 179, 118, 212, 165, 227}[viz];
+    if (singing) size -= viz == 4 ? 19 : 52;
+    if (p.track == null) size = 155;
+    float title = min(37, 20 + size * .077f), y = 54 + size;
+    String name = p.track == null ? "Nothing playing" : val("name");
+    String artist = val("artist"), album = val("album");
+    if (album.equalsIgnoreCase(name) || album.equalsIgnoreCase(artist)) album = "";
+    float ty = y + title * .80f,
+        ay = ty + title * .58f + 13,
+        by = ay + (artist.isEmpty() ? 0 : 20),
+        sy = by + (album.isEmpty() ? 0 : 21);
+    float space = max(37, bottom - sy - 12);
+    Field.Frame a = new Field.Frame();
+    a.mode = p.track == null ? 7 : viz;
+    a.playing = running;
+    a.position = pos;
+    a.left = left + 6;
+    a.right = 946;
+    a.top = 46;
+    a.bottom = bottom;
+    a.center = cx;
+    a.space = space;
+    a.safe = max(size + 22, min(available * .65f, name.length() * title * .51f));
+    a.phase = env.phase;
+    a.bass = env.bass;
+    a.mid = env.mid;
+    a.high = env.high;
+    a.age = env.age;
+    a.beat = env.wave;
+    a.flash = env.flash;
+    a.body = env.body;
+    a.air = env.air;
+    a.energy = env.energy;
+    a.vocal = env.vocal;
+    a.palette = palette;
+    a.values = levels.clone();
+    a.peaks = env.caps.clone();
+    a.history = env.trail.clone();
+    a.history[0] = env.trail[0].clone();
+    a.coarse = env.coarse.clone();
+    a.front = env.rayAge.clone();
+    a.impulse = env.rayPower.clone();
+    if (full) {
+      a.left = 14;
+      a.right = 946;
+      a.top = 22;
+      a.bottom = 500;
+      a.space = 460;
+      a.safe = 0;
+      if (viz == 6) prism(480, 270, 466, 460);
+      if (viz == 3) flight.draw(c, birds, 14, 40, 932, 460, env, palette);
+      if (!running) {
+        round(451, 24, 58, 35, 17, shell);
+        icon("󰏤", 480, 41, 23, ink);
+      }
+      field.frame = a;
+      return;
+    }
+    field.frame = a;
+    outline(left, 40, width, 430, 10, false);
+    float span = min(cx - a.left, a.right - cx);
+    if (p.track != null) {
+      if (viz == 6) prism(cx, bottom - space * .5f, span, space);
+      if (viz == 3) flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, palette);
+    }
+    if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
+    image(cover, cx - size / 2, 54, size);
+    brush.clearShadowLayer();
+    if (theme != 2) brush.setShadowLayer(4, 0, 2, 0xff000000);
+    text(name, cx, ty, title, ink, available, true, true, false);
+    center(artist, cx, ay, 16, ink, available);
+    center(album, cx, by, 13, muted, available);
+    brush.clearShadowLayer();
+    if (p.track == null) {
+      center("Select a station to begin", cx, ty + 37, 15, muted, available);
+      center(
+          "Menu for visualizers   •   Down during playback for full screen",
+          cx,
+          ty + 68,
+          12,
+          accent,
+          available);
+      return;
+    }
+    float sw = min(available, min(299, max(104, 41 + p.station.length() * 5.6f)));
+    round(cx - sw / 2, sy - 10, sw, 20, 10, shell);
+    outline(cx - sw / 2, sy - 10, sw, 20, 10, focus(3, 0));
+    indicator(cx - sw / 2 + 10, sy);
+    text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
+    icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
+    if (singing) {
+      int i = 0;
+      while (i < p.lrc.length() && p.lrc.optJSONArray(i).optInt(0) <= pos + 100) i++;
+      String cur = i > 0 ? p.lrc.optJSONArray(i - 1).optString(1) : "";
+      String next = i < p.lrc.length() ? p.lrc.optJSONArray(i).optString(1) : "";
+      brush.setTypeface(sans);
+      brush.setFakeBoldText(true);
+      brush.setTextSize(20);
+      float tw = brush.measureText(cur), lyricSize = min(20, 20 * available / max(1, tw));
+      brush.setTextSize(lyricSize);
+      tw = brush.measureText(cur);
+      brush.setFakeBoldText(false);
+      brush.setTextSize(13);
+      float w = min(available + 15, max(tw, brush.measureText(next)) + 19);
+      if (w > 20) round(480 - w / 2, 407, w, 48, 6, alpha(shell, 202));
+      if (i > 0 && !cur.isEmpty()) {
+        JSONArray row = p.lrc.optJSONArray(i - 1);
+        int begin = row.optInt(0),
+            end = i < p.lrc.length() ? p.lrc.optJSONArray(i).optInt(0) : duration;
+        int ix =
+            min(
+                cur.length() - 1,
+                (int) (max(0, pos - begin) * (long) cur.length() / max(1, end - begin)));
+        int from = cur.lastIndexOf(' ', ix) + 1, to = cur.indexOf(' ', ix + 1);
+        if (to < 0) to = cur.length();
+        JSONArray spans = row.optJSONArray(2);
+        if (spans != null)
+          for (int k = 0; k < spans.length(); k++) {
+            JSONArray seg = spans.optJSONArray(k);
+            if (seg.optInt(0) > pos) break;
+            from = seg.optInt(1);
+            to = seg.optInt(2);
+          }
+        brush.setFakeBoldText(true);
+        brush.setTextSize(lyricSize);
+        if (to > from && to <= cur.length())
+          round(
+              480 - tw / 2 + brush.measureText(cur, 0, from) - 1,
+              410,
+              brush.measureText(cur, from, to) + 2,
+              23,
+              2,
+              alpha(accent, 80));
+        text(cur, 480, 421, lyricSize, ink, available + 2, true, true, false);
+        a.voice = max(0, 1 - (pos - begin) / 400f);
+      }
+      center(next, 480, 444, 13, muted, available);
+    }
+  }
+
+  void prism(float x, float y, float span, float h) {
+    float size = min(span * .50f, h * .94f);
+    if (glass != null) {
+      brush.setColor(-1);
+      c.drawBitmap(
+          glass,
+          null,
+          new RectF(x - size * .5f, y - size * .415f, x + size * .5f, y + size * .415f),
+          brush);
+    }
+    float entry = x - size * .2688f, ey = y + size * .0498f;
+    brush.setShader(
+        new RadialGradient(
+            entry,
+            ey,
+            5 + size * (.034f + .061f * env.flash),
+            0xdeffffff,
+            0x00ffffff,
+            Shader.TileMode.CLAMP));
+    round(entry - 42, ey - 42, 84, 84, 42, -1);
+    brush.setShader(null);
+    float foot = size * .415f + y;
+    brush.setShader(
+        new LinearGradient(
+            x - size * .43f,
+            foot,
+            x + size * .43f,
+            foot,
+            new int[] {0x00ffffff, 0x99e8f0ff, 0x00ffffff},
+            null,
+            Shader.TileMode.CLAMP));
+    round(x - size * .43f, foot, size * .86f, 1 + env.energy, 1, -1);
+    brush.setShader(null);
+  }
+
+  void expand() {
+    if (p.track == null) {
+      say("Choose a station to start the visualizer.");
+      return;
+    }
+    if (viz == 7) {
+      setMode(0);
+      save();
+    }
+    full = true;
+    zone = 0;
+    col = 2;
+    say("Left / Right changes visualizers     •     Back returns to the player");
+  }
+
+  String[] options() {
+    if (popup == 1) return modes;
+    if (popup == 2)
+      return new String[] {
+        "Player theme     ·     " + themeNames[theme],
+        "Synced lyrics     ·     " + (lyrics ? "On" : "Off"),
+        "Visualizer     ·     " + modes[selected()],
+        "My list     ·     " + pins.size() + " pinned",
+        "Updates",
+        "Automatic updates",
+        "Sign out",
+        "Back to player"
+      };
+    if (popup == 4) return new String[] {"Cancel", "Sign out of Pandora"};
+    return new String[] {
+      "Back     ·     Stations / Player",
+      "Up from Play     ·     Pin this station",
+      "Menu     ·     Visualizers",
+      "Down     ·     Full screen",
+      "Left / Right     ·     Change full-screen effect",
+      "Select to return"
+    };
+  }
+
+  void menu(int which) {
+    popup = which;
+    choice = which == 1 ? selected() : 0;
+    invalidate();
+  }
+
+  void preferences() {
+    float left = side ? 195 : 8, x = left + 45, w = 952 - left - 90;
+    round(left, 40, 952 - left, 430, 11, mix(panel, shell, .43f));
+    text("Settings", x, 74, 21, ink, w, false, true, false);
+    String[] names = {
+      "Player theme",
+      "Synced lyrics",
+      "Visualizer",
+      "My list",
+      "App updates",
+      "Automatic updates",
+      "Pandora account",
+      "Now playing"
+    };
+    String[] captions = {
+      themeNames[theme],
+      lyrics ? "On" : "Off",
+      modes[selected()],
+      pins.size() + " pinned",
+      p.updates.status,
+      p.updates.enabled() ? "On" : "Off",
+      "Sign out",
+      "Return"
+    };
+    String[] notes = {
+      "Choose album colors, dark mode or light mode.",
+      "Use song details to find timed lyrics on LRCLIB.",
+      "Choose how the player responds to music.",
+      "Press Left on a station to pin or unpin it.",
+      "Check GitHub for a signed Fire TV update.",
+      "Check and download while the app is open. You approve installation.",
+      "Your saved session is encrypted on this TV.",
+      "Micro-Pandora 1.3.0   /   Fire TV"
+    };
+    for (int j = 0; j < names.length; j++) {
+      float y = 90 + j * 46;
+      tile(x, y, w, 43, choice == j, alpha(ink, 18));
+      text(names[j], x + 14, y + 13, 14, ink, w - 162, false, true, false);
+      label(notes[j], x + 14, y + 30, 11, muted, w - 165);
+      round(x + w - 138, y + 7, 124, 29, 6, alpha(ink, 26));
+      center(captions[j], x + w - 76, y + 21, 12, ink, 116);
+    }
+  }
+
+  void drawMenu() {
+    String[] list = options();
+    float w = popup == 1 ? 220 : 380,
+        h = 62 + list.length * 39,
+        x = popup == 1 ? 590 : (960 - w) * .5f,
+        y = popup == 1 ? 42 : (540 - h) * .5f;
+    if (popup == 2) {
+      preferences();
+      return;
+    }
+    if (popup != 1) c.drawColor(0x77000000);
+    round(x, y, w, h, 11, mix(panel, shell, .6f));
+    outline(x, y, w, h, 11, false);
+    text(
+        popup == 1
+            ? "Visualizer"
+            : popup == 2 ? "Settings" : popup == 4 ? "Sign out?" : "Remote controls",
+        x + 16,
+        y + 20,
+        15,
+        ink,
+        w - 28,
+        false,
+        true,
+        false);
+    for (int k = 0; k < list.length; k++) {
+      float yy = y + 61 + 39 * k;
+      if (choice == k) tile(x + 9, yy - 17, w - 18, 34, true, shell);
+      if (popup == 1) {
+        icon(marks[k], x + 25, yy, 12, accent);
+        if (k == selected()) icon("󰄬", x + w - 24, yy, 12, accent);
+      }
+      label(
+          popup == 1 && k == 8 ? "Random   ·   30s" : list[k],
+          x + (popup == 1 ? 42 : 19),
+          yy,
+          15,
+          ink,
+          w - 49);
+    }
+  }
+
+  public void onDraw(Canvas canvas) {
+    c = canvas;
+    c.save();
+    c.scale(getWidth() / 960f, getHeight() / 540f);
+    meter();
+    float left = side ? 195 : 8;
+    stage(left);
+    if (!full) {
+      if (side) sidebar();
+      header(left);
+      footer();
+      if (p.updates.ready) round(874, 9, 6, 6, 3, accent);
+    }
+    if (popup > 0) drawMenu();
+    if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
+      float w = min(649, notice.length() * 6.4f + 40);
+      round(480 - w / 2, 438, w, 28, 9, shell);
+      center(notice, 480, 452, 12, ink, w - 20);
+    }
+    c.restore();
+    c = null;
+    String description =
+        popup == 1
+            ? "Visualizer picker"
+            : popup == 2
+                ? "Settings"
+                : popup != 0
+                    ? "Dialog"
+                    : p.track == null
+                        ? "Micro-Pandora station library"
+                        : running ? "Playing with " + modes[selected()] : "Paused";
+    if (!description.equals(getContentDescription())) setContentDescription(description);
+    if (p.foreground) {
+      if (running && viz != 7) postInvalidateOnAnimation();
+      else postInvalidateDelayed(180);
+    }
+  }
+
+  void library() {
+    results = false;
+    filter = "";
+    rows(p.rows, false);
+  }
+
+  void showSide() {
+    full = false;
+    side = true;
+    zone = 2;
+    save();
+  }
+
+  void pin(String id) {
+    if (id.startsWith("SF:") || id.isEmpty()) return;
+    boolean add = pins.add(id);
+    if (!add) pins.remove(id);
+    save();
+    rows(p.rows, false);
+    say(add ? "Pinned to My list" : "Removed from My list");
+  }
+
+  void search(boolean catalog) {
+    EditText edit = new EditText(p);
+    edit.setSingleLine();
+    edit.setText(catalog ? "" : filter);
+    edit.setHint(catalog ? "Artist, song or genre" : "Filter your stations");
+    AlertDialog dialog =
+        new AlertDialog.Builder(p)
+            .setTitle(catalog ? "Add station" : "Search stations")
+            .setView(edit)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(
+                "Search",
+                (d, k) -> {
+                  String q = edit.getText().toString().trim();
+                  showSide();
+                  if (catalog && !q.isEmpty()) {
+                    say("Searching Pandora…");
+                    p.request(
+                        "search",
+                        q,
+                        "",
+                        0,
+                        j -> {
+                          filter = q;
+                          rows(j.getJSONArray("results"), true);
+                          say(
+                              entries.isEmpty()
+                                  ? "No matches"
+                                  : "Select a result to add and play it.");
+                        });
+                  } else {
+                    filter = q;
+                    rows(p.rows, false);
+                  }
+                })
+            .create();
+    dialog.show();
+    edit.requestFocus();
+  }
+
+  void select() {
+    if (popup > 0) {
+      int which = popup;
+      popup = 0;
+      if (which == 1) {
+        setMode(choice);
+        if (viz == 7) full = false;
+        save();
+        if (p.track == null) say(modes[selected()] + " selected. Choose a station to listen.");
+      }
+      if (which == 2)
+        switch (choice) {
+          case 0:
+            theme = (theme + 1) % 3;
+            setArt(cover);
+            save();
+            popup = 2;
+            break;
+          case 1:
+            toggleLyrics();
+            popup = 2;
+            break;
+          case 2:
+            menu(1);
+            break;
+          case 3:
+            showSide();
+            library();
+            sel = entries.isEmpty() ? -2 : 0;
+            break;
+          case 4:
+            popup = 2;
+            p.updates.check(true);
+            break;
+          case 5:
+            popup = 2;
+            p.updates.toggle();
+            break;
+          case 6:
+            menu(4);
+            break;
+        }
+      if (which == 4 && choice == 1) {
+        pins.clear();
+        prefs.edit().remove("last").apply();
+        save();
+        p.logout();
+      }
+      return;
+    }
+    if (zone == 3) {
+      pin(p.stationId);
+      return;
+    }
+    if (zone == 2) {
+      if (sel == -2) {
+        search(false);
+        return;
+      }
+      if (sel == -1) {
+        search(true);
+        return;
+      }
+      if (sel >= entries.size()) {
+        menu(2);
+        return;
+      }
+      String[] row = entries.get(sel);
+      p.choose(row[0], row[1]);
+      return;
+    }
+    if (zone == 1) {
+      switch (col) {
+        case 0:
+          side = !side;
+          save();
+          break;
+        case 1:
+          menu(1);
+          break;
+        case 2:
+          toggleLyrics();
+          break;
+        case 3:
+        case 4:
+          search(col == 4);
+          break;
+        case 5:
+          menu(2);
+          break;
+        case 6:
+          menu(3);
+          break;
+        case 7:
+          p.refresh();
+          break;
+      }
+      return;
+    }
+    if (col == 5) {
+      expand();
+      return;
+    }
+    if (p.track == null) {
+      showSide();
+      return;
+    }
+    if (col == 2) {
+      p.toggle();
+      return;
+    }
+    if (!p.track.optBoolean(col == 1 ? "can_snooze" : col == 3 ? "can_skip" : "can_rate")) {
+      say("Pandora hasn’t enabled this action for this track.");
+      return;
+    }
+    p.act(
+        col == 1 ? "snooze" : col == 3 ? "skip" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
+  }
+
+  void toggleLyrics() {
+    lyrics = !lyrics;
+    save();
+    if (lyrics) p.fetchLyrics();
+    else p.lrc = new JSONArray();
+    say(lyrics ? "Synced lyrics on" : "Synced lyrics off");
+  }
+
+  boolean key(int key, int repeat) {
+    if (full && popup == 0) {
+      if (key == KEYCODE_BACK || key == KEYCODE_DPAD_UP || key == KEYCODE_DPAD_DOWN) {
+        full = false;
+        notice = "";
+      } else if (key == KEYCODE_DPAD_LEFT || key == KEYCODE_DPAD_RIGHT) {
+        if (repeat % 5 == 0) {
+          setMode((viz + (key == KEYCODE_DPAD_LEFT ? 6 : 1)) % 7);
+          save();
+          say(modes[selected()]);
+        }
+      } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
+        if (repeat == 0) p.toggle();
+      } else if (key == KEYCODE_MENU) menu(1);
+      else return false;
+      invalidate();
+      return true;
+    }
+    if (key == KEYCODE_BACK) {
+      if (popup > 0) popup = 0;
+      else if (full) full = false;
+      else if (results || !filter.isEmpty()) library();
+      else if (zone == 2) {
+        if (p.track == null) return false;
+        zone = 0;
+        col = 2;
+      } else showSide();
+    } else if (key == KEYCODE_MENU) {
+      if (repeat == 0) menu(popup == 1 ? 0 : 1);
+    } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
+      if (repeat == 0) select();
+    } else if (key >= 19 && key <= 22) {
+      boolean up = key == 19, down = key == 20, left = key == 21, right = key == 22;
+      int dir = left || up ? -1 : 1;
+      if (popup > 0) {
+        int len = options().length;
+        choice = (choice + dir + len) % len;
+      } else if (zone == 2) {
+        if (right && sel == -2) sel = -1;
+        else if (left && sel == -1) sel = -2;
+        else if (right) {
+          zone = 1;
+          col = 0;
+        } else if (left && sel >= 0 && sel < entries.size() && repeat == 0)
+          pin(entries.get(sel)[0]);
+        else if (up && sel < 0) {
+          zone = 1;
+          col = 0;
+        } else if (down && sel == entries.size()) {
+          zone = 0;
+          col = 2;
+        } else if (up || down) sel = sel < 0 ? 0 : sel == 0 && up ? -2 : sel + dir;
+      } else if (zone == 1) {
+        if (down) {
+          if (col == 0 && side) showSide();
+          else {
+            zone = 0;
+            col = 2;
+          }
+        } else if (left && col == 0 && side) showSide();
+        else if (left || right) {
+          col = max(0, min(7, col + dir));
+          if (side && (col == 3 || col == 4)) col = right ? 5 : 2;
+          if (col >= 5)
+            say(new String[] {"Settings", "Remote controls", "Refresh stations"}[col - 5]);
+          else say("");
+        }
+      } else if (zone == 3) {
+        if (left) showSide();
+        else {
+          zone = up || right ? 1 : 0;
+          col = zone == 1 ? 1 : 2;
+        }
+      } else if (up) {
+        if (col == 2 && p.track != null) {
+          zone = 3;
+          col = 0;
+        } else {
+          zone = 1;
+          col = col == 5 ? 5 : 1;
+        }
+      } else if (down) expand();
+      else if (left && col == 0) showSide();
+      else if (left || right) {
+        col = min(5, max(0, col + dir));
+        if (col == 5) say("Select for full-screen visualizers");
+        else if (col != 2)
+          say(new String[] {"Thumbs down", "Tired of this song", "", "Skip", "Thumbs up"}[col]);
+        else say("");
+      }
+    } else return false;
+    invalidate();
+    return true;
+  }
+
+  void playing() {
+    if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))
+      prefs.edit().putString("last", p.stationId).apply();
+    if (popup == 0 && !full && zone == 2) {
+      zone = 0;
+      col = 2;
+    }
+    if (results) {
+      filter = "";
+      results = false;
+      rows(p.rows, false);
+      p.request(
+          "stations",
+          "",
+          "",
+          0,
+          j -> {
+            p.rows = j.getJSONArray("rows");
+            rows(p.rows, false);
+          });
+    }
+    setArt(p.art);
+    requestFocus();
+    invalidate();
+  }
+}
