@@ -1,0 +1,40 @@
+package org.micro23.micropandora.tv32;
+
+import java.util.*;
+
+public class AudioTest {
+  public static void main(String[] args) {
+    Stereo fft = new Stereo();
+    for (float x : fft.transform(44100)) if (x != 0) throw new AssertionError("Silence");
+    for (int rate : new int[] {32000, 44100, 48000})
+      for (int hz : new int[] {80, 440, 8800}) {
+        for (int i = 0; i < 2048; i++) {
+          float v = (float) (.95 * Math.sin(2 * Math.PI * i * hz / rate));
+          fft.add(v, -v);
+        }
+        float[] bins = fft.transform(rate);
+        int max = 0;
+        for (int i = 1; i < bins.length; i++) if (bins[i] > bins[max]) max = i;
+        double expected = 56 * Math.log(hz / 30.) / Math.log(14000. / 30.);
+        if (bins[max] < .8 || Math.abs(max - expected) > 3)
+          throw new AssertionError("Stereo peak " + hz);
+      }
+    Shuffle shuffle = new Shuffle();
+    long now = 1;
+    shuffle.choose(8);
+    int prev = -1;
+    for (int i = 0; i < 10; i++) {
+      Set<Integer> used = new HashSet<>();
+      for (int k = 0; k < 7; k++) {
+        int mode = shuffle.tick(now, true);
+        if (mode == prev || mode >= 7 || !used.add(mode)) throw new AssertionError("Rotation");
+        prev = mode;
+        for (int j = 0; j < 60; j++) {
+          now += 500;
+          shuffle.tick(now, true);
+        }
+      }
+    }
+    System.out.println("Stereo peaks, silence and ten shuffle cycles passed");
+  }
+}

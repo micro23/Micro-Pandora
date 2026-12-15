@@ -1,0 +1,34 @@
+# Micro-Pandora for Fire TV
+
+The universal APK runs on 32-bit and 64-bit ARM devices with Android API 24 or later. It uses the repository's Pandora helpers through Chaquopy, with a native remote interface and OpenGL ES effects. Its package ID stays `org.micro23.micropandora.tv32` for in-place updates of the early TV builds.
+
+## Using the remote
+
+Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. Use Left and Right to switch effects, Select to pause or resume, and Back to return. Use the TV remote for volume.
+
+## Updates
+
+The app checks GitHub automatically while active, at most once every 12 hours. Use **App updates** to check manually. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.
+
+## Build
+
+Set JAVA_HOME to JDK 17 and ANDROID_HOME to an Android SDK with platform 35 and build-tools 35.0.1. Install Bash, Python 3.11, curl, shasum, zip and OpenSSL. From the repository root run
+
+```sh
+bash portable/tv/build.sh
+adb install -r portable/tv/build/tv/tv.apk
+```
+
+The build downloads pinned Chaquopy, Python and certifi artifacts and verifies dependencies.sha256. Local builds generate a development key under build/. Keep it for subsequent development installs. A different key cannot upgrade a published build.
+
+For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Publish a stable GitHub release tagged tv-vX.Y.Z with the signed asset named exactly `Micro-Pandora-FireTV.apk`. Pass `--latest=false` to gh release create to preserve the desktop channel.
+
+## Tests
+
+```sh
+cd portable/tv
+python3 -m unittest test_port test_updates
+mkdir -p build/tests
+javac -d build/tests Stereo.java Shuffle.java tests/AudioTest.java
+java -cp build/tests org.micro23.micropandora.tv32.AudioTest
+```
