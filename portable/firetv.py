@@ -180,7 +180,8 @@ sdk_path = {ANDROID_SDK}
                         shiboken_wheel=wheel_shiboken, config_file=config,
                         keep_deployment_files=True, force=True,
                         extra_modules_grouped="Multimedia,Network,Quick,QuickControls2")
-    apks = list(OUTPUT.glob("*.apk"))
+    app_version = json.loads((ROOT / "manifest.json").read_text())["version"]
+    apks = [path for path in OUTPUT.glob("*.apk") if f"-{app_version}-" in path.name]
     if len(apks) != 1:
         raise RuntimeError(f"Expected one installable Fire TV APK in {OUTPUT}; found {len(apks)}")
     apk = apks[0]

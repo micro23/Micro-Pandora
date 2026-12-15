@@ -3,7 +3,9 @@ from hashlib import sha256
 from http.client import HTTPException
 import json
 from math import ceil, exp
+import subprocess
 import sys
+from zipfile import BadZipFile
 from pathlib import Path
 from queue import Full
 from threading import Event, Thread
@@ -100,6 +102,7 @@ def artwork(cache, url):
 
 
 class Platform(QObject):
+    quitRequested = Signal()
     notifyRequested = Signal(str, str)
     layoutRequested = Signal(bool)
     trayAction = Signal(str)
@@ -288,16 +291,26 @@ class PortableTask(QObject):
                     record = lyrics.lookup(*options)
                     result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":
-                    result = release_update.latest_version()
+                    if options == ["check"]:
+                        result = release_update.latest_version()
+                    elif options == ["install"]:
+                        result = release_update.install_update()
+                    else:
+                        raise ValueError
                 elif action == "pins_store.py":
                     result = json.dumps({"pins": set_pin(self.platform.pins, json.loads(options[0]))})
                 else:
                     raise ValueError
                 response = (0, result, "")
-            except (ValueError, OSError, HTTPException, RecursionError, KeyError, TypeError):
-                response = (1, "", "Could not complete the request. Try again.")
+            except (ValueError, OSError, HTTPException, RecursionError, KeyError, TypeError, BadZipFile,
+                    subprocess.SubprocessError) as error:
+                detail = getattr(error, "stderr", None) or str(error)
+                response = (1, "", detail.strip()[:200] or "Could not complete the request. Try again.")
             if not self.platform.stopping.is_set():
                 self.completed.emit(serial, *response)
+                if (response[0] == 0 and action == "release-update" and options == ["install"]
+                        and sys.platform == "darwin"):
+                    self.platform.quitRequested.emit()
 
         Thread(target=run, daemon=True).start()
 
