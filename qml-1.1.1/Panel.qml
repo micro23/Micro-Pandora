@@ -1659,7 +1659,8 @@ Item {
 
                       ElidedLabel {
                         width: parent.width
-                        visible: root.service && root.service.artist !== ""
+                        visible: root.service && Api.metadataIsDistinct(root.service.artist,
+                          [root.service.title, root.service.stationName])
                         textFormat: Text.PlainText
                         text: root.service ? root.service.artist : ""
                         color: root.foreground
@@ -1674,7 +1675,8 @@ Item {
 
                       ElidedLabel {
                         width: parent.width
-                        visible: root.service && root.service.album !== ""
+                        visible: root.service && Api.metadataIsDistinct(root.service.album,
+                          [root.service.title, root.service.artist])
                         textFormat: Text.PlainText
                         text: root.service ? root.service.album : ""
                         color: Qt.tint(root.foreground, Util.alpha(root.accentAlt, 0.26))
@@ -1693,7 +1695,8 @@ Item {
                           : (nowPlayingMeta.width - width) / 2
                         width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(18))
                         height: Style.space(34)
-                        visible: root.service && root.service.stationName !== ""
+                        visible: root.service && Api.metadataIsDistinct(root.service.stationName,
+                          [root.service.title, root.service.artist, root.service.album])
                         radius: height / 2
                         color: Qt.tint(Util.alpha(root.controlSurface, 0.72), Util.alpha(root.accentAlt, 0.16))
                         borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.28), 1)

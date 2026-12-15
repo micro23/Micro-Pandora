@@ -19,6 +19,17 @@ function barSlotWidth(cap, fitted, barSize) {
   return Math.max(barSize || 0, Math.ceil(width))
 }
 
+function metadataIsDistinct(value, otherValues) {
+  var normalized = String(value || "").trim().replace(/\s+/g, " ").toLowerCase()
+  if (!normalized) return false
+  var others = otherValues || []
+  for (var i = 0; i < others.length; ++i) {
+    var other = String(others[i] || "").trim().replace(/\s+/g, " ").toLowerCase()
+    if (other && normalized === other) return false
+  }
+  return true
+}
+
 function clampUnit(value) {
   return Math.max(0, Math.min(1, Number(value) || 0))
 }

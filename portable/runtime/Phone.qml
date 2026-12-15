@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "player" as Player
+import "player/Api.js" as Api
 
 Window {
   id: phone
@@ -471,9 +472,26 @@ Window {
           font.pixelSize: 23
           font.weight: Font.Bold
         }
-        Label { width: parent.width; visible: !!text; text: player.artist; font.pixelSize: 17 }
-        Label { width: parent.width; visible: !!text; text: player.album; color: phone.muted; font.pixelSize: 14 }
-        Label { width: parent.width; visible: !!text; text: player.stationName; color: phone.secondary; font.pixelSize: 13 }
+        Label {
+          width: parent.width
+          visible: Api.metadataIsDistinct(player.artist, [player.title || player.stationName])
+          text: player.artist
+          font.pixelSize: 17
+        }
+        Label {
+          width: parent.width
+          visible: Api.metadataIsDistinct(player.album, [player.title, player.artist])
+          text: player.album
+          color: phone.muted
+          font.pixelSize: 14
+        }
+        Label {
+          width: parent.width
+          visible: Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
+          text: player.stationName
+          color: phone.secondary
+          font.pixelSize: 13
+        }
       }
     }
 
