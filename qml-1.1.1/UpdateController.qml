@@ -12,7 +12,9 @@ Item {
   property string latestVersion: ""
   property string message: ""
   property bool failed: false
+  property bool installing: false
   readonly property bool busy: process.running
+  readonly property bool canInstall: Qt.platform.os === "osx" || Qt.platform.os === "linux"
   readonly property bool updateAvailable: isNewer(latestVersion, currentVersion)
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/release-update"))
 
@@ -34,33 +36,34 @@ Item {
     process.exec(["timeout", "25", helper, "check"])
   }
 
+  function install() {
+    if (busy || !updateAvailable) return
+    failed = false
+    installing = true
+    message = "Installing Micro-Pandora " + latestVersion + "…"
+    process.exec(["timeout", "600", helper, "install"])
+  }
+
   readonly property string releaseUrl: updateAvailable
     ? "https://github.com/micro23/Micro-Pandora/releases/tag/v" + latestVersion : ""
 
-  TextEdit {
-    id: releaseLink
-    visible: false
-    textFormat: TextEdit.PlainText
-    readOnly: true
-    text: root.releaseUrl
-  }
-
-  function copyReleaseLink() {
-    if (!releaseUrl) return
-    releaseLink.selectAll()
-    releaseLink.copy()
-    releaseLink.deselect()
-    message = "Copied the link for Micro-Pandora " + latestVersion + "."
-  }
-
   function checked(version) {
     latestVersion = version
-    message = updateAvailable ? "Micro-Pandora " + latestVersion + " is available."
+    message = updateAvailable
+      ? "Micro-Pandora " + latestVersion + (canInstall ? " is ready to install." : " is available. Open Release notes for downloads.")
       : "You’re up to date."
     if (!updateAvailable || preferences.lastNotified === latestVersion) return
     preferences.lastNotified = latestVersion
     Quickshell.execDetached(["notify-send", "--app-name=Micro-Pandora",
-      "Micro-Pandora update available", "See the release and installation instructions in Micro-Pandora Preferences."])
+      "Micro-Pandora update available", canInstall
+        ? "Install it from Preferences → App updates."
+        : "Open Release notes in Preferences → App updates to get the download."])
+  }
+
+  function installed(result) {
+    installing = false
+    failed = false
+    message = result
   }
 
   Core.Settings {
@@ -90,8 +93,11 @@ Item {
     stderr: StdioCollector { id: errors; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) {
+        root.installing = false
         root.failed = true
         root.message = errors.text.trim().slice(0, 200) || "Could not finish. Try again."
+      } else if (root.installing) {
+        root.installed(output.text.trim())
       } else {
         root.checked(output.text.trim())
       }

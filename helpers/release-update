@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""Report the latest stable Micro-Pandora version without installing it."""
+"""Check for and install the latest stable Micro-Pandora release."""
 
 import argparse
+import hashlib
 from http.client import HTTPException
 import json
+import os
+from pathlib import Path
+import platform
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import BadZipFile, ZipFile
 
 API = "https://api.github.com/repos/micro23/Micro-Pandora"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -16,6 +24,18 @@ MAX_METADATA = 128 * 1024
 class FixedOrigin(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, newurl):
         return None
+
+
+class ReleaseRedirect(HTTPRedirectHandler):
+    """Allow only GitHub's HTTPS release asset redirects."""
+    hosts = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        from urllib.parse import urlparse
+        target = urlparse(newurl)
+        if target.scheme != "https" or target.hostname not in self.hosts:
+            return None
+        return super().redirect_request(request, fp, code, message, headers, newurl)
 
 
 def get_metadata(path):
@@ -38,6 +58,13 @@ def version_key(version):
 
 
 def latest_version():
+    release = latest_release()
+    tag = release.get("tag_name", "")
+    version_key(tag[1:])
+    return tag[1:]
+
+
+def latest_release():
     release = get_metadata("/releases/latest")
     if not isinstance(release, dict):
         raise ValueError("Invalid release metadata.")
@@ -46,17 +73,110 @@ def latest_version():
             or not isinstance(tag, str) or not tag.startswith("v")):
         raise ValueError("GitHub did not return a stable release.")
     version_key(tag[1:])
-    return tag[1:]
+    return release
+
+
+def download_asset(release, name, destination):
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError("The release has no downloadable assets.")
+    asset = next((item for item in assets if isinstance(item, dict) and item.get("name") == name), None)
+    if not asset or not isinstance(asset.get("browser_download_url"), str):
+        raise ValueError(f"The release does not include {name}.")
+    from urllib.parse import urlparse
+    source = urlparse(asset["browser_download_url"])
+    if source.scheme != "https" or source.hostname != "github.com":
+        raise ValueError("GitHub returned an unexpected release asset URL.")
+    request = Request(asset["browser_download_url"], headers={
+        "Accept": "application/octet-stream",
+        "User-Agent": "Micro-Pandora",
+    })
+    digest = hashlib.sha256()
+    size = 0
+    with build_opener(ReleaseRedirect()).open(request, timeout=30) as response, open(destination, "wb") as output:
+        while chunk := response.read(1024 * 1024):
+            size += len(chunk)
+            if size > 1024 * 1024 * 1024:
+                raise ValueError("The release asset is too large.")
+            digest.update(chunk)
+            output.write(chunk)
+    expected = asset.get("digest", "")
+    if not isinstance(expected, str) or not expected.startswith("sha256:") or digest.hexdigest() != expected[7:]:
+        raise ValueError("The downloaded release failed its SHA-256 check.")
+
+
+def install_macos(release):
+    if platform.machine() != "arm64":
+        raise ValueError("Automatic Mac updates are available for Apple silicon only.")
+    executable = Path(sys.executable).resolve()
+    app = next((parent for parent in executable.parents if parent.suffix == ".app"), None)
+    if app is None:
+        raise ValueError("Install Micro-Pandora in its .app bundle before updating.")
+    if not os.access(app.parent, os.W_OK):
+        raise ValueError("Micro-Pandora cannot write to its install folder. Move it to a folder you own, then retry.")
+    root = Path(tempfile.mkdtemp(prefix="micro-pandora-update-"))
+    try:
+        archive = root / "update.zip"
+        download_asset(release, "Micro-Pandora-macOS-arm64.zip", archive)
+        with ZipFile(archive) as bundle:
+            members = bundle.infolist()
+            if not members or any(Path(member.filename).is_absolute() or ".." in Path(member.filename).parts
+                                  or not member.filename.startswith("Micro-Pandora.app/") for member in members):
+                raise ValueError("The Mac update archive has an unexpected layout.")
+        subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(root)], check=True)
+        replacement = root / "Micro-Pandora.app"
+        if not replacement.is_dir():
+            raise ValueError("The Mac update archive is incomplete.")
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(replacement)], check=True)
+        script = root / "install.sh"
+        backup = app.with_name(app.name + f".previous-{os.getpid()}")
+        script.write_text("#!/bin/sh\n"
+            "pid=$1; app=$2; replacement=$3; backup=$4; temp=$5\n"
+            "while /bin/kill -0 \"$pid\" 2>/dev/null; do /bin/sleep 0.5; done\n"
+            "if ! /bin/mv \"$app\" \"$backup\"; then exit 1; fi\n"
+            "if ! /bin/mv \"$replacement\" \"$app\"; then /bin/mv \"$backup\" \"$app\"; exit 1; fi\n"
+            "/usr/bin/open \"$app\"\n"
+            "/bin/rm -rf \"$backup\" \"$temp\"\n")
+        script.chmod(0o700)
+        subprocess.Popen(["/bin/sh", str(script), str(os.getpid()), str(app),
+                          str(replacement), str(backup), str(root)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    return "The update is ready. Micro-Pandora is restarting with the new version."
+
+
+def install_linux():
+    executable = shutil.which("omarchy")
+    if not executable:
+        raise ValueError("Automatic Linux updates require the Omarchy plugin installation.")
+    subprocess.run([executable, "plugin", "update", "io.github.micro23.micro-pandora", "--yes"],
+                   check=True, timeout=180, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return "Micro-Pandora was updated. Restart the Omarchy shell to load the new version."
+
+
+def install_update():
+    release = latest_release()
+    if platform.system() == "Darwin":
+        return install_macos(release)
+    if platform.system() == "Linux":
+        return install_linux()
+    raise ValueError("In-app updates are not supported on this platform.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check"])
-    parser.parse_args()
+    parser.add_argument("action", choices=["check", "install"])
+    args = parser.parse_args()
     try:
-        print(latest_version(), flush=True)
-    except (OSError, HTTPException, ValueError, AttributeError, TypeError, RecursionError):
-        sys.exit("Could not check for updates. Check your network connection or try again.")
+        print(latest_version() if args.action == "check" else install_update(), flush=True)
+    except (OSError, HTTPException, ValueError, AttributeError, TypeError, RecursionError,
+            subprocess.SubprocessError, BadZipFile) as error:
+        action = "install the update" if args.action == "install" else "check for updates"
+        detail = str(error).strip()
+        sys.exit((detail or f"Could not {action}. Check your network connection or try again.")[:200])
 
 
 if __name__ == "__main__":

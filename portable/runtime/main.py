@@ -136,6 +136,7 @@ def create(app, mobile, client=None):
     engine.rootContext().setContextProperty("AppPlatform", host)
     engine.rootContext().setContextProperty("AppManifest", json.loads((ASSETS / "manifest.json").read_text()))
     app.aboutToQuit.connect(host.shutdown)
+    host.quitRequested.connect(app.quit)
     host.setParent(app)
     engine.setParent(app)
     engine.load(QUrl.fromLocalFile(str(ASSETS / ("Phone.qml" if mobile else "Desktop.qml"))))

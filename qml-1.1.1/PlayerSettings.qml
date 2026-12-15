@@ -594,12 +594,21 @@ Flickable {
         }
 
         SettingsAction {
-          visible: !!(root.updater && root.updater.updateAvailable)
+          visible: !!(root.updater && root.updater.updateAvailable && root.updater.canInstall)
           enabled: visible && !root.updater.busy
-          objectName: "copyReleaseButton"
-          text: "Copy release link"
+          objectName: "installUpdateButton"
+          text: root.updater && root.updater.installing ? "Installing…" : "Install update"
           accent: root.accent
-          onClicked: root.updater.copyReleaseLink()
+          onClicked: root.updater.install()
+        }
+
+        SettingsAction {
+          visible: !!(root.updater && root.updater.updateAvailable)
+          enabled: visible
+          objectName: "releaseNotesButton"
+          text: "Release notes"
+          accent: root.accentAlt
+          onClicked: Qt.openUrlExternally(root.updater.releaseUrl)
         }
       }
     }
