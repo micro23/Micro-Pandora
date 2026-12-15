@@ -611,7 +611,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     full = true;
     zone = 0;
     col = 2;
-    say("Left / Right changes visualizers     •     Back returns to the player");
+    say("Left for stations     •     Right for effects     •     Back for player");
   }
 
   String[] options() {
@@ -632,8 +632,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Back     ·     Stations / Player",
       "Up from Play     ·     Pin this station",
       "Menu     ·     Visualizers",
+      "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
-      "Left / Right     ·     Change full-screen effect",
+      "Rewind / Left from Play     ·     Stations",
+      "Right in full screen     ·     Next effect",
       "Select to return"
     };
   }
@@ -676,7 +678,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.2   /   Fire TV"
+      "Micro-Pandora 1.3.3   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -858,6 +860,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     rows(p.rows, false);
   }
 
+  void openStations() {
+    popup = 0;
+    notice = "";
+    showSide();
+    library();
+  }
+
   void showSide() {
     full = false;
     side = true;
@@ -1025,12 +1034,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.toggle();
       return;
     }
-    if (!p.track.optBoolean(col == 1 ? "can_snooze" : col == 3 ? "can_skip" : "can_rate")) {
+    if (col == 3) {
+      p.skip();
+      return;
+    }
+    if (!p.track.optBoolean(col == 1 ? "can_snooze" : "can_rate")) {
       say("Pandora hasn’t enabled this action for this track.");
       return;
     }
-    p.act(
-        col == 1 ? "snooze" : col == 3 ? "skip" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
+    p.act(col == 1 ? "snooze" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
   }
 
   void toggleLyrics() {
@@ -1042,13 +1054,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   boolean key(int key, int repeat) {
+    if (key == KEYCODE_DPAD_LEFT && popup == 0 && (full || (zone == 0 && col == 2))) {
+      if (repeat == 0) openStations();
+      return true;
+    }
     if (full && popup == 0) {
       if (key == KEYCODE_BACK || key == KEYCODE_DPAD_UP || key == KEYCODE_DPAD_DOWN) {
         full = false;
         notice = "";
-      } else if (key == KEYCODE_DPAD_LEFT || key == KEYCODE_DPAD_RIGHT) {
+      } else if (key == KEYCODE_DPAD_RIGHT) {
         if (repeat % 5 == 0) {
-          setMode((viz + (key == KEYCODE_DPAD_LEFT ? 6 : 1)) % 7);
+          setMode((viz + 1) % 7);
           save();
           say(modes[selected()]);
         }
@@ -1082,7 +1098,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (right && sel == -2) sel = -1;
         else if (left && sel == -1) sel = -2;
         else if (right) {
-          zone = 1;
+          // Keep thumbs down and snooze reachable after Left from Play opens Stations.
+          zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
           col = 0;
         } else if (left && sel >= 0 && sel < entries.size() && repeat == 0)
           pin(entries.get(sel)[0]);

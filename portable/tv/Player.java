@@ -1,9 +1,12 @@
 package org.micro23.micropandora.tv32;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.media.*;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.*;
 import android.text.*;
 import android.view.*;
@@ -44,6 +47,7 @@ public class Player extends Activity {
   FrameLayout stack;
   MediaPlayer player;
   AudioManager sound;
+  MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
   int mode = 0, index = -1;
   String station = "", stationId = "";
@@ -153,6 +157,49 @@ public class Player extends Activity {
   public void onCreate(Bundle b) {
     super.onCreate(b);
     updates = new Updates(this);
+    transport = new MediaSession(this, "Micro-Pandora TV");
+    transport.setFlags(
+        MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+    transport.setCallback(
+        new MediaSession.Callback() {
+          @Override
+          public void onSkipToNext() {
+            skip();
+          }
+
+          @Override
+          public void onFastForward() {
+            skip();
+          }
+
+          @Override
+          public void onSkipToPrevious() {
+            openStations();
+          }
+
+          @Override
+          public void onRewind() {
+            openStations();
+          }
+
+          @Override
+          public void onPlay() {
+            if (foreground && !closed) play();
+          }
+
+          @Override
+          public void onPause() {
+            if (!closed) pause();
+          }
+
+          @Override
+          public boolean onMediaButtonEvent(Intent intent) {
+            KeyEvent key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+            if (key != null && handleMedia(key)) return true;
+            return super.onMediaButtonEvent(intent);
+          }
+        },
+        timer);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
     sound = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -168,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.3.2", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.3.3", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -538,6 +585,7 @@ public class Player extends Activity {
       return;
     }
     player.start();
+    syncTransport();
     getWindow().addFlags(128);
     request("started", "" + index, "", player.getCurrentPosition(), j -> {});
   }
@@ -545,6 +593,7 @@ public class Player extends Activity {
   void pause() {
     if (!ready || !player.isPlaying()) return;
     player.pause();
+    syncTransport();
     getWindow().clearFlags(128);
     request("paused", "" + index, "", player.getCurrentPosition(), j -> {});
   }
@@ -565,6 +614,7 @@ public class Player extends Activity {
       bands = null;
     }
     ready = false;
+    transport.setActive(false);
     getWindow().clearFlags(128);
     if (player != null) {
       player.release();
@@ -578,25 +628,80 @@ public class Player extends Activity {
     return String.format(Locale.US, "%d:%02d", s / 60, s % 60);
   }
 
+  void syncTransport() {
+    if (!foreground || !ready || player == null || track == null || closed) return;
+    boolean playing = player.isPlaying();
+    long actions =
+        PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
+    actions |= PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+    if (track.optBoolean("can_skip"))
+      actions |= PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_FAST_FORWARD;
+    transport.setPlaybackState(
+        new PlaybackState.Builder()
+            .setActions(actions)
+            .setState(
+                playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                player.getCurrentPosition(),
+                playing ? 1f : 0f)
+            .build());
+    transport.setActive(true);
+  }
+
+  void openStations() {
+    if (!closed && foreground && mode == 4 && deck != null) deck.openStations();
+  }
+
+  void skip() {
+    if (closed || !foreground || changing || !ready || track == null) return;
+    if (!track.optBoolean("can_skip")) {
+      status("Pandora hasn’t enabled skipping for this track.");
+      return;
+    }
+    act("skip", "");
+  }
+
+  // Android may deliver the remote through the window or the media session.
+  // Consume repeats and key-up without advancing a second track.
+  boolean handleMedia(KeyEvent event) {
+    int key = event.getKeyCode();
+    boolean first =
+        event.getAction() == KeyEvent.ACTION_DOWN
+            && event.getRepeatCount() == 0
+            && foreground
+            && !closed;
+    switch (key) {
+      case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+      case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:
+      case KeyEvent.KEYCODE_MEDIA_REWIND:
+        if (first) openStations();
+        return true;
+      case KeyEvent.KEYCODE_MEDIA_NEXT:
+      case KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD:
+      case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+        if (first) skip();
+        return true;
+      case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+        if (first) toggle();
+        return true;
+      case KeyEvent.KEYCODE_MEDIA_PLAY:
+        if (first) play();
+        return true;
+      case KeyEvent.KEYCODE_MEDIA_PAUSE:
+        if (first) pause();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  @Override
+  public boolean dispatchKeyEvent(KeyEvent event) {
+    return (mode == 4 && handleMedia(event)) || super.dispatchKeyEvent(event);
+  }
+
   @Override
   public boolean onKeyDown(int key, KeyEvent event) {
     if (mode == 4 && deck != null && deck.key(key, event.getRepeatCount())) return true;
-    if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-      toggle();
-      return true;
-    }
-    if (key == KeyEvent.KEYCODE_MEDIA_PLAY) {
-      play();
-      return true;
-    }
-    if (key == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-      pause();
-      return true;
-    }
-    if (key == KeyEvent.KEYCODE_MEDIA_NEXT && ready && track.optBoolean("can_skip")) {
-      act("skip", "");
-      return true;
-    }
     return super.onKeyDown(key, event);
   }
 
@@ -609,6 +714,7 @@ public class Player extends Activity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    syncTransport();
     if (deck != null) deck.invalidate();
     timer.removeCallbacks(checkUpdates);
     if (engine != null) timer.postDelayed(checkUpdates, 2000);
@@ -617,6 +723,7 @@ public class Player extends Activity {
   @Override
   protected void onPause() {
     foreground = false;
+    transport.setActive(false);
     timer.removeCallbacks(checkUpdates);
     pause();
     super.onPause();
@@ -627,6 +734,7 @@ public class Player extends Activity {
     closed = true;
     timer.removeCallbacksAndMessages(null);
     release();
+    transport.release();
     io.shutdownNow();
     super.onDestroy();
   }
