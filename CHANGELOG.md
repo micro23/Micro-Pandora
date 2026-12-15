@@ -4,6 +4,10 @@
 
 Install updates directly from Preferences on Mac and Omarchy Linux. The Mac updater verifies the release archive, replaces the app, and relaunches it. The Omarchy updater applies the repository update from inside the player. Release notes remain available in the app.
 
+Track details hide repeated values, such as an album name that is identical to the track title.
+The iPhone lyrics and visualizer controls now sit centered together, with the visualizer selector using the player theme instead of a separate dark surface.
+Visualizer audio capture now restarts cleanly after the iPhone returns from sleep or the background.
+
 ## [1.2.1] - 2026-12-15
 
 The iPhone player gives album art, visualizers, lyrics, track details, and playback controls separate space across visualizer modes. Track details sit directly above the player, and station rows can be reordered from their drag handles without blocking list scrolling.

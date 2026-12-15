@@ -14,6 +14,7 @@ Item {
   required property color accent
   property color controlSurface: "#05070a"
   property real slotWidth: Style.space(74)
+  property bool compactStyle: false
   property bool menuOpen: false
   property bool returnToTrigger: false
   property int highlighted: current
@@ -83,8 +84,11 @@ Item {
     Keys.onSpacePressed: root.openMenu(true)
     Keys.onDownPressed: root.openMenu(true)
     anchors.fill: parent
-    radius: Style.space(12)
-    color: !root.isOff
+    radius: Style.space(root.compactStyle ? 8 : 12)
+    color: root.compactStyle
+      ? Qt.tint(Util.alpha(root.foreground, triggerHover.hovered || root.menuOpen ? 0.14 : 0.07),
+        Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.10 : 0.04))
+      : !root.isOff
       ? Qt.tint(Util.alpha(root.controlSurface, 0.62), Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.24 : 0.14))
       : Util.alpha(root.controlSurface, triggerHover.hovered || root.menuOpen ? 0.72 : 0.62)
     borderSpec: Border.flat(
