@@ -168,7 +168,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.3.0", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.3.2", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -505,10 +505,11 @@ public class Player extends Activity {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, o);
-            while (Math.max(o.outHeight, o.outWidth) / Math.max(1, o.inSampleSize) > 850)
+            while (Math.max(o.outHeight, o.outWidth) / Math.max(1, o.inSampleSize) > 1536)
               o.inSampleSize = Math.max(1, o.inSampleSize) * 2;
             o.inJustDecodeBounds = false;
             Bitmap image = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (image != null) image.prepareToDraw();
             if (image != null)
               ui(
                   () -> {

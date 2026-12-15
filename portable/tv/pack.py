@@ -83,7 +83,11 @@ for p in (s / "portable/fonts").iterdir():
     put(p, out / "assets" / p.name)
 for p in qml.glob("*.png"):
     put(p, out / "assets" / p.name)
+put(P("contours.frag"), out / "assets/contours.frag")
 for p in qml.glob("*.frag"):
+    if p.stem not in {"orbit", "nebula", "prism-beam"}:
+        continue
+
     code = p.read_text().replace(
         "#version 440", "#version 300 es\nprecision highp float;\nprecision highp int;"
     )
@@ -94,4 +98,69 @@ for p in qml.glob("*.frag"):
         code,
         flags=re.S,
     )
+    if p.stem == "orbit":
+        # Only fragments near the planet need cloud, atmosphere and shadow sampling.
+        code = (
+            code.replace(
+                "    vec2 xy = p / radius;",
+                """
+    vec3 lit = vec3(0.0);
+    vec4 halo = vec4(0.0);
+    if (dist < radius + 0.17) {
+    vec2 xy = p / radius;""",
+            )
+            .replace("vec3 lit = mineral", "lit = mineral")
+            .replace(
+                "vec4 halo = shineAt(materialU) * glow;",
+                "halo = shineAt(materialU) * glow; }",
+            )
+        )
+        # Derivatives are computed before branching. Skip optical calculations
+        # outside the ring plane, and skip moon lighting on distant fragments.
+        for prefix in ("float radius =", "vec3 sunDir =", "float pixel ="):
+            line = next(
+                line for line in code.splitlines() if line.strip().startswith(prefix)
+            )
+            code = code.replace(line, "").replace(
+                "    float wake =", line + "\n    float wake ="
+            )
+        code = (
+            code.replace(
+                "    float wake =",
+                """
+    float ringAlpha = 0.0;
+    vec4 rings = vec4(0.0);
+    if (q > 0.32 && q < 1.14) {
+    float wake =""",
+            )
+            .replace("float ringAlpha = 1.0", "ringAlpha = 1.0")
+            .replace(
+                "vec4 rings = vec4(grain * ringAlpha, ringAlpha);",
+                "rings = vec4(grain * ringAlpha, ringAlpha); }",
+            )
+            .replace(
+                "    vec2 moonXY =",
+                """
+    vec4 moonlight = vec4(0.0);
+    if (moonDist < moonRadius + 0.16) {
+    vec2 moonXY =""",
+            )
+            .replace(
+                "vec4 moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow;",
+                "moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow; }",
+            )
+        )
+    if p.stem == "nebula":
+        a, b = code.index("float noise("), code.index("float fbm(")
+        code = (
+            code[:a]
+            + """uniform sampler2D noiseMap;
+float noise(vec2 p) {
+    vec2 f = fract(p);
+    vec2 uv = floor(p) + f*f*(3.0-2.0*f) + 0.5;
+    return texture(noiseMap, uv / 256.0).a;
+}
+"""
+            + code[b:]
+        )
     (out / "assets" / p.name).write_text(code)

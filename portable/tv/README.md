@@ -29,6 +29,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests Stereo.java Shuffle.java tests/AudioTest.java
+javac -d build/tests Stereo.java Shuffle.java RenderBudget.java tests/*.java
 java -cp build/tests org.micro23.micropandora.tv32.AudioTest
+java -cp build/tests org.micro23.micropandora.tv32.BudgetTest
 ```
