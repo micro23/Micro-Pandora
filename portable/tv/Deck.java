@@ -51,6 +51,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   Canvas c;
   int pos, duration;
   Envelope env = new Envelope();
+  final FullScreen immersive = new FullScreen();
   final Flight flight = new Flight();
   int lastTrack = -1;
   float[] levels = env.display;
@@ -472,11 +473,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.left = 14;
       a.right = 946;
       a.top = 22;
-      a.bottom = 500;
-      a.space = 460;
+      a.bottom = singing ? 334 : 447;
+      a.space = a.bottom - 34;
       a.safe = 0;
-      if (viz == 6) prism(480, 270, 466, 460);
-      if (viz == 3) flight.draw(c, birds, 14, 40, 932, 460, env, palette);
+      if (viz == 6) prism(480, a.bottom - a.space / 2, 466, a.space);
+      if (viz == 3) flight.draw(c, birds, 14, 34, 932, a.space, env, palette);
+      immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
         icon("󰏤", 480, 41, 23, ink);
@@ -611,7 +613,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     full = true;
     zone = 0;
     col = 2;
-    say("Left for stations     •     Right for effects     •     Back for player");
+    say("Left for lyrics     •     Right for effects     •     Back for player");
   }
 
   String[] options() {
@@ -634,8 +636,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Menu     ·     Visualizers",
       "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
-      "Rewind / Left from Play     ·     Stations",
-      "Right in full screen     ·     Next effect",
+      "Rewind     ·     Show or hide Stations",
+      "Left from Play     ·     Focus Stations",
+      "Full screen     ·     Left lyrics / Right effect",
       "Select to return"
     };
   }
@@ -678,7 +681,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.3   /   Fire TV"
+      "Micro-Pandora 1.3.5   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -803,7 +806,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           || viz == 3
           || viz == 6
           || layoutFrame.mode != viz
-          || SystemClock.uptimeMillis() - lastDraw >= (lyrics ? 65 : 160)) {
+          || SystemClock.uptimeMillis() - lastDraw >= (lyrics && p.lrc.length() > 0 ? 65 : 160)) {
         invalidate();
       } else if (running && viz != 7) publish();
     }
@@ -834,8 +837,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (popup > 0) drawMenu();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
       float w = min(649, notice.length() * 6.4f + 40);
-      round(480 - w / 2, 438, w, 28, 9, shell);
-      center(notice, 480, 452, 12, ink, w - 20);
+      float y = full ? (running ? 42 : 77) : 452;
+      round(480 - w / 2, y - 14, w, 28, 9, shell);
+      center(notice, 480, y, 12, ink, w - 20);
     }
     c.restore();
     c = null;
@@ -860,11 +864,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
     rows(p.rows, false);
   }
 
+  void toggleStations() {
+    // A full-screen effect hides the sidebar even when the saved layout includes it.
+    if (!side || full) {
+      openStations();
+      return;
+    }
+    popup = 0;
+    notice = "";
+    side = false;
+    zone = 0;
+    col = 2;
+    save();
+    requestFocus();
+    invalidate();
+  }
+
   void openStations() {
     popup = 0;
     notice = "";
     showSide();
     library();
+    requestFocus();
   }
 
   void showSide() {
@@ -997,8 +1018,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (zone == 1) {
       switch (col) {
         case 0:
-          side = !side;
-          save();
+          toggleStations();
           break;
         case 1:
           menu(1);
@@ -1048,14 +1068,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void toggleLyrics() {
     lyrics = !lyrics;
     save();
-    if (lyrics) p.fetchLyrics();
-    else p.lrc = new JSONArray();
+    if (lyrics && p.lrc.length() == 0) p.fetchLyrics();
     say(lyrics ? "Synced lyrics on" : "Synced lyrics off");
   }
 
   boolean key(int key, int repeat) {
     if (key == KEYCODE_DPAD_LEFT && popup == 0 && (full || (zone == 0 && col == 2))) {
-      if (repeat == 0) openStations();
+      if (repeat == 0) {
+        if (full) toggleLyrics();
+        else openStations();
+      }
       return true;
     }
     if (full && popup == 0) {
