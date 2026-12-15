@@ -174,12 +174,12 @@ public class Player extends Activity {
 
           @Override
           public void onSkipToPrevious() {
-            openStations();
+            toggleStations();
           }
 
           @Override
           public void onRewind() {
-            openStations();
+            toggleStations();
           }
 
           @Override
@@ -215,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.3.3", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.3.4", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -647,8 +647,8 @@ public class Player extends Activity {
     transport.setActive(true);
   }
 
-  void openStations() {
-    if (!closed && foreground && mode == 4 && deck != null) deck.openStations();
+  void toggleStations() {
+    if (!closed && foreground && mode == 4 && deck != null) deck.toggleStations();
   }
 
   void skip() {
@@ -673,7 +673,7 @@ public class Player extends Activity {
       case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
       case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:
       case KeyEvent.KEYCODE_MEDIA_REWIND:
-        if (first) openStations();
+        if (first) toggleStations();
         return true;
       case KeyEvent.KEYCODE_MEDIA_NEXT:
       case KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD:

@@ -634,7 +634,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Menu     ·     Visualizers",
       "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
-      "Rewind / Left from Play     ·     Stations",
+      "Rewind     ·     Show or hide Stations",
+      "Left from Play     ·     Focus Stations",
       "Right in full screen     ·     Next effect",
       "Select to return"
     };
@@ -678,7 +679,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.3   /   Fire TV"
+      "Micro-Pandora 1.3.4   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -860,11 +861,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
     rows(p.rows, false);
   }
 
+  void toggleStations() {
+    // A full-screen effect hides the sidebar even when the saved layout includes it.
+    if (!side || full) {
+      openStations();
+      return;
+    }
+    popup = 0;
+    notice = "";
+    side = false;
+    zone = 0;
+    col = 2;
+    save();
+    requestFocus();
+    invalidate();
+  }
+
   void openStations() {
     popup = 0;
     notice = "";
     showSide();
     library();
+    requestFocus();
   }
 
   void showSide() {
@@ -997,8 +1015,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (zone == 1) {
       switch (col) {
         case 0:
-          side = !side;
-          save();
+          toggleStations();
           break;
         case 1:
           menu(1);
