@@ -63,7 +63,7 @@ typedef void (*StatusAction)(const char *);
         NSMenu *menu = [[NSMenu alloc] init];
         for (NSArray *entry in @[@[@"Open player", @"full"], @[@"Mini player", @"mini"],
                                  @[@"Play / Pause", @"toggle"], @[@"Next", @"next"], @[@"Stop", @"stop"],
-                                 @[@"Settings", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
+                                 @[@"Preferences", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
             if ([entry[1] isEqual:@"quit"]) [menu addItem:NSMenuItem.separatorItem];
             NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(menuAction:) keyEquivalent:@""];
             item.representedObject = entry[1];
@@ -95,7 +95,8 @@ void installStatusItem(StatusAction action, const char *iconPath) {
         [logo drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
         return YES;
     }];
-    player.logoView = [[NSImageView alloc] initWithImage:logo];
+    player.logoView = [NSImageView new];
+    player.logoView.image = logo;
     player.logoView.frame = NSMakeRect(4, 0, 17, 17);
     player.logoView.imageScaling = NSImageScaleProportionallyUpOrDown;
     player.logoView.hidden = YES;

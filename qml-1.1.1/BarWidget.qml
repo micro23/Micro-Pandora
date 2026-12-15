@@ -452,7 +452,7 @@ BarWidget {
           glyphSize: Style.font.icon * 1.26
           foreground: popup.muted
           accent: popup.accentAlt
-          tooltipText: "Pandora settings"
+          tooltipText: "Pandora preferences"
           onClicked: root.openFullPanel("setup")
         }
 

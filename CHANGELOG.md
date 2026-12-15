@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1] - 2026-12-15
+
+The iPhone player gives album art, visualizers, lyrics, track details, and playback controls separate space across visualizer modes. Track details sit directly above the player, and station rows can be reordered from their drag handles without blocking list scrolling.
+
+Use **Command+F** on Mac or **Ctrl+F** on other keyboard platforms to toggle full screen. Press **F** to find stations and **P** to open Preferences. The Preferences name and shortcuts are consistent across the standalone desktop, iPhone, and Fire TV players.
+
+The iPhone build includes the native symbol visibility and media framework fixes needed to launch reliably. Desktop release archives and the Fire TV APK are built and packaged locally.
+
 ## [1.2.0] - 2026-12-15
 
 Standalone desktop apps are now available for macOS and Windows, with the same player, station browser, lyrics, visualizers and settings as the Omarchy version. The Mac menu bar shows the current artist and song, and audio follows the system's default output when headphones connect. The mini player closes when you click elsewhere or press Escape.

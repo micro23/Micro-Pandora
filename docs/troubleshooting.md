@@ -14,11 +14,11 @@ This requires the private runtime directory that Omarchy creates for your login.
 
 ## Audio quality and playback gaps
 
-Open **Settings** during a song. **Current song** shows the bitrate from Pandora, or an estimate marked **≈** when the player knows the file size and duration. **Output** reports the active device’s sample rate and Bluetooth codec when available. Reopen Settings after switching devices to refresh it.
+Open **Preferences** during a song. **Current song** shows the bitrate from Pandora, or an estimate marked **≈** when the player knows the file size and duration. **Output** reports the active device’s sample rate and Bluetooth codec when available. Reopen Preferences after switching devices to refresh it.
 
 Micro-Pandora requests high quality when available. Pandora decides which stream it sends. If the account has high quality switched off, check [Pandora’s audio quality settings](https://help.pandora.com/s/article/Audio-quality) and start a new song.
 
-If a song cuts out and resumes, check Settings before the track changes. **Longest decoder update gap** appears if FFmpeg went at least 0.8 seconds between progress reports during playback. The measurement ignores pauses and resets on each song. It can help narrow down where playback stalled, but it cannot detect every audible dropout. If the sound cuts out while progress stays steady, try the same song on another output.
+If a song cuts out and resumes, check Preferences before the track changes. **Longest decoder update gap** appears if FFmpeg went at least 0.8 seconds between progress reports during playback. The measurement ignores pauses and resets on each song. It can help narrow down where playback stalled, but it cannot detect every audible dropout. If the sound cuts out while progress stays steady, try the same song on another output.
 
 ## The music note is missing
 
@@ -26,17 +26,17 @@ Check that the plugin is enabled and that **Micro-Pandora** is in the bar layout
 
 ## My account details are correct but sign-in fails
 
-Use **Settings → Check connection** first. If that fails, check your network and whether Pandora is available in your region. If it succeeds, check the email address, any extra spaces, and the message from Pandora. A verification challenge or temporary service failure can prevent sign-in even with a correct password. Wait before retrying if Pandora asks you to. Never paste your password, cookies, or session tokens into an issue.
+Use **Preferences → Check connection** first. If that fails, check your network and whether Pandora is available in your region. If it succeeds, check the email address, any extra spaces, and the message from Pandora. A verification challenge or temporary service failure can prevent sign-in even with a correct password. Wait before retrying if Pandora asks you to. Never paste your password, cookies, or session tokens into an issue.
 
 ## Pandora keeps asking me to sign in
 
-In **Settings → Pandora account**, **Keep me signed in** is checked by default so your email and password are saved in your desktop keyring and expired sessions renew automatically. If you signed in earlier with it unchecked, sign out and sign back in with the box checked. Signing out stops playback and clears the saved login.
+In **Preferences → Pandora account**, **Keep me signed in** is checked by default so your email and password are saved in your desktop keyring and expired sessions renew automatically. If you signed in earlier with it unchecked, sign out and sign back in with the box checked. Signing out stops playback and clears the saved login.
 
-If Settings says the login could not be saved, check that your desktop keyring is unlocked and `secret-tool` is available. If you just updated and the checkbox is missing on the sign-in form, the previous player may still be running. Log out of the desktop and back in when convenient. [Sign-in details](native-sign-in.md)
+If Preferences says the login could not be saved, check that your desktop keyring is unlocked and `secret-tool` is available. If you just updated and the checkbox is missing on the sign-in form, the previous player may still be running. Log out of the desktop and back in when convenient. [Sign-in details](native-sign-in.md)
 
 ## Playback is silent or Next is unavailable
 
-If the song timer advances in silence, open **Settings** and check **Output**. Look for a muted player, a muted device or a stream using a different output from the desktop default. If only Micro-Pandora is silent, press the **Media Stop** key and then **Play** to open a fresh stream for the station. This may restart the song.
+If the song timer advances in silence, open **Preferences** and check **Output**. Look for a muted player, a muted device or a stream using a different output from the desktop default. If only Micro-Pandora is silent, press the **Media Stop** key and then **Play** to open a fresh stream for the station. This may restart the song.
 
 If every app is silent, lower the volume before switching to another device. Test the built-in speakers. If needed, run `omarchy restart audio` from the desktop terminal when you can briefly interrupt audio and microphone access in all apps. Select the desired output again and resume playback. On a customized desktop, check the [audio requirements](dependencies.md).
 
@@ -60,4 +60,4 @@ Play a station in the full player and press **V** to choose an active mode. **Of
 
 ## Report a problem
 
-[Open an issue](https://github.com/micro23/Micro-Pandora/issues) with the installed version shown in Settings, what you clicked, what you expected, and what happened. Crop account details and personal information out of screenshots.
+[Open an issue](https://github.com/micro23/Micro-Pandora/issues) with the installed version shown in Preferences, what you clicked, what you expected, and what happened. Crop account details and personal information out of screenshots.

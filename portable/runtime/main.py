@@ -33,7 +33,7 @@ def tray_icon(app, host, icon):
     tray.setToolTip("Micro-Pandora")
     menu = QMenu()
     for label, action in (("Open player", "full"), ("Mini player", "mini"), ("Play / Pause", "toggle"),
-                          ("Next", "next"), ("Stop", "stop"), ("Settings", "settings")):
+                          ("Next", "next"), ("Stop", "stop"), ("Preferences", "settings")):
         menu.addAction(label, lambda checked=False, key=action: host.trayAction.emit(key))
     menu.addSeparator()
     menu.addAction("Quit Micro-Pandora", app.quit)

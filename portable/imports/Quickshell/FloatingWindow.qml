@@ -25,15 +25,6 @@ Window {
     autoRepeat: false
     onActivated: playerWindow.close()
   }
-  Shortcut {
-    enabled: playerWindow.cocoa
-    sequence: "Ctrl+Meta+F"
-    autoRepeat: false
-    onActivated: {
-      if (playerWindow.visibility === Window.FullScreen) playerWindow.showNormal()
-      else playerWindow.showFullScreen()
-    }
-  }
   property real implicitWidth: 1440
   property real implicitHeight: 900
   property size minimumSize

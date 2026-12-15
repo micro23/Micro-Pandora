@@ -66,6 +66,7 @@ Item {
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
+  property int fullscreenRestoreVisibility: Window.Windowed
 
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
@@ -210,6 +211,16 @@ Item {
     else close()
   }
 
+  function toggleFullscreen() {
+    if (window.visibility === Window.FullScreen) {
+      if (fullscreenRestoreVisibility === Window.Maximized) window.showMaximized()
+      else window.showNormal()
+    } else {
+      fullscreenRestoreVisibility = window.visibility
+      window.showFullScreen()
+    }
+  }
+
   function stopAndClose() {
     if (service) service.stopAndQuit()
     requestClose()
@@ -228,7 +239,7 @@ Item {
 
   function pageTitle() {
     if (currentTab === "stations") return "Stations"
-    if (currentTab === "setup") return "Settings"
+    if (currentTab === "setup") return "Preferences"
     return ""
   }
 
@@ -595,6 +606,14 @@ Item {
       }
 
       Shortcut {
+        sequence: "Ctrl+F"
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: root.opened && !root.shortcutHelpOpen
+        onActivated: root.toggleFullscreen()
+      }
+
+      Shortcut {
         sequence: "L"
         context: Qt.WindowShortcut
         autoRepeat: false
@@ -620,8 +639,9 @@ Item {
           event.accepted = true
           return
         }
-        var ctrl = !!(event.modifiers & Qt.ControlModifier)
-        var typing = stationSearch.activeFocus
+        var ctrl = !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+        var activeItem = keyRoot.Window.window ? keyRoot.Window.window.activeFocusItem : null
+        var typing = activeItem instanceof TextInput || activeItem instanceof TextEdit
 
         var back = event.key === Qt.Key_Escape
           || (typeof AppPlatform !== "undefined" && AppPlatform.tv && event.key === Qt.Key_Back)
@@ -658,6 +678,17 @@ Item {
           return
         }
 
+        if (!ctrl && !(event.modifiers & Qt.AltModifier) && !typing && event.key === Qt.Key_F) {
+          root.focusSearch()
+          event.accepted = true
+          return
+        }
+        if (!ctrl && !(event.modifiers & Qt.AltModifier) && !typing && event.key === Qt.Key_P) {
+          root.chooseTab("setup")
+          event.accepted = true
+          return
+        }
+
         if (ctrl && event.key === Qt.Key_Slash) {
           root.openShortcutHelp()
           event.accepted = true
@@ -675,9 +706,6 @@ Item {
 
         if (!typing && root.currentTab === "nowplaying" && event.key === Qt.Key_V && (event.modifiers & Qt.AltModifier)) {
           visualizerPicker.openMenu(true)
-          event.accepted = true
-        } else if (ctrl && event.key === Qt.Key_F) {
-          root.focusSearch()
           event.accepted = true
         } else if (!typing && event.key === Qt.Key_Slash) {
           root.focusSearch()
@@ -721,9 +749,6 @@ Item {
           event.accepted = true
         } else if (event.key === Qt.Key_M) {
           root.toggleMute()
-          event.accepted = true
-        } else if (!ctrl && event.key === Qt.Key_P) {
-          root.pinCursorStation()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
           root.service.nudgeLyricsOffset(-0.05)
@@ -832,7 +857,7 @@ Item {
                     Layout.preferredHeight: Style.space(43)
                     text: sidebar.width < Style.space(215) ? "Search" : "Search stations"
                     Accessible.name: "Search stations"
-                    tooltipText: "Search stations · Ctrl+F"
+                    tooltipText: "Search stations · F or /"
                     iconText: "󰍉"
                     foreground: root.muted
                     accent: root.accentAlt
@@ -1010,7 +1035,7 @@ Item {
                         width: parent.width - Style.space(12)
                         visible: !root.connected || root.unpinnedStations.length === 0
                         textFormat: Text.PlainText
-                        text: !root.connected ? "Sign in through Settings to load stations."
+                        text: !root.connected ? "Sign in through Preferences to load stations."
                           : "All stations are pinned in My list."
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
@@ -1023,10 +1048,10 @@ Item {
                 }
 
                 StationTile {
-                  objectName: "sidebarSettingsButton"
+                  objectName: "sidebarPreferencesButton"
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.space(40)
-                  text: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Settings"
+                  text: root.updater && root.updater.updateAvailable ? "Preferences · Update available" : "Preferences"
                   iconText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                   foreground: root.accentAlt
                   accent: root.accentAlt
@@ -1274,7 +1299,7 @@ Item {
                     foreground: root.currentTab === "stations" && root.stationMode === "library"
                       ? root.accentAlt : root.foreground
                     accent: root.accentAlt
-                    tooltipText: "Search stations · Ctrl+F"
+                    tooltipText: "Search stations · F or /"
                     onClicked: root.focusSearch()
                   }
 
@@ -1291,13 +1316,13 @@ Item {
                   }
 
                   TransportButton {
-                    objectName: "headerSettingsButton"
+                    objectName: "headerPreferencesButton"
                     glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                     controlSize: Style.space(workspace.roomy ? 39 : 30)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.currentTab === "setup" ? root.accentAlt : root.foreground
                     accent: root.accentAlt
-                    tooltipText: root.updater && root.updater.updateAvailable ? "Settings · Update available" : "Pandora settings"
+                    tooltipText: root.updater && root.updater.updateAvailable ? "Preferences · Update available" : "Pandora preferences"
                     onClicked: root.chooseTab(root.currentTab === "setup" ? "nowplaying" : "setup")
                   }
 
@@ -2042,7 +2067,7 @@ Item {
                       width: Math.min(parent.width - Style.space(24), Style.space(460))
                       visible: !root.filteredStations.length
                       textFormat: Text.PlainText
-                      text: !root.connected ? "Sign in through Settings to load your stations."
+                      text: !root.connected ? "Sign in through Preferences to load your stations."
                         : root.stationFilter.trim() ? "No stations in your library match “" + root.stationFilter.trim() + "”."
                         : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter
@@ -2296,7 +2321,7 @@ Item {
                           horizontalAlignment: Text.AlignHCenter
                           textFormat: Text.PlainText
                           text: !root.connected
-                            ? "Open Settings to connect your Pandora account, then search and create stations here."
+                            ? "Open Preferences to connect your Pandora account, then search and create stations here."
                             : root.service && root.service.musicSearching
                               ? "Looking up matching artists, tracks, and genre stations…"
                               : root.service && root.service.musicSearchQuery

@@ -53,9 +53,10 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 | Stop playback | Press the **Media Stop** key to release the audio stream. Press **Play** to reconnect to the selected station. |
 | Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
 | Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
-| Find a station | **Ctrl+F** searches your library. Type words in any order, then use the arrow keys and **Enter**. |
-| Keep a favorite handy | Press **P** on a highlighted station to add it to **My list**. Press again to unpin. |
-| Make more room for artwork | **S** toggles the sidebar. Settings stays at the top right and at the bottom of the open sidebar. |
+| Find a station | Press **F** to search your library. Type words in any order, then use the arrow keys and **Enter**. |
+| Toggle full screen | Press **Command+F** on Mac or **Ctrl+F** elsewhere. |
+| Open Preferences | Press **P**. |
+| Make more room for artwork | **S** toggles the sidebar. Preferences stays at the top right and at the bottom of the open sidebar. |
 | See all shortcuts | **Ctrl+/** or the help button opens the [keyboard guide](docs/keyboard.md) |
 
 [![Station search and pin controls](docs/screenshots/stations.webp)](docs/screenshots/stations.webp)
@@ -74,7 +75,7 @@ Press **V** to cycle through the seven visualizers or **Alt+V** to pick one. **O
 - **Orbit** sends bass pulses through the rings as a moon circles the planet. **Starling** turns a drum hit into a gap in the flock.
 - **Prism** keeps its rainbow. Bass opens the red end and treble opens the violet end. Loud chords spread the whole fan vertically.
 
-Under **Settings → Player theme**, choose **Album cover** or **Omarchy theme**. The player samples up to 16 cover colors. Each side mirrors the palette, with dominant shades at the edges and rare accents near the center. A cover that’s 60% green gives green the outer 30% on each side.
+Under **Preferences → Player theme**, choose **Album cover** or **Omarchy theme**. The player samples up to 16 cover colors. Each side mirrors the palette, with dominant shades at the edges and rare accents near the center. A cover that’s 60% green gives green the outer 30% on each side.
 
 | [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) | [Orbit](docs/screenshots/orbit.webp) |
 | --- | --- | --- |
@@ -84,18 +85,18 @@ Under **Settings → Player theme**, choose **Album cover** or **Omarchy theme**
 
 [Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [Watch all seven modes in motion](https://micro23.github.io/Micro-Pandora/screenshots/visualizers.mp4) or [explore the player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 
-## Settings and privacy
+## Preferences and privacy
 
-Micro-Pandora requests high quality when your account supports it. Open **Settings** during a song to see its bitrate and the active output format when available. [Understanding audio quality and playback gaps](docs/troubleshooting.md#audio-quality-and-playback-gaps)
+Micro-Pandora requests high quality when your account supports it. Open **Preferences** during a song to see its bitrate and the active output format when available. [Understanding audio quality and playback gaps](docs/troubleshooting.md#audio-quality-and-playback-gaps)
 
 - **Account.** Micro-Pandora sends your credentials directly to Pandora over HTTPS. By default, **Keep me signed in** stores your session and login in the desktop keyring to renew expired sessions; uncheck it before signing in to store only a session token and device ID. **Sign out** removes the saved session and login. [Sign-in details](docs/native-sign-in.md)
 - **Lyrics.** Lyrics are on by default. While enabled with the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Closing the player or disabling lyrics cancels lookups.
-- **Desktop.** Choose **Add to app launcher** in Settings. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
-- **Updates.** The player checks GitHub for releases. In Settings you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates)
+- **Desktop.** Choose **Add to app launcher** in Preferences. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
+- **Updates.** The player checks GitHub for releases. In Preferences you can copy a release link or turn off automatic checks. [Updating](docs/install.md#app-updates)
 
 ## Uninstall
 
-Choose **Settings → Sign out** to clear the saved session, then remove the plugin.
+Choose **Preferences → Sign out** to clear the saved session, then remove the plugin.
 
 ```bash
 omarchy plugin remove io.github.micro23.micro-pandora
