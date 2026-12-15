@@ -223,6 +223,7 @@ Window {
           muted: phone.muted
           accent: phone.accent
           controlSurface: phone.base
+          compactStyle: true
           Layout.preferredWidth: Math.min(142, phone.width * 0.38)
           Layout.preferredHeight: 40
           onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
