@@ -4,7 +4,7 @@ The universal APK runs on 32-bit and 64-bit ARM devices with Android API 24 or l
 
 ## Using the remote
 
-Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. Use Left and Right to switch effects, Select to pause or resume, and Back to return. Use the TV remote for volume.
+Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. Use Left and Right to switch effects, Select to pause or resume, and Back to return. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume.
 
 ## Updates
 

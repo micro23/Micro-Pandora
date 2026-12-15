@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -52,6 +53,25 @@ class Port(unittest.TestCase):
         with patch.object(engine.client, "_post", return_value={}):
             call("logout")
         self.assertFalse(self.v.value)
+
+    def test_next_song_once(self):
+        song = _track(
+            "ST:1",
+            7,
+            dict(
+                songTitle="First",
+                trackType="Track",
+                trackToken="fixture",
+                audioURL="https://audio.pandora.com/audio",
+                allowSkip=True,
+            ),
+        )
+        engine.current = song
+        following = replace(song, index=8, name="Second")
+        with patch.object(engine.client, "event", return_value=following) as event:
+            self.assertEqual(call("skip", "7", "", 3000)["track"]["name"], "Second")
+            self.assertNotIn("track", call("skip", "7", "", 3000))
+            event.assert_called_once_with("skip", song, 3000)
 
     def test_track(self):
         item = _track(

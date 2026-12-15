@@ -632,6 +632,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Back     ·     Stations / Player",
       "Up from Play     ·     Pin this station",
       "Menu     ·     Visualizers",
+      "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
       "Left / Right     ·     Change full-screen effect",
       "Select to return"
@@ -676,7 +677,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.2   /   Fire TV"
+      "Micro-Pandora 1.3.3   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -1025,12 +1026,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.toggle();
       return;
     }
-    if (!p.track.optBoolean(col == 1 ? "can_snooze" : col == 3 ? "can_skip" : "can_rate")) {
+    if (col == 3) {
+      p.skip();
+      return;
+    }
+    if (!p.track.optBoolean(col == 1 ? "can_snooze" : "can_rate")) {
       say("Pandora hasn’t enabled this action for this track.");
       return;
     }
-    p.act(
-        col == 1 ? "snooze" : col == 3 ? "skip" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
+    p.act(col == 1 ? "snooze" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
   }
 
   void toggleLyrics() {
