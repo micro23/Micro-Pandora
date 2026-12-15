@@ -141,6 +141,12 @@ Item {
     monitorProc.running = false
   }
 
+  function restartMonitor() {
+    monitor = ""
+    if (monitorProc.running) stopMonitor()
+    else Qt.callLater(refreshMonitor)
+  }
+
   function startCapture() {
     if (!shouldCapture || !monitor || captureRetry.running || spectrumProcess.running || spectrumProcess.stopping) return
     spectrumProcess.currentMonitor = monitor
@@ -150,8 +156,7 @@ Item {
   onStreamNameChanged: {
     if (!initialized) return
     captureRetry.stop()
-    stopMonitor()
-    monitor = ""
+    restartMonitor()
     captureFailures = 0
     stopCapture()
     heldLevels = []
@@ -164,9 +169,7 @@ Item {
     if (!initialized) return
     if (shouldCapture) {
       captureFailures = 0
-      stopMonitor()
-      monitor = ""
-      Qt.callLater(refreshMonitor)
+      restartMonitor()
     } else {
       captureRetry.stop()
       stopMonitor()
