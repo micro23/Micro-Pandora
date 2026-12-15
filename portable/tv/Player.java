@@ -215,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.3.4", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.3.5", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -453,19 +453,31 @@ public class Player extends Activity {
     if (deck != null) deck.playing();
   }
 
+  int fetchingLyrics = -1;
+
   void fetchLyrics() {
-    if (!ready || deck == null || !deck.lyrics) return;
+    if (!ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
+      return;
     final int id = index, seconds = player.getDuration() / 1000;
+    fetchingLyrics = id;
     io.execute(
         () -> {
+          JSONArray lines;
           try {
-            JSONArray a = new JSONArray(engine.callAttr("lines", id, seconds).toString());
-            ui(
-                () -> {
-                  if (index == id && deck != null && deck.lyrics) lrc = a;
-                });
+            lines = new JSONArray(engine.callAttr("lines", id, seconds).toString());
           } catch (Exception ignored) {
+            lines = new JSONArray();
           }
+          final JSONArray result = lines;
+          ui(
+              () -> {
+                if (fetchingLyrics == id) fetchingLyrics = -1;
+                if (index != id || deck == null) return;
+                lrc = result;
+                if (deck.lyrics && deck.full && result.length() == 0)
+                  deck.say("No synced lyrics for this song");
+                deck.invalidate();
+              });
         });
   }
 

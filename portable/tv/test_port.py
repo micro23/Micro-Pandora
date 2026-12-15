@@ -73,6 +73,28 @@ class Port(unittest.TestCase):
             self.assertNotIn("track", call("skip", "7", "", 3000))
             event.assert_called_once_with("skip", song, 3000)
 
+    def test_word_timing_for_android_text(self):
+        engine.current = _track(
+            "ST:1",
+            7,
+            dict(
+                songTitle="Night",
+                trackType="Track",
+                trackToken="fixture",
+                audioURL="https://audio.pandora.com/audio",
+            ),
+        )
+        text = "[offset:100]\n[00:02.00]<00:02.00>Moon 🌙 <00:02.50>rises\n[00:05.00]Daylight"
+        with patch.object(engine.lyrics, "lookup", return_value={"syncedLyrics": text}):
+            self.assertEqual(
+                json.loads(engine.lines(7, 60)),
+                [
+                    [1900, "Moon 🌙 rises", [[1900, 0, 7], [2400, 8, 13]]],
+                    [4900, "Daylight"],
+                ],
+            )
+            self.assertEqual(json.loads(engine.lines(8, 60)), [])
+
     def test_track(self):
         item = _track(
             "ST:1",
