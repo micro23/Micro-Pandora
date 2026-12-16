@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.12] - 2026-12-15
+
+- Restore the searchable station manager on Linux and add it to Mac and Windows. Rename a station or select several to remove from Pandora after confirmation. QuickMix and Shuffle are protected.
+- Open Settings → Manage stations on TV for a full-screen remote editor. The TV launch card grid from 1.4.11 is included.
+
 ## [1.4.10] - 2026-12-15
 
 - Open the desktop station library as a centered, scrollable deck of artwork cards when no station is selected on launch. Cards resize for the window and library, including filtered results. Keep the compact sidebar during playback.

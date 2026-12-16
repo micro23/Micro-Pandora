@@ -230,6 +230,7 @@ class DirectPandora(RestSession):
         super().__init__(**kwargs)
         self.receipt = receipt
         self.station_ids = {}
+        self.locked_stations = set()
         self.station_images = {}
         self.search_images = {}
         self.seeds = {}
@@ -242,6 +243,7 @@ class DirectPandora(RestSession):
 
     def _forget(self):
         self.station_ids.clear()
+        self.locked_stations.clear()
         self.station_images.clear()
         self.search_images.clear()
         self.seeds.clear()
@@ -253,6 +255,7 @@ class DirectPandora(RestSession):
 
     def stations(self):
         ids, names, images = {}, {}, {}
+        locked = set()
         for offset in range(0, 500, 50):
             result = self.request("/v1/station/getStations", {"pageSize": 50, "startIndex": offset})
             rows = result.get("stations")
@@ -265,14 +268,42 @@ class DirectPandora(RestSession):
                     key, number, name = station
                     ids[key], names[key] = number, name
                     images[key] = thumbnail(row)
+                    if name.casefold() in ("quickmix", "shuffle", "shuffle stations") or row.get("isQuickMix") or row.get("isShuffle"):
+                        locked.add(key)
             if rows and not ids:
                 raise PandoraError("Pandora returned an unsupported station list.")
             total = result.get("totalStations")
             if len(rows) < 50 or len(ids) == before or (type(total) is int and len(ids) >= total):
                 break
+        self.locked_stations = locked
         self.station_ids.update(ids)
         self.station_images = images
         return list(names.items())
+
+    def edit_station(self, key, action, name):
+        if not isinstance(key, str) or key not in self.station_ids:
+            raise PandoraError("Choose a station from your library.")
+        if key in self.locked_stations:
+            raise PandoraError("QuickMix and Shuffle cannot be changed.")
+        number = self.station_ids[key]
+        if action == "rename" and isinstance(name, str):
+            name = name.strip()
+            if not name or len(name) > 128 or not name.isprintable():
+                raise PandoraError("Enter a station name of 1 to 128 printable characters.")
+            reply = self.request("/v1/station/updateStation", {"stationId": number, "name": name})
+        elif action == "remove" and name == "":
+            reply = self.request("/v1/station/removeStation", {"stationId": number})
+        else:
+            raise PandoraError("Invalid station edit.")
+        if reply.get("success") is False:
+            raise PandoraError("Pandora declined this station change.")
+        rows = self.stations()
+        names = {row[0]: row[1] for row in rows}
+        if (action == "remove" and key in names) or (action == "rename" and names.get(key) != name):
+            raise PandoraError("Pandora has not confirmed this change. Refresh your stations.")
+        if action == "remove":
+            self.station_ids.pop(key, None)
+        return rows
 
     def search_factories(self, text):
         self.seeds.clear()

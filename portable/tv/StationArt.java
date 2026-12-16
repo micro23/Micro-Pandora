@@ -40,7 +40,7 @@ final class StationArt {
                 pending.remove(url);
                 if (photo != null) cache.put(url, photo);
                 else retry.put(url, SystemClock.elapsedRealtime() + 60000L);
-                if (deck.side && !deck.full) deck.invalidate();
+                if (deck.popup == 5 || (deck.side && !deck.full)) deck.invalidate();
               });
         });
     return null;

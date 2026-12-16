@@ -756,7 +756,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Player theme     ·     " + themeNames[theme],
         "Synced lyrics     ·     " + (lyrics ? "On" : "Off"),
         "Visualizer     ·     " + modes[selected()],
-        "My list     ·     " + pins.size() + " pinned",
+        "Manage stations",
         "Updates",
         "Automatic updates",
         "Sign out",
@@ -782,6 +782,101 @@ final class Deck extends View implements Choreographer.FrameCallback {
     invalidate();
   }
 
+  int editIndex;
+  boolean removeAction, savingStation;
+
+  void manageStations() {
+    int count = p.rows.length();
+    editIndex = max(0, min(editIndex, count - 1));
+    int first = max(0, min(count - 7, editIndex - 3));
+    c.drawColor(mix(shell, panel, .3f));
+    text("Manage stations", 48, 44, 24, ink, 600, false, true, false);
+    center(count > 0 ? (editIndex + 1) + " / " + count : "", 858, 44, 15, muted, 115);
+    if (count == 0) center("No stations to manage", 480, 260, 17, muted, 800);
+    for (int i = first; i < min(count, first + 7); i++) {
+      JSONArray row = p.rows.optJSONArray(i);
+      if (row == null) continue;
+      float y = 75 + (i - first) * 59;
+      boolean current = i == editIndex;
+      boolean playing = row.optString(0).equals(p.stationId);
+      round(46, y, 868, 53, 10, current ? mix(shell, accent, .24f) : alpha(ink, 15));
+      if (current) outline(46, y, 868, 53, 10, true);
+      image(stationArt.get(row.optString(2)), 54, y + 6, 41);
+      text(row.optString(1), 112, y + 26, 16, ink, 495, false, current, false);
+      boolean rename = current && !removeAction;
+      boolean remove = current && removeAction;
+      round(635, y + 10, 123, 33, 17, rename ? stationFocus : alpha(ink, 16));
+      center("Rename", 696, y + 26, 14, rename ? stationText : ink, 116);
+      round(770, y + 10, 128, 33, 17, remove ? stationFocus : alpha(ink, 16));
+      center(playing ? "In use" : "Remove", 834, y + 26, 14,
+          remove ? stationText : playing ? muted : ink, 116);
+    }
+    center(savingStation ? "Saving…" : "Up / Down   Browse     ·     Left / Right   Choose action     ·     Back   Settings",
+        480, 508, 13, muted, 850);
+  }
+
+  void editDialog() {
+    JSONArray row = p.rows.optJSONArray(editIndex);
+    if (row == null || savingStation) return;
+    String key = row.optString(0), name = row.optString(1);
+    boolean remove = removeAction;
+    if (remove && key.equals(p.stationId)) {
+      say("Play another station before removing this one.");
+      return;
+    }
+    AlertDialog.Builder dialog = new AlertDialog.Builder(p).setNegativeButton("Cancel", null);
+    if (remove) {
+      dialog.setTitle("Remove “" + name + "”?")
+          .setMessage("This removes the station from your Pandora library on every device.")
+          .setPositiveButton("Remove from Pandora", (d, k) -> saveStation(key, true, ""));
+    } else {
+      EditText input = new EditText(p);
+      input.setSingleLine(true);
+      input.setText(name);
+      input.selectAll();
+      dialog.setTitle("Rename station").setView(input)
+          .setPositiveButton("Save name", (d, k) -> {
+            String title = input.getText().toString().trim();
+            if (!title.equals(name)) saveStation(key, false, title);
+          });
+    }
+    AlertDialog alert = dialog.show();
+    if (remove) alert.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+  }
+
+  void saveStation(String key, boolean remove, String title) {
+    if (savingStation || p.deck != this) return;
+    savingStation = true;
+    invalidate();
+    p.request(remove ? "remove" : "rename", key, title, 0, response -> {
+      if (p.deck != this) return;
+      p.rows = response.getJSONArray("rows");
+      if (remove) {
+        pins.remove(key);
+        if (key.equals(prefs.getString("last", ""))) prefs.edit().remove("last").apply();
+        save();
+      } else if (key.equals(p.stationId)) p.station = title;
+      removeAction = false;
+      library();
+      say(remove ? "Station removed" : "Station renamed");
+    });
+  }
+
+  boolean manageKey(int key, int repeat) {
+    if (savingStation) return true;
+    if (key == KEYCODE_BACK) {
+      menu(2);
+      choice = 3;
+    } else if (key == KEYCODE_DPAD_UP || key == KEYCODE_DPAD_DOWN) {
+      editIndex = max(0, min(p.rows.length() - 1, editIndex + (key == KEYCODE_DPAD_UP ? -1 : 1)));
+      removeAction = false;
+    } else if (key == KEYCODE_DPAD_RIGHT || key == KEYCODE_DPAD_LEFT) {
+      removeAction = key == KEYCODE_DPAD_RIGHT;
+    } else if (repeat == 0 && (key == KEYCODE_ENTER || key == KEYCODE_DPAD_CENTER)) editDialog();
+    invalidate();
+    return true;
+  }
+
   void preferences() {
     float left = side && !full ? LIBRARY_EDGE : 8, x = left + 45, w = 952 - left - 90;
     round(left, 40, 952 - left, 430, 11, mix(panel, shell, .43f));
@@ -790,7 +885,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Player theme",
       "Synced lyrics",
       "Visualizer",
-      "My list",
+      "Stations",
       "App updates",
       "Automatic updates",
       "Pandora account",
@@ -800,7 +895,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       themeNames[theme],
       lyrics ? "On" : "Off",
       modes[selected()],
-      pins.size() + " pinned",
+      "Manage stations",
       p.updates.status,
       p.updates.enabled() ? "On" : "Off",
       "Sign out",
@@ -810,18 +905,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Choose album colors, dark mode or light mode.",
       "Use song details to find timed lyrics on LRCLIB.",
       "Choose how the player responds to music.",
-      "Press Left on a station to pin or unpin it.",
+      "Rename or remove stations from Pandora.",
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.10   /   Fire TV"
+      "Micro-Pandora 1.4.12   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
       tile(x, y, w, 43, choice == j, alpha(ink, 18));
       text(names[j], x + 14, y + 13, 14, ink, w - 162, false, true, false);
       label(notes[j], x + 14, y + 30, 11, muted, w - 165);
-      round(x + w - 138, y + 7, 124, 29, 6, alpha(ink, 26));
+      round(x + w - 138, y + 7, 124, 29, j == 3 ? 15 : 6, j == 3 ? alpha(accent, 64) : alpha(ink, 26));
       center(captions[j], x + w - 76, y + 21, 12, ink, 116);
     }
   }
@@ -962,13 +1057,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (layoutFrame == null) meter();
     boolean libraryOnly = launchGrid();
     float left = side && !full ? LIBRARY_EDGE : 8;
-    if (libraryOnly) {
+    if (libraryOnly || popup == 5) {
       layoutFrame = new Field.Frame();
       layoutFrame.mode = 7;
     } else {
       stage(left);
     }
-    if (!full) {
+    if (!full && popup != 5) {
       if (libraryOnly) stationCards();
       else {
         if (side) stationList(286);
@@ -977,11 +1072,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       if (p.updates.ready) round(874, 9, 6, 6, 3, accent);
     }
-    if (popup > 0) drawMenu();
+    if (popup == 5) manageStations();
+    else if (popup > 0) drawMenu();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
-      if (libraryOnly) round(20, 490, 920, 35, 10, shell);
+      if (libraryOnly || popup == 5) round(20, 490, 920, 35, 10, shell);
       float w = min(649, notice.length() * 6.4f + 40);
-      float y = libraryOnly ? 508 : full ? (running ? 42 : 77) : 452;
+      float y = libraryOnly || popup == 5 ? 508 : full ? (running ? 42 : 77) : 452;
       round(480 - w / 2, y - 14, w, 28, 9, shell);
       center(notice, 480, y, 12, ink, w - 20);
     }
@@ -992,7 +1088,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
             ? "Visualizer picker"
             : popup == 2
                 ? "Settings"
-                : popup != 0
+                : popup == 5 ? "Manage stations" : popup != 0
                     ? "Dialog"
                     : p.track == null
                         ? "Micro-Pandora station library"
@@ -1009,6 +1105,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void toggleStations() {
+    if (popup == 5) return;
     // A full-screen effect hides the sidebar even when the saved layout includes it.
     if (!side || full) openStations();
     else closeStations();
@@ -1117,9 +1214,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
             menu(1);
             break;
           case 3:
-            showSide();
-            library();
-            sel = entries.isEmpty() ? -2 : 0;
+            editIndex = 0;
+            removeAction = false;
+            menu(5);
             break;
           case 4:
             popup = 2;
@@ -1220,6 +1317,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   boolean key(int key, int repeat) {
+    if (popup == 5) return manageKey(key, repeat);
     if (key == KEYCODE_DPAD_LEFT && popup == 0 && (full || (zone == 0 && col == 2))) {
       if (repeat == 0) {
         if (full) toggleLyrics();

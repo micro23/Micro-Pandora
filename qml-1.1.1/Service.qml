@@ -34,6 +34,18 @@ Item {
   property int nativeSearchRevision: 0
   property int nativeSearchInFlight: 0
   property int nativeCreationRevision: 0
+  property int editRevision: 0
+  property bool editBusy: false
+  property string editError: ""
+  signal stationEdited()
+
+  function editStation(station, action, name) {
+    if (editBusy || !connected || !station) return
+    editError = ""
+    editBusy = player.send("edit-station", {request: ++editRevision, key: station.path,
+      original: station.name, action: action, name: name})
+    if (!editBusy) editError = "Pandora is not connected."
+  }
   signal stationCreated(string stationPath, string stationName)
   property var paletteColors: ({})
   property string paletteSnapshot: "{}"
@@ -441,7 +453,7 @@ Item {
       const path = Api.stationPath(savedPin)
       const station = live.get(path)
       if (!station || !Api.isNativeStationPath(path)) continue
-      out.push({ path: path, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "", thumbnail: station.thumbnail || "" })
+      out.push({ path: path, locked: !!station.locked, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "", thumbnail: station.thumbnail || "" })
     }
     return sortStations(out)
   }
@@ -479,6 +491,9 @@ Item {
     if (connected && parsed.connected === false) {
       clearMusicSearch()
       nativeSearchInFlight = 0
+      ++editRevision
+      editBusy = false
+      editError = ""
       ++nativeCreationRevision
       creatingStation = false
       creatingMusicId = ""
@@ -823,10 +838,18 @@ Item {
         root.musicSearching = false
         root.musicSearchError = "Pandora is not connected."
       }
+      if (root.editBusy) {
+        root.editBusy = false
+        root.editError = "Connection lost. Refresh your stations to check the change."
+      }
       if (root.creatingStation) root.finishStationCreation(null, "Pandora is not connected.")
     }
     onStationResponse: function(message) {
-      if (message.type === "search" && message.request === root.nativeSearchInFlight) {
+      if (message.type === "edit-station" && message.request === root.editRevision) {
+        root.editBusy = false
+        root.editError = String(message.error || "")
+        if (!root.editError) root.stationEdited()
+      } else if (message.type === "search" && message.request === root.nativeSearchInFlight) {
         root.nativeSearchInFlight = 0
         if (message.request !== root.nativeSearchRevision) {
           root.startNativeSearch()

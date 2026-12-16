@@ -37,6 +37,7 @@ Flickable {
   onDirectSignInChanged: if (directSignIn) contentY = 0
   property string outputQuality: ""
   signal nativeSignInStarted()
+  signal manageStations()
 
   // Look up only this stream, once when Settings opens or the song changes.
   function readOutput() {
@@ -516,6 +517,19 @@ Flickable {
           font.family: root.displayFamily
           font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
+        }
+        PlayerButton {
+          objectName: "settingsManageStations"
+          Layout.row: 4
+          Layout.columnSpan: 2
+          visible: !!root.service && root.service.connected && Qt.platform.os !== "ios"
+          text: "Manage stations"
+          foreground: root.foreground
+          accent: root.accentAlt
+          fontFamily: root.displayFamily
+          fontSize: Style.font.title
+          radius: Style.space(16)
+          onClicked: root.manageStations()
         }
       }
     }

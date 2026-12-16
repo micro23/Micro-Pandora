@@ -58,6 +58,9 @@ class PlaybackBridge:
 
     def station_row(self, key, name):
         row = {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
+        locked = getattr(self.client, "locked_stations", None)
+        if isinstance(locked, set) and key in locked:
+            row["locked"] = True
         image = getattr(self.client, "station_images", {}).get(key)
         if isinstance(image, str) and image:
             row["thumbnail"] = public_thumbnail(image)
@@ -377,7 +380,23 @@ class PlaybackBridge:
         if type(request) is not int or not 0 < request < 2**53:
             raise PandoraError("Malformed native station command.")
         try:
-            result = self._search(value) if name == "search" else self._create(value)
+            if name == "edit-station":
+                key = value.get("key")
+                action = value.get("action")
+                if not isinstance(key, str) or key not in self.stations or self.stations[key] != value.get("original"):
+                    raise PandoraError("The station changed. Refresh your stations and try again.")
+                if action == "remove" and self.item and self.item.source == key:
+                    raise PandoraError("Play a different station before removing this one.")
+                self.stations = dict(self.client.edit_station(key, action, value.get("name")))
+                if action == "remove":
+                    self.station_origins.pop(key, None)
+                    if self.stopped_station == key:
+                        self.stopped_station = ""
+                self.library_changed = True
+                self.snapshot()
+                result = {"action": action, "key": key}
+            else:
+                result = self._search(value) if name == "search" else self._create(value)
         except PandoraError as error:
             result = {"error": str(error)}
         except (OSError, ValueError, HTTPException):
@@ -454,7 +473,7 @@ class PlaybackBridge:
             self._restore()
         elif name == "sign-out":
             self._sign_out()
-        elif name in ("search", "create"):
+        elif name in ("search", "create", "edit-station"):
             self._station_command(name, value)
         elif name == "play":
             if not isinstance(value, str) or value not in self.stations:
