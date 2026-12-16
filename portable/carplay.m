@@ -50,6 +50,60 @@ static void showPlayer(void) {
     }];
 }
 
+// Only the current CarPlay page owns list items. Repeated status updates can
+// replace those items while a download is in flight, so keep weak subscribers.
+static NSCache<NSString *, UIImage *> *stationImages;
+static NSMutableDictionary<NSString *, NSHashTable<CPListItem *> *> *waiting;
+static NSURLSession *artSession;
+
+static void stationImage(CPListItem *item, NSString *address) {
+    if (!address.length) return;
+    NSURL *url = [NSURL URLWithString:address];
+    if (![url.scheme isEqualToString:@"https"] ||
+        !([url.host hasSuffix:@".p-cdn.com"] || [url.host hasSuffix:@".p-cdn.us"] ||
+          [url.host hasSuffix:@".pandora.com"])) return;
+    if (!artSession) {
+        NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        config.HTTPMaximumConnectionsPerHost = 2;
+        config.timeoutIntervalForRequest = 8;
+        config.HTTPShouldSetCookies = NO;
+        artSession = [NSURLSession sessionWithConfiguration:config];
+        stationImages = [NSCache new];
+        stationImages.countLimit = 64;
+        waiting = [NSMutableDictionary dictionary];
+    }
+    UIImage *cached = [stationImages objectForKey:address];
+    if (cached) {
+        [item setImage:cached];
+        return;
+    }
+    if (waiting[address]) {
+        [waiting[address] addObject:item];
+        return;
+    }
+    NSHashTable *rows = [NSHashTable weakObjectsHashTable];
+    waiting[address] = rows;
+    [rows addObject:item];
+    CGSize limit = CPListItem.maximumImageSize;
+    [[artSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *source = !error && data.length && data.length <= 1048576 ? [UIImage imageWithData:data] : nil;
+        UIImage *image = nil;
+        if (source && !source.images.count && limit.width > 0 && limit.height > 0) {
+            UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:limit];
+            image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+                [source drawInRect:(CGRect){CGPointZero, limit}];
+            }];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (waiting[address] != rows) return;
+            [waiting removeObjectForKey:address];
+            if (!image) return;
+            [stationImages setObject:image forKey:address];
+            for (CPListItem *row in rows) [row setImage:image];
+        });
+    }] resume];
+}
+
 static void refreshStations(void) {
     if (!stationsTemplate) return;
     NSMutableArray<CPListItem *> *items = [NSMutableArray array];
@@ -84,6 +138,7 @@ static void refreshStations(void) {
             sendAction(@"play", path);
             if ([playback[@"autoHide"] boolValue]) showPlayer();
         });
+        stationImage(item, station[@"thumbnail"]);
         item.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
         item.playing = current && [playback[@"playing"] boolValue];
         [items addObject:item];
@@ -242,6 +297,10 @@ void updateCarPlayState(const char *json) {
 - (void)templateApplicationScene:(CPTemplateApplicationScene *)scene
        didDisconnectInterfaceController:(CPInterfaceController *)controller {
     if (interfaceController != controller) return;
+    [artSession invalidateAndCancel];
+    artSession = nil;
+    waiting = nil;
+    stationImages = nil;
     interfaceController = nil;
     tabs = nil;
     stationsTemplate = lyricsTemplate = visualizersTemplate = nil;

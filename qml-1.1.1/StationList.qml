@@ -26,6 +26,7 @@ ListView {
     if (rows.length === count && rows.every((row, i) => {
       const current = entries.get(i).station
       return row.path && row.path === current.path && row.name === current.name
+        && (row.thumbnail || "") === (current.thumbnail || "")
     })) return
     entries.clear()
     for (const row of rows) entries.append({station: row})

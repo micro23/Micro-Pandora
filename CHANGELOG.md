@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0] - 2026-12-15
+
+- Stations follows the player palette on Omarchy Linux, Mac, Windows, iPhone, Fire TV and Android TV. Look for Pandora artwork in the station list, pinned favorites and search results.
+- CarPlay shows available station images in its native list. Station order, lyrics, feedback, playback recovery and visualizer controls carry forward from 1.3.0.
+- On TV the selection highlight and panel pick up album colors. Light and Dark remain available. Select a station to collapse the menu and focus Play/Pause.
+- TV updates now recognize signed APKs on the main release channel. A matching TV release brings older installations onto 1.4.0.
+
 ## [1.3.0] - 2026-12-15
 
 - Choose **Random** to shuffle all seven visualizers and switch every 30 seconds during playback.

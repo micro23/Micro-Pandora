@@ -36,6 +36,7 @@ class Fixture(DirectPandora):
         self.session = None
 
     def stations(self):
+        self.station_images = {"ST:2": "fixture://art/2"}
         return [("ST:1", "Glasshouse Radio"), ("ST:2", "Blue Hour Radio")]
 
     def search_factories(self, query):
@@ -128,6 +129,7 @@ def verify(app, phone):
             js('panel.stationFilter = ""')
         js("service.togglePin(service.stations[1])")
         expect("service.pinnedStations.length === 1")
+        expect('service.pinnedStations[0].thumbnail === "fixture://art/2"')
         wait()
         assert host.pins.exists()
         js('service.activateStation("ST:1")')
@@ -145,6 +147,7 @@ def verify(app, phone):
             expect('!showingPlayer && service.lyricsPanelVisible && carPlayLyrics.length > 0')
             wait()
             assert states[-1]["lines"] and collections[-1][0]["path"] == "ST:2"
+            assert collections[-1][0]["thumbnail"] == "fixture://art/2"
             host.carplay_action("visualizer", "Random")
             expect('service.visualizerMode === 8 && mode.currentLabel === "Random"')
             wait()

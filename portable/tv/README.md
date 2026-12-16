@@ -23,7 +23,7 @@ adb install -r portable/tv/build/tv/tv.apk
 
 The build downloads pinned Chaquopy, Python and certifi artifacts and verifies dependencies.sha256. Local builds generate a development key under build/. Keep it for subsequent development installs. A different key cannot upgrade a published build.
 
-For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Publish a stable GitHub release tagged tv-vX.Y.Z with the signed asset named exactly `Micro-Pandora-FireTV.apk`. Pass `--latest=false` to gh release create to preserve the desktop channel.
+For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach the signed `Micro-Pandora-FireTV.apk` to the stable `vX.Y.Z` release. Versions before 1.4.0 require the one-time `tv-v1.4.0` compatibility release with the identical APK and `--latest=false`.
 
 ## Tests
 

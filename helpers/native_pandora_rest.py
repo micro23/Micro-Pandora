@@ -21,6 +21,39 @@ def _text(value, limit=512):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def thumbnail(row):
+    # A 32-unit tile occupies 64 px at 1080p and 128 px at 4K.
+    choices = []
+    for field in ("art", "stationArt", "artUrl", "stationArtUrl", "albumArt"):
+        value = row.get(field)
+        for item in value if isinstance(value, list) else [value]:
+            size = item.get("size") if isinstance(item, dict) else None
+            url = item.get("url") if isinstance(item, dict) else item
+            if not isinstance(url, str):
+                continue
+            try:
+                url = media_url(_https(url))
+            except PandoraError:
+                continue
+            if type(size) is not int or size <= 0:
+                size = 0
+            choices.append((size < 128, size if size >= 128 else -size, url))
+        if choices:
+            return min(choices)[2]
+    return ""
+
+
+def public_thumbnail(url):
+    # Older station records reference retired hosts for public artwork.
+    legacy = re.fullmatch(
+        r"https://mediaserver-cont-[a-z0-9-]+\.pandora\.com(/images/public/[A-Za-z0-9_./-]+)",
+        url,
+    )
+    if legacy and ".." not in url:
+        return "https://cont-1.p-cdn.com" + legacy[1]
+    return url
+
+
 def _station(row):
     if not isinstance(row, dict):
         return None
@@ -196,6 +229,8 @@ class DirectPandora(RestSession):
         super().__init__(**kwargs)
         self.receipt = receipt
         self.station_ids = {}
+        self.station_images = {}
+        self.search_images = {}
         self.seeds = {}
         self.queue = deque()
         self.index = 0
@@ -206,6 +241,8 @@ class DirectPandora(RestSession):
 
     def _forget(self):
         self.station_ids.clear()
+        self.station_images.clear()
+        self.search_images.clear()
         self.seeds.clear()
         self.queue.clear()
         self.current = {}
@@ -214,7 +251,7 @@ class DirectPandora(RestSession):
         return super()._forget()
 
     def stations(self):
-        ids, names = {}, {}
+        ids, names, images = {}, {}, {}
         for offset in range(0, 500, 50):
             result = self.request("/v1/station/getStations", {"pageSize": 50, "startIndex": offset})
             rows = result.get("stations")
@@ -226,16 +263,19 @@ class DirectPandora(RestSession):
                 if station:
                     key, number, name = station
                     ids[key], names[key] = number, name
+                    images[key] = thumbnail(row)
             if rows and not ids:
                 raise PandoraError("Pandora returned an unsupported station list.")
             total = result.get("totalStations")
             if len(rows) < 50 or len(ids) == before or (type(total) is int and len(ids) >= total):
                 break
         self.station_ids.update(ids)
+        self.station_images = images
         return list(names.items())
 
     def search_factories(self, text):
         self.seeds.clear()
+        self.search_images.clear()
         query = text.strip()[:128]
         if not query:
             return []
@@ -260,6 +300,7 @@ class DirectPandora(RestSession):
                 key = "SF:" + code
                 self.seeds[key] = (code, query)
                 names[key] = title
+                self.search_images[key] = thumbnail(row)
         return list(names.items())[:50]
 
     def _station_audio(self, endpoint, payload):

@@ -441,7 +441,7 @@ Item {
       const path = Api.stationPath(savedPin)
       const station = live.get(path)
       if (!station || !Api.isNativeStationPath(path)) continue
-      out.push({ path: path, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "" })
+      out.push({ path: path, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "", thumbnail: station.thumbnail || "" })
     }
     return sortStations(out)
   }

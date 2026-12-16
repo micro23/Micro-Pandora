@@ -11,6 +11,7 @@ from time import monotonic
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, PandoraError, render_audio
 from native_pandora_art import load_artwork
+from native_pandora_rest import public_thumbnail
 from native_pandora_pulse import pulse_volume
 
 
@@ -56,7 +57,11 @@ class PlaybackBridge:
         self.volume_failures = 0
 
     def station_row(self, key, name):
-        return {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
+        row = {"id": key, "path": key, "name": name, "factoryId": self.station_origins.get(key, "")}
+        image = getattr(self.client, "station_images", {}).get(key)
+        if isinstance(image, str) and image:
+            row["thumbnail"] = public_thumbnail(image)
+        return row
 
     @property
     def track_key(self):
@@ -329,8 +334,14 @@ class PlaybackBridge:
         if not isinstance(query, str) or not query.strip() or len(query) > 128:
             raise PandoraError("Enter a Pandora search of up to 128 characters.")
         self.factories = dict(self.client.search_factories(query))
-        return {"results": [{"musicId": key, "title": name, "subtitle": "", "type": "station"}
-                            for key, name in self.factories.items()]}
+        results = []
+        for key, name in self.factories.items():
+            result = {"musicId": key, "title": name, "subtitle": "", "type": "station"}
+            image = getattr(self.client, "search_images", {}).get(key)
+            if isinstance(image, str) and image:
+                result["thumbnail"] = public_thumbnail(image)
+            results.append(result)
+        return {"results": results}
 
     def _play_station(self, station):
         if self.item is not None and self.item.source == station:
