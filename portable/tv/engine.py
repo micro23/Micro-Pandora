@@ -86,6 +86,10 @@ def run(action, x="", y="", pos=0):
         return {}
     if action == "stations":
         return dict(rows=client.stations())
+    if action in ("rename", "remove"):
+        if action == "remove" and current and current.source == x:
+            raise PandoraError("Play another station before removing this one.")
+        return dict(rows=client.edit_station(x, action, y))
     if action == "search":
         return dict(results=client.search_factories(x))
     if action == "play":

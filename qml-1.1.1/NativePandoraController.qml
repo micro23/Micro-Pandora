@@ -211,7 +211,7 @@ Item {
           root.scheduleRecoveryTimers()
         } else if (message.type === "mediaCommand") {
           root.error = ""
-        } else if (message.type === "search" || message.type === "create") {
+        } else if (message.type === "search" || message.type === "create" || message.type === "edit-station") {
           root.stationResponse(message)
         } else if (message.type === "authFinished") {
           if (message.action === "check-connection") {

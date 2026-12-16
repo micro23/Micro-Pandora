@@ -53,6 +53,38 @@ class StationPlaybackTests(TestCase):
     def paths(self):
         return [call.args[1] for call in self.requests()]
 
+    def test_edit_checks_membership_protects_shuffle_and_verifies_result(self):
+        shuffle = {"stationId": "7", "name": "QuickMix"}
+        regular = {"stationId": "8", "name": "Example"}
+        rows = {"stations": [regular, shuffle]}
+        with patch.object(self.client, "request", return_value=rows) as request:
+            self.client.stations()
+            request.reset_mock()
+            for key, action, name in [("ST:7", "remove", ""), ("ST:99", "remove", ""),
+                                      ("ST:8", "rename", "  "), ("ST:8", "other", "")]:
+                with self.assertRaises(PandoraError):
+                    self.client.edit_station(key, action, name)
+            request.assert_not_called()
+            with self.assertRaisesRegex(PandoraError, "not confirmed"):
+                self.client.edit_station("ST:8", "remove", "")
+            self.assertIn("ST:8", self.client.station_ids)
+            request.side_effect = [{}, {"stations": [dict(regular, name="New")]},
+                                   {}, {"stations": []}]
+            self.assertEqual(self.client.edit_station("ST:8", "rename", " New "), [("ST:8", "New")])
+            request.assert_any_call("/v1/station/updateStation", {"stationId": "8", "name": "New"})
+            self.assertEqual(self.client.edit_station("ST:8", "remove", ""), [])
+            request.assert_any_call("/v1/station/removeStation", {"stationId": "8"})
+            self.assertNotIn("ST:8", self.client.station_ids)
+
+    def test_cannot_delete_playing_station_or_stale_selection(self):
+        self.play()
+        with patch.object(self.client, "edit_station") as edit:
+            for original in ("Example", "Previous name"):
+                self.bridge.command("edit-station", {"request": 1, "key": "ST:123",
+                                    "action": "remove", "name": "", "original": original})
+                self.assertIn("error", self.events[-1][1])
+            edit.assert_not_called()
+
     def test_station_card_art_size(self):
         from native_pandora_rest import thumbnail
         sizes = [130, 500, 1000, 320]

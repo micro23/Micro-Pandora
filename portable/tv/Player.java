@@ -215,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.4.10", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.4.12", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -259,6 +259,7 @@ public class Player extends Activity {
   }
 
   void request(String cmd, Object x, String y, int ms, Result callback) {
+    Deck editing = cmd.equals("rename") || cmd.equals("remove") ? deck : null;
     api.execute(
         () -> {
           try {
@@ -266,6 +267,7 @@ public class Player extends Activity {
                 new JSONObject(engine.callAttr("dispatch", cmd, x, y, ms).toString());
             ui(
                 () -> {
+                  if (editing != null) editing.savingStation = false;
                   signed = result.optBoolean("signed");
                   if (result.has("error")) {
                     changing = false;
@@ -287,6 +289,7 @@ public class Player extends Activity {
             ui(
                 () -> {
                   changing = false;
+                  if (editing != null) editing.savingStation = false;
                   status("Unable to process the request. Please try again.");
                 });
           }

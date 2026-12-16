@@ -54,6 +54,7 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 | Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
 | Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
 | Find a station | Press **F** to search your library. Type words in any order, then use the arrow keys and **Enter**. |
+| Manage stations | Choose **Preferences → Manage stations** or **Stations → Manage**. Rename a station or check several and confirm removal across your Pandora account. Switch stations before removing the one in use. |
 | Reorder stations | Clear the search field and drag the six dots beside a station. Pinned stations stay together at the top. Your order is saved on this device. |
 | Toggle full screen | Press **Command+F** on Mac or **Ctrl+F** elsewhere. |
 | Open Preferences | Press **P**. |

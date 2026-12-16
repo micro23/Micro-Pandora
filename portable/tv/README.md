@@ -10,6 +10,8 @@ During playback, press Menu to choose an effect, Random or Off. Random cycles th
 
 The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Search filters the library and + searches Pandora.
 
+In Settings, choose **Manage stations** to open the full-screen editor. Use Up and Down to browse, Left or Right to choose Rename or Remove, and Select to open the dialog. Removal affects your Pandora account on all devices. Back returns to Settings.
+
 ## Updates
 
 The app checks GitHub automatically while active, at most once every 12 hours. Use **App updates** to check manually. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.

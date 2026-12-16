@@ -41,9 +41,22 @@ class Fixture(DirectPandora):
 
     def stations(self):
         if "--cards" in sys.argv:
-            return [(f"ST:{i}", f"Library {i} Radio") for i in range(1, 22)]
+            if not hasattr(self, "library"):
+                self.library = {f"ST:{i}": f"Library {i} Radio" for i in range(1, 22)}
+            self.station_ids = {key: key[3:] for key in self.library}
+            return list(self.library.items())
         self.station_images = {"ST:2": "fixture://art/2"}
         return [("ST:1", "Glasshouse Radio"), ("ST:2", "Blue Hour Radio")]
+
+    def request(self, endpoint, payload):
+        key = "ST:" + payload["stationId"]
+        if endpoint == "/v1/station/updateStation":
+            self.library[key] = payload["name"]
+        elif endpoint == "/v1/station/removeStation":
+            del self.library[key]
+        else:
+            raise AssertionError(endpoint)
+        return {}
 
     def search_factories(self, query):
         return [("fixture", "Twilight Radio")]
@@ -147,7 +160,46 @@ def verify(app, phone):
             center = deck.mapToScene(QPoint(int(deck.width()/2), int(deck.height()*0.75))).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
-            print("Passed launch cards, scrolling, search, reorder and selection")
+            js("panel.focusSearch()")
+            wait()
+
+            def click(name):
+                def locate(item):
+                    if item.objectName() == name and item.isVisible():
+                        return item
+                    for child in item.childItems():
+                        found = locate(child)
+                        if found is not None:
+                            return found
+                item = locate(window.contentItem())
+                assert item is not None and item.isEnabled(), name
+                point = item.mapToScene(QPoint(int(item.width()/2), int(item.height()/2)))
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+                wait()
+
+            click("manageStations")
+            expect('panel.stationMode === "manage"')
+            click("rename-ST:2")
+            field = window.findChild(QQuickItem, "stationNameInput")
+            field.setProperty("text", "Night Drive")
+            click("confirmStationEdit")
+            expect('service.stations.some(s => s.name === "Night Drive")')
+            click("remove-ST:2")
+            click("cancelStationEdit")
+            expect("service.stations.length === 21")
+            click("remove-ST:2")
+            click("confirmStationEdit")
+            expect('service.stations.length === 20 && service.playing && service.stationPath === "ST:19"')
+            click("check-ST:1")
+            click("check-ST:3")
+            click("removeSelectedStations")
+            click("confirmStationEdit")
+            expect('service.stations.length === 18 && !service.editBusy && service.playing')
+            js('panel.chooseTab("setup")')
+            wait()
+            click("settingsManageStations")
+            expect('panel.currentTab === "stations" && panel.stationMode === "manage"')
+            print("Passed settings shortcut, batch removal, cards, scrolling, search, reorder, selection, rename, cancel and removal")
             return
         if "--restore" in sys.argv:
             expect("service.connected && service.stations.length === 2")

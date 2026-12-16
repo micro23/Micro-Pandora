@@ -64,6 +64,17 @@ class Port(unittest.TestCase):
         ):
             self.assertEqual(call("stations")["rows"], [["ST:1", "Radio", ""]])
 
+    def test_manage_stations(self):
+        engine.client.session = "fixture"
+        engine.client.station_ids = {"ST:1": "1"}
+        with patch.object(engine.client, "request", side_effect=[
+            {}, {"stations": [{"stationId": "1", "name": "Late night"}]},
+            {}, {"stations": []},
+        ]):
+            self.assertEqual(call("rename", "ST:1", "Late night")["rows"], [["ST:1", "Late night", ""]])
+            self.assertEqual(call("remove", "ST:1")["rows"], [])
+            self.assertIn("error", call("remove", "ST:1"))
+
     def test_search_thumbnails(self):
         url = "https://mediaserver-cont-1.pandora.com/image.jpg"
         artists = [

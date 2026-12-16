@@ -17,7 +17,7 @@ Item {
   property bool opened: false
   property bool closingFromHost: false
   property string currentTab: "nowplaying"
-  property string stationMode: "library" // "library" or "discover"
+  property string stationMode: "library" // library, discover or manage
   property string stationFilter: ""
   property string discoverQuery: ""
   property real volumeBeforeMute: 0.5
@@ -662,6 +662,14 @@ Item {
 
         var back = event.key === Qt.Key_Escape
           || (typeof AppPlatform !== "undefined" && AppPlatform.tv && event.key === Qt.Key_Back)
+        if (root.currentTab === "stations" && root.stationMode === "manage") {
+          if (back) {
+            if (editor.target) editor.cancel()
+            else root.focusSearch()
+          }
+          event.accepted = back
+          return
+        }
         var tv = typeof AppPlatform !== "undefined" && AppPlatform.tv
         if (tv && root.currentTab === "nowplaying") {
           if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
@@ -1923,6 +1931,28 @@ Item {
                           borderSpec: active ? Border.flat(Util.alpha(root.accent, 0.42), 1) : Border.none()
                           onClicked: root.focusAddStation("")
                         }
+
+                        PlayerButton {
+                          objectName: "manageStations"
+                          text: active ? "Done" : "Manage"
+                          active: root.stationMode === "manage"
+                          height: Style.space(36)
+                          radius: Style.space(7)
+                          horizontalPadding: Style.space(10)
+                          verticalPadding: 0
+                          foreground: root.foreground
+                          accent: root.accentAlt
+                          fontFamily: root.displayFamily
+                          fontSize: Style.font.title
+                          color: active || hot ? Util.alpha(root.accentAlt, 0.22) : "transparent"
+                          onClicked: {
+                            if (active) root.focusSearch()
+                            else {
+                              root.stationMode = "manage"
+                              root.stationFilter = ""
+                            }
+                          }
+                        }
                       }
                     }
 
@@ -1961,6 +1991,14 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 1
                     color: Util.alpha(root.foreground, 0.10)
+                  }
+
+                  StationManager {
+                    id: editor
+                    panel: root
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: root.stationMode === "manage" && root.currentTab === "stations"
                   }
 
                   // ── Mode 1: Library filter ──────────────────
@@ -2428,6 +2466,11 @@ Item {
                 sourceComponent: PlayerSettings {
                   objectName: "playerSettings"
                   account: root.account
+                  onManageStations: {
+                    root.focusSearch()
+                    root.stationFilter = ""
+                    root.stationMode = "manage"
+                  }
                   onNativeSignInStarted: root.returnAfterNativeSignIn = true
                   updater: root.updater
                   service: root.service
