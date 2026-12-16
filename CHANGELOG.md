@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Mac now requests Keychain permission at launch if it needs approval to restore your saved sign-in. If you cancel, you can retry in Preferences.
+- After signing in with no station selected, desktop and iPhone open the station cards. CarPlay opens its Stations tab.
+
 ## [1.4.18] - 2026-12-16
 
 - On Omarchy, **Review in terminal** shows the changes on the default branch and asks for confirmation before updating. Declining keeps your current installation.

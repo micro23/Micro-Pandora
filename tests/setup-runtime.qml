@@ -145,8 +145,10 @@ ShellRoot {
           if (!root.service.connected || !root.service.stations.length) return
           root.check(backend.snapshot.keepSignedIn === root.upgrade && backend.resumeAllowed === root.upgrade,
                      "Enable automatic sign-in only when the keyring saved the login")
-          root.check(!backend.pairing && root.panel.currentTab === "nowplaying" &&
+          root.check(!backend.pairing && root.panel.currentTab === "stations" &&
+                     root.panel.launchStations && root.playerControl("launchDeck").visible &&
                      root.service.stations[0].name === "Fixture radio", "Load the station library after in-app sign-in")
+          root.panel.closeSearch()
           root.panel.selectVisualizer(0)
           root.service.lyricsOn = false
           root.service.stationSidebarCollapsed = false

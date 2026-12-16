@@ -4,6 +4,7 @@ import io
 import json
 import math
 from pathlib import Path
+import subprocess
 import struct
 import sys
 from tempfile import TemporaryDirectory
@@ -25,6 +26,8 @@ from main import create
 from media import AppleMedia, now_playing_fields
 from native_pandora import Item
 from native_pandora_rest import DirectPandora
+from native_pandora_session import KeyringAccessDenied
+from vault import MacStore
 
 
 class StationImages(QQmlAbstractUrlInterceptor):
@@ -37,12 +40,7 @@ class StationImages(QQmlAbstractUrlInterceptor):
 class Fixture(DirectPandora):
     def restore(self):
         if "--keychain" in sys.argv:
-            if not self.session_store.authorize_next:
-                self.session_store.needs_authorization = True
-                return False
-            self.session_store.needs_authorization = False
-            self.session = "fixture"
-            return True
+            return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
         if "--restore" in sys.argv or "--cards" in sys.argv:
@@ -120,8 +118,55 @@ def wait(milliseconds=240):
     loop.exec()
 
 
-def verify(app, phone):
-    store = SimpleNamespace(authorize_next=False, needs_authorization=False) if "--keychain" in sys.argv else None
+def check_keychain(app, directory):
+    # Exercise the real store and session code, with no access to a user's Keychain.
+    calls = []
+    saved = None
+    locked = False
+
+    def run(command, *, capture_output, timeout, input=None):
+        nonlocal saved, locked
+        if command[0] == "/usr/bin/codesign":
+            assert command[-1] == MacStore.helper and "-R=" + MacStore.requirement in command
+            return subprocess.CompletedProcess(command, 0)
+        helper, action = command
+        assert helper == MacStore.helper
+        calls.append(action)
+        if action == "authorize":
+            assert timeout == 90
+            if "--deny" not in sys.argv or calls.count("authorize") > 1:
+                locked = False
+        if locked:
+            return subprocess.CompletedProcess(command, 2)
+        if action == "store":
+            saved = input
+        elif action == "clear":
+            saved = None
+        return subprocess.CompletedProcess(command, int(action == "lookup" and not saved), saved)
+
+    with patch("vault.subprocess", SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)):
+        client = DirectPandora(session_store=MacStore(directory))
+        assert not client.restore() and calls == ["lookup"]
+        with patch.object(client, "_authenticate", return_value="first"):
+            client.login("player@example.invalid", "fixture", True)
+        client = DirectPandora(session_store=MacStore(directory))
+        assert client.restore() and client.keep_signed_in and "authorize" not in calls
+        with patch.object(client, "_authenticate", return_value="renewed") as authenticate:
+            assert client._renew() and client.session == "renewed"
+            assert authenticate.call_args.args[0].password == "fixture"
+        locked = True
+        try:
+            client.session_store.load()
+        except KeyringAccessDenied:
+            assert "authorize" not in calls
+        else:
+            raise AssertionError("A background lookup requested access")
+        calls.clear()
+        verify(app, False, MacStore(directory))
+        assert calls == ["lookup", "authorize"] + (["authorize"] if "--deny" in sys.argv else [])
+
+
+def verify(app, phone, store=None):
     engine, host = create(app, phone, Fixture(session_store=store))
     if phone and "--cards" in sys.argv:
         images = StationImages()
@@ -165,16 +210,18 @@ def verify(app, phone):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
-        if "--keychain" in sys.argv:
+        if "--keychain" in sys.argv and "--deny" in sys.argv:
             expect(setup)
             wait()
             button = window.findChild(QQuickItem, "unlockSavedSignIn")
             assert button and button.isVisible() and store.needs_authorization and not store.authorize_next
             point = button.mapToScene(QPoint(int(button.width()/2), int(button.height()/2)))
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        if "--keychain" in sys.argv:
             expect("service.connected && service.stations.length === 2")
-            assert not store.authorize_next
-            print("Silent startup and explicit reconnect passed")
+            expect('panel.currentTab === "stations" && panel.launchStations')
+            assert not store.authorize_next and not store.needs_authorization
+            print("Keychain restore, renewal and station cards passed")
             return
         if "--restore" in sys.argv and phone:
             wait(100)
@@ -431,14 +478,19 @@ def verify(app, phone):
                 else:
                     windows.assert_called_with(host.update_cache, offer, install=True)
                 assert js("service.updater.message") == "Test stopped install"
-        js('service.nativeBackend.login("player@example.invalid", "fixture", false)')
+        js('discover = true; query.text = "old search"' if phone else 'panel.stationFilter = "old search"')
+        email.setProperty("text", "player@example.invalid")
+        password = window.findChild(QQuickItem, "nativePasswordField")
+        password.setProperty("text", "fixture")
+        assert window.findChild(QQuickItem, "nativeKeepSignedIn").property("checked")
+        window.findChild(QQuickItem, "nativeSignInButton").clicked.emit()
+        assert not password.property("text")
         expect("service.connected && service.stations.length === 2")
-        js('openPage("stations")' if phone else 'panel.chooseTab("stations")')
+        expect('showCards' if phone else 'panel.currentTab === "stations" && panel.launchStations')
         wait()
+        deck = window.findChild(QQuickItem, "launchDeck")
+        assert deck.isVisible() and deck.property("count") == 2
         if phone:
-            expect("showCards")
-            deck = window.findChild(QQuickItem, "launchDeck")
-            assert deck.isVisible() and deck.property("count") == 2
             stacked = deck.property("columns") == 1
             start = deck.mapToScene(QPoint(int(deck.width()/(2 if stacked else 4)),
                                            int(deck.height()/(4 if stacked else 2)))).toPoint()
@@ -448,6 +500,8 @@ def verify(app, phone):
             QTest.mouseMove(window, end, 50)
             QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
         else:
+            js("panel.closeSearch(); panel.focusSearch()")
+            wait()
             stations = window.findChild(QQuickItem, "stationList")
             assert stations and stations.property("count") == 2 and stations.isVisible()
             start = stations.mapToScene(QPoint(16, 23)).toPoint()
@@ -744,4 +798,7 @@ if __name__ == "__main__":
             patch("lyrics.lookup", return_value={"syncedLyrics": "[00:00.01]A test line\n[00:02.00]Next line"}):
         opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(
             (STAGE / "assets" / "micro-pandora.png").read_bytes())
-        verify(app, "--phone" in sys.argv)
+        if "--keychain" in sys.argv:
+            check_keychain(app, Path(directory))
+        else:
+            verify(app, "--phone" in sys.argv)

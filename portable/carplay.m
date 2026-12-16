@@ -346,7 +346,7 @@ static void refreshButtons(void) {
 
 void registerCarPlayActionHandler(CarPlayActionHandler handler) {
     actionHandler = handler;
-    if (interfaceController) sendAction(@"connected", nil);
+    if (interfaceController.rootTemplate) sendAction(@"connected", nil);
 }
 
 static id parsePayload(const char *json) {
@@ -376,6 +376,9 @@ void updateCarPlayState(const char *json) {
     if (![value isKindOfClass:NSDictionary.class]) return;
     NSDictionary *previous = playback;
     playback = value;
+    if (![previous[@"connected"] boolValue] && [playback[@"connected"] boolValue]
+        && ![playback[@"stationPath"] length] && ![playback[@"track"] length])
+        showPage(stationsTemplate);
     // The shared player only signals a completed pick when auto-hide is on.
     // A new track, a resume, or attaching CarPlay must leave Stations alone.
     if (previous[@"completedStationPicks"] && changed(previous, @[@"completedStationPicks"])
@@ -424,8 +427,10 @@ static CPListTemplate *makePage(NSString *title, NSString *icon) {
     refreshVisualizers();
     refreshButtons();
     CPTemplate *root = tabs ? (CPTemplate *)tabs : playerTemplate;
-    [controller setRootTemplate:root animated:NO completion:nil];
-    sendAction(@"connected", nil);
+    // The first playback snapshot can select Stations, so wait for the tab bar.
+    [controller setRootTemplate:root animated:NO completion:^(BOOL success, NSError *error) {
+        if (success && controller == interfaceController) sendAction(@"connected", nil);
+    }];
 }
 
 - (void)templateApplicationScene:(CPTemplateApplicationScene *)scene

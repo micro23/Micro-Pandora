@@ -223,7 +223,13 @@ Window {
     onSessionPendingChanged: if (!connected && !sessionPending) Qt.callLater(function() {
       if (!player.connected && !player.sessionPending) phone.openPage("setup")
     })
-    onConnectedChanged: phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
+    onConnectedChanged: {
+      if (connected && !stationPath) {
+        phone.discover = false
+        query.clear()
+      }
+      phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
+    }
     Component.onCompleted: Qt.callLater(function() { if (phone.page === "loading") phone.openPage("stations") })
     onStationPickPlaying: {
       if (AppPlatform.carPlayConnected) phone.completedStationPicks++

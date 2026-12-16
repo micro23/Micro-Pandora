@@ -428,6 +428,10 @@ Item {
 
   function focusStationField() {
     if (!opened || currentTab !== "stations") return
+    if (tv && launchStations && stationMode === "library") {
+      keyRoot.forceActiveFocus()
+      return
+    }
     stationSearch.forceActiveFocus()
     stationSearch.selectAll()
   }
@@ -549,8 +553,16 @@ Item {
   }
   onConnectedChanged: {
     if (!connected) Qt.callLater(maybeOpenSetup)
-    else if (opened && currentTab === "setup" && returnAfterNativeSignIn)
-      chooseTab("nowplaying")
+    else if (currentTab === "setup" && returnAfterNativeSignIn) {
+      if (!opened) firstOpen = !service.stationPath
+      else if (service.stationPath) chooseTab("nowplaying")
+      else {
+        stationFilter = ""
+        launchStations = true
+        focusSearch()
+        launchGrid.positionViewAtBeginning()
+      }
+    }
   }
   Component.onDestruction: if (service) service.lyricsPanelVisible = false
   onKeyboardStationsChanged: {

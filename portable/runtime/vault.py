@@ -74,8 +74,13 @@ class MacStore(SessionStore):
     requirement = 'cdhash H"840f2150aaaed06ba2dcbae0a0bf78cbfb156fd7"'
     needs_authorization = False
     authorize_next = False
+    first_access = True
 
     def record(self, action, data):
+        # Only a startup restore may request macOS consent automatically.
+        # A manual sign-in writes first, so later renewal and sign-out stay silent.
+        startup = self.first_access and action == "lookup"
+        self.first_access = False
         if action == "lookup" and self.authorize_next and self.needs_authorization:
             action = "authorize"
         self.authorize_next = False
@@ -87,7 +92,13 @@ class MacStore(SessionStore):
                 raise OSError("Invalid Keychain helper")
             result = subprocess.run([self.helper, action], input=data, capture_output=True,
                                     timeout=90 if action == "authorize" else 10)
+            if startup and action == "lookup" and result.returncode == 2:
+                action = "authorize"
+                result = subprocess.run([self.helper, action], input=b"", capture_output=True, timeout=90)
         except subprocess.TimeoutExpired:
+            if action == "authorize":
+                self.needs_authorization = True
+                raise KeyringAccessDenied("Keychain access timed out.") from None
             raise OSError("Keychain timed out") from None
         if result.returncode == 2:
             self.needs_authorization = True

@@ -9,7 +9,9 @@ The desktop app loads the original full player, mini player, shaders and service
 - On iPhone, use the Xcode project described below. A development team and device signing are required to install it.
 - On Fire TV, install [the TV APK](tv/README.md) for 32-bit or 64-bit ARM. Press **Menu** to choose a visualizer and **Down** from the playback controls for full screen. The remote controls volume through the TV.
 
-Choose **Check connection** before signing in. The app uses the plugin's unofficial Pandora interface. You need a Pandora account in a supported region. **Keep me signed in** also saves your login for renewal. Apple platforms use Keychain and Windows uses DPAPI for the signed-in Windows user. Sign out to clear the saved session.
+Choose **Check connection** before signing in. The app uses the plugin's unofficial Pandora interface. You need a Pandora account in a supported region. After sign-in, the app opens the station cards when no station is selected. **Keep me signed in** saves your login so the app can renew an expired session automatically. Apple platforms use Keychain and Windows uses DPAPI for the signed-in Windows user. Sign out to clear the saved session.
+
+On Mac, the app tries your saved session at launch. If macOS asks for access, verify the request is from **Micro-Pandora Keychain** for your Pandora sign-in. Choose **Always Allow** to remember that permission. If you cancel, you can retry with **Unlock saved sign-in** in Preferences.
 
 On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, hold a launch card to move it. Open **Preferences → Manage stations** to rename or confirm removal of one or more stations. Tap the stations icon to search, create or pin a station. Tap the gear for Preferences. In an unfiltered library, drag the six-dot handle to rearrange stations within a pin group. Swipe elsewhere on the row to scroll.
 
@@ -100,7 +102,7 @@ The standard iPhone build sends metadata and media commands to Apple's system No
 3. Install directly from Xcode or export a development IPA. Before transferring a sideload build, run `python portable/iphone.py --verify-carplay /path/to/MicroPandora.ipa` on the signing Mac. This checks the compiled scene, native functions, signature and embedded profile.
 4. Sign in on iPhone and connect to CarPlay while parked. Open **Micro-Pandora** on the car's Home Screen. If the icon is hidden, check **Settings → General → CarPlay → your car → Customize** on iPhone.
 
-**Player** starts with shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
+CarPlay opens **Stations** after sign-in if no station is selected. **Player** includes shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
 
 ## Verify
 
@@ -108,6 +110,8 @@ The standard iPhone build sends metadata and media commands to Apple's system No
 python portable/stage.py
 python portable/check.py
 python portable/check.py --phone
+python portable/check.py --keychain
+python portable/check.py --keychain --deny
 swift test --package-path portable/widgets --scratch-path "$PWD/build/swift-widget-tests"
 python -m unittest discover -s tests
 ```
