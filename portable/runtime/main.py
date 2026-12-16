@@ -161,8 +161,8 @@ def create(app, mobile, client=None):
         if action in ("full", "settings"):
             for window in app.allWindows():
                 if window.objectName() == "fullWindow":
-                    if window.windowState() == Qt.WindowMinimized:
-                        window.showNormal()
+                    if window.windowStates() & Qt.WindowMinimized:
+                        window.setWindowStates(window.windowStates() & ~Qt.WindowMinimized)
                     window.raise_()
                     window.requestActivate()
 

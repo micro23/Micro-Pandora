@@ -318,6 +318,23 @@ def verify(app, phone):
             js('service.openFullPlayer("", "setup")')
             expect('panel.opened && !mini.opened')
             full, = [w for w in app.allWindows() if w.objectName() == "fullWindow"]
+            if full.property("windowsDesktop"):
+                flags = full.flags()
+                assert not flags & (Qt.FramelessWindowHint | Qt.MSWindowsFixedSizeDialogHint)
+                for flag in (Qt.WindowTitleHint, Qt.WindowSystemMenuHint, Qt.WindowMinimizeButtonHint,
+                             Qt.WindowMaximizeButtonHint, Qt.WindowCloseButtonHint):
+                    assert flags & flag
+                full.showNormal()
+                wait()
+                full.resize(full.minimumWidth() + 10, full.minimumHeight() + 10)
+                wait()
+                assert full.width() == full.minimumWidth() + 10
+                full.toggleZoom()
+                wait()
+                assert full.windowState() == Qt.WindowMaximized
+                full.toggleZoom()
+                wait()
+                assert full.windowState() == Qt.WindowNoState
             full.close()
             expect("!panel.opened")
             host.trayAction.emit("full")
