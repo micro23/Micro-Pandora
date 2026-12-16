@@ -573,10 +573,11 @@ Flickable {
           SettingsAction {
             objectName: "automaticUpdatesButton"
             text: root.updater && root.updater.automaticChecks
-              ? "Automatic checks on" : "Automatic checks off"
+              ? (Qt.platform.os === "windows" ? "Auto-download on" : "Automatic checks on")
+              : (Qt.platform.os === "windows" ? "Auto-download off" : "Automatic checks off")
             enabled: !!root.updater
             accent: root.accentAlt
-            tooltipText: "Check GitHub for updates in the background"
+            tooltipText: Qt.platform.os === "windows" ? "Check and download updates in the background" : "Check GitHub for updates in the background"
             Accessible.checkable: true
             Accessible.checked: !!(root.updater && root.updater.automaticChecks)
             onClicked: root.updater.automaticChecks = !root.updater.automaticChecks
@@ -599,7 +600,8 @@ Flickable {
           visible: !!(root.updater && root.updater.updateAvailable && root.updater.canInstall)
           enabled: visible && !root.updater.busy
           objectName: "installUpdateButton"
-          text: root.updater && root.updater.installing ? "Installing…" : "Install update"
+          text: root.updater && root.updater.installing ? "Installing…"
+            : Qt.platform.os === "windows" ? "Install and restart" : "Install update"
           accent: root.accent
           onClicked: root.updater.install()
         }

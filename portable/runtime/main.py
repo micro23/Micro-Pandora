@@ -146,6 +146,8 @@ def create(app, mobile, client=None):
     host.tray = None if mobile or tv or client or cocoa else tray_icon(app, host, icon)
     if client is None:
         if sys.platform == "win32":
+            from windows_update import cleanup
+            QTimer.singleShot(2500, cleanup)
             host.commands = WindowsKeys(app, host)
         elif sys.platform in ("ios", "darwin"):
             host.commands = AppleMedia(host)

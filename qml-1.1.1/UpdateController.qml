@@ -15,7 +15,7 @@ Item {
   property bool installing: false
   property string installedVersion: ""
   readonly property bool busy: process.running
-  readonly property bool canInstall: Qt.platform.os === "osx" || Qt.platform.os === "linux"
+  readonly property bool canInstall: Qt.platform.os === "windows" || Qt.platform.os === "osx" || Qt.platform.os === "linux"
   readonly property bool updateAvailable: isNewer(latestVersion, installedVersion || currentVersion)
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/release-update"))
 
@@ -33,7 +33,7 @@ Item {
   function check() {
     if (busy || !currentVersion) return
     failed = false
-    message = "Checking GitHub for a release…"
+    message = Qt.platform.os === "windows" ? "Checking for and downloading updates…" : "Checking GitHub for a release…"
     process.exec(["timeout", "25", helper, "check"])
   }
 

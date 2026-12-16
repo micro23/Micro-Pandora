@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.3] - 2026-12-15
+
+- Windows now downloads verified updates in the background. Choose **Install and restart** in Preferences → App updates when you are ready. Extract the Windows ZIP once to upgrade from 1.4.2 or earlier.
+
 ## [1.4.2] - 2026-12-15
 
 - Restore the native Windows title bar, minimize and maximize buttons, system menu and resizable window borders. Drag the title bar or unused toolbar space to move the player.
