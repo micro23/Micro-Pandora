@@ -87,7 +87,7 @@ def windows_runtime(runtime):
         elif qt_asset(file.relative_to(root).as_posix()) or "support" in file.relative_to(root).parts:
             trace(file)
     for file in files:
-        if file not in keep:
+        if file not in keep or file.name == "qpdf.dll":
             file.unlink()
     for name in ("_sqlite3.pyd", "sqlite3.dll", "python.cat"):
         (runtime / name).unlink(missing_ok=True)
