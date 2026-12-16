@@ -72,7 +72,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile int width = 1920;
     final Contours contours = new Contours();
     final RenderBudget budget = new RenderBudget();
-    final int[] programs = new int[8], textures = new int[5];
+    final int[] programs = new int[8], textures = new int[6];
     final Map<String, Integer> locs = new HashMap<>();
     int[] last;
 
@@ -143,7 +143,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glBindTexture(GL_TEXTURE_2D, textures[i]);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      int wrap = i >= 1 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+      int wrap = i >= 1 && i < 5 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
       GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
@@ -254,7 +254,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glUniform1f(u("breadth"), 5 * (incoming ? .9f + 1.5f * drive : .95f + 4 * drive));
       glUniform1f(u("endLight"), inside || incoming ? 1 : 0);
       glUniform1f(u("fadeIn"), incoming ? 1 : 0);
-      glUniform1f(u("qt_Opacity"), inside ? .54f : 1);
+      glUniform1f(u("qt_Opacity"), inside ? .88f : 1);
       glUniform2f(u("wave"), front, impulse);
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
@@ -265,8 +265,20 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       float span = Math.min(a.center - a.left, a.right - a.center), h = a.space;
       float size = Math.min(span * .50f, h * .94f), cx = a.center, cy = a.bottom - h / 2;
+      // Match PrismVisualizer.qml. The front foot spans 528 of 604 reference pixels.
+      // Draw the plate first using the same quad and coordinate system as the beams.
+      float scale = size * .96f / 528;
+      float left = cx - size * .48f - 6 * scale;
+      float middle = cy - size * .415f + (479 * .5f - 5) * scale;
+      glUniform1i(u("plate"), 5);
+      glUniform1i(u("drawPlate"), 1);
+      vec("ray", left, middle, left + 604 * scale, middle);
+      glUniform1f(u("breadth"), 479 * scale);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      glUniform1i(u("drawPlate"), 0);
       float entry = cx - size * .2688f, ey = cy + size * .0498f;
       beam(cx - span * .974f, cy + .22f * h, entry, ey, 0xfff5fbff, a.energy, true, false, 1, 0);
+      beam(entry, ey, cx, ey, 0xfff7f9ff, .26f + .38f * a.energy, false, true, 1, 0);
       float total = 0, peak = 0;
       for (float v : a.coarse) {
         total += v;
@@ -278,14 +290,14 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               0, Math.min(1, ((total - peak) / 7 - .18f) * (1 + .65f * transientLevel) / .38f));
       float open = t * t * (3 - 2 * t);
       for (int i = 0; i < 8; i++) {
-        float f = i / 7f, facet = .56f + (.5f - f) * (.10f + a.energy * .14f);
+        float f = i / 7f, facet = .56f + (.5f - f) * (.055f + a.energy * .075f);
         float x = cx + size * .48f * facet, y = cy + size * .83f * (facet - .5f);
         float drive = Math.min(1, a.coarse[i] * 1.28f), reach = .18f + .82f * drive;
         float spread =
             Math.min(1, f < .5f ? a.bass * 1.30f + .26f * a.flash : a.high * 1.30f + .24f * a.air);
         float radius = h * Math.min(.49f, .14f + .32f * spread + .28f * open);
         float end = x + (cx + span * .98f - x) * (reach + .32f * open * (1 - reach));
-        beam(entry, ey, x, y, colors[i], drive * .52f, false, true, 1, 0);
+        beam(cx, ey, x, y, colors[i], drive * .52f, false, true, 1, 0);
         beam(
             x,
             y,
@@ -340,7 +352,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         sx = info[0] / 960f;
         sy = info[1] / 540f;
         Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
-        glGenTextures(5, textures, 0);
+        glGenTextures(textures.length, textures, 0);
         // The GPU interpolates a repeatable lattice instead of evaluating four
         // procedural hashes per noise sample for every pixel of the cloud.
         Bitmap lattice = Bitmap.createBitmap(256, 256, Bitmap.Config.ALPHA_8);
@@ -349,7 +361,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
         texture(1, lattice);
         int k = 2;
-        for (String name : new String[] {"orbit-clouds", "orbit-dust", "nebula-dust"})
+        for (String name :
+            new String[] {"orbit-clouds", "orbit-dust", "nebula-dust", "prism-glass"})
           try (InputStream in = getContext().getAssets().open(name + ".png")) {
             texture(k++, BitmapFactory.decodeStream(in));
           }

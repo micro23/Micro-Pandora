@@ -22,6 +22,8 @@ Item {
   readonly property real baseRight: cx + size * 0.48
   readonly property real bevel: Math.max(1.4, size * 0.037)
   readonly property point entry: Qt.point(cx - size * 0.48 * 0.56, apexY + size * 0.83 * 0.56)
+  // The optical center lies midway between the front facets, excluding the rear bevel.
+  readonly property point split: Qt.point(cx, entry.y)
   readonly property var colors: ["#ff6253", "#ff9350", "#ffd66c", "#a5de89",
     "#55d8be", "#67c5ff", "#929bff", "#c193f1"]
   readonly property var bands: [envelope.lowerBands.x, envelope.lowerBands.y,
@@ -155,6 +157,15 @@ Item {
     mipmap: true
   }
 
+  Beam {
+    objectName: "prismWhiteCore"
+    start: root.entry
+    end: root.split
+    tint: "#f7f9ff"
+    strength: 0.26 + root.envelope.energy * 0.38
+    taper: 1
+  }
+
   // A raking highlight catches the bottom bevel. Keep its footprint inside
   // the polished foot, even in a shallow player window.
   Rectangle {
@@ -212,7 +223,7 @@ Item {
       readonly property color tint: Qt.hsla(bandColor.hslHue, 0.96, index === 4 || index === 5 ? 0.69 : 0.62, 1)
       // Only the warm half opens on bass; the cool half opens on treble.
       // Shared endpoints keep the eight wavelengths in order as the fan bends.
-      readonly property real mouth: 0.10 + root.envelope.energy * 0.14
+      readonly property real mouth: 0.055 + root.envelope.energy * 0.075
       readonly property real facet: 0.56 + (0.5 - fraction) * mouth
       readonly property point exitPoint: root.rightFace(facet)
       readonly property point upperEdge: root.rightFace(facet - mouth / 14)
@@ -229,7 +240,7 @@ Item {
       // Reflect the internal ray across the normal of the exit facet. Its
       // weak second image lands on the foot separately for each wavelength.
       readonly property real footX: {
-        const slope = (exitPoint.y - root.entry.y) / (exitPoint.x - root.entry.x || 1)
+        const slope = (exitPoint.y - root.split.y) / (exitPoint.x - root.split.x || 1)
         const angle = 2 * Math.atan2(0.83, 0.48) - Math.atan(slope)
         return exitPoint.x + (root.baseY - exitPoint.y) / Math.tan(angle)
       }
@@ -257,11 +268,11 @@ Item {
         }
         ShapePath {
           strokeWidth: -1
-          startX: root.entry.x; startY: root.entry.y
+          startX: root.split.x; startY: root.split.y
           fillColor: Commons.Util.alpha(ray.tint, 0.66)
           PathLine { x: ray.lowerEdge.x; y: ray.lowerEdge.y }
           PathLine { x: ray.upperEdge.x; y: ray.upperEdge.y }
-          PathLine { x: root.entry.x; y: root.entry.y }
+          PathLine { x: root.split.x; y: root.split.y }
         }
         ShapePath {
           strokeWidth: -1
@@ -280,13 +291,15 @@ Item {
       }
 
       Beam {
-        start: root.entry
+        objectName: "prismInside" + ray.index
+        start: root.split
         end: ray.exitPoint
         tint: ray.tint
         strength: ray.drive * 0.52
         taper: 1
       }
       Beam {
+        objectName: "prismOutside" + ray.index
         start: ray.exitPoint
         end: ray.tip
         tint: ray.tint
@@ -299,26 +312,14 @@ Item {
   }
 
   Shape {
-    anchors.fill: parent
-    // The front facet reflects a sliver of the beam across the colored fan.
-    ShapePath {
-      strokeWidth: Math.max(0.75, root.bevel * 0.20)
-      strokeColor: "#acbfcddd"
-      fillColor: "transparent"
-      startX: root.cx; startY: root.apexY
-      PathLine { x: root.baseRight; y: root.baseY }
-    }
-  }
-
-  Shape {
-    // A kick lights the point where white light enters the glass.
+    // Highlight the split above all eight bands. The plate already contains its bevel.
     id: glint
-    x: root.entry.x - width / 2
-    y: root.entry.y - height / 2
-    width: root.size * 0.14
+    x: root.split.x - width / 2
+    y: root.split.y - height / 2
+    width: Math.max(7, root.size * 0.115)
     height: width
     scale: 1 + 1.15 * root.envelope.flash
-    opacity: 0.32 + 0.58 * root.envelope.flash + 0.10 * root.envelope.energy
+    opacity: 0.72 + 0.18 * root.envelope.flash + 0.10 * root.envelope.energy
     ShapePath {
       strokeWidth: -1
       startX: 0; startY: 0

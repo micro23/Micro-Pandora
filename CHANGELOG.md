@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.1] - 2026-12-15
+
+- Prism carries the incoming white beam to the center of the glass. Eight colored rays meet there and stay connected across the front bevel in both the player and full screen.
+- Fire TV and Android TV now draw the glass and beams in the same OpenGL pass to keep the rainbow visible through the exit face.
+
 ## [1.4.0] - 2026-12-15
 
 - Stations follows the player palette on Omarchy Linux, Mac, Windows, iPhone, Fire TV and Android TV. Look for Pandora artwork in the station list, pinned favorites and search results.
