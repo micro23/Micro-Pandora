@@ -42,6 +42,25 @@ int main(void) {
             player.skip.hidden = player.toggle.hidden = YES;
             clickAt(40, @"mini");
         }
+        NSRect cover, meter;
+        assert(!notchFrames(NSZeroRect, NSZeroRect, &cover, &meter));
+        assert(notchFrames(NSMakeRect(0,1074.5,751,37.5), NSMakeRect(959,1074.5,751,37.5),
+                           &cover, &meter));
+        assert(NSEqualRects(cover, NSMakeRect(713,1074,38,38)));
+        assert(NSEqualRects(meter, NSMakeRect(959,1074,26,38)));
+        NSString *url = [NSURL fileURLWithPath:@"helpers/micro-pandora.png"].absoluteString;
+        updateNotch(url.UTF8String, true, true);
+        assert(player.notch.art && player.notch.art != player.logoView.image);
+        if (player.notch.panel.visible) {
+            assert(player.notch.panel.ignoresMouseEvents);
+            int16_t pcm[] = {20000, -20000};
+            notchAudio(pcm, sizeof(pcm));
+            assert(player.notch.lastFrame > 0);
+            updateNotch(url.UTF8String, true, false);
+            assert(!player.notch.playing && player.notch.panel.visible);
+        }
+        updateNotch("", false, false);
+        assert(!player.notch.panel.visible);
         removeStatusItem();
         puts("Menu bar routing passed");
     }

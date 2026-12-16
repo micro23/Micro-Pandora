@@ -79,6 +79,7 @@ class AudioEngine(QObject):
         self.devices = QMediaDevices(self)
         self.devices.audioOutputsChanged.connect(self.follow_default_output)
         self.capture = False
+        self.meter = None
         self.pending = bytearray()
         self.spectra = None
         self.begin.connect(self.start, Qt.QueuedConnection)
@@ -174,9 +175,14 @@ class AudioEngine(QObject):
         return chunk
 
     def on_buffer(self, buffer):
-        if not self.capture or not buffer.isValid() or self.sender() != self.tap:
+        if not (self.capture or self.meter) or not buffer.isValid() or self.sender() != self.tap:
             return
-        self.pending.extend(bytes(buffer.constData()))
+        samples = bytes(buffer.constData())
+        if self.meter:
+            self.meter(samples, len(samples))
+        if not self.capture:
+            return
+        self.pending.extend(samples)
         if self.spectra is None:
             self.spectra = pcm_spectra(self)
         while len(self.pending) >= 4096:

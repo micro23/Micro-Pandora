@@ -21,6 +21,11 @@ class MacStatus(QObject):
         api.updateStatusItem.restype = None
         api.statusBackground.argtypes = [ct.c_bool]
         api.statusBackground.restype = None
+        api.updateNotch.argtypes = [ct.c_char_p, ct.c_bool, ct.c_bool]
+        api.updateNotch.restype = None
+        api.notchAudio.argtypes = [ct.c_char_p, ct.c_size_t]
+        api.notchAudio.restype = None
+        host.audio.meter = api.notchAudio
         api.statusAnchor.restype = None
         api.removeStatusItem.restype = None
         api.installStatusItem(self.action, bytes(Path(__file__).parent / "assets" / "micro-pandora.png"))
@@ -43,6 +48,7 @@ class MacStatus(QObject):
 
     @Slot()
     def remove(self):
+        self.host.audio.meter = None
         self.api.removeStatusItem()
 
     @Slot()
@@ -56,6 +62,10 @@ class MacStatus(QObject):
         self.api.updateStatusItem((label or "Micro-Pandora").encode(), title.encode(),
                                   bool(data.get("stationPath")),
                                   data.get("status") == "Playing", bool(data.get("canGoNext")))
+
+        status = data.get("status")
+        self.api.updateNotch(data.get("artUrl", "").encode(),
+                             bool(title) and status in ("Playing", "Paused"), status == "Playing")
 
     def anchor(self):
         x, y = ct.c_int(), ct.c_int()

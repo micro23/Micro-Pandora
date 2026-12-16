@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import "notch.h"
 
 // A single menu-bar item keeps the mini player and transport buttons together.
 typedef void (*StatusAction)(const char *);
@@ -26,6 +27,7 @@ static CGFloat statusBudget(NSRect frame, NSRect screen, NSRect rightArea, CGFlo
 @end
 
 @interface MPStatusController : NSObject
+@property MPNotch *notch;
 @property NSStatusItem *item;
 @property NSButton *toggle;
 @property NSButton *skip;
@@ -80,6 +82,7 @@ static CGFloat statusBudget(NSRect frame, NSRect screen, NSRect rightArea, CGFlo
 }
 
 - (void)geometryChanged:(NSNotification *)note {
+    [self.notch layout];
     // Wait until the status window and its content have both resized.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refresh) object:nil];
     [self performSelector:@selector(refresh) withObject:nil afterDelay:0.2];
@@ -133,6 +136,7 @@ static MPStatusController *player;
 
 void installStatusItem(StatusAction action, const char *iconPath) {
     player = [MPStatusController new];
+    player.notch = [MPNotch new];
     player.action = action;
     player.item = [NSStatusBar.systemStatusBar statusItemWithLength:26];
     player.item.autosaveName = @"Micro-Pandora";
@@ -197,8 +201,40 @@ void statusAnchor(int *x, int *y) {
 }
 
 void removeStatusItem(void) {
+    [player.notch hide];
     [NSObject cancelPreviousPerformRequestsWithTarget:player];
     [NSNotificationCenter.defaultCenter removeObserver:player];
     [NSStatusBar.systemStatusBar removeStatusItem:player.item];
     player = nil;
+}
+
+void updateNotch(const char *url, bool active, bool playing) {
+    MPNotch *n = player.notch;
+    n.active = active;
+    n.playing = playing;
+    n.peak = 0;
+    if (!active || !playing) [(MPNotchView *)n.panel.contentView reset];
+    NSString *source = active ? @(url) : @"";
+    if (![source isEqual:n.source]) {
+        n.source = source;
+        NSURL *file = [NSURL URLWithString:source];
+        n.art = file.isFileURL ? [[NSImage alloc] initWithContentsOfFile:file.path] : nil;
+    }
+    if (!n.art) n.art = player.logoView.image;
+    [n layout];
+}
+
+// Consume decoded stereo PCM independently of the full player visualizer.
+void notchAudio(const int16_t *samples, size_t bytes) {
+    MPNotch *n = player.notch;
+    if (!n.playing || !n.panel.visible || bytes < 4) return;
+    double sum = 0;
+    size_t count = bytes / sizeof(*samples);
+    for (size_t i = 0; i < count; ++i) sum += (double)samples[i] * samples[i];
+    n.peak = MAX(n.peak, sqrt(sum / count) / 32768.);
+    double now = NSProcessInfo.processInfo.systemUptime;
+    if (now - n.lastFrame < .05) return;
+    n.lastFrame = now;
+    [(MPNotchView *)n.panel.contentView pushLevel:MIN(1., sqrt(n.peak * 3.5))];
+    n.peak = 0;
 }

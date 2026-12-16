@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.8] - 2026-12-15
+
+- On MacBooks with a camera cutout, show album artwork to its left and a live audio meter to its right while the menu bar is visible. Pausing settles the meter and stopping clears both sides. Other displays keep their usual menu bar.
+
 ## [1.4.7] - 2026-12-15
 
 - Mac releases now use a consistent project signing identity. Keychain may ask once when moving from an older build. Canceling or denying access stops automatic retries.

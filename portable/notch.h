@@ -1,0 +1,104 @@
+// Included by status.m. Coordinates are in AppKit screen points.
+#import <AppKit/AppKit.h>
+
+static BOOL notchFrames(NSRect left, NSRect right, NSRect *cover, NSRect *meter) {
+    CGFloat h = ceil(MIN(NSHeight(left), NSHeight(right)));
+    if (h < 26 || NSWidth(left) < h || NSWidth(right) < 26 ||
+        NSMinX(right) <= NSMaxX(left)) return NO;
+    *cover = NSMakeRect(NSMaxX(left) - h, NSMaxY(left) - h, h, h);
+    *meter = NSMakeRect(NSMinX(right), NSMaxY(right) - h, 26, h);
+    return YES;
+}
+
+@interface MPNotchView : NSView {
+    CGFloat bars[5];
+}
+@property NSImage *art;
+
+- (void)pushLevel:(CGFloat)level;
+- (void)reset;
+@end
+
+@implementation MPNotchView
+- (void)reset {
+    memset(bars, 0, sizeof(bars));
+    self.needsDisplay = YES;
+}
+- (void)pushLevel:(CGFloat)level {
+    memmove(bars, bars + 1, sizeof(bars) - sizeof(*bars));
+    bars[4] = level;
+    self.needsDisplay = YES;
+}
+- (void)drawRect:(NSRect)dirty {
+    NSRect r = self.bounds;
+    CGFloat w = NSWidth(r), h = NSHeight(r);
+    [NSColor.blackColor setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:9 yRadius:9] fill];
+    NSRectFill(NSMakeRect(0, h / 2, w, h / 2));
+    CGFloat size = MIN(24, h - 8);
+    NSRect target = NSMakeRect((h-size)/2, (h-size)/2, size, size);
+    [NSGraphicsContext saveGraphicsState];
+    [[NSBezierPath bezierPathWithRoundedRect:target xRadius:5 yRadius:5] addClip];
+    [self.art drawInRect:target];
+    [NSGraphicsContext restoreGraphicsState];
+    [[NSColor colorWithSRGBRed:1 green:.76 blue:.58 alpha:1] setFill];
+    for (int i = 0; i < 5; ++i) {
+        CGFloat height = 3 + bars[i] * (17 - 4 * abs(i - 2));
+        NSRect bar = NSMakeRect(w - 23 + i * 4, (h-height)/2, 2.5, height);
+        [[NSBezierPath bezierPathWithRoundedRect:bar xRadius:1.25 yRadius:1.25] fill];
+    }
+}
+@end
+
+static NSPanel *notchPanel(void) {
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,26,38)
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    panel.opaque = NO;
+    panel.backgroundColor = NSColor.clearColor;
+    panel.hasShadow = NO;
+    panel.ignoresMouseEvents = YES;
+    panel.hidesOnDeactivate = NO;
+    panel.animationBehavior = NSWindowAnimationBehaviorNone;
+    panel.level = NSMainMenuWindowLevel;
+    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
+    MPNotchView *view = [[MPNotchView alloc] initWithFrame:panel.contentView.bounds];
+    panel.contentView = view;
+    return panel;
+}
+
+@interface MPNotch : NSObject
+@property NSPanel *panel;
+@property NSString *source;
+@property NSImage *art;
+@property BOOL active;
+@property BOOL playing;
+@property double lastFrame;
+@property CGFloat peak;
+@end
+
+@implementation MPNotch
+- (void)hide {
+    [self.panel orderOut:nil];
+}
+- (void)layout {
+    NSRect cover, meter;
+    if (self.active) {
+        for (NSScreen *screen in NSScreen.screens) {
+            if (!notchFrames(screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea,
+                             &cover, &meter)) continue;
+            if (NSMaxY(screen.visibleFrame) > NSMinY(cover) + 1) continue;
+            // Join across the housing so its rounded corners do not leak wallpaper.
+            if (!self.panel) self.panel = notchPanel();
+            MPNotchView *view = (MPNotchView *)self.panel.contentView;
+            view.art = self.art;
+            view.needsDisplay = YES;
+            [self.panel setFrame:NSUnionRect(cover, meter) display:YES];
+            if (!self.panel.visible) [self.panel orderFrontRegardless];
+            return;
+        }
+    }
+    [self hide];
+}
+@end
