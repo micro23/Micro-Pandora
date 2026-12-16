@@ -37,10 +37,13 @@ def placement(screen, minimum, margins, saved, same_screen):
     height = min(area.height(), max(minimum.height(), saved["height"] if saved else 917))
     if saved and same_screen:
         x, y = saved["x"], saved["y"]
+    elif not saved and (bounds.width(), bounds.height()) == (1710, 1112):
+        # Match the chosen Retina layout exactly, in logical points.
+        x, y = 133, 92
     else:
-        # Reference desktop: (160, 91) on a 1710 x 1112 logical display.
-        x = round((bounds.width() - width) / 2 + bounds.width() * 29.5 / 1710)
-        y = round((bounds.height() - height) / 2 - bounds.height() * 6.5 / 1112)
+        # Center the outer window in the usable desktop, including its frame.
+        x = area.x() - bounds.x() + (area.width() - width) // 2
+        y = area.y() - bounds.y() + (area.height() - height) // 2
     return QRect(max(area.x(), min(bounds.x() + x, area.x() + area.width() - width)),
                  max(area.y(), min(bounds.y() + y, area.y() + area.height() - height)),
                  width, height)
