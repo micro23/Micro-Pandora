@@ -13,7 +13,7 @@ final class StationArt {
   private final Set<String> pending = new HashSet<>();
   private final LruCache<String, Long> retry = new LruCache<>(100);
   private final LruCache<String, Bitmap> cache =
-      new LruCache<String, Bitmap>(3 * 1024 * 1024) {
+      new LruCache<String, Bitmap>(6 * 1024 * 1024) {
         @Override
         protected int sizeOf(String key, Bitmap image) {
           return image.getAllocationByteCount();
@@ -57,14 +57,14 @@ final class StationArt {
       if (edge < 1 || edge > 8192) return null;
       options.inJustDecodeBounds = false;
       options.inSampleSize = 1;
-      // Keep at least 192 source pixels for the 128px sleeve at 4K.
+      // Fit 16 visible 288px ARGB cards plus two in-flight images.
       // Cap the cached image so a full page still fits the Fire Stick cache.
-      while (edge / (options.inSampleSize * 2) >= 192) options.inSampleSize *= 2;
+      while (edge / (options.inSampleSize * 2) >= 256) options.inSampleSize *= 2;
       Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
       if (photo != null) {
         int longest = Math.max(photo.getWidth(), photo.getHeight());
-        if (longest > 256) {
-          float scale = 256f / longest;
+        if (longest > 288) {
+          float scale = 288f / longest;
           photo = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(photo.getWidth() * scale)),
               Math.max(1, Math.round(photo.getHeight() * scale)), true);
         }
