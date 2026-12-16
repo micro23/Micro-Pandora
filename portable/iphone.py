@@ -222,6 +222,9 @@ def link_media(project, carplay, widgets, manifest):
         if "INFOPLIST_FILE" in settings:
             settings["TARGETED_DEVICE_FAMILY"] = "1"
             # Archive's post-link strip can remove functions looked up by ctypes.
+            if item.get("name") == "Release":
+                settings["DEAD_CODE_STRIPPING"] = "YES"
+                settings["GCC_OPTIMIZATION_LEVEL"] = "s"
             settings["STRIP_INSTALLED_PRODUCT"] = "NO"
             settings["COPY_PHASE_STRIP"] = "NO"
             if widgets:

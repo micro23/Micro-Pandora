@@ -36,6 +36,26 @@ class WindowsUpdateTests(unittest.TestCase):
                 z.writestr(extra, "bad")
         return data.getvalue()
 
+    def test_single_executable_updates_and_rolls_back(self):
+        target = self.root / "My player.exe"
+        target.write_bytes(b"old")
+        current = self.root / hashlib.sha256(b"old").hexdigest()[:24]
+        data = io.BytesIO(b"MZ")
+        with ZipFile(data, "a") as archive:
+            archive.writestr("app/assets/manifest.json", '{"id":"test","version":"1.1.0"}')
+            archive.writestr("app/main.py", "fixture")
+            archive.writestr("runtime/pythonw.exe", "fixture")
+        with patch.object(updater, "ROOT", current), patch.object(updater.subprocess, "Popen") as launch:
+            launch.side_effect = OSError("locked")
+            with self.assertRaises(OSError):
+                updater.replace_single(data, "1.1.0", "test", target)
+            self.assertEqual(target.read_bytes(), b"old")
+            launch.side_effect = None
+            updater.replace_single(data, "1.1.0", "test", target)
+            self.assertEqual(target.read_bytes(), data.getvalue())
+            with self.assertRaises(ValueError):
+                updater.replace_single(data, "1.1.0", "test", target)
+
     def test_swap_rolls_back_on_failure_then_retries(self):
         with ZipFile(io.BytesIO(self.package())) as z:
             updater.unpack(z, self.work, "1.1.0", "test")

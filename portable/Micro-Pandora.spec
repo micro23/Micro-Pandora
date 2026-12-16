@@ -1,5 +1,8 @@
 import json
 import ssl
+import sys
+sys.path.insert(0, SPECPATH)
+from compact import mac_bundle
 from pathlib import Path
 
 source = Path(SPECPATH).parent / "build" / "app"
@@ -16,8 +19,9 @@ if policy.is_file():
 analysis = Analysis([str(source / "main.py")],
                     binaries=[(str(source / "media.dylib"), ".")],
                     datas=data_files)
+mac_bundle(analysis)
 exe = EXE(PYZ(analysis.pure), analysis.scripts, [], exclude_binaries=True,
           name=name, console=False, icon=[icon])
 collected = COLLECT(exe, analysis.binaries, analysis.datas, name=name)
 app = BUNDLE(collected, name=name + ".app", icon=icon, bundle_identifier=manifest["id"],
-             version=manifest["version"], info_plist={"CFBundleVersion": manifest["version"]})
+             version=manifest["version"], info_plist={"LSMinimumSystemVersion": "26.0", "CFBundleVersion": manifest["version"]})

@@ -677,7 +677,6 @@ Item {
     if (!surface) return false
     rememberScreen(surface.thisScreenName())
     surface.openMiniPopup()
-    if (shell && typeof shell.hide === "function") shell.hide(pluginId)
     return true
   }
 

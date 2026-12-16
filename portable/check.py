@@ -27,7 +27,7 @@ from native_pandora_rest import DirectPandora
 
 class Fixture(DirectPandora):
     def restore(self):
-        if "--restore" in sys.argv:
+        if "--restore" in sys.argv or "--cards" in sys.argv:
             self.session = "fixture"
             return True
         return False
@@ -40,6 +40,8 @@ class Fixture(DirectPandora):
         self.session = None
 
     def stations(self):
+        if "--cards" in sys.argv:
+            return [(f"ST:{i}", f"Library {i} Radio") for i in range(1, 22)]
         self.station_images = {"ST:2": "fixture://art/2"}
         return [("ST:1", "Glasshouse Radio"), ("ST:2", "Blue Hour Radio")]
 
@@ -111,11 +113,47 @@ def verify(app, phone):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--cards" in sys.argv:
+            window.resize(1440, 900)
+            expect("service.connected && service.stations.length === 21 && panel.launchStations")
+            wait(400)
+            deck = window.findChild(QQuickItem, "launchDeck")
+            assert deck.property("columns") == 8 and deck.property("pageRows") == 2
+            QTest.keyClick(window, Qt.Key_Down)
+            QTest.keyClick(window, Qt.Key_Right)
+            expect("panel.stationCursor === 9")
+            QTest.keyClick(window, Qt.Key_Down)
+            wait()
+            assert deck.property("contentY") > 0
+            js('panel.stationFilter = "Library 21"')
+            wait()
+            assert deck.property("count") == 1 and deck.property("contentY") == 0
+            assert deck.property("cardStride") > 300
+            js('panel.stationFilter = ""')
+            wait()
+            start = deck.mapToScene(QPoint(85, 100)).toPoint()
+            QTest.mouseMove(window, start, 50)
+            wait()
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            wait(410)
+            assert deck.property("moving") == 0
+            for x in range(10, 185, 10):
+                QTest.mouseMove(window, start + QPoint(x, 0), 20)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(180, 0))
+            expect('service.orderedStations[0].path === "ST:2"')
+            deck.setProperty("contentY", deck.property("contentHeight") - deck.height())
+            wait()
+            # The third of five cards on the short final row is centered.
+            center = deck.mapToScene(QPoint(int(deck.width()/2), int(deck.height()*0.75))).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+            expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
+            print("Passed launch cards, scrolling, search, reorder and selection")
+            return
         if "--restore" in sys.argv:
             expect("service.connected && service.stations.length === 2")
             expect('page === "stations"' if phone else 'panel.currentTab === "stations"')
             wait()
-            stations = window.findChild(QQuickItem, "stationList")
+            stations = window.findChild(QQuickItem, "stationList" if phone else "launchDeck")
             assert stations and stations.isVisible() and stations.property("count") == 2
             if not phone:
                 sidebar = window.findChild(QQuickItem, "stationSidebar")
@@ -371,7 +409,15 @@ def verify(app, phone):
             js('service.enterMini("")')
             wait()
             mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
-            assert mini.isVisible() and mini.height() > 250
+            assert mini.isVisible() and mini.height() > 250 and not window.isVisible()
+            host.trayAction.emit("full")
+            expect("panel.opened && !mini.opened")
+            host.trayAction.emit("mini")
+            expect("mini.opened && !panel.opened")
+            assert mini.isVisible() and not window.isVisible()
+            host.trayAction.emit("full")
+            wait(180)
+            assert window.isVisible() and not mini.isVisible()
             js('service.openFullPlayer("", "setup")')
             expect('panel.opened && !mini.opened')
             full, = [w for w in app.allWindows() if w.objectName() == "fullWindow"]

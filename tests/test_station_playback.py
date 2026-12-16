@@ -53,6 +53,13 @@ class StationPlaybackTests(TestCase):
     def paths(self):
         return [call.args[1] for call in self.requests()]
 
+    def test_station_card_art_size(self):
+        from native_pandora_rest import thumbnail
+        sizes = [130, 500, 1000, 320]
+        art = [{"size": size, "url": f"https://cont-1.p-cdn.com/{size}.jpg"} for size in sizes]
+        self.assertEqual(thumbnail({"art": art}), art[1]["url"])
+        self.assertEqual(thumbnail({"art": [art[0], art[-1]]}), art[-1]["url"])
+
     def test_station_images_in_library_and_search(self):
         url = "https://cont-1.p-cdn.com/station.jpg"
         art = [{"size": 130, "url": url}, {"size": 500, "url": "https://other.test/private"}]

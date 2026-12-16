@@ -1,9 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1040900" android:versionName="1.4.9-tv">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1041000" android:versionName="1.4.10-tv">
 <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-<uses-feature android:name="android.software.leanback" android:required="false"/>
+<uses-feature android:name="android.software.leanback" android:required="true"/>
 <application android:icon="@drawable/icon" android:banner="@drawable/banner" android:label="Micro-Pandora" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 <provider android:name=".ApkProvider" android:authorities="org.micro23.micropandora.tv32.updates" android:exported="false" android:grantUriPermissions="true"/>
 <activity android:name=".Player" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|uiMode">

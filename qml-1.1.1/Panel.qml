@@ -345,7 +345,9 @@ Item {
     var list = keyboardStations
     if (!list.length) return
     stationCursor = wrapIndex(stationCursor, list.length, delta)
-    if (currentTab === "stations")
+    if (launchStations)
+      Qt.callLater(function() { launchGrid.positionViewAtIndex(stationCursor, GridView.Contain) })
+    else if (currentTab === "stations")
       Qt.callLater(function() { searchFlick.positionViewAtIndex(stationCursor, ListView.Contain) })
     else Qt.callLater(scrollSidebarToCursor)
   }
@@ -523,6 +525,7 @@ Item {
   }
   onStationFilterChanged: if (currentTab === "stations") {
     stationCursor = 0
+    if (launchGrid) launchGrid.positionViewAtBeginning()
     if (searchFlick) searchFlick.positionViewAtBeginning()
   }
 
@@ -741,7 +744,12 @@ Item {
         } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
           if (root.currentTab === "stations" && root.stationMode === "discover" && typing)
             return
-          root.moveStation(event.key === Qt.Key_Down ? 1 : -1)
+          const stride = root.launchStations && root.stationMode === "library" ? launchGrid.columns : 1
+          root.moveStation(event.key === Qt.Key_Down ? stride : -stride)
+          event.accepted = true
+        } else if (root.launchStations && root.stationMode === "library" && !ctrl
+            && (!typing || !root.stationFilter) && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+          root.moveStation(event.key === Qt.Key_Right ? 1 : -1)
           event.accepted = true
         } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
           if (root.currentTab === "stations" && root.stationMode === "discover") {
@@ -1926,7 +1934,7 @@ Item {
                         ? (root.service && root.service.musicSearchQuery
                           ? "Results for “" + root.service.musicSearchQuery + "”"
                           : "Create a Pandora station")
-                        : (root.stationFilter.trim() ? "Filtered library" : "All stations")
+                        : (root.stationFilter.trim() ? "Filtered library" : "")
                       color: root.muted
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.14
@@ -1961,8 +1969,16 @@ Item {
                     Layout.fillHeight: true
                     visible: root.stationMode === "library"
 
+                    StationDeck {
+                      id: launchGrid
+                      panel: root
+                      visible: root.launchStations
+                      anchors.fill: searchFlick
+                    }
+
                     StationList {
                       id: searchFlick
+                      visible: !root.launchStations
                       service: root.service
                       reorderable: !!root.service && typeof root.service.setStationOrder === "function"
                         && !root.stationFilter.trim() && !root.service.creatingStation
@@ -1975,7 +1991,7 @@ Item {
                       clip: true
                       reuseItems: true
                       spacing: Style.space(4)
-                      rows: root.currentTab === "stations" && root.stationMode === "library"
+                      rows: !root.launchStations && root.currentTab === "stations" && root.stationMode === "library"
                         ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }

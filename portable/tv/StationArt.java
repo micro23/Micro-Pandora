@@ -57,9 +57,19 @@ final class StationArt {
       if (edge < 1 || edge > 8192) return null;
       options.inJustDecodeBounds = false;
       options.inSampleSize = 1;
-      while (edge / options.inSampleSize > 192) options.inSampleSize *= 2;
+      // Keep at least 192 source pixels for the 128px sleeve at 4K.
+      // Cap the cached image so a full page still fits the Fire Stick cache.
+      while (edge / (options.inSampleSize * 2) >= 192) options.inSampleSize *= 2;
       Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-      if (photo != null) photo.prepareToDraw();
+      if (photo != null) {
+        int longest = Math.max(photo.getWidth(), photo.getHeight());
+        if (longest > 256) {
+          float scale = 256f / longest;
+          photo = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(photo.getWidth() * scale)),
+              Math.max(1, Math.round(photo.getHeight() * scale)), true);
+        }
+        photo.prepareToDraw();
+      }
       return photo;
     } catch (Exception ignored) {
       return null;

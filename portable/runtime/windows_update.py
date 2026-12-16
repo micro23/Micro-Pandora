@@ -10,7 +10,8 @@ import tempfile
 import time
 from zipfile import ZipFile
 
-ASSET = "Micro-Pandora-Windows-x64.zip"
+LAUNCHER = os.environ.get("MICRO_PANDORA_LAUNCHER")
+ASSET = "Micro-Pandora-Windows-x64.exe" if LAUNCHER else "Micro-Pandora-Windows-x64.zip"
 EXE = "Micro-Pandora.exe"
 PARTS = ("app", "runtime", EXE)
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,11 +48,14 @@ def prepare(cache, install=False):
             if not verified(stream):
                 return False
             if install:
-                with ZipFile(stream) as archive:
-                    stage(archive, version, local["id"])
+                if LAUNCHER:
+                    replace_single(stream, version, local["id"], Path(LAUNCHER))
+                else:
+                    with ZipFile(stream) as archive:
+                        stage(archive, version, local["id"])
         return True
 
-    if install and (not (ROOT / EXE).is_file() or Path(sys.executable).resolve().parent != ROOT / "runtime"):
+    if install and not LAUNCHER and (not (ROOT / EXE).is_file() or Path(sys.executable).resolve().parent != ROOT / "runtime"):
         raise ValueError("Open the extracted Windows app to install updates.")
     if not use_cached():
         with tempfile.TemporaryDirectory(dir=cache) as temp:
@@ -61,6 +65,32 @@ def prepare(cache, install=False):
         if install and not use_cached():
             raise ValueError("The downloaded update changed. Check for updates again.")
     return "Restarting Micro-Pandora…" if install else version
+
+
+def replace_single(stream, version, identity, target):
+    # The native launcher exits as soon as the independent Python process starts.
+    # Only replace the executable whose digest identifies our running package.
+    with target.open("rb") as current:
+        if hashlib.file_digest(current, "sha256").hexdigest()[:24] != ROOT.name:
+            raise ValueError("The launcher has changed. Reopen it before updating.")
+    with ZipFile(stream) as archive:
+        info = json.loads(archive.read("app/assets/manifest.json"))
+        if (info.get("id") != identity or info.get("version") != version
+                or "runtime/pythonw.exe" not in archive.namelist() or "app/main.py" not in archive.namelist()):
+            raise ValueError("Windows executable does not match this release.")
+    stream.seek(0)
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        new = Path(folder) / "new.exe"
+        old = Path(folder) / "old.exe"
+        with new.open("wb") as output:
+            shutil.copyfileobj(stream, output)
+        shutil.copyfile(target, old)
+        new.replace(target)
+        try:
+            subprocess.Popen([target], cwd=target.parent, close_fds=True)
+        except OSError:
+            old.replace(target)
+            raise
 
 
 def unpack(archive, folder, version, identity):
@@ -154,6 +184,20 @@ def apply(work, pid):
 
 
 def cleanup():
+    if LAUNCHER:
+        # Only retire packages marked by our launcher, never adjacent user files.
+        import re
+        base = Path(os.environ["LOCALAPPDATA"]) / "micro23/Micro-Pandora/Packages"
+        if ROOT.parent != base.resolve():
+            return
+        for folder in base.iterdir():
+            if (folder != ROOT and re.fullmatch("[0-9a-f]{24}", folder.name)
+                    and not folder.is_symlink() and not folder.is_junction()
+                    and (folder / "app/assets/manifest.json").is_file()
+                    and (folder / "runtime/pythonw.exe").is_file()
+                    and time.time() - folder.stat().st_mtime > 7 * 86400):
+                shutil.rmtree(folder, ignore_errors=True)
+        return
     for work in ROOT.glob(".mp-update-*"):
         if ((work / "finished").is_file() and (work / "runner/apply.py").is_file()
                 and not (work / "previous").exists()):

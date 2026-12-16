@@ -22,7 +22,7 @@ Review the source when Omarchy prompts you. You need internet access and a Pando
 
 ## macOS and Windows
 
-Download **Micro-Pandora-macOS-arm64.zip** or **Micro-Pandora-Windows-x64.zip** from the [latest release](https://github.com/micro23/Micro-Pandora/releases/latest). On Mac, extract and open Micro-Pandora.app. The Mac build is not notarized, so macOS may ask you to confirm the first launch. On Windows, extract the entire ZIP and open Micro-Pandora.exe; keep its `app` and `runtime` folders beside it. Both apps use the same stations, playback, lyrics, visualizers and settings as the Omarchy player.
+Download **Micro-Pandora-macOS-arm64.zip** or **Micro-Pandora-Windows-x64.exe** from the [latest release](https://github.com/micro23/Micro-Pandora/releases/latest). On Apple silicon with macOS 26 or 27, extract and open Micro-Pandora.app. The Mac build is not notarized, so macOS may ask you to confirm the first launch. On Windows, open the EXE directly. It manages its own runtime in LocalAppData. The ZIP remains available for existing folder installations. Both apps use the same stations, playback, lyrics, visualizers and settings as the Omarchy player.
 
 ## First listen
 

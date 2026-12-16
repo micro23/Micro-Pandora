@@ -26,7 +26,10 @@ class ReleaseRedirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def choose(releases, installed):
+def choose(releases, installed, abi=None):
+    names = {ASSET}
+    if abi in ("armeabi-v7a", "arm64-v8a"):
+        names.add(ASSET.replace(".apk", f"-{abi}.apk"))
     selected = None
     for row in releases:
         tag = row.get("tag_name", "")
@@ -37,9 +40,10 @@ def choose(releases, installed):
         code = major * 1000000 + minor * 10000 + patch * 100
         if code <= installed or (selected and code <= selected[0]):
             continue
-        url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
-        for asset in row.get("assets", []):
-            if asset.get("name") != ASSET or asset.get("browser_download_url") != url:
+        for asset in sorted(row.get("assets", []), key=lambda item: item.get("name") == ASSET):
+            name = asset.get("name")
+            url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+            if name not in names or asset.get("browser_download_url") != url:
                 continue
             size, digest = asset.get("size"), asset.get("digest") or ""
             if (
@@ -48,10 +52,11 @@ def choose(releases, installed):
                 and re.fullmatch("sha256:[a-f0-9]{64}", digest)
             ):
                 selected = (code, url, size, digest[7:])
+                break
     return selected
 
 
-def download(folder, installed, opener=None):
+def download(folder, installed, opener=None, abi=None):
     opener = opener or build_opener(ReleaseRedirects())
 
     def fetch(url):
@@ -66,7 +71,7 @@ def download(folder, installed, opener=None):
     releases = json.loads(data)
     if not isinstance(releases, list):
         raise ValueError("Invalid release list")
-    row = choose(releases, installed)
+    row = choose(releases, installed, abi)
     if not row:
         return 0
     code, url, size, digest = row

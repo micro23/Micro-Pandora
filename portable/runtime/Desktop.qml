@@ -11,9 +11,10 @@ Item {
   signal presentPlayer()
   function serviceFor(id) { return player }
   function isPluginOpen(id) { return panel.opened }
-  function openMiniPlayer() { mini.open() }
+  readonly property bool miniActive: mini.opened && !panel.opened
   function hide(id) { panel.close() }
   function summon(id, payload) {
+    mini.close()
     panel.open(payload)
     if (Qt.platform.os === "osx") presentPlayer()
   }
