@@ -272,66 +272,99 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return popup == 0 && zone == z && (z == 2 ? sel : col) == n;
   }
 
+  static final int LIBRARY_EDGE = 302;
+  static final int VISIBLE_ROWS = 7;
+  final StationSleeves sleeves = new StationSleeves();
+  final RectF sleeveBounds = new RectF();
+  final Path sleeveClip = new Path();
+
   void sidebar() {
-    round(8, 8, 179, 462, 10, panel);
-    outline(8, 8, 179, 462, 10, false);
-    round(16, 16, 20, 20, 5, alpha(accent, 45));
-    icon("󰝚", 26, 26, 13, accent);
-    text("Micro-Pandora", 42, 26, 13, ink, 140, false, true, false);
-    tile(16, 44, 131, 26, focus(2, -2), alpha(ink, 10));
-    icon("󰍉", 28, 57, 11, muted);
-    label(filter.isEmpty() ? "Search stations" : filter, 39, 57, 11, muted, 103);
-    tile(152, 44, 27, 26, focus(2, -1), alpha(ink, 10));
-    icon("󰐕", 165, 57, 12, ink);
-    if (sel >= 0 && sel < entries.size()) {
-      if (sel < start) start = sel;
-      if (sel >= start + 11) start = sel - 10;
+    int count = entries.size();
+    boolean searching = results || !filter.isEmpty();
+    int base = mix(panel, shell, .46f);
+    int contrast = theme == 2 ? WHITE : 0xff151426;
+    round(8, 8, 286, 462, 13, base);
+    outline(8, 8, 286, 462, 13, false);
+    text(results ? "Add station" : "Stations", 24, 33, 21, ink, 184, false, true, false);
+    String position = sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count);
+    center(position, 245, 34, 12, muted, 66);
+
+    boolean search = focus(2, -2), add = focus(2, -1);
+    round(19, 55, 220, 34, 9, search ? ink : alpha(ink, 22));
+    icon("󰍉", 36, 72, 16, search ? contrast : muted);
+    label(
+        filter.isEmpty() ? "Search stations" : filter, 52, 72, 13, search ? contrast : muted, 177);
+    round(246, 55, 36, 34, 9, add ? ink : alpha(accent, 44));
+    icon("󰐕", 264, 72, 19, add ? contrast : accent);
+    if (count == 0) {
+      icon("󰍉", 151, 216, 30, accent);
+      text(searching ? "No matches" : "No stations yet", 151, 251, 16, ink, 245, true, true, false);
+      center(
+          searching ? "Press Back to clear search" : "Choose + to add your first station",
+          151,
+          277,
+          12,
+          muted,
+          248);
     }
-    float y = 82;
-    for (int i = start; i < min(start + 11, entries.size()); i++) {
+    start = Math.max(0, min(count - VISIBLE_ROWS, sel - VISIBLE_ROWS / 2));
+    for (int i = start; i < min(count, start + VISIBLE_ROWS); i++) {
       String[] row = entries.get(i);
-      boolean pin = pins.contains(row[0]), active = row[0].equals(p.stationId);
-      if (i == start || pins.contains(entries.get(i - 1)[0]) != pin) {
-        text(
-            results ? "Add station" : pin ? "My list" : "Your stations",
-            22,
-            y + 4,
-            10.5f,
-            accent,
-            150,
-            false,
-            true,
-            false);
-        y += 17;
+      boolean selected = focus(2, i),
+          active = row[0].equals(p.stationId),
+          pinned = pins.contains(row[0]);
+      float y = 120 + (i - start) * 46;
+      int fg = selected ? contrast : ink;
+      int detail = selected ? contrast : accent;
+      if (selected || active) round(18, y - 21, 262, 42, 9, selected ? ink : alpha(accent, 32));
+      sleeveBounds.set(24, y - 16, 56, y + 16);
+      sleeveClip.rewind();
+      sleeveClip.addRoundRect(sleeveBounds, 5, 5, Path.Direction.CW);
+      c.save();
+      c.clipPath(sleeveClip);
+      brush.setColor(-1);
+      c.drawBitmap(
+          active && cover != null ? cover : sleeves.get(row[0]), null, sleeveBounds, brush);
+      c.restore();
+      text(
+          row[1],
+          66,
+          active ? y - 7 : y,
+          14.5f,
+          fg,
+          pinned ? 182 : 205,
+          false,
+          selected || active,
+          false);
+      if (active) {
+        for (int j = 0; j < 4; j++) {
+          float h = running ? 3 + 7 * levels[3 + j * 6] : 5;
+          round(67 + j * 3, y + 10 - h / 2, 2, h, 1, detail);
+        }
+        label(running ? "Now playing" : "Paused", 84, y + 10, 10.5f, detail, 151);
       }
-      if (active || focus(2, i)) tile(18, y, 158, 25, focus(2, i), alpha(accent, 56));
-      icon(pin ? "󰐃" : "󰐹", 29, y + 12, 11, ink);
-      label(row[1], 39, y + 12, 11, ink, active ? 114 : 132);
-      if (active) indicator(164, y + 12);
-      y += 27;
+      if (pinned) icon("󰐃", 263, y, 14, detail);
     }
-    if (entries.size() == 0) label("No stations found", 22, 105, 11, muted, 155);
-    if (entries.size() > 11)
-      round(
-          182,
-          82 + 328f * start / entries.size(),
-          1.8f,
-          328f * 11 / entries.size(),
-          1,
-          alpha(ink, 100));
-    if (results || !filter.isEmpty()) label("Back to clear search", 23, 420, 10, accent, 148);
-    else if (zone == 2 && sel >= 0 && sel < entries.size())
-      label(
-          pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin to My list",
-          23,
-          420,
-          10,
-          accent,
-          148);
-    int n = entries.size();
-    if (focus(2, n)) tile(16, 436, 163, 26, true, panel);
-    icon("󰒓", 27, 449, 11, accent);
-    label("Settings", 38, 449, 11, accent, 125);
+    if (count > VISIBLE_ROWS) {
+      float h = max(18, 318f * VISIBLE_ROWS / count);
+      round(285, 99, 2, 318, 1, alpha(ink, 26));
+      round(285, 99 + (318 - h) * start / (count - VISIBLE_ROWS), 2, h, 1, alpha(ink, 155));
+    }
+
+    round(22, 425, 258, 1, 0, alpha(ink, 29));
+    boolean settings = focus(2, count);
+    if (settings) round(18, 431, 102, 33, 8, ink);
+    icon("󰒓", 35, 447, 15, settings ? contrast : muted);
+    label("Settings", 51, 447, 13, settings ? contrast : ink, 67);
+    String hint =
+        sel == -1
+            ? "Add station"
+            : searching
+                ? "Back to clear search"
+                : sel >= 0 && sel < count
+                    ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
+                    : "Rewind to close";
+    center(hint, 203, 447, 11.5f, muted, 149);
   }
 
   void indicator(float x, float y) {
@@ -444,7 +477,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void stage(float left) {
-    float width = 952 - left, cx = 480, available = 2 * min(cx - left, 952 - cx) - 18;
+    float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
     boolean singing = lyrics && p.lrc.length() > 0;
     float bottom = singing ? 401 : 467;
     float size = new float[] {215, 215, 187, 179, 118, 212, 165, 227}[viz];
@@ -530,7 +563,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       brush.setFakeBoldText(false);
       brush.setTextSize(13);
       float w = min(available + 15, max(tw, brush.measureText(next)) + 19);
-      if (w > 20) round(480 - w / 2, 407, w, 48, 6, alpha(shell, 202));
+      if (w > 20) round(cx - w / 2, 407, w, 48, 6, alpha(shell, 202));
       if (i > 0 && !cur.isEmpty()) {
         JSONArray row = p.lrc.optJSONArray(i - 1);
         int begin = row.optInt(0),
@@ -553,16 +586,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
         brush.setTextSize(lyricSize);
         if (to > from && to <= cur.length())
           round(
-              480 - tw / 2 + brush.measureText(cur, 0, from) - 1,
+              cx - tw / 2 + brush.measureText(cur, 0, from) - 1,
               410,
               brush.measureText(cur, from, to) + 2,
               23,
               2,
               alpha(accent, 80));
-        text(cur, 480, 421, lyricSize, ink, available + 2, true, true, false);
+        text(cur, cx, 421, lyricSize, ink, available + 2, true, true, false);
         a.voice = max(0, 1 - (pos - begin) / 400f);
       }
-      center(next, 480, 444, 13, muted, available);
+      center(next, cx, 444, 13, muted, available);
     }
   }
 
@@ -650,7 +683,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void preferences() {
-    float left = side ? 195 : 8, x = left + 45, w = 952 - left - 90;
+    float left = side && !full ? LIBRARY_EDGE : 8, x = left + 45, w = 952 - left - 90;
     round(left, 40, 952 - left, 430, 11, mix(panel, shell, .43f));
     text("Settings", x, 74, 21, ink, w, false, true, false);
     String[] names = {
@@ -681,7 +714,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.6   /   Fire TV"
+      "Micro-Pandora 1.3.7   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -826,7 +859,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     c.scale(getWidth() / 960f, getHeight() / 540f);
     lastDraw = SystemClock.uptimeMillis();
     if (layoutFrame == null) meter();
-    float left = side ? 195 : 8;
+    float left = side && !full ? LIBRARY_EDGE : 8;
     stage(left);
     if (!full) {
       if (side) sidebar();
@@ -903,6 +936,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (!add) pins.remove(id);
     save();
     rows(p.rows, false);
+    for (int i = 0; i < entries.size(); i++) if (entries.get(i)[0].equals(id)) sel = i;
     say(add ? "Pinned to My list" : "Removed from My list");
   }
 
@@ -1125,7 +1159,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           // Keep thumbs down and snooze reachable after Left from Play opens Stations.
           zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
           col = 0;
-        } else if (left && sel >= 0 && sel < entries.size() && repeat == 0)
+        } else if (left && !results && sel >= 0 && sel < entries.size() && repeat == 0)
           pin(entries.get(sel)[0]);
         else if (up && sel < 0) {
           zone = 1;
