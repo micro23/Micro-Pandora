@@ -106,6 +106,10 @@ def download_asset(release, name, destination):
         raise ValueError("The downloaded release failed its SHA-256 check.")
 
 
+MAC_REQUIREMENT = ('identifier "io.github.micro23.micro-pandora" and '
+                   'certificate leaf = H"32ab35e2b48d9c24d879a8478ea2bf30bbabe2c8"')
+
+
 def validate_macos_bundle(replacement, release):
     try:
         info = plistlib.loads((replacement / "Contents/Info.plist").read_bytes())
@@ -114,7 +118,8 @@ def validate_macos_bundle(replacement, release):
     if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != "io.github.micro23.micro-pandora"
             or info.get("CFBundleShortVersionString") != release["tag_name"][1:]):
         raise ValueError("The Mac application does not match the selected release.")
-    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(replacement)], check=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                    "-R=" + MAC_REQUIREMENT, str(replacement)], check=True)
 
 
 def install_macos(release):

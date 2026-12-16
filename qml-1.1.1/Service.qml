@@ -144,7 +144,7 @@ Item {
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property bool connected: !!status.connected
   readonly property bool sessionPending: !connected && player.resumeAllowed && !player.shuttingDown
-    && !player.error && (!player.ready || player.restoring || player.snapshot.connected === undefined)
+    && !player.error && (player.initialRestorePending || !player.ready || player.restoring || player.snapshot.connected === undefined)
   readonly property bool playing: status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   readonly property bool canRate: connected && !!status.canRate

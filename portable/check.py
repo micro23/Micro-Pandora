@@ -7,6 +7,8 @@ from pathlib import Path
 import struct
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import time
 from unittest.mock import patch
 import wave
 
@@ -27,6 +29,15 @@ from native_pandora_rest import DirectPandora
 
 class Fixture(DirectPandora):
     def restore(self):
+        if "--keychain" in sys.argv:
+            if not self.session_store.authorize_next:
+                self.session_store.needs_authorization = True
+                return False
+            self.session_store.needs_authorization = False
+            self.session = "fixture"
+            return True
+        if "--restore" in sys.argv:
+            time.sleep(0.8)
         if "--restore" in sys.argv or "--cards" in sys.argv:
             self.session = "fixture"
             return True
@@ -101,7 +112,8 @@ def wait(milliseconds=240):
 
 
 def verify(app, phone):
-    engine, host = create(app, phone, Fixture(session_store=None))
+    store = SimpleNamespace(authorize_next=False, needs_authorization=False) if "--keychain" in sys.argv else None
+    engine, host = create(app, phone, Fixture(session_store=store))
     host.audio.output.setMuted(True)
     frames = []
     host.audio.spectrum.connect(frames.append)
@@ -126,6 +138,20 @@ def verify(app, phone):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--keychain" in sys.argv:
+            expect(setup)
+            wait()
+            button = window.findChild(QQuickItem, "unlockSavedSignIn")
+            assert button and button.isVisible() and store.needs_authorization and not store.authorize_next
+            point = button.mapToScene(QPoint(int(button.width()/2), int(button.height()/2)))
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+            expect("service.connected && service.stations.length === 2")
+            assert not store.authorize_next
+            print("Silent startup and explicit reconnect passed")
+            return
+        if "--restore" in sys.argv and not phone:
+            wait(100)
+            expect('panel.currentTab === "stations" && panel.loadingStations && service.sessionPending')
         if "--cards" in sys.argv:
             window.resize(1440, 900)
             expect("service.connected && service.stations.length === 21 && panel.launchStations")

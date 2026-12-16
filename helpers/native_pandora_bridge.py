@@ -90,6 +90,7 @@ class PlaybackBridge:
         snapshot = {
             "connected": self.client.session is not None,
             "sessionNotice": getattr(self.client, "session_notice", ""),
+            "keychainLocked": getattr(getattr(self.client, "session_store", None), "needs_authorization", False) is True,
             "savedSession": bool(getattr(self.client, "saved_session", False)),
             "keepSignedIn": getattr(self.client, "keep_signed_in", False) is True,
             "restoreRetryable": getattr(self.client, "restore_retryable", False) is True,
@@ -305,6 +306,7 @@ class PlaybackBridge:
             if self.client.restore():
                 self.stopped_station = ""
                 self.stations_loaded = False
+                self.snapshot()  # Publish local sign-in before the network fetch.
                 try:
                     self.stations = dict(self.client.stations())
                     self.stations_loaded = True
@@ -470,7 +472,15 @@ class PlaybackBridge:
         elif name == "login":
             self._login(value)
         elif name == "restore":
-            self._restore()
+            store = getattr(self.client, "session_store", None)
+            if value == "authorize" and getattr(store, "needs_authorization", False) is True:
+                store.authorize_next = True
+                try:
+                    self._restore()
+                finally:
+                    store.authorize_next = False
+            else:
+                self._restore()
         elif name == "sign-out":
             self._sign_out()
         elif name in ("search", "create", "edit-station"):

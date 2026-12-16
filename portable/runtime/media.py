@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unicodedata
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPoint, Slot
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Slot
 
 
 class MacStatus(QObject):
@@ -22,7 +22,8 @@ class MacStatus(QObject):
         api.notchAudio.argtypes = [ct.c_char_p, ct.c_size_t]
         api.notchAudio.restype = None
         host.audio.meter = api.notchAudio
-        api.statusAnchor.restype = None
+        api.placeMiniPlayer.argtypes = [ct.c_void_p]
+        api.placeMiniPlayer.restype = None
         api.removeStatusItem.restype = None
         api.installStatusItem(self.action, bytes(Path(__file__).parent / "assets" / "micro-pandora.png"))
         self.update({})
@@ -52,10 +53,8 @@ class MacStatus(QObject):
         self.api.updateNotch(data.get("artUrl", "").encode(),
                              bool(title) and status in ("Playing", "Paused"), status == "Playing")
 
-    def anchor(self):
-        x, y = ct.c_int(), ct.c_int()
-        self.api.statusAnchor(ct.byref(x), ct.byref(y))
-        return QPoint(x.value, y.value)
+    def place_mini(self, window):
+        self.api.placeMiniPlayer(int(window.winId()))
 
 
 def now_playing_fields(data):

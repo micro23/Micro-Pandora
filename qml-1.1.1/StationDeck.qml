@@ -223,8 +223,6 @@ GridView {
           wrapMode: Text.Wrap
           maximumLineCount: 2
           elide: Text.ElideRight
-          ToolTip.visible: truncated && hover.hovered
-          ToolTip.text: slot.name
         }
         Text {
           anchors.horizontalCenter: parent.horizontalCenter

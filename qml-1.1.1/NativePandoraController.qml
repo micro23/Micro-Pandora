@@ -17,6 +17,7 @@ Item {
   property bool refreshingStations: false
   property bool checkingConnection: false
   property bool connectionChecked: false
+  property bool initialRestorePending: true
   property bool restoring: false
   property bool signingOut: false
   readonly property string sessionNotice: String(snapshot.sessionNotice || "")
@@ -218,6 +219,7 @@ Item {
             root.checkingConnection = false
             root.connectionChecked = true
           } else if (message.action === "restore") {
+            root.initialRestorePending = false
             root.restoring = false
             root.scheduleRecoveryTimers()
           } else if (message.action === "sign-out") {
@@ -239,10 +241,12 @@ Item {
         signal(15)
         return
       }
+      root.initialRestorePending = root.resumeAllowed
       readyForCommands = true
       if (root.resumeAllowed) root.restoring = root.send("restore")
     }
     onExited: function(code) {
+      root.initialRestorePending = false
       readyForCommands = false
       root.refreshingStations = false
       root.connectionChecked = false

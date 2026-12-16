@@ -71,7 +71,13 @@ def replace_single(stream, version, identity, target):
     # The native launcher exits as soon as the independent Python process starts.
     # Only replace the executable whose digest identifies our running package.
     with target.open("rb") as current:
-        if hashlib.file_digest(current, "sha256").hexdigest()[:24] != ROOT.name:
+        if len(ROOT.name) == 64:
+            package = current.read()
+            matches = (package[-64:] == ROOT.name.encode("ascii")
+                       and hashlib.sha256(memoryview(package)[:-64]).hexdigest() == ROOT.name)
+        else:
+            matches = hashlib.file_digest(current, "sha256").hexdigest()[:24] == ROOT.name
+        if not matches:
             raise ValueError("The launcher has changed. Reopen it before updating.")
     with ZipFile(stream) as archive:
         info = json.loads(archive.read("app/assets/manifest.json"))
@@ -191,7 +197,7 @@ def cleanup():
         if ROOT.parent != base.resolve():
             return
         for folder in base.iterdir():
-            if (folder != ROOT and re.fullmatch("[0-9a-f]{24}", folder.name)
+            if (folder != ROOT and re.fullmatch("(?:[0-9a-f]{24}|[0-9a-f]{64})", folder.name)
                     and not folder.is_symlink() and not folder.is_junction()
                     and (folder / "app/assets/manifest.json").is_file()
                     and (folder / "runtime/pythonw.exe").is_file()

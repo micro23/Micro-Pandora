@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.14] - 2026-12-16
+
+- Center the Mac mini player flush below the camera bar, including after display changes.
+- Keep the Mac Keychain client stable between releases. Startup is silent. For existing saved logins, choose Preferences → Unlock saved sign-in if prompted to reconnect.
+- Speed up repeat Windows launches by reusing the verified package without scanning the whole EXE. Show loading progress while restoring a saved session.
+- Put Manage stations beside the station preferences, simplify the desktop settings layout and remove station-name popups that obscured the list.
+
 ## [1.4.13] - 2026-12-15
 
 - Keep the Mac album cover and audio meter visible beside the camera in windowed and fullscreen playback.

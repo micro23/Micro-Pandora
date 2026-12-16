@@ -56,7 +56,8 @@ class ReleaseUpdateTests(unittest.TestCase):
             info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "io.github.micro23.micro-pandora",
                                             "CFBundleShortVersionString": "1.2.3"}))
             updater.validate_macos_bundle(root, release)
-            run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(root)], check=True)
+            run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                                         "-R=" + updater.MAC_REQUIREMENT, str(root)], check=True)
 
     def test_linux_install_uses_the_installed_plugin_manager(self):
         with patch.object(updater.shutil, "which", return_value="/usr/bin/omarchy"), \

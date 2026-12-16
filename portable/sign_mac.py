@@ -1,5 +1,6 @@
 """Sign release bundles with the same isolated project identity on every build."""
 import ctypes as ct
+import json
 from pathlib import Path
 import subprocess
 
@@ -8,7 +9,24 @@ IDENTITY = "32ab35e2b48d9c24d879a8478ea2bf30bbabe2c8"
 REQUIREMENT = f'identifier "io.github.micro23.micro-pandora" and certificate leaf = H"{IDENTITY}"'
 
 
-def sign_release(app):
+HELPER_ID = "io.github.micro23.micro-pandora.keychain"
+HELPER = "Micro-Pandora Keychain"
+
+
+def build_helper(destination):
+    # No app version, build path or timestamp in the code directory.
+    subprocess.run(["/usr/bin/clang", "-arch", "arm64", "-mmacosx-version-min=26.0",
+                    "-Os", "-Wno-deprecated-declarations", "-fobjc-arc",
+                    "-DPARENT_REQUIREMENT=" + json.dumps(REQUIREMENT),
+                    "-framework", "Foundation", "-framework", "Security",
+                    str(Path(__file__).with_name("keychain.m")), "-o", destination], check=True)
+
+
+def sign_release(app, *, helper=False):
+    if helper:
+        tool = app / "Contents" / "Helpers" / HELPER
+        tool.parent.mkdir(exist_ok=True)
+        build_helper(tool)
     # This is a dedicated build keychain, separate from the user's login keychain.
     # Never put its unlock secret on the command line or into the application.
     keychain = STORE / "release.keychain-db"
@@ -22,6 +40,10 @@ def sign_release(app):
         if security.SecKeychainUnlock(ref, len(key), key, True):
             raise RuntimeError("Cannot unlock the project signing keychain")
         try:
+            if helper:
+                subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--keychain",
+                                keychain, "--options", "runtime", "--identifier", HELPER_ID,
+                                "--sign", IDENTITY, tool], check=True, timeout=60)
             subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--keychain",
                             keychain, "--sign", IDENTITY, app], check=True, timeout=60)
         finally:

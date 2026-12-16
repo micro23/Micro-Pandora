@@ -68,17 +68,7 @@ def mac_windows(app, host, root):
     def place_mini():
         if not mini.isVisible():
             return
-        point = host.tray.anchor()
-        screen = app.screenAt(point)
-        anchor_y = point.y() if screen else None
-        if not screen:
-            point = QCursor.pos()
-            screen = app.screenAt(point) or app.primaryScreen()
-        bounds = screen.availableGeometry()
-        x = max(bounds.left() + 6, min(point.x() - mini.width() // 2, bounds.right() - mini.width() - 6))
-        # An automatically hidden menu bar can extend into availableGeometry.
-        top = max(bounds.top(), anchor_y) if anchor_y is not None else bounds.top()
-        mini.setPosition(x, min(top + 6, bounds.bottom() - mini.height() - 5))
+        host.tray.place_mini(mini)
 
     def present(window):
         native.presentPlayerApp()
@@ -101,6 +91,8 @@ def mac_windows(app, host, root):
             host.trayAction.emit("full")
 
     def tray_action(action):
+        if action == "reposition-mini":
+            QTimer.singleShot(0, place_mini)
         if action == "mini":
             def reveal_mini():
                 # Ignore stale callbacks after switching back to the full player.
@@ -117,7 +109,10 @@ def mac_windows(app, host, root):
 
     root.presentPlayer.connect(lambda: present(full))
     mini.visibleChanged.connect(place_mini)
+    mini.visibleChanged.connect(lambda visible: QTimer.singleShot(0, place_mini) if visible else None)
     mini.widthChanged.connect(place_mini)
+    mini.heightChanged.connect(place_mini)
+    mini.screenChanged.connect(place_mini)
     host.trayAction.connect(tray_action)
     app.applicationStateChanged.connect(activated, Qt.QueuedConnection)
 
@@ -189,6 +184,10 @@ def main():
         print("Pandora connection verified.")
         return 0
     if "--smoke-test" in sys.argv:
+        if sys.platform == "darwin" and getattr(sys, "frozen", False):
+            from vault import MacStore
+            if MacStore.helper.exists() or "--require-keychain" in sys.argv:
+                MacStore(None).record("check", b"")
         import ssl
         context = ssl.create_default_context()
         if not context.check_hostname or not context.get_ca_certs():
