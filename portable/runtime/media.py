@@ -17,7 +17,7 @@ class MacStatus(QObject):
         self.action = ct.CFUNCTYPE(None, ct.c_char_p)(
             lambda key: app.exit(0) if key == b"quit" else host.trayAction.emit(key.decode()))
         api.installStatusItem.restype = None
-        api.updateStatusItem.argtypes = [ct.c_char_p, ct.c_bool, ct.c_bool, ct.c_bool]
+        api.updateStatusItem.argtypes = [ct.c_char_p, ct.c_char_p, ct.c_bool, ct.c_bool, ct.c_bool]
         api.updateStatusItem.restype = None
         api.statusBackground.argtypes = [ct.c_bool]
         api.statusBackground.restype = None
@@ -53,7 +53,8 @@ class MacStatus(QObject):
     def update(self, data):
         artist, title = data.get("artist", ""), data.get("title", "")
         label = title if artist.casefold() == title.casefold() else " — ".join(filter(None, (artist, title)))
-        self.api.updateStatusItem((label or "Micro-Pandora").encode(), bool(data.get("stationPath")),
+        self.api.updateStatusItem((label or "Micro-Pandora").encode(), title.encode(),
+                                  bool(data.get("stationPath")),
                                   data.get("status") == "Playing", bool(data.get("canGoNext")))
 
     def anchor(self):

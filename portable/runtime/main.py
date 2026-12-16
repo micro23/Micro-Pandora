@@ -70,12 +70,15 @@ def mac_windows(app, host, root):
             return
         point = host.tray.anchor()
         screen = app.screenAt(point)
+        anchor_y = point.y() if screen else None
         if not screen:
             point = QCursor.pos()
             screen = app.screenAt(point) or app.primaryScreen()
         bounds = screen.availableGeometry()
         x = max(bounds.left() + 6, min(point.x() - mini.width() // 2, bounds.right() - mini.width() - 6))
-        mini.setPosition(x, bounds.top() + 6)
+        # An automatically hidden menu bar can extend into availableGeometry.
+        top = max(bounds.top(), anchor_y) if anchor_y is not None else bounds.top()
+        mini.setPosition(x, min(top + 6, bounds.bottom() - mini.height() - 5))
 
     def present(window):
         native.presentPlayerApp()
