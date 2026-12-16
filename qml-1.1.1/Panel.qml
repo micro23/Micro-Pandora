@@ -133,6 +133,8 @@ Item {
   readonly property string fontFamily: Style.font.family
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool sessionPending: !!(service && service.sessionPending)
+  readonly property bool loadingStations: sessionPending || !!(service && service.nativeBackend
+    && service.nativeBackend.snapshot.stationsPending && !playbackError)
   onSessionPendingChanged: {
     if (sessionPending) return
     if (launchStations && service && service.connected && service.stationPath) chooseTab("nowplaying")
@@ -1025,7 +1027,7 @@ Item {
                             accent: root.selectionAccent
                             active: root.isPinnedCursor(index)
                             currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
-                            tooltipText: text + "\nRight-click to unpin"
+                            Accessible.description: "Right-click to unpin"
                             onClicked: {
                               root.browseTarget = "nowplaying"
                               root.pinCursor = index
@@ -1097,7 +1099,7 @@ Item {
                           accent: root.selectionAccent
                           active: root.isCursor(modelData.path)
                           currentStation: !!(root.service && modelData.path === root.service.stationPath)
-                          tooltipText: text + "\nRight-click to pin"
+                          Accessible.description: "Right-click to pin"
                           onClicked: {
                             root.chooseTab("nowplaying")
                             root.stationCursor = index
@@ -1113,7 +1115,8 @@ Item {
                         width: parent.width - Style.space(12)
                         visible: !root.connected || root.unpinnedStations.length === 0
                         textFormat: Text.PlainText
-                        text: !root.connected ? "Sign in through Preferences to load stations."
+                        text: root.loadingStations ? "Loading stations…"
+                          : !root.connected ? "Sign in through Preferences to load stations."
                           : "All stations are pinned in My list."
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
@@ -2078,7 +2081,6 @@ Item {
                             Layout.preferredHeight: Style.space(55)
                             objectName: "stationResult_" + searchResult.index
                             text: searchResult.station.name || "Station"
-                            tooltipText: text
                             stationRow: true
                             thumbnail: searchResult.station.thumbnail || ""
                             foreground: root.foreground
@@ -2155,7 +2157,8 @@ Item {
                       width: Math.min(parent.width - Style.space(24), Style.space(460))
                       visible: !root.filteredStations.length
                       textFormat: Text.PlainText
-                      text: !root.connected ? "Sign in through Preferences to load your stations."
+                      text: root.loadingStations ? "Loading stations…"
+                        : !root.connected ? "Sign in through Preferences to load your stations."
                         : root.stationFilter.trim() ? "No stations in your library match “" + root.stationFilter.trim() + "”."
                         : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter

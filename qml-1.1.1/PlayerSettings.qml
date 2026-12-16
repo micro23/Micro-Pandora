@@ -18,7 +18,7 @@ Flickable {
   required property color accent
   required property color accentAlt
   required property color background
-  readonly property real readingSize: Style.font.body * (width >= Style.space(1030) ? 1.39 : 1.30)
+  readonly property real readingSize: Style.font.body * (width >= Style.space(760) ? 1.24 : 1.16)
   readonly property bool macDesktop: Qt.platform.os === "osx" && typeof AppPlatform !== "undefined" && !AppPlatform.mobile
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
     && (typeof AppPlatform === "undefined" || !AppPlatform.mobile)
@@ -77,14 +77,15 @@ Flickable {
   GridLayout {
     id: layout
     readonly property bool splitSignIn: root.directSignIn && columns === 2
-    readonly property int accountRow: root.directSignIn || !root.hasThemePreference ? 0 : 1
+    readonly property bool libraryFirst: !!(root.service && root.service.connected && root.hasThemePreference)
+    readonly property int accountRow: libraryFirst ? 2 : root.directSignIn || !root.hasThemePreference ? 0 : 1
     readonly property int launcherRow: accountRow + (columns === 1 && !root.macDesktop ? 1 : 0)
     readonly property int themeRow: root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
-    readonly property int lyricsRow: Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
-    width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn && root.width < Style.space(1030) ? 740 : 1080)))
+    readonly property int lyricsRow: libraryFirst ? 1 : Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
+    width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn ? 1000 : 940)))
     anchors.horizontalCenter: parent.horizontalCenter
     y: Style.space(18)
-    columns: width >= Style.space(780) ? 2 : 1
+    columns: width >= Style.space(850) ? 2 : 1
     columnSpacing: Style.space(14)
     rowSpacing: Style.space(12)
 
@@ -97,11 +98,11 @@ Flickable {
       Layout.fillHeight: root.macDesktop && layout.splitSignIn
       Layout.fillWidth: true
       Layout.preferredWidth: root.macDesktop && layout.splitSignIn ? Style.space(350) : -1
-      Layout.preferredHeight: appearance.implicitHeight + Style.space(42)
+      Layout.preferredHeight: appearance.implicitHeight + Style.space(32)
       baseColor: root.formSurface
       accent: root.accent
       themed: true
-      radius: Style.space(15)
+      radius: Style.space(13)
 
       GridLayout {
         id: appearance
@@ -109,7 +110,7 @@ Flickable {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(21)
+        anchors.margins: Style.space(16)
         rowSpacing: Style.space(10)
         columnSpacing: Style.space(16)
 
@@ -176,12 +177,12 @@ Flickable {
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
       Layout.fillWidth: true
-      Layout.minimumHeight: root.macDesktop ? nativeSignIn.implicitHeight + Style.space(42) : 0
-      Layout.preferredHeight: nativeSignIn.implicitHeight + Style.space(42)
+      Layout.minimumHeight: root.macDesktop ? nativeSignIn.implicitHeight + Style.space(32) : 0
+      Layout.preferredHeight: nativeSignIn.implicitHeight + Style.space(32)
       baseColor: root.formSurface
       accent: root.accent
       themed: true
-      radius: Style.space(15)
+      radius: Style.space(13)
 
       ColumnLayout {
         id: nativeSignIn
@@ -189,14 +190,27 @@ Flickable {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(21)
+        anchors.margins: Style.space(16)
         spacing: Style.space(nativeSignIn.compactForm ? 6 : 11)
 
-        CardHeading {
+        RowLayout {
           Layout.fillWidth: true
-          title: "Pandora account"
-          symbol: "󰍂"
-          tone: root.accent
+          CardHeading {
+            Layout.fillWidth: true
+            title: "Pandora account"
+            symbol: "󰍂"
+            tone: root.accent
+          }
+          SettingsAction {
+            objectName: "nativeSignOutButton"
+            visible: !!(root.nativeBackend && (root.service.connected || root.nativeBackend.snapshot.savedSession
+              || root.nativeBackend.signingOut))
+            enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.signingOut
+              && !root.nativeBackend.restoring && !root.nativeBackend.pairing)
+            text: root.nativeBackend && root.nativeBackend.signingOut ? "Signing out…" : "Sign out"
+            accent: root.accentAlt
+            onClicked: root.nativeBackend.signOut()
+          }
         }
 
         Text {
@@ -207,8 +221,8 @@ Flickable {
             : root.nativeBackend.signingOut ? "Signing out of Pandora…"
             : root.nativeBackend.restoring ? "Restoring your Pandora session…"
             : root.service.connected ? (root.playback.keepSignedIn
-                ? "Automatic sign-in is on. Sign out to remove your saved login from the desktop keyring."
-                : "Signed in for this session only. Sign out and sign in again with Keep me signed in checked to stay signed in across restarts.")
+                ? "Automatic sign-in is on. Signing out removes your saved login."
+                : "Signed in for this session. Choose “Keep me signed in” next time to sign in automatically.")
             : root.nativeBackend.checkingConnection ? "Checking Pandora without sending account details…"
             : root.nativeBackend.connectionChecked ? "Pandora is reachable. Sign in to check your account."
             : root.nativeBackend.pairing ? "Signing in…"
@@ -239,12 +253,24 @@ Flickable {
               lines.push("Longest decoder update gap · " + (s.decoderGapMs / 1000).toFixed(1) + " s")
             if (s.accountQualityOff && s.highQualityAvailable !== false)
               lines.push("High quality was off at sign-in. Enable Audio Quality in Pandora’s Content Settings.")
-            return lines.join("\n")
+            return lines.join(nativeSignIn.width > Style.space(660) && lines.length <= 3 ? "     •     " : "\n")
           }
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
+        }
+
+        SettingsAction {
+          objectName: "unlockSavedSignIn"
+          visible: root.macDesktop && root.directSignIn && root.playback.keychainLocked === true
+          enabled: !!(root.directSignIn && root.nativeBackend.canSignIn)
+          text: "Unlock saved sign-in"
+          accent: root.accent
+          onClicked: {
+            root.nativeSignInStarted()
+            root.nativeBackend.restoring = root.nativeBackend.send("restore", "authorize")
+          }
         }
 
         FieldLabel {
@@ -352,17 +378,6 @@ Flickable {
           }
         }
 
-        SettingsAction {
-          objectName: "nativeSignOutButton"
-          visible: !!(root.nativeBackend && (root.service.connected || root.nativeBackend.snapshot.savedSession
-            || root.nativeBackend.signingOut))
-          enabled: !!(root.nativeBackend && root.nativeBackend.ready && !root.nativeBackend.signingOut
-            && !root.nativeBackend.restoring && !root.nativeBackend.pairing)
-          text: root.nativeBackend && root.nativeBackend.signingOut ? "Signing out…" : "Sign out"
-          accent: root.accentAlt
-          onClicked: root.nativeBackend.signOut()
-        }
-
         Text {
           Layout.fillWidth: true
           visible: text !== ""
@@ -383,18 +398,18 @@ Flickable {
       Layout.row: layout.launcherRow
       Layout.column: layout.columns - 1
       Layout.preferredWidth: Style.space(350)
-      Layout.preferredHeight: launcher.implicitHeight + Style.space(42)
+      Layout.preferredHeight: launcher.implicitHeight + Style.space(32)
       baseColor: root.formSurface
       accent: root.accentAlt
       themed: true
-      radius: Style.space(15)
+      radius: Style.space(13)
 
       ColumnLayout {
         id: launcher
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(21)
+        anchors.margins: Style.space(16)
         spacing: Style.space(11)
 
         CardHeading {
@@ -444,18 +459,18 @@ Flickable {
       Layout.columnSpan: layout.splitSignIn ? 1 : layout.columns
       Layout.fillHeight: root.macDesktop && layout.splitSignIn
       Layout.fillWidth: true
-      Layout.preferredHeight: lyricsPrefs.implicitHeight + Style.space(42)
+      Layout.preferredHeight: lyricsPrefs.implicitHeight + Style.space(32)
       baseColor: root.formSurface
       accent: root.accentAlt
       themed: true
-      radius: Style.space(15)
+      radius: Style.space(13)
 
       GridLayout {
         id: lyricsPrefs
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(21)
+        anchors.margins: Style.space(16)
         columns: 2
         rowSpacing: Style.space(8)
         columnSpacing: Style.space(12)
@@ -479,17 +494,27 @@ Flickable {
           Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "With lyrics on, the open player sends the song’s artist, title, album, and duration to lrclib.net over HTTPS. "
+          text: "Lyrics use the artist, title, album and duration sent to lrclib.net over HTTPS. "
             + (Qt.platform.os === "ios" ? "Lookups continue while CarPlay is connected. Turn lyrics off to cancel them."
-              : "Turn lyrics off or close the player to cancel lookups.")
+              : "Turn off lyrics or close the player to stop lookups.")
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
 
-        CardHeading {
+        Rectangle {
           Layout.row: 2
+          Layout.columnSpan: 2
+          Layout.fillWidth: true
+          Layout.preferredHeight: 1
+          Layout.topMargin: Style.space(6)
+          Layout.bottomMargin: Style.space(6)
+          color: Util.alpha(root.foreground, 0.10)
+        }
+
+        CardHeading {
+          Layout.row: 3
           Layout.column: 0
           Layout.fillWidth: true
           title: "Station list"
@@ -499,7 +524,7 @@ Flickable {
 
         PreferenceSwitch {
           objectName: "settingsAutoHideStationsButton"
-          Layout.row: 2
+          Layout.row: 3
           Layout.column: 1
           Accessible.name: "Auto-hide station list"
           checked: !root.service || root.service.autoHideStations !== false
@@ -508,27 +533,60 @@ Flickable {
         }
 
         Text {
-          Layout.row: 3
+          Layout.row: 4
           Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "Return to Now Playing after you choose a station. Turn this off to keep the station list open."
+          text: "Close the list and return to Now Playing when you choose a station."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize
           wrapMode: Text.WordWrap
         }
-        PlayerButton {
+        Controls.Button {
+          id: manage
           objectName: "settingsManageStations"
-          Layout.row: 4
+          Layout.row: 5
           Layout.columnSpan: 2
+          Layout.fillWidth: true
+          Layout.topMargin: Style.space(5)
           visible: !!root.service && root.service.connected && Qt.platform.os !== "ios"
+          hoverEnabled: true
+          focusPolicy: Qt.StrongFocus
           text: "Manage stations"
-          foreground: root.foreground
-          accent: root.accentAlt
-          fontFamily: root.displayFamily
-          fontSize: Style.font.title
-          radius: Style.space(16)
+          Accessible.description: "Rename or remove stations"
+          padding: 0
+          verticalPadding: Style.space(9)
+          background: Rectangle {
+            radius: Style.space(10)
+            color: Util.alpha(root.accent, manage.down ? 0.22 : manage.hovered ? 0.14 : 0.055)
+            border.width: manage.visualFocus ? 2 : 1
+            border.color: Util.alpha(root.accent, manage.visualFocus ? 1 : manage.hovered ? 0.55 : 0.21)
+          }
+          contentItem: RowLayout {
+            spacing: Style.space(8)
+            CardHeading {
+              Layout.fillWidth: true
+              Layout.leftMargin: Style.space(9)
+              title: manage.text
+              symbol: "󰐹"
+              tone: root.accent
+            }
+            Text {
+              visible: manage.width > Style.space(440)
+              text: "Rename or remove"
+              font.family: root.displayFamily
+              font.pixelSize: root.readingSize
+              color: root.muted
+            }
+            Text {
+              Layout.rightMargin: Style.space(16)
+              text: "›"
+              font.pixelSize: root.readingSize * 1.7
+              color: root.accent
+            }
+          }
+          HoverHandler { cursorShape: Qt.PointingHandCursor }
           onClicked: root.manageStations()
         }
       }
@@ -536,24 +594,24 @@ Flickable {
 
     DeckSurface {
       objectName: "appUpdates"
-      Layout.row: layout.lyricsRow + (root.service ? 1 : 0)
+      Layout.row: Math.max(layout.lyricsRow, layout.launcherRow) + (root.service ? 1 : 0)
       Layout.column: 0
       visible: !!root.updater
       Layout.columnSpan: layout.columns
       Layout.fillWidth: true
-      Layout.preferredHeight: updates.implicitHeight + Style.space(42)
+      Layout.preferredHeight: updates.implicitHeight + Style.space(32)
       baseColor: root.formSurface
       accent: root.accent
       themed: true
       emphasized: !!(root.updater && root.updater.updateAvailable)
-      radius: Style.space(15)
+      radius: Style.space(13)
 
       GridLayout {
         id: updates
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(21)
+        anchors.margins: Style.space(16)
         columns: width >= Style.space(590) ? 2 : 1
         rowSpacing: Style.space(9)
         columnSpacing: Style.space(20)
@@ -729,7 +787,7 @@ Flickable {
       text: heading.title
       color: root.foreground
       font.family: root.displayFamily
-      font.pixelSize: Style.font.display * (root.width >= Style.space(1030) ? 1.24 : 1.13)
+      font.pixelSize: root.readingSize * 1.24
       font.weight: Font.DemiBold
       elide: Text.ElideRight
     }

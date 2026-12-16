@@ -259,7 +259,9 @@ class RestSession:
                     saved = self.session_store.load()
                 break
             except KeyringAccessDenied:
-                self.session_notice = "Keychain access was not granted. Sign in again or reopen the app to retry."
+                self.session_notice = ("Choose Unlock saved sign-in to reconnect to your Mac Keychain."
+                                       if getattr(self.session_store, "needs_authorization", False) is True
+                                       else "Keychain access was not granted. Sign in again or reopen the app to retry.")
                 return False
             except InvalidSession:
                 self.session_notice = "The saved Pandora session could not be read. Sign in again."

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import ctypes as ct
 from pathlib import Path
+import subprocess
 import sys
 
 from PySide6.QtCore import QLockFile, QSaveFile, QIODevice
@@ -64,6 +65,40 @@ class WindowsStore(SessionStore):
         file = QSaveFile(str(path))
         if not file.open(QIODevice.WriteOnly) or file.write(value) != len(value) or not file.commit():
             raise OSError
+
+
+class MacStore(SessionStore):
+    # Pin the version-independent helper. A rebuild changing its code identity
+    # must fail the release smoke test instead of silently losing ACL continuity.
+    helper = Path(sys.executable).resolve().parents[1] / "Helpers" / "Micro-Pandora Keychain"
+    requirement = 'cdhash H"840f2150aaaed06ba2dcbae0a0bf78cbfb156fd7"'
+    needs_authorization = False
+    authorize_next = False
+
+    def record(self, action, data):
+        if action == "lookup" and self.authorize_next and self.needs_authorization:
+            action = "authorize"
+        self.authorize_next = False
+        try:
+            verification = subprocess.run(
+                ["/usr/bin/codesign", "--verify", "--strict", "-R=" + self.requirement, self.helper],
+                capture_output=True, timeout=10)
+            if verification.returncode:
+                raise OSError("Invalid Keychain helper")
+            result = subprocess.run([self.helper, action], input=data, capture_output=True,
+                                    timeout=90 if action == "authorize" else 10)
+        except subprocess.TimeoutExpired:
+            raise OSError("Keychain timed out") from None
+        if result.returncode == 2:
+            self.needs_authorization = True
+            raise KeyringAccessDenied("Keychain access unavailable.")
+        if result.returncode == 1 and action in ("lookup", "authorize"):
+            self.needs_authorization = False
+            return None
+        if result.returncode:
+            raise OSError("Keychain operation failed")
+        self.needs_authorization = False
+        return result.stdout
 
 
 class AppleStore(SessionStore):
@@ -133,6 +168,8 @@ class AppleStore(SessionStore):
 def vault(directory: Path):
     if sys.platform == "win32":
         return WindowsStore(directory)
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        return MacStore(directory)
     if sys.platform in ("darwin", "ios"):
         return AppleStore(directory)
     return None

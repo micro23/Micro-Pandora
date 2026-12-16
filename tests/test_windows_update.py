@@ -56,6 +56,17 @@ class WindowsUpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 updater.replace_single(data, "1.1.0", "test", target)
 
+    def test_cached_launcher_checks_payload_before_update(self):
+        target = self.root / "player.exe"
+        key = hashlib.sha256(b"original").hexdigest()
+        target.write_bytes(b"modified" + key.encode())
+        with patch.object(updater, "ROOT", self.root / key):
+            with self.assertRaisesRegex(ValueError, "launcher has changed"):
+                updater.replace_single(io.BytesIO(), "1.1.0", "test", target)
+            target.write_bytes(b"original" + key.encode())
+            with self.assertRaisesRegex(KeyError, "manifest.json"):
+                updater.replace_single(io.BytesIO(self.package()), "1.1.0", "test", target)
+
     def test_swap_rolls_back_on_failure_then_retries(self):
         with ZipFile(io.BytesIO(self.package())) as z:
             updater.unpack(z, self.work, "1.1.0", "test")

@@ -13,9 +13,10 @@ def build():
                    cwd=ROOT, check=True)
     app = ROOT / "dist" / "Micro-Pandora.app"
     if STORE.exists() or "--release" in sys.argv:
-        sign_release(app)
+        sign_release(app, helper=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-    subprocess.run([str(app / "Contents" / "MacOS" / "Micro-Pandora"), "--smoke-test"],
+    subprocess.run([str(app / "Contents" / "MacOS" / "Micro-Pandora"), "--smoke-test",
+                    *(["--require-keychain"] if "--release" in sys.argv else [])],
                    check=True, timeout=20)
     subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app),
                     str(app.parent / f"Micro-Pandora-macOS-{platform.machine()}.zip")], check=True)

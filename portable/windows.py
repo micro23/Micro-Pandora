@@ -1,4 +1,5 @@
 """Build a portable Windows x64 distribution, including CPython and Qt."""
+import hashlib
 from io import BytesIO
 import shutil
 import struct
@@ -75,10 +76,17 @@ def build():
                    cwd=folder.parent, check=True)
     from zipfile import ZIP_DEFLATED
     with ZipFile(single, "a", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+        # Reserve a fixed-size ZIP comment for the launcher's package key.
+        archive.comment = b"0" * 64
         for directory in (folder / "app", runtime):
             for path in sorted(directory.rglob("*")):
                 if path.is_file():
                     archive.write(path, path.relative_to(folder).as_posix())
+
+    with single.open("r+b") as stream:
+        payload = stream.read()[:-64]
+        stream.seek(-64, 2)
+        stream.write(hashlib.sha256(payload).hexdigest().encode("ascii"))
 
 
 if __name__ == "__main__":

@@ -21,7 +21,10 @@ typedef void (*StatusAction)(const char *);
     self.item.visible = !self.notch.panel.visible;
 }
 
-- (void)geometryChanged:(NSNotification *)note { [self refresh]; }
+- (void)geometryChanged:(NSNotification *)note {
+    [self refresh];
+    if (self.action) self.action("reposition-mini");
+}
 
 - (void)menuAction:(NSMenuItem *)sender { self.action([sender.representedObject UTF8String]); }
 
@@ -77,10 +80,25 @@ void installStatusItem(StatusAction action, const char *iconPath) {
     [player refresh];
 }
 
-void statusAnchor(int *x, int *y) {
-    NSRect frame = player.notch.panel.visible ? player.notch.panel.frame : player.item.button.window.frame;
-    *x = (int)NSMidX(frame);
-    *y = (int)(NSMaxY(NSScreen.screens.firstObject.frame) - NSMinY(frame));
+void placeMiniPlayer(void *view) {
+    NSWindow *window = ((__bridge NSView *)view).window;
+    if (!window) return;
+    // The cover and meter have different widths. Anchor to the screen,
+    // independent of playback, the menu item position and menu bar visibility.
+    NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+    for (NSScreen *candidate in NSScreen.screens) {
+        if (candidate.safeAreaInsets.top > 0 && candidate.auxiliaryTopLeftArea.size.width > 0) {
+            screen = candidate;
+            break;
+        }
+    }
+    CGFloat inset = screen.safeAreaInsets.top;
+    if (inset <= 0) inset = MAX(NSStatusBar.systemStatusBar.thickness,
+                                NSMaxY(screen.frame) - NSMaxY(screen.visibleFrame));
+    // Let AppKit align the fractional camera inset to the usable screen edge.
+    NSPoint topLeft = NSMakePoint(NSMidX(screen.frame) - NSWidth(window.frame) / 2,
+                                  NSMaxY(screen.frame) - inset);
+    [window setFrameTopLeftPoint:topLeft];
 }
 
 void removeStatusItem(void) {

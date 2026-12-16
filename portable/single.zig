@@ -27,16 +27,28 @@ fn run() !void {
     defer dir.close();
     const file = try fs.openFileAbsolute(exe, .{});
     defer file.close();
-    var sha = std.crypto.hash.sha2.Sha256.init(.{});
-    var buf: [65536]u8 = undefined;
-    while (true) {
-        const n = try file.read(&buf);
-        if (n == 0) break;
-        sha.update(buf[0..n]);
-    }
-    const name = std.fmt.bytesToHex(sha.finalResult()[0..12], .lower);
+    // A cached launch reads only the ZIP comment. Verify the complete
+    // payload before publishing a new cache directory.
+    const end = try file.getEndPos();
+    if (end < 64) return error.InvalidPackage;
+    try file.seekTo(end - 64);
+    var name: [64]u8 = undefined;
+    try file.reader().readNoEof(&name);
+    for (name) |c| if (!std.ascii.isHex(c)) return error.InvalidPackage;
     dir.access(&name, .{}) catch |err| {
         if (err != error.FileNotFound) return err;
+        try file.seekTo(0);
+        var sha = std.crypto.hash.sha2.Sha256.init(.{});
+        var buf: [65536]u8 = undefined;
+        var remaining = end - 64;
+        while (remaining > 0) {
+            const n = try file.read(buf[0..@min(remaining, buf.len)]);
+            if (n == 0) return error.InvalidPackage;
+            sha.update(buf[0..n]);
+            remaining -= n;
+        }
+        if (!std.mem.eql(u8, &name, &std.fmt.bytesToHex(sha.finalResult(), .lower)))
+            return error.InvalidPackage;
         const tmp = try std.fmt.allocPrint(a, "stage-{x}", .{std.crypto.random.int(u64)});
         try dir.makeDir(tmp);
         defer dir.deleteTree(tmp) catch {};
@@ -56,7 +68,7 @@ fn run() !void {
     const entry = try fs.path.join(a, &.{ root, "app", "main.py" });
     var env = try std.process.getEnvMap(a);
     try env.put("MICRO_PANDORA_LAUNCHER", exe);
-    var child = std.process.Child.init(&.{ python, "-B", entry }, a);
+    var child = std.process.Child.init(&.{ python, entry }, a);
     child.cwd = root;
     child.env_map = &env;
     try child.spawn();
