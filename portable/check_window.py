@@ -7,7 +7,7 @@ from PySide6.QtCore import QMargins, QRect, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtTest import QTest
 
-from runtime.window_placement import WindowPlacement, placement, read_layout, target_screen
+from runtime.window_placement import WindowPlacement, placement, read_layout, screen_identity, target_screen
 
 
 def display(name, serial, bounds, work):
@@ -27,6 +27,11 @@ def check_layout():
     saved = dict(name="Old port", serial="123", x=100, y=60, width=960, height=640)
     assert target_screen([mac, left], saved) is left
     assert target_screen([mac], saved) is None
+    twins = [display("Same model", "", s.geometry(), s.availableGeometry()) for s in (wide, left)]
+    identity = screen_identity(twins[1])
+    assert target_screen(twins, identity) is twins[1]
+    assert target_screen(twins[::-1], identity) is twins[1]
+    assert target_screen([left, wide], dict(identity, serial="456")) is wide
     frame = QMargins(8, 32, 8, 8)
     assert placement(left, minimum, frame, saved, True) == QRect(-1180, 60, 960, 640)
     saved.update(x=-500, y=2000, width=2300, height=1800)
@@ -51,6 +56,8 @@ def check_window():
                 assert win.geometry() == expected, win.geometry()
                 win.hide()
                 break
+            tracker.finish()
+            assert read_layout(path)["origin"] == screen_identity(win.screen())["origin"]
             expected = win.geometry().adjusted(40, 30, -50, -60)
             win.setGeometry(expected)
             QTest.qWait(100)

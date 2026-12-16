@@ -19,6 +19,12 @@ def read_layout(path):
     return None
 
 
+def screen_identity(screen):
+    bounds = screen.geometry()
+    return dict(name=screen.name(), serial=screen.serialNumber(),
+                origin=[bounds.x(), bounds.y()])
+
+
 def target_screen(screens, saved):
     if saved:
         if saved["serial"]:
@@ -26,7 +32,12 @@ def target_screen(screens, saved):
         else:
             matches = [s for s in screens if s.name() == saved["name"]]
         if matches:
-            return next((s for s in matches if s.name() == saved["name"]), matches[0])
+            # Identical monitors can share a name and have no reported serial.
+            # Use their desktop locations to break ties, when available.
+            named = [s for s in matches if s.name() == saved["name"]]
+            candidates = named or matches
+            return next((s for s in candidates
+                         if screen_identity(s)["origin"] == saved.get("origin")), candidates[0])
     return None
 
 
@@ -61,7 +72,10 @@ class WindowPlacement(QObject):
         window.create()  # Include native Windows caption and borders before showing.
         rect = placement(screen, window.minimumSize(), window.frameMargins(), saved, bool(match))
         window.setGeometry(rect)
+        # Remember the initial display even if the user never drags the player.
+        # A temporary fallback for a missing monitor must not replace its record.
         self.pending = None
+        self.record_first_show = saved is None or (match is not None and "origin" not in saved)
         self.timer = QTimer(self, interval=400, singleShot=True)
         self.timer.timeout.connect(self.flush)
         # Cocoa can resize before reporting the maximized/fullscreen state.
@@ -85,7 +99,10 @@ class WindowPlacement(QObject):
         self.flush()
 
     def visibility_changed(self, visible):
-        if not visible:
+        if visible and self.record_first_show:
+            self.record_first_show = False
+            self.schedule()
+        elif not visible:
             self.finish()
 
     def capture(self):
@@ -96,8 +113,7 @@ class WindowPlacement(QObject):
         if not screen or not screen.geometry().intersects(w.geometry()):
             return
         pos = w.geometry().topLeft() - screen.geometry().topLeft()
-        self.pending = dict(name=screen.name(), serial=screen.serialNumber(),
-                            x=pos.x(), y=pos.y(), width=w.width(), height=w.height())
+        self.pending = dict(**screen_identity(screen), x=pos.x(), y=pos.y(), width=w.width(), height=w.height())
         self.timer.start()
 
     def flush(self):
