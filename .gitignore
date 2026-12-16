@@ -4,3 +4,11 @@ __pycache__/
 dist/
 .venv/
 build/
+*.keychain-db
+*.keychain
+*.jks
+*.keystore
+*.p12
+*.pass
+MacReleaseSigning/
+TVReleaseSigning/

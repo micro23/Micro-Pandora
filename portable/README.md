@@ -45,6 +45,26 @@ The [Qt for Python iOS deployment tool](https://doc.qt.io/qtforpython-6/deployme
 
 Build the [universal Fire TV APK](tv/README.md#build) with JDK 17 and Android SDK 35. The earlier arm64-only Qt build remains available as a separate developer target through `python portable/firetv.py`.
 
+### Release setup on another Mac
+
+Fetch the latest source and check for local edits before updating. Recreate the Python 3.12 environment above from `portable/requirements.txt`. Use full Xcode for the iPhone build and the [TV toolchain](tv/README.md#build) for Android. Check the active SDK with `xcrun --sdk iphoneos --show-sdk-version`. Run these checks independently on each Apple silicon release Mac.
+
+1. Provision the existing dedicated Mac signing keychain and its unlock file in `~/Library/Application Support/micro23/MacReleaseSigning/`. Use a trusted encrypted transfer between your machines. Protect the folder with owner-only access. Keep secrets out of Git, shell arguments, logs and shared build archives.
+2. Provision the original TV keystore and password file outside the checkout. Set `TV_KEYSTORE` and `TV_PASSWORD_FILE` to their absolute paths. Keep both together as a pair and preserve the originals. The generated development key has the same certificate name as the release key.
+3. Export `JAVA_HOME` for JDK 17, `ANDROID_HOME` for the Android SDK and `BUILD_TOOLS` for the installed SDK build-tools directory. Run `python3 portable/signing_check.py` to check the Mac identity and TV certificate. An inaccessible or locked keychain can prevent this check. The final signed builds are the definitive test.
+4. Build and verify the app and every APK locally before publishing.
+
+```sh
+python portable/mac.py --release
+bash portable/tv/build.sh
+python3 portable/signing_check.py --app dist/Micro-Pandora.app \
+  --apk portable/tv/build/tv/tv.apk \
+  --apk portable/tv/build/arm64-v8a/tv.apk \
+  --apk portable/tv/build/armeabi-v7a/tv.apk
+```
+
+The Mac check uses the updater’s designated requirement. The TV check verifies the signature and compares the certificate SHA-256 with the published v1.4.16 signer. A missing or mismatched signer blocks in-place updates. Recover the original identity from a known working Mac or secure backup before publishing.
+
 ### Build iPhone with CarPlay and widgets
 
 From the latest `main` checkout on the signing Mac, install full Xcode with the iOS 26.4 SDK or newer. Use the Python environment from **Build locally** above.
