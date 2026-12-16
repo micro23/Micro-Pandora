@@ -20,6 +20,10 @@ class KeyringError(Exception):
     """A keyring failure with no credential data in the message."""
 
 
+class KeyringAccessDenied(KeyringError):
+    """An interactive authorization failed. Do not retry it automatically."""
+
+
 class InvalidSession(KeyringError):
     """The keyring responded but the record is unusable."""
 

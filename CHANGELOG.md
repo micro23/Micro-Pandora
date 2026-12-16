@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.7] - 2026-12-15
+
+- Mac releases now use a consistent project signing identity. Keychain may ask once when moving from an older build. Canceling or denying access stops automatic retries.
+- Choosing a station from the opening list now keeps the desktop drawer closed on Now Playing. Use Stations or S to open it again.
+
 ## [1.4.6] - 2026-12-15
 
 - On launch with no station selected, show one full-width station list after restoring a session. Preserve the desktop drawer preference for Now Playing and later searches.
