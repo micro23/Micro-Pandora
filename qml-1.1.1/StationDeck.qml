@@ -7,6 +7,7 @@ import "Api.js" as Api
 GridView {
   id: grid
   required property var panel
+  property bool touchLayout: false
   readonly property var service: panel.service
   readonly property int gap: Style.space(12)
   // Fit a single row for small collections and balance larger ones across
@@ -240,7 +241,7 @@ GridView {
         anchors.right: art.right
         anchors.top: art.top
         anchors.margins: 5
-        controlSize: Style.space(30)
+        controlSize: Style.space(grid.touchLayout ? 40 : 30)
         glyphSize: Style.space(17)
         radius: width / 2
         glyphText: slot.pinned ? "󰐃" : "󰤱"
@@ -248,7 +249,7 @@ GridView {
         foreground: slot.pinned ? (Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white") : "white"
         accent: foreground
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
-        visible: slot.pinned || hover.hovered || slot.highlighted
+        visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
         onClicked: grid.service.togglePin(slot.modelData)
       }
       Rectangle {

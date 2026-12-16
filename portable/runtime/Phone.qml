@@ -13,7 +13,25 @@ Window {
   width: 393
   height: 852
   color: base
-  property string page: "setup"
+  property string page: "loading"
+  readonly property bool showCards: page === "stations" && !player.stationPath && !discover && !query.text.trim()
+  QtObject {
+    id: library
+    readonly property var service: player
+    readonly property color foreground: phone.ink
+    readonly property color muted: phone.muted
+    readonly property color surface: phone.base
+    readonly property color selectionAccent: phone.accent
+    readonly property color accentAlt: phone.secondary
+    readonly property string displayFamily: phone.family
+    readonly property string stationFilter: phone.page === "manage" ? "" : query.text
+    readonly property var filteredStations: Api.filterStations(player.orderedStations, stationFilter)
+    property int stationCursor: -1
+    function playStation(path) {
+      player.activateStation(path)
+      if (player.autoHideStations !== false) phone.openPage("player")
+    }
+  }
   property bool discover: false
   property int fullscreenRestoreVisibility: Window.Windowed
   // A desktop preview can be visible alongside other apps without keyboard focus.
@@ -31,7 +49,7 @@ Window {
   function openPage(name) {
     Qt.inputMethod.hide()
     mode.close()
-    page = player.connected ? name : "setup"
+    page = player.connected ? name : player.sessionPending ? "loading" : "setup"
   }
   function textEntryFocused() {
     var item = activeFocusItem
@@ -201,7 +219,11 @@ Window {
     shell: phone
     manifest: AppManifest
     lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
+    onSessionPendingChanged: if (!connected && !sessionPending) Qt.callLater(function() {
+      if (!player.connected && !player.sessionPending) phone.openPage("setup")
+    })
     onConnectedChanged: phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
+    Component.onCompleted: Qt.callLater(function() { if (phone.page === "loading") phone.openPage("stations") })
     onStationCreated: if (player.autoHideStations !== false) phone.openPage("player")
   }
 
@@ -278,9 +300,13 @@ Window {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         glyphText: phone.page === "player" ? "󰍜" : "󰁍"
-        tooltipText: phone.page === "player" ? "Stations" : "Now playing"
+        tooltipText: phone.page === "manage" ? "Back" : phone.page === "player" ? "Stations" : "Now playing"
         visible: player.connected
-        onClicked: phone.openPage(phone.page === "player" ? "stations" : "player")
+        enabled: !editor.busy
+        onClicked: {
+          if (phone.page === "manage" && editor.target) editor.cancel()
+          else phone.openPage(phone.page === "manage" ? "setup" : phone.page === "player" ? "stations" : "player")
+        }
       }
 
       Label {
@@ -289,7 +315,7 @@ Window {
         visible: phone.page !== "player"
         font.pixelSize: 21
         font.weight: Font.DemiBold
-        text: phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
+        text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
       }
 
       RowLayout {
@@ -326,7 +352,7 @@ Window {
         id: preferencesAction
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        visible: phone.page !== "setup"
+        visible: phone.page === "player" || phone.page === "stations"
         glyphText: "󰒓"
         tooltipText: "Preferences"
         onClicked: phone.openPage("setup")
@@ -341,7 +367,24 @@ Window {
       color: player.reconnecting ? phone.ink : Commons.Color.urgent
     }
 
+    Label {
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      verticalAlignment: Text.AlignVCenter
+      visible: phone.page === "loading"
+      text: "Loading stations…"
+    }
+
+    Player.StationManager {
+      id: editor
+      panel: library
+      visible: phone.page === "manage"
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+    }
+
     Player.PlayerSettings {
+      onManageStations: phone.openPage("manage")
       id: settings
       visible: phone.page === "setup"
       Layout.fillWidth: true
@@ -424,10 +467,19 @@ Window {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: phone.discover ? player.musicSearchError || player.createStationError || player.musicSearchMessage
+             : player.status.stationsPending ? "Loading stations…"
              : !player.stations.length ? "Tap + to add a station"
              : !stationList.rows.length ? "No matches. Press Return to search Pandora." : ""
       }
+      Player.StationDeck {
+        visible: phone.showCards
+        panel: library
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        touchLayout: true
+      }
       Player.StationList {
+        visible: !phone.showCards
         id: stationList
         Layout.fillHeight: true
         Layout.fillWidth: true
@@ -593,7 +645,7 @@ Window {
     }
 
     Player.DeckSurface {
-      visible: player.connected && !Qt.inputMethod.visible
+      visible: player.connected && phone.page !== "manage" && !Qt.inputMethod.visible
       Layout.fillWidth: true
       Layout.preferredHeight: phone.page === "player" ? 135 : 72
       baseColor: phone.base

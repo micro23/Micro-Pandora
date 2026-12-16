@@ -1,6 +1,6 @@
 # Standalone Micro-Pandora
 
-The desktop app loads the original full player, mini player, shaders and service from the version selected by [manifest.json](../manifest.json). The portrait iPhone layout uses the same playback, preferences, artwork, lyrics and visualizer components. Station browsing moves to a separate touch screen. Desktop and iPhone open Preferences when signed out. A saved session without a selected station opens a centered deck of desktop cards at launch. Click to play or hold and drag to reorder within a pin group. Use the arrows and Enter to play from the keyboard. Desktop keeps your drawer preference for later use. After selection, they return to Now Playing by default. Change **Preferences → Station list** to keep the list open after a selection.
+The desktop app loads the original full player, mini player, shaders and service from the version selected by [manifest.json](../manifest.json). The portrait iPhone layout uses the same playback, preferences, artwork, lyrics and visualizer components. Station browsing moves to a separate touch screen. Desktop and iPhone open Preferences when signed out. A saved session without a selected station opens a centered deck of station cards on desktop and iPhone at launch. Click to play or hold and drag to reorder within a pin group. Use the arrows and Enter to play from the keyboard. Desktop keeps your drawer preference for later use. After selection, they return to Now Playing by default. Change **Preferences → Station list** to keep the list open after a selection.
 
 ## Open the player
 
@@ -11,7 +11,7 @@ The desktop app loads the original full player, mini player, shaders and service
 
 Choose **Check connection** before signing in. The app uses the plugin's unofficial Pandora interface. You need a Pandora account in a supported region. **Keep me signed in** also saves your login for renewal. Apple platforms use Keychain and Windows uses DPAPI for the signed-in Windows user. Sign out to clear the saved session.
 
-On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, tap the stations icon to search, create or pin a station. Tap the gear for Preferences. In an unfiltered library, drag the six-dot handle to rearrange stations within a pin group. Swipe elsewhere on the row to scroll.
+On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, hold a launch card to move it. Open **Preferences → Manage stations** to rename or confirm removal of one or more stations. Tap the stations icon to search, create or pin a station. Tap the gear for Preferences. In an unfiltered library, drag the six-dot handle to rearrange stations within a pin group. Swipe elsewhere on the row to scroll.
 
 Choose **Random** in the visualizer menu to shuffle through all seven effects. The player changes effects every 30 seconds, and pausing playback pauses the countdown.
 
@@ -44,6 +44,19 @@ The Mac script builds for the host architecture, checks the signature, launches 
 The [Qt for Python iOS deployment tool](https://doc.qt.io/qtforpython-6/deployment/deployment-pyside6-ios-deploy.html) generates a device project at `build/iphone/deployment/ios_arm64/MicroPandora.xcodeproj`. Regenerate it after moving the repository because it contains local paths. Open it in full Xcode with the iOS SDK installed, select a development team under Signing & Capabilities, choose an attached iPhone, and run. The project includes the original icon, FFmpeg frameworks, system media commands and background audio mode. Regeneration replaces local project settings.
 
 Build the [universal Fire TV APK](tv/README.md#build) with JDK 17 and Android SDK 35. The earlier arm64-only Qt build remains available as a separate developer target through `python portable/firetv.py`.
+
+### Build iPhone with CarPlay and widgets
+
+From the latest `main` checkout on the signing Mac, install full Xcode with the iOS 26.4 SDK or newer. Use the Python environment from **Build locally** above.
+
+```sh
+python portable/iphone.py --carplay --widgets
+open build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj
+```
+
+Select the same team for MicroPandora and MicroPandoraWidgets. Use a profile with CarPlay Audio for the app and enable the shared widget Keychain group for both targets. Choose your iPhone as the destination and run MicroPandora. To export a signed IPA, use Product → Archive, then Distribute App in Organizer. The generated project contains absolute paths and should stay on the build Mac. Regenerating it resets local signing choices.
+
+For phone-only development without CarPlay or widgets, run `python portable/iphone.py` and open the project under `build/iphone`.
 
 ### iPhone and CarPlay widgets
 
