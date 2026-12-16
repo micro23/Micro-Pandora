@@ -66,9 +66,11 @@ class RestSessionTests(unittest.TestCase):
             "existingAuthToken": None, "keepLoggedIn": True, "username": EMAIL, "password": PASSWORD})
         self.assertEqual(fetch.args, ("POST", "/api" + STATIONS))
         self.assertEqual(json.loads(fetch.kwargs["body"]), {"pageSize": 100})
-        for call, token in ((auth, ""), (fetch, TOKEN)):
+        self.assertNotIn("X-AuthToken", auth.kwargs["headers"])
+        self.assertEqual(fetch.kwargs["headers"]["X-AuthToken"], TOKEN)
+        for call in (auth, fetch):
             headers = call.kwargs["headers"]
-            self.assertEqual(headers["X-AuthToken"], token)
+            self.assertEqual(headers["Origin"], "https://www.pandora.com")
             self.assertEqual(headers["X-CsrfToken"], "example.csrf")
             self.assertEqual(headers["Cookie"], "csrftoken=example.csrf")
         self.assertNotIn(PASSWORD, repr(vars(self.client)))
@@ -155,6 +157,13 @@ class RestSessionTests(unittest.TestCase):
         headers = self.http.request.call_args.kwargs["headers"]
         self.assertEqual(headers["X-CsrfToken"], "new.token")
         self.assertEqual(headers["Cookie"], "csrftoken=new.token")
+
+    def test_rejected_login_never_saves_a_token(self):
+        self.reply(head(), response({"success": False, "authToken": TOKEN}))
+        with self.assertRaises(PandoraError):
+            self.client.login(EMAIL, PASSWORD, keep_signed_in=True)
+        self.assertIsNone(self.client.session)
+        self.store.save.assert_not_called()
 
     def test_account_errors_are_distinct_from_api_failures(self):
         for status, error, rejected in ((400, "INVALID_REQUEST", False), (403, "FORBIDDEN", False),

@@ -49,7 +49,7 @@ public class Player extends Activity {
   AudioManager sound;
   MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
-  int mode = 0, index = -1;
+  int mode = 0, index = -1, pendingStationIndex = -1;
   String station = "", stationId = "";
   JSONArray rows = new JSONArray(), lrc = new JSONArray();
   JSONObject track;
@@ -215,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.4.16", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.4.17", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -269,12 +269,16 @@ public class Player extends Activity {
                 () -> {
                   if (editing != null) editing.savingStation = false;
                   signed = result.optBoolean("signed");
+                  if (result.optBoolean("snoozed") && track != null && result.optInt("index") == index) {
+                    track.remove("can_snooze");
+                    deck.invalidate();
+                  }
                   if (result.has("error")) {
                     changing = false;
                     if (!signed && mode != 1) {
                       release();
                       login();
-                    } else if (signed && mode <= 1) stations(rows, false);
+                    } else if (signed && mode != 4) retryLibrary();
                     status(result.optString("error"));
                     return;
                   }
@@ -296,6 +300,21 @@ public class Player extends Activity {
         });
   }
 
+  // A login can succeed even if the first station request fails. Retry only
+  // the library read, without submitting credentials or showing an empty grid.
+  void retryLibrary() {
+    page(2);
+    LinearLayout form = add(body, box(true), 0, -2, 1);
+    label(form, "Signed in to Pandora", 24, WHITE);
+    gap(form, 18);
+    button(form, "Retry loading stations", () -> {
+      status("Loading stations…");
+      request("stations", "", "", 0, this::library);
+    }).requestFocus();
+    gap(form, 9);
+    button(form, "Sign out", this::logout);
+  }
+
   void login() {
     if (deck != null) {
       stack.removeAllViews();
@@ -308,6 +327,7 @@ public class Player extends Activity {
     page(1);
     track = null;
     index = -1;
+    pendingStationIndex = -1;
     art = null;
     rows = new JSONArray();
     LinearLayout intro = add(body, box(true), 0, -2, 1);
@@ -410,11 +430,13 @@ public class Player extends Activity {
     if (changing) return;
     if (id.equals(stationId) && track != null) {
       now();
-      if (deck != null) deck.stationSelected();
+      pendingStationIndex = index;
       if (retry) load();
-      else if (ready && !player.isPlaying()) play();
+      else if (ready && player.isPlaying()) finishStationPick();
+      else if (ready) play();
       return;
     }
+    pendingStationIndex = -1;
     changing = true;
     status("Opening " + name + "…");
     pause();
@@ -429,9 +451,9 @@ public class Player extends Activity {
             return;
           }
           station = name;
-          stationId = id;
+          stationId = j.getJSONObject("track").getString("source");
           accept(j);
-          if (deck != null) deck.stationSelected();
+          pendingStationIndex = index;
         });
   }
 
@@ -595,6 +617,12 @@ public class Player extends Activity {
     status("Could not play this track. Press Play to retry or choose another station.");
   }
 
+  void finishStationPick() {
+    if (pendingStationIndex != index || deck == null) return;
+    pendingStationIndex = -1;
+    deck.stationSelected();
+  }
+
   void play() {
     if (!ready || player.isPlaying()) return;
     if (sound.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
@@ -603,6 +631,7 @@ public class Player extends Activity {
       return;
     }
     player.start();
+    finishStationPick();
     syncTransport();
     getWindow().addFlags(128);
     request("started", "" + index, "", player.getCurrentPosition(), j -> {});

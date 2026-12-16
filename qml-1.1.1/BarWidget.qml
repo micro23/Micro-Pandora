@@ -736,6 +736,7 @@ BarWidget {
               spacing: miniTransportRow.gap
 
               TransportButton {
+                objectName: "miniThumbDownButton"
                 focusable: true
                 controlSize: miniTransportRow.secondarySize
                 glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
@@ -800,6 +801,7 @@ BarWidget {
               }
 
               TransportButton {
+                objectName: "miniThumbUpButton"
                 focusable: true
                 controlSize: miniTransportRow.secondarySize
                 glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)

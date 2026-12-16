@@ -187,7 +187,8 @@ def _playback_item(station, generation, row):
     duration = row.get("duration")
     length = round(duration * 1000) if type(duration) in (int, float) and 0 < duration < 86400 else 0
     skip = "SKIP" in actions and all(_enabled(row[k]) for k in ("allowSkip", "canSkip") if k in row)
-    rate = any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN"))
+    rate = (_enabled(row.get("allowFeedback", True))
+            and any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN")))
     snooze = _enabled(row.get("allowTiredOfTrack", "SNOOZE" in actions or (rate and skip)))
     try:
         cover = supported_art_url(_https(row.get("artUrl")))
@@ -371,13 +372,16 @@ class DirectPandora(RestSession):
         self.started = False
         return item
 
+    def _current_playback(self, source):
+        return self._station_audio("/v1/playback/current", {
+            "sourceId": source, "deviceUuid": self._device, "includeItem": True, "includeSource": True,
+        })
+
     def _accept_playback(self, station, source, result, *, advancing=False):
         # A mutation may return only an acknowledgement. Read the current
         # server position once. Repeating the skip could consume two songs.
         if result.get("item") is None:
-            result = self._station_audio("/v1/playback/current", {
-                "sourceId": source, "deviceUuid": self._device, "includeItem": True, "includeSource": True,
-            })
+            result = self._current_playback(source)
         row = result.get("item")
         if not isinstance(row, dict):
             raise PandoraError("Pandora did not return a playable item.")
@@ -454,10 +458,7 @@ class DirectPandora(RestSession):
         # If the response was lost after the server advanced, take that item
         # instead of submitting a second end event against the new song.
         if self.playback_source:
-            result = self._station_audio("/v1/playback/current", {
-                "sourceId": self.playback_source, "deviceUuid": self._device,
-                "includeItem": True, "includeSource": True,
-            })
+            result = self._current_playback(self.playback_source)
             row = result.get("item")
             if not isinstance(row, dict) or "index" not in row:
                 raise PandoraError("Pandora did not confirm the current track.")
@@ -492,18 +493,20 @@ class DirectPandora(RestSession):
             return self._advance(item.source)
         return None
 
+    def _feedback(self, endpoint, payload):
+        result = self.request(endpoint, payload)
+        if any(field in result and not _enabled(result[field]) for field in ("success", "allowed")):
+            raise PandoraError("Pandora declined this song feedback.")
+        return result
+
     def snooze(self, item, milliseconds):
         if item.index != self.index or not item.can_snooze or item.kind != "TrackItem":
             raise PandoraError("Pandora does not allow snoozing this item.")
         if self.playback_source:
-            result = self.request("/v1/action/snooze", {
+            return self._feedback("/v1/action/snooze", {
                 **self._playback_fields(milliseconds), "trackToken": item.track_token,
             })
-        else:
-            result = self.request("/v3/station/addTiredSong", {"trackToken": {"value": item.track_token}})
-        if result.get("success") is False or result.get("allowed") is False:
-            raise PandoraError("Pandora declined the request to snooze this song.")
-        return result
+        return self._feedback("/v3/station/addTiredSong", {"trackToken": {"value": item.track_token}})
 
     def after_snooze(self, item, milliseconds, result):
         # The playback service advances on snooze. A second skip would lose a song.
@@ -518,22 +521,32 @@ class DirectPandora(RestSession):
             raise PandoraError("Pandora does not allow feedback on this item.")
         if self.playback_source:
             action = {"UP": "thumbUp", "DOWN": "thumbDown", "": "removeThumb"}[rating]
-            result = self.request("/v1/action/" + action, {
+            result = self._feedback("/v1/action/" + action, {
                 **self._playback_fields(milliseconds), "pandoraId": self.current["pandoraId"],
-                "trackToken": item.track_token,
+                "trackToken": item.track_token, "deviceProperties": {},
             })
+            # A dislike can advance playback with only an acknowledgement.
+            # Ask for the current item once, never issue a second skip.
+            if rating == "DOWN" and result.get("item") is None:
+                try:
+                    result = self._current_playback(self.playback_source)
+                except ConnectionUnavailable:
+                    # The rating was accepted before the read failed.
+                    return replace(item, rating=rating)
             row = result.get("item")
             if isinstance(row, dict) and row.get("index") != self.current["index"]:
                 return self._accept_playback(item.source, self.playback_source, result, advancing=True)
             return replace(item, rating=rating)
         if rating:
-            result = self.request("/v1/station/addFeedback",
-                                  {"trackToken": item.track_token, "isPositive": rating == "UP"})
+            result = self._feedback("/v1/station/addFeedback",
+                                    {"trackToken": item.track_token, "isPositive": rating == "UP"})
             self.current["feedbackId"] = result.get("feedbackId")
+            if rating == "DOWN" and item.can_skip:
+                return self.event("skip", item, milliseconds)
         else:
             feedback_id = str(self.current.get("feedbackId", ""))
             if not re.fullmatch(r"[0-9]{1,32}", feedback_id):
                 raise PandoraError("Pandora did not supply an ID to remove this rating.")
-            self.request("/v1/station/deleteFeedback", {"feedbackId": feedback_id})
+            self._feedback("/v1/station/deleteFeedback", {"feedbackId": feedback_id})
             self.current.pop("feedbackId", None)
         return replace(item, rating=rating)

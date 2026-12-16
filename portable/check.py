@@ -134,6 +134,21 @@ def verify(app, phone):
             wait(60)
         raise AssertionError(code)
 
+    def click(name, surface=None):
+        def locate(item):
+            if item.objectName() == name and item.isVisible():
+                return item
+            for child in item.childItems():
+                found = locate(child)
+                if found is not None:
+                    return found
+        surface = surface or window
+        item = locate(surface.contentItem())
+        assert item is not None and item.isEnabled(), name
+        point = item.mapToScene(QPoint(int(item.width()/2), int(item.height()/2)))
+        QTest.mouseClick(surface, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+        wait()
+
     try:
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
@@ -210,20 +225,6 @@ def verify(app, phone):
             center = deck.mapToScene(QPoint(int(deck.width()/2), int(deck.height()*0.75))).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
-
-            def click(name):
-                def locate(item):
-                    if item.objectName() == name and item.isVisible():
-                        return item
-                    for child in item.childItems():
-                        found = locate(child)
-                        if found is not None:
-                            return found
-                item = locate(window.contentItem())
-                assert item is not None and item.isEnabled(), name
-                point = item.mapToScene(QPoint(int(item.width()/2), int(item.height()/2)))
-                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-                wait()
 
             # Exercise both kinds of drawer rows after the first launch pick.
             js("service.togglePin(service.stations[0]); panel.toggleSidebar()")
@@ -326,6 +327,30 @@ def verify(app, phone):
             wait()
             stations = window.findChild(QQuickItem, "launchDeck")
             assert stations and stations.isVisible() and stations.property("count") == 2
+            if host.tv:
+                def press(*keys):
+                    for key in keys:
+                        QTest.keyClick(window, key)
+                press(Qt.Key_Return)
+                expect('panel.currentTab === "nowplaying" && service.playing && service.canRate')
+                press(Qt.Key_Left)
+                expect('panel.tvColumn === 1 && panel.currentTab === "nowplaying"')
+                press(Qt.Key_Return)
+                expect('service.title === "Third song" && service.playing')
+                press(Qt.Key_Left, Qt.Key_Return)
+                expect("panel.tvColumn === 0 && service.thumbedDown")
+                press(*([Qt.Key_Right] * 4), Qt.Key_Return)
+                expect("panel.tvColumn === 4 && service.loved")
+                press(*([Qt.Key_Left] * 5))
+                expect('panel.currentTab === "stations"')
+                js("service.autoHideStations = false")
+                press(Qt.Key_Down, Qt.Key_Return)
+                expect('service.stationPath === "ST:2" && service.playing && panel.currentTab === "stations"')
+                js("service.autoHideStations = true")
+                press(Qt.Key_Return)
+                expect('panel.currentTab === "nowplaying" && panel.tvColumn === 2')
+                print("TV remote feedback, station navigation and auto-hide passed")
+                return
             if not phone:
                 sidebar = window.findChild(QQuickItem, "stationSidebar")
                 toggle = window.findChild(QQuickItem, "stationSidebarToggle")
@@ -406,8 +431,8 @@ def verify(app, phone):
         wait()
         assert host.pins.exists()
         js('service.activateStation("ST:1")')
-        js('page = "player"' if phone else 'panel.chooseTab("nowplaying")')
         expect("service.playing && service.positionSeconds > 0 && service.volumeSupported")
+        expect('page === "player"' if phone else 'panel.currentTab === "nowplaying" && panel.sidebarCollapsed')
         expect("service.artUrl && service.backdropUrl && service.artPalette.swatches.length > 0")
         expect("service.lyricsPanelVisible")
         expect('service.lyricState === "ready"')
@@ -449,6 +474,16 @@ def verify(app, phone):
             expect("service.playing")
             expect('page === "player"')
             assert host.audio.player is decoder and js("carPlayTrack") == track
+            expect("completedStationPicks === 1")
+            js('service.autoHideStations = false; openPage("stations")')
+            host.carplay_action("play", "ST:1")
+            wait()
+            assert js('page === "stations" && completedStationPicks === 1')
+            js("service.autoHideStations = true")
+            host.carplay_action("play", "ST:1")
+            expect('page === "player" && completedStationPicks === 2')
+            wait()
+            assert states[-1]["completedStationPicks"] == 2
             host.carplay_action("pin", "ST:1")
             expect('service.isPinned("ST:1")')
             wait()
@@ -459,6 +494,8 @@ def verify(app, phone):
             expect("service.loved")
             host.carplay_action("love", track)
             expect("!service.loved")
+            host.carplay_action("ban", track)
+            expect("service.thumbedDown")
             host.carplay_action("play", "ST:2")
             expect('service.stationPath === "ST:2" && service.playing && service.canRate')
             host.carplay_action("next", track)
@@ -578,11 +615,13 @@ def verify(app, phone):
         expect("!service.playing")
         transport("toggle")
         expect("service.playing")
-        js("service.toggleLove()")
+        click("playerThumbDownButton", window)
+        expect("service.thumbedDown && !service.loved")
+        click("playerThumbUpButton", window)
         expect("service.loved")
         transport("next")
         expect('service.title === "Second song" && service.playing && service.canSnooze')
-        js("service.snooze()")
+        click("playerSnoozeButton", window)
         expect('service.title === "Third song" && service.playing')
         host.media("pause")
         expect("!service.playing")
@@ -599,6 +638,12 @@ def verify(app, phone):
             wait()
             mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
             assert mini.isVisible() and mini.height() > 250 and not window.isVisible()
+            click("miniThumbDownButton", mini)
+            expect("service.thumbedDown && !service.loved")
+            click("miniThumbUpButton", mini)
+            expect("service.loved && !service.thumbedDown")
+            click("miniSnoozeButton", mini)
+            expect('service.title === "Third song" && service.playing')
             host.trayAction.emit("full")
             expect("panel.opened && !mini.opened")
             host.trayAction.emit("mini")

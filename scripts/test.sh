@@ -151,6 +151,8 @@ class Fixture(DirectPandora):
             if endpoint in ("/v1/action/thumbUp", "/v1/action/thumbDown", "/v1/action/removeThumb"):
                 assert payload["trackToken"] == "fixture" and payload["pandoraId"] == "TR:1"
                 return {}
+            if endpoint == "/v1/playback/current":
+                return {"item": {"index": 17, "trackToken": "fixture", "feedbackValue": "DOWN"}}
             if endpoint == "/v1/search/fullSearch" and payload["searchText"] == "Indie":
                 return {"artists": [{"name": "Indie radio", "musicId": "R123"}]}
             if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcR123":

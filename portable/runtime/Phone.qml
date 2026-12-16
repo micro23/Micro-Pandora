@@ -93,6 +93,7 @@ Window {
       (first + index === active ? "♪  " : "") + page.text)
   }
   readonly property string carPlayTrack: player.status.trackId || ""
+  property int completedStationPicks: 0
   readonly property bool carPlayLoading: player.sessionPending || !!player.status.stationsPending
   // Widgets use a small independent snapshot, even with no CarPlay scene.
   // Never send credentials, stream URLs, lyrics or per-tick progress.
@@ -142,7 +143,7 @@ Window {
     loved: player.loved,
     thumbedDown: player.thumbedDown,
     canSnooze: player.canSnooze,
-    autoHide: player.autoHideStations,
+    completedStationPicks: phone.completedStationPicks,
     modes: visualizer.modeNames,
     mode: visualizer.modeName,
     effect: visualizer.modeLabels[visualizer.displayMode],
@@ -177,8 +178,6 @@ Window {
         if (!station) return
         if (action === "pin") {
           if (player.stationPath === value) player.togglePin(station)
-        } else if (value === player.stationPath && phone.carPlayTrack && (player.playing || player.reconnecting)) {
-          if (phone.page === "stations" && player.autoHideStations) phone.openPage("player")
         } else library.playStation(value)
         return
       }
@@ -222,7 +221,10 @@ Window {
     })
     onConnectedChanged: phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
     Component.onCompleted: Qt.callLater(function() { if (phone.page === "loading") phone.openPage("stations") })
-    onStationPickPlaying: if (phone.page === "stations") phone.openPage("player")
+    onStationPickPlaying: {
+      if (AppPlatform.carPlayConnected) phone.completedStationPicks++
+      if (phone.page === "stations") phone.openPage("player")
+    }
   }
 
   Player.UpdateNotice {
@@ -665,6 +667,7 @@ Window {
           Layout.alignment: Qt.AlignHCenter
           spacing: Math.max(4, Math.min(16, (phone.width - 300) / 4))
           Action {
+            objectName: "playerThumbDownButton"
             Layout.alignment: Qt.AlignHCenter
             glyphText: "󰔒"
             tooltipText: "Thumbs down"
@@ -673,6 +676,7 @@ Window {
             onClicked: player.ban()
           }
           Player.SnoozeButton {
+            objectName: "playerSnoozeButton"
             Layout.alignment: Qt.AlignHCenter
             player: phone.service
             controlSize: 44
@@ -695,6 +699,7 @@ Window {
             onClicked: player.next()
           }
           Action {
+            objectName: "playerThumbUpButton"
             Layout.alignment: Qt.AlignHCenter
             glyphText: "󰔔"
             tooltipText: "Thumbs up"

@@ -56,9 +56,10 @@ Item {
         visualizer.selectMode(root.service.visualizerMode)
     }
     function onStationPickPlaying() {
-      if (!root.opened || root.currentTab === "setup" || root.stationMode === "manage" && root.currentTab === "stations") return
       root.closedAfterStationPick = true
-      root.closeSearch()
+      if (root.currentTab === "setup" || root.stationMode === "manage" && root.currentTab === "stations") return
+      if (root.opened) root.closeSearch()
+      else root.currentTab = "nowplaying"
     }
   }
   property bool returnAfterNativeSignIn: false
@@ -66,6 +67,10 @@ Item {
   // the user's drawer preference for the player or later searches.
   property bool launchStations: false
   property bool closedAfterStationPick: false
+  readonly property bool tv: typeof AppPlatform !== "undefined" && AppPlatform.tv
+  property int tvColumn: 2
+  readonly property var tvButtons: [playerThumbDownButton, playerSnoozeButton, playerPlayButton,
+                                    playerNextButton, playerThumbUpButton]
   readonly property bool sidebarCollapsed: launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
@@ -192,7 +197,7 @@ Item {
       if (root.service && typeof root.service.pinWindowToPreferredScreen === "function")
         root.service.pinWindowToPreferredScreen()
       if (showStations && root.currentTab === "stations") {
-        if (typeof AppPlatform !== "undefined" && AppPlatform.tv) keyRoot.forceActiveFocus()
+        if (root.tv) keyRoot.forceActiveFocus()
         else stationSearch.forceActiveFocus()
       }
       else keyRoot.forceActiveFocus()
@@ -531,6 +536,7 @@ Item {
   }
   onOpenedChanged: if (service) service.lyricsPanelVisible = opened
   onCurrentTabChanged: {
+    tvColumn = 2
     if (currentTab !== "stations") {
       launchStations = false
       stationSearch.focus = false
@@ -684,8 +690,7 @@ Item {
         var activeItem = keyRoot.Window.window ? keyRoot.Window.window.activeFocusItem : null
         var typing = activeItem instanceof TextInput || activeItem instanceof TextEdit
 
-        var back = event.key === Qt.Key_Escape
-          || (typeof AppPlatform !== "undefined" && AppPlatform.tv && event.key === Qt.Key_Back)
+        var back = event.key === Qt.Key_Escape || (root.tv && event.key === Qt.Key_Back)
         if (event.key === Qt.Key_Escape && Qt.platform.os === "windows") {
           if (!event.isAutoRepeat) root.windowsBack()
           event.accepted = true
@@ -705,15 +710,27 @@ Item {
           event.accepted = back
           return
         }
-        var tv = typeof AppPlatform !== "undefined" && AppPlatform.tv
-        if (tv && root.currentTab === "nowplaying") {
+        if (root.tv && root.currentTab === "nowplaying") {
+          if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            if (event.key === Qt.Key_Left && root.tvColumn === 0) {
+              root.browseTarget = "stations"
+              root.stationMode = "library"
+              root.chooseTab("stations")
+            } else {
+              root.tvColumn = Math.min(root.tvButtons.length - 1,
+                root.tvColumn + (event.key === Qt.Key_Left ? -1 : 1))
+            }
+            event.accepted = true
+            return
+          }
           if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
             event.accepted = true
             return
           }
-          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-            if (root.service) root.service.togglePlayback()
+          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Select || event.key === Qt.Key_Space) {
+            const button = root.tvButtons[root.tvColumn]
+            if (!event.isAutoRepeat && button.enabled) button.clicked()
             event.accepted = true
             return
           }
@@ -774,10 +791,12 @@ Item {
           root.cycleRegion()
           event.accepted = true
         } else if (back) {
-          if (root.currentTab === "stations" && tv)
+          if (root.currentTab === "stations" && root.tv)
             root.chooseTab("nowplaying")
-          else if (tv)
+          else if (root.tv) {
+            root.browseTarget = "stations"
             root.chooseTab("stations")
+          }
           else if (root.currentTab === "stations") root.closeSearch()
           else root.requestClose()
           event.accepted = true
@@ -794,7 +813,7 @@ Item {
             && (!typing || !root.stationFilter) && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
           root.moveStation(event.key === Qt.Key_Right ? 1 : -1)
           event.accepted = true
-        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || (root.tv && event.key === Qt.Key_Select)) {
           if (root.currentTab === "stations" && root.stationMode === "discover") {
             root.submitDiscoverSearch()
           } else if (root.currentTab === "stations" && root.stationMode === "library"
@@ -2622,6 +2641,17 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: playerPlayButton.height
 
+                Rectangle {
+                  visible: root.tv && root.currentTab === "nowplaying"
+                  parent: root.tvButtons[root.tvColumn]
+                  anchors.fill: parent
+                  anchors.margins: -Style.space(3)
+                  radius: width / 2
+                  color: "transparent"
+                  border.color: root.foreground
+                  border.width: Style.space(2)
+                }
+
                 Row {
                   anchors.right: playerPlayButton.left
                   anchors.rightMargin: Style.space(10)
@@ -2629,6 +2659,7 @@ Item {
                   spacing: Style.space(10)
 
                   TransportButton {
+                    id: playerThumbDownButton
                     anchors.verticalCenter: parent.verticalCenter
                     controlSize: Style.space(workspace.roomy ? 45 : 38)
                     glyphSize: Style.font.icon * 1.55
@@ -2642,6 +2673,7 @@ Item {
                   }
 
                   SnoozeButton {
+                    id: playerSnoozeButton
                     objectName: "playerSnoozeButton"
                     anchors.verticalCenter: parent.verticalCenter
                     player: root.service
@@ -2676,6 +2708,7 @@ Item {
                   spacing: Style.space(10)
 
                   TransportButton {
+                    id: playerNextButton
                     anchors.verticalCenter: parent.verticalCenter
                     controlSize: Style.space(workspace.roomy ? 45 : 38)
                     glyphSize: Style.font.icon * 1.55
@@ -2689,6 +2722,7 @@ Item {
                   }
 
                   TransportButton {
+                    id: playerThumbUpButton
                     anchors.verticalCenter: parent.verticalCenter
                     controlSize: Style.space(workspace.roomy ? 45 : 38)
                     glyphSize: Style.font.icon * 1.55

@@ -135,7 +135,6 @@ static CPListItem *stationItem(NSDictionary *station) {
     NSString *icon = [station[@"pinned"] boolValue] ? @"pin.fill" : @"music.note.radio";
     CPListItem *item = actionItem(station[@"name"], status, icon, ^{
         sendAction(@"play", path);
-        if ([playback[@"autoHide"] boolValue]) showPage(playerTemplate);
     });
     stationImage(item, station[@"thumbnail"]);
     item.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
@@ -377,6 +376,12 @@ void updateCarPlayState(const char *json) {
     if (![value isKindOfClass:NSDictionary.class]) return;
     NSDictionary *previous = playback;
     playback = value;
+    // The shared player only signals a completed pick when auto-hide is on.
+    // A new track, a resume, or attaching CarPlay must leave Stations alone.
+    if (previous[@"completedStationPicks"] && changed(previous, @[@"completedStationPicks"])
+        && (interfaceController.topTemplate == stationsTemplate
+            || (interfaceController.topTemplate == tabs && tabs.selectedTemplate == stationsTemplate)))
+        showPage(playerTemplate);
     BOOL stationChanged = changed(previous, @[@"connected", @"loading", @"track", @"stationPath", @"playing", @"reconnecting"]);
     if (stationChanged) refreshStations();
     if (stationChanged || changed(previous, @[@"title", @"artist", @"album", @"stationName", @"artUrl",

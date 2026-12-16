@@ -396,6 +396,42 @@ class StationPlaybackTests(TestCase):
         self.assertFalse(self.bridge.item.can_skip)
         self.assertNotIn("/api/v1/action/skip", self.paths())
 
+    def test_authenticated_feedback_targets_the_displayed_track(self):
+        key = self.play(response({}), response({}), response(b"", 204), response({"item": NEXT}))
+        for rating in ("UP", "", "DOWN"):
+            self.bridge.command("rate", {"track": key, "rating": rating})
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/action/removeThumb",
+                                           "/api/v1/action/thumbDown", "/api/v1/playback/current"])
+        for call in self.requests()[5:8]:
+            self.assertEqual(call.kwargs["headers"]["X-AuthToken"], TOKEN)
+            self.assertEqual(json.loads(call.kwargs["body"]), {
+                "sourceId": STATION, "deviceUuid": self.client._device, "index": 17,
+                "elapsedTime": 12, "trackToken": TRACK["trackToken"], "pandoraId": TRACK["pandoraId"],
+                "deviceProperties": {}})
+        self.assertEqual(self.bridge.item.name, NEXT["songName"])
+        self.assertNotIn(TRACK["trackToken"], json.dumps(self.events))
+
+    def test_declined_feedback_does_not_change_rating_or_skip(self):
+        key = self.play(response({"success": False}), response({"allowed": False}))
+        for rating in ("UP", "DOWN"):
+            with self.assertRaisesRegex(PandoraError, "declined"):
+                self.bridge.command("rate", {"track": key, "rating": rating})
+            self.assertEqual(self.bridge.item.rating, "")
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/action/thumbDown"])
+
+    def test_dislike_survives_unavailable_followup_without_resubmission(self):
+        key = self.play(response({}), response({}, 503))
+        for _ in range(2):
+            self.bridge.command("rate", {"track": key, "rating": "DOWN"})
+        self.assertTrue(self.events[-1][1]["thumbedDown"])
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbDown", "/api/v1/playback/current"])
+
+    def test_explicit_feedback_restriction_overrides_interactions(self):
+        key = self.play(track={**TRACK, "allowFeedback": False})
+        self.bridge.command("rate", {"track": key, "rating": "UP"})
+        self.assertFalse(self.bridge.item.can_rate)
+        self.assertEqual(self.paths()[5:], [])
+
     def test_thumb_down_can_advance_and_stale_next_is_ignored(self):
         key = self.play(response({"item": NEXT}))
         self.bridge.command("rate", {"track": key, "rating": "DOWN"})

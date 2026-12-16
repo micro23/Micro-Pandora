@@ -41,7 +41,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     viz = rotation.choose(id);
   }
 
-  boolean side, lyrics, full, results;
+  boolean side, lyrics, full, results, autoHideStations;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", notice = "";
   long until;
@@ -68,6 +68,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     setMode(prefs.getInt("mode", 0));
     theme = prefs.getInt("theme", 0);
     side = prefs.getBoolean("side", true);
+    autoHideStations = prefs.getBoolean("autoHideStations", true);
     lyrics = prefs.getBoolean("lyrics", true);
     sans = Typeface.createFromAsset(p.getAssets(), "AdwaitaSans-Regular.ttf");
     icons = Typeface.createFromAsset(p.getAssets(), "JetBrainsMonoNLNerdFontMono-Regular.ttf");
@@ -179,6 +180,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .putInt("mode", selected())
         .putInt("theme", theme)
         .putBoolean("side", side)
+        .putBoolean("autoHideStations", autoHideStations)
         .putBoolean("lyrics", lyrics)
         .putStringSet("pins", new HashSet<>(pins))
         .apply();
@@ -758,6 +760,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Synced lyrics     ·     " + (lyrics ? "On" : "Off"),
         "Visualizer     ·     " + modes[selected()],
         "Manage stations",
+        "Auto-hide Stations",
         "Updates",
         "Automatic updates",
         "Sign out",
@@ -771,7 +774,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
       "Rewind     ·     Show or hide Stations",
-      "Left from Play     ·     Focus Stations",
+      "Left past Thumbs down     ·     Stations",
       "Full screen     ·     Left lyrics / Right effect",
       "Select to return"
     };
@@ -887,6 +890,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Synced lyrics",
       "Visualizer",
       "Stations",
+      "Auto-hide Stations",
       "App updates",
       "Automatic updates",
       "Pandora account",
@@ -897,6 +901,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       lyrics ? "On" : "Off",
       modes[selected()],
       "Manage stations",
+      autoHideStations ? "On" : "Off",
       p.updates.status,
       p.updates.enabled() ? "On" : "Off",
       "Sign out",
@@ -907,14 +912,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Use song details to find timed lyrics on LRCLIB.",
       "Choose how the player responds to music.",
       "Rename or remove stations from Pandora.",
+      "Hide the list when your chosen station starts playing.",
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.16   /   Fire TV"
+      "Micro-Pandora 1.4.17   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
-      float y = 90 + j * 46;
-      tile(x, y, w, 43, choice == j, alpha(ink, 18));
+      float y = 86 + j * 42;
+      tile(x, y, w, 40, choice == j, alpha(ink, 18));
       text(names[j], x + 14, y + 13, 14, ink, w - 162, false, true, false);
       label(notes[j], x + 14, y + 30, 11, muted, w - 165);
       round(x + w - 138, y + 7, 124, 29, j == 3 ? 15 : 6, j == 3 ? alpha(accent, 64) : alpha(ink, 26));
@@ -1220,14 +1226,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
             menu(5);
             break;
           case 4:
+            autoHideStations = !autoHideStations;
+            save();
             popup = 2;
-            p.updates.check(true);
             break;
           case 5:
             popup = 2;
-            p.updates.toggle();
+            p.updates.check(true);
             break;
           case 6:
+            popup = 2;
+            p.updates.toggle();
+            break;
+          case 7:
             menu(4);
             break;
         }
@@ -1300,7 +1311,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       say("Pandora hasn’t enabled this action for this track.");
       return;
     }
-    p.act(col == 1 ? "snooze" : "rate", col == 0 ? "DOWN" : col == 4 ? "UP" : "");
+    PlaybackControls button = PlaybackControls.values()[col];
+    p.act(button.command, button.rating);
   }
 
   void toggleLyrics() {
@@ -1312,11 +1324,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   boolean key(int key, int repeat) {
     if (popup == 5) return manageKey(key, repeat);
-    if (key == KEYCODE_DPAD_LEFT && popup == 0 && (full || (zone == 0 && col == 2))) {
-      if (repeat == 0) {
-        if (full) toggleLyrics();
-        else openStations();
-      }
+    if (key == KEYCODE_DPAD_LEFT && popup == 0 && full) {
+      if (repeat == 0) toggleLyrics();
       return true;
     }
     if (full && popup == 0) {
@@ -1366,7 +1375,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (right && sel == -2) sel = -1;
         else if (left && sel == -1) sel = -2;
         else if (right) {
-          // Keep thumbs down and snooze reachable after Left from Play opens Stations.
           zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
           col = 0;
         } else if (left && !results && sel >= 0 && sel < entries.size() && repeat == 0)
@@ -1385,7 +1393,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
             zone = 0;
             col = 2;
           }
-        } else if (left && col == 0 && side) showSide();
+        } else if (left && col == 0) openStations();
         else if (left || right) {
           col = max(0, min(4, col + dir));
           if (col >= 3)
@@ -1407,13 +1415,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
           col = col == 5 ? 3 : 1;
         }
       } else if (down) expand();
-      else if (left && col == 0) showSide();
       else if (left || right) {
-        col = min(5, max(0, col + dir));
-        if (col == 5) say("Select for full-screen visualizers");
-        else if (col != 2)
-          say(new String[] {"Thumbs down", "Tired of this song", "", "Skip", "Thumbs up"}[col]);
-        else say("");
+        PlaybackControls next = PlaybackControls.move(col, dir);
+        if (next == null) openStations();
+        else {
+          col = next.ordinal();
+          say(next.label);
+        }
       }
     } else return false;
     invalidate();
@@ -1428,7 +1436,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void stationSelected() {
-    closeStations();
+    if (autoHideStations && side) closeStations();
     if (results) {
       filter = "";
       results = false;

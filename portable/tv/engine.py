@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 from contextlib import nullcontext
+from dataclasses import replace
 from urllib.request import build_opener
 
 import lyrics
@@ -102,9 +103,16 @@ def run(action, x="", y="", pos=0):
             current = item
             return dict(rating=item.rating)
     elif action == "snooze":
-        item = client.after_snooze(current, pos, client.snooze(current, pos))
+        song = current
+        result = client.snooze(song, pos)
+        # The action is already saved, even if fetching the next song fails.
+        current = replace(song, can_snooze=False)
+        try:
+            item = client.after_snooze(song, pos, result)
+        except PandoraError as error:
+            return dict(error=str(error), index=song.index, snoozed=True)
         if not item:
-            return dict(message="Song snoozed.")
+            return dict(message="Song snoozed.", index=song.index, snoozed=True)
     else:
         item = client.event(action, current, pos)
     if not item:
@@ -115,6 +123,7 @@ def run(action, x="", y="", pos=0):
             k: getattr(item, k)
             for k in (
                 "name",
+                "source",
                 "artist",
                 "album",
                 "length_ms",

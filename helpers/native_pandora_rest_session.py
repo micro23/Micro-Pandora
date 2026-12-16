@@ -157,9 +157,11 @@ class RestSession:
                     raise PandoraError(f"{error} Your password was not sent.") from None
                 raise
         headers = {"Content-Type": "application/json", "Accept": "application/json", "X-CsrfToken": self._csrf,
-                   "Cookie": "csrftoken=" + self._csrf, "X-AuthToken": token}
-        if endpoint.startswith(("/v1/playback/", "/v1/event/", "/v1/action/")):
-            headers.update({"Origin": "https://" + HOST, "Referer": "https://" + HOST + "/"})
+                   "Cookie": "csrftoken=" + self._csrf,
+                   "Origin": "https://" + HOST, "Referer": "https://" + HOST + "/"}
+        # Sign-in (including renewal) obtains a token and never presents one.
+        if endpoint != LOGIN:
+            headers["X-AuthToken"] = token
         status, reply = self._exchange("POST", "/api" + endpoint, data=data, headers=headers)
         code, error = reply.get("errorCode"), reply.get("errorString")
         # Only present our own fixed descriptions and numeric HTTP status.
@@ -211,7 +213,7 @@ class RestSession:
         reply = self._post(LOGIN, {"username": login.email.strip(), "password": login.password,
                                    "existingAuthToken": None, "keepLoggedIn": True}, "")
         token = reply.get("authToken")
-        if not isinstance(token, str) or not TOKEN.fullmatch(token):
+        if reply.get("success") is False or not isinstance(token, str) or not TOKEN.fullmatch(token):
             raise PandoraError("Pandora did not return a valid session.")
         config = reply.get("config")
         flags = config.get("flags") if isinstance(config, dict) else None

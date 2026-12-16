@@ -119,6 +119,18 @@ class DirectTests(unittest.TestCase):
         self.assertFalse(track.can_skip)
         self.assertFalse(json.loads(self.http.request.call_args.kwargs["body"])["isStationStart"])
 
+    def test_fragment_dislike_sends_negative_feedback_before_advancing(self):
+        self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {"allowed": False}, {"feedbackId": "44"})
+        item = self.client.select("ST:123")
+        with self.assertRaisesRegex(PandoraError, "declined"):
+            self.client.rate(item, "DOWN", 500)
+        self.receipt.assert_not_called()
+        self.assertEqual(self.client.rate(item, "DOWN", 500).kind, "AudioAdItem")
+        call = self.http.request.call_args
+        self.assertEqual(call.args[1], "/api/v1/station/addFeedback")
+        self.assertEqual(json.loads(call.kwargs["body"]), {"trackToken": TRACK["trackToken"], "isPositive": False})
+        self.receipt.assert_called_once_with(TRACK["audioSkipUrl"])
+
     def test_fragment_snooze_preserves_the_next_ad_and_uses_the_skip_receipt(self):
         song = {**TRACK, "allowTiredOfTrack": True}
         self.player(NO_SOURCE, {"tracks": [song, AD]}, {})
