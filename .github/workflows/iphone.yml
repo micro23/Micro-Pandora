@@ -1,0 +1,46 @@
+name: Build unsigned iPhone IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/iphone-parity]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate iPhone project with CarPlay and widgets
+        run: |
+          xcodebuild -version
+          python -m pip install PySide6_Addons==6.12.1 Pillow certifi tqdm packaging
+          python portable/iphone.py --carplay --widgets
+      - name: Compile for iPhone and package for signing
+        run: |
+          set -eo pipefail
+          xcodebuild -project build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj \
+            -target MicroPandora -configuration Release -sdk iphoneos ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" build > "$RUNNER_TEMP/build.log" 2>&1 || {
+              grep -Ei 'error:|undefined symbols|not found|failed|ld: ' "$RUNNER_TEMP/build.log" | tail -80
+              tail -35 "$RUNNER_TEMP/build.log"
+              exit 1
+            }
+          mkdir Payload
+          mv "$RUNNER_TEMP/products/MicroPandora.app" Payload/
+          test -f Payload/MicroPandora.app/main.py
+          test -f Payload/MicroPandora.app/assets/Phone.qml
+          test -f Payload/MicroPandora.app/PlugIns/MicroPandoraWidgets.appex/Info.plist
+          ditto -c -k --keepParent Payload Micro-Pandora-iPhone-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Micro-Pandora-iPhone
+          path: Micro-Pandora-iPhone-unsigned.ipa
+          retention-days: 3
+          compression-level: 0

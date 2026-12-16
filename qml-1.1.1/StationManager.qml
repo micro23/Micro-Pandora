@@ -7,6 +7,7 @@ import qs.Ui
 Item {
   id: manager
   required property var panel
+  readonly property bool compact: width < Style.space(500)
   readonly property var service: panel.service
   property var target: null
   property bool removing: false
@@ -73,7 +74,7 @@ Item {
     horizontalPadding: Style.space(13)
     radius: Style.space(9)
     opacity: enabled ? 1 : 0.5
-    Layout.preferredHeight: Style.space(36)
+    Layout.preferredHeight: Style.space(manager.compact ? 44 : 36)
   }
 
   ListView {
@@ -99,15 +100,17 @@ Item {
       required property var modelData
       required property int index
       id: row
-      width: list.width - Style.space(16)
-      height: Style.space(66)
+      width: list.width - Style.space(manager.compact ? 4 : 16)
+      height: Style.space(manager.compact ? 110 : 66)
       radius: Style.space(12)
       color: Util.alpha(manager.panel.accentAlt, 0.08)
-      RowLayout {
+      GridLayout {
+        columns: manager.compact ? 3 : 5
         anchors.fill: parent
         anchors.margins: Style.space(10)
-        spacing: Style.space(10)
+        columnSpacing: Style.space(10)
         CheckBox {
+          Layout.rowSpan: manager.compact ? 2 : 1
           objectName: "check-" + row.modelData.path
           Accessible.name: "Select " + row.modelData.name
           enabled: !row.modelData.locked && manager.service.stationPath !== row.modelData.path
@@ -117,7 +120,8 @@ Item {
         StationCover {
           tone: manager.panel.accentAlt
           thumbnail: row.modelData.thumbnail || ""
-          Layout.preferredWidth: Style.space(46)
+          Layout.preferredWidth: Style.space(manager.compact ? 36 : 46)
+          Layout.alignment: Qt.AlignLeft
           Layout.preferredHeight: Layout.preferredWidth
         }
         Text {
@@ -131,12 +135,16 @@ Item {
           color: manager.panel.foreground
         }
         Action {
+          Layout.column: manager.compact ? 1 : 3
+          Layout.row: manager.compact ? 1 : 0
           objectName: "rename-" + row.modelData.path
           text: row.modelData.locked ? "Locked" : "Rename"
           enabled: !row.modelData.locked
           onClicked: manager.begin(row.modelData, false)
         }
         Action {
+          Layout.row: manager.compact ? 1 : 0
+          Layout.column: manager.compact ? 2 : 4
           objectName: "remove-" + row.modelData.path
           text: row.modelData.path === manager.service.stationPath ? "In use" : "Remove"
           enabled: !row.modelData.locked && row.modelData.path !== manager.service.stationPath
@@ -158,7 +166,7 @@ Item {
       font.pixelSize: Style.font.title
       elide: Text.ElideRight
       text: manager.checkedRows.length ? manager.checkedRows.length + " selected" :
-        (list.count ? "Select stations to remove them together" : "")
+        (list.count ? (manager.compact ? "Select stations" : "Select stations to remove them together") : "")
     }
     Action {
       text: "Clear"

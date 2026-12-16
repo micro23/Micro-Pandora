@@ -550,7 +550,7 @@ Flickable {
           Layout.columnSpan: 2
           Layout.fillWidth: true
           Layout.topMargin: Style.space(5)
-          visible: !!root.service && root.service.connected && Qt.platform.os !== "ios"
+          visible: !!root.service && root.service.connected
           hoverEnabled: true
           focusPolicy: Qt.StrongFocus
           text: "Manage stations"
