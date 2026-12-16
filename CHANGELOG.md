@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1] - 2026-12-15
+
+- Add **Player** and **Stations** widgets to iPhone or CarPlay. On touchscreen systems you can control playback, rate a song or jump to one of your first three stations. Pins come first.
+- The optional CarPlay app opens on **Player** with station shortcuts, album artwork and playback controls. It shares station order, pins and playback state with iPhone. A standalone icon requires Apple's CarPlay Audio entitlement.
+- Apple system media controls hide duplicate track details. On iPhone, supported media controls can also send thumbs up and thumbs down.
+- Prism carries the incoming white beam to the center of the glass. Eight colored rays meet there and stay connected across the front bevel in both the player and full screen.
+- Fire TV and Android TV now draw the glass and beams in the same OpenGL pass to keep the rainbow visible through the exit face.
+
 ## [1.4.0] - 2026-12-15
 
 - Stations follows the player palette on Omarchy Linux, Mac, Windows, iPhone, Fire TV and Android TV. Look for Pandora artwork in the station list, pinned favorites and search results.

@@ -56,6 +56,8 @@ Open the app once on iPhone, sign in and start a station. On iOS 26 or later, wh
 
 [CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) work on touchscreen displays. Other vehicles can display the widgets. The system controls the widget background and refresh timing. Widgets work independently of the CarPlay Home Screen app.
 
+To include the widgets and the full CarPlay app together, run `python portable/iphone.py --carplay --widgets`. Open `build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj` and use the CarPlay signing steps below.
+
 ### CarPlay Home Screen app
 
 The standard iPhone build sends metadata and media commands to Apple's system Now Playing screen. A launchable **Micro-Pandora** icon requires the CarPlay build and [Apple's CarPlay Audio entitlement](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development), including for a development install.

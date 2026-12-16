@@ -19,7 +19,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final ImageView background;
   final SharedPreferences prefs;
   final Typeface sans, icons;
-  final Bitmap glass, birds;
+  final Bitmap birds;
   final Paint brush = new Paint(7);
   int[] palette;
   int ink, muted, panel, shell, accent;
@@ -71,7 +71,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     lyrics = prefs.getBoolean("lyrics", true);
     sans = Typeface.createFromAsset(p.getAssets(), "AdwaitaSans-Regular.ttf");
     icons = Typeface.createFromAsset(p.getAssets(), "JetBrainsMonoNLNerdFontMono-Regular.ttf");
-    glass = asset("prism-glass");
     birds = asset("starling-flight");
     setContentDescription("Micro-Pandora station library");
     setFocusable(true);
@@ -627,24 +626,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void prism(float x, float y, float span, float h) {
     float size = min(span * .50f, h * .94f);
-    if (glass != null) {
-      brush.setColor(-1);
-      c.drawBitmap(
-          glass,
-          null,
-          new RectF(x - size * .5f, y - size * .415f, x + size * .5f, y + size * .415f),
-          brush);
-    }
-    float entry = x - size * .2688f, ey = y + size * .0498f;
+    // The GL pass composites glass and rays together. Only light the optical center here.
+    float splitY = y + size * .0498f;
     brush.setShader(
         new RadialGradient(
-            entry,
-            ey,
-            5 + size * (.034f + .061f * env.flash),
+            x,
+            splitY,
+            max(3.5f, size * .0575f) * (1 + 1.15f * env.flash),
             0xdeffffff,
             0x00ffffff,
             Shader.TileMode.CLAMP));
-    round(entry - 42, ey - 42, 84, 84, 42, -1);
+    round(x - 42, splitY - 42, 84, 84, 42, -1);
     brush.setShader(null);
     float foot = size * .415f + y;
     brush.setShader(
@@ -740,7 +732,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.0   /   Fire TV"
+      "Micro-Pandora 1.4.1   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;

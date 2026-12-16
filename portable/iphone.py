@@ -24,7 +24,8 @@ CARPLAY_ROLE = "CPTemplateApplicationSceneSessionRoleApplication"
 CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
-WIDGET_BUILD = "2"
+# Keep the app and extension on the same build in every device configuration.
+IOS_BUILD = "3"
 
 
 def check_carplay_bundle(app):
@@ -96,7 +97,7 @@ def add_widgets(project, config, add, manifest):
         "CFBundleDisplayName": "Micro-Pandora", "CFBundleExecutable": "$(EXECUTABLE_NAME)",
         "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)", "CFBundleName": "$(PRODUCT_NAME)",
         "CFBundlePackageType": "XPC!", "CFBundleInfoDictionaryVersion": "6.0",
-        "CFBundleShortVersionString": manifest["version"], "CFBundleVersion": WIDGET_BUILD,
+        "CFBundleShortVersionString": manifest["version"], "CFBundleVersion": IOS_BUILD,
         "WidgetAccessGroup": WIDGET_GROUP,
         "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
     }
@@ -275,10 +276,10 @@ def generate(*, carplay=False, widgets=False):
     # The generic template adds unrelated camera, microphone and personal data permissions.
     values = {k: v for k, v in values.items() if not k.endswith("UsageDescription")}
     values.update(CFBundleDisplayName="Micro-Pandora", UIBackgroundModes=["audio"],
+                  CFBundleShortVersionString=manifest["version"], CFBundleVersion=IOS_BUILD,
                   UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
     if widgets:
         values["WidgetAccessGroup"] = WIDGET_GROUP
-        values["CFBundleVersion"] = WIDGET_BUILD
     if carplay:
         scenes = values.setdefault("UIApplicationSceneManifest", {})
         scenes["UIApplicationSupportsMultipleScenes"] = True
