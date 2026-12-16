@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.10] - 2026-12-15
+
+- Open the desktop station library as a centered, scrollable deck of artwork cards when no station is selected on launch. Cards resize for the window and library, including filtered results. Keep the compact sidebar during playback.
+- Prefer larger Pandora artwork when available for high-resolution screens.
+
 ## [1.4.9] - 2026-12-15
 
 - Click the cover or live meter beside the MacBook camera to open the mini player centered underneath. Right-click for the app menu. Remove the separate song title, playback buttons and redundant app icon while the island is visible.

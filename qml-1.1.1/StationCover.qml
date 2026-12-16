@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import qs.Commons
 import qs.Ui
 
@@ -6,11 +7,13 @@ Rectangle {
   id: root
   required property color tone
   property string thumbnail: ""
+  property int decodeSize: 128
+  property string monogram: ""
   radius: Style.space(6)
   color: Util.alpha(tone, 0.15)
 
   OpticalGlyph {
-    visible: photo.status !== Image.Ready
+    visible: !root.monogram && photo.status !== Image.Ready
     anchors.centerIn: parent
     width: parent.width * 0.56
     height: width
@@ -19,12 +22,29 @@ Rectangle {
     fontFamily: Style.font.family
     fontSize: width
   }
+  Text {
+    anchors.centerIn: parent
+    visible: !!root.monogram && photo.status !== Image.Ready
+    text: root.monogram
+    color: root.tone
+    font.pixelSize: Math.round(Math.min(root.width, root.height) * 0.46)
+    font.bold: true
+  }
+  Rectangle {
+    id: mask
+    anchors.fill: parent
+    visible: false
+    radius: root.radius
+    layer.enabled: photo.layer.enabled
+  }
   Image {
     id: photo
     anchors.fill: parent
     asynchronous: true
-    sourceSize.width: 128
-    sourceSize.height: 128
+    sourceSize.width: root.decodeSize
+    sourceSize.height: root.decodeSize
+    layer.enabled: root.decodeSize > 128 && GraphicsInfo.api !== GraphicsInfo.Software
+    layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true
     source: root.visible && /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)

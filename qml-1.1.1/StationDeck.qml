@@ -1,0 +1,227 @@
+import QtQuick
+import QtQuick.Controls
+import qs.Commons
+import qs.Ui
+import "Api.js" as Api
+
+GridView {
+  id: grid
+  required property var panel
+  readonly property var service: panel.service
+  readonly property int gap: Style.space(12)
+  // Fit a single row for small collections and balance larger ones across
+  // the available rows. Keep a readable minimum width for long libraries.
+  readonly property int capacity: Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
+  readonly property int maxRows: Math.max(1, Math.min(capacity > 6 ? 2 : 3, Math.floor(height / Style.space(178))))
+  readonly property int pageRows: {
+    if (!count || !height) return 1
+    if (count > capacity * maxRows) return maxRows
+    let best = 1, score = Infinity
+    for (let rows = 1; rows <= Math.min(count, maxRows); ++rows) {
+      const cols = Math.ceil(count / rows)
+      if (cols > capacity) continue
+      const ratio = width * rows / (height * cols)
+      const cost = Math.abs(Math.log(Math.max(0.01, ratio) / 0.73)) + (rows * cols - count) * 0.08
+      if (cost < score) { score = cost; best = rows }
+    }
+    return best
+  }
+  readonly property int columns: Math.max(1, Math.min(capacity, Math.ceil(count / pageRows)))
+  readonly property real cardStride: Math.min(cellWidth, Math.round(cellHeight * 1.05))
+  readonly property real topInset: Math.max(0, (height - Math.ceil(count / columns) * cellHeight) / 2)
+  readonly property bool reorderable: !!service && !panel.stationFilter.trim()
+    && !service.creatingStation && typeof service.setStationOrder === "function" && count > 1
+  property int moving: -1
+  property int destination: -1
+  property point pointer
+  objectName: "launchDeck"
+  model: visible ? panel.filteredStations : []
+  clip: true
+  cellWidth: Math.max(1, Math.floor(width / columns))
+  cellHeight: Math.max(1, Math.min(Math.floor(height / pageRows), Math.round(cellWidth * 1.85)))
+  boundsBehavior: Flickable.StopAtBounds
+  keyNavigationEnabled: false
+  ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; interactive: true }
+
+  // Offset the interactive card and its drag target together on a short last row.
+  function rowInset(row) {
+    const items = Math.min(columns, count - row * columns)
+    return Math.round((width - items * cardStride) / 2)
+  }
+  function targetAt(point) {
+    pointer = point
+    const y = contentY - originY - topInset + Math.max(0, Math.min(height - 1, point.y))
+    const row = Math.max(0, Math.min(Math.ceil(count / columns) - 1, Math.floor(y / cellHeight)))
+    const col = Math.max(0, Math.min(columns - 1, Math.floor((point.x - rowInset(row)) / cardStride)))
+    const pins = service.pinnedStations.length
+    destination = Math.min(moving < pins ? pins - 1 : count - 1,
+                           Math.max(moving < pins ? 0 : pins, row * columns + col))
+  }
+  function drop() {
+    const from = moving, to = destination
+    moving = destination = -1
+    if (!reorderable || from < 0 || to < 0 || from === to) return
+    const order = panel.filteredStations.map(item => item.path)
+    order.splice(to, 0, order.splice(from, 1)[0])
+    panel.stationCursor = to
+    service.setStationOrder(order)
+  }
+  onModelChanged: moving = destination = -1
+  Timer {
+    interval: 42
+    repeat: true
+    running: grid.moving >= 0
+    onTriggered: {
+      const dy = grid.pointer.y < 24 ? -12 : grid.pointer.y > grid.height - 24 ? 12 : 0
+      if (!dy) return
+      grid.contentY = grid.originY + Math.max(0, Math.min(grid.contentHeight - grid.height,
+        grid.contentY - grid.originY + dy))
+      grid.targetAt(grid.pointer)
+    }
+  }
+
+  delegate: Item {
+    id: slot
+    required property int index
+    required property var modelData
+    readonly property string name: modelData.name || "Station"
+    readonly property bool radio: /.+ Radio$/i.test(name)
+    readonly property bool pinned: !!grid.service && grid.service.isPinned(modelData.path)
+    readonly property bool highlighted: grid.moving >= 0 ? grid.destination === index
+      : grid.panel.stationCursor === index || hover.hovered
+    width: grid.cellWidth
+    height: grid.cellHeight
+    Rectangle {
+      id: card
+      objectName: "launchCard_" + slot.index
+      x: grid.rowInset(Math.floor(slot.index / grid.columns)) + grid.gap / 2
+        + (slot.index % grid.columns) * (grid.cardStride - grid.cellWidth)
+      y: grid.topInset + grid.gap / 2
+      width: grid.cardStride - grid.gap
+      height: slot.height - grid.gap
+      radius: Style.space(15)
+      color: Qt.tint(grid.panel.surface, Util.alpha(grid.panel.selectionAccent, slot.highlighted ? 0.19 : 0.055))
+      border.color: Util.alpha(slot.highlighted ? grid.panel.selectionAccent : grid.panel.foreground,
+                               slot.highlighted ? 0.94 : 0.16)
+      border.width: slot.highlighted ? 2 : 1
+      opacity: grid.moving === slot.index ? 0.55 : 1
+      scale: play.pressed ? 0.97 : hover.hovered ? 1.025 : 1
+      Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
+      Accessible.role: Accessible.Button
+      Accessible.name: "Play " + slot.name
+      Accessible.onPressAction: grid.panel.playStation(slot.modelData.path)
+      HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+      MouseArea {
+        id: play
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => {
+          if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.modelData)
+          else grid.panel.playStation(slot.modelData.path)
+        }
+      }
+
+      StationCover {
+        id: art
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Style.space(8)
+        width: parent.width - 2 * y
+        height: Math.max(1, parent.height - Style.space(80))
+        thumbnail: slot.modelData.thumbnail || ""
+        tone: grid.panel.selectionAccent
+        decodeSize: width > 230 ? 600 : 400
+        monogram: slot.name.charAt(0).toUpperCase()
+        radius: Style.space(10)
+        Rectangle {
+          anchors.centerIn: parent
+          width: 44; height: 44; radius: 22
+          color: "#dd10121d"
+          opacity: hover.hovered && grid.moving < 0 ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: Style.duration(130) } }
+          OpticalGlyph {
+            anchors.centerIn: parent
+            width: 26; height: 26
+            fontFamily: Style.font.family
+            fontSize: 26
+            text: "󰐊"
+            color: "white"
+          }
+        }
+      }
+
+      Column {
+        width: parent.width - 16
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: art.y + art.height + (parent.height - art.y - art.height - height) / 2
+        spacing: 4
+        Text {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          font.family: grid.panel.displayFamily
+          font.pixelSize: Math.min(22, Math.max(15, Math.round(card.width / 10)))
+          font.weight: Font.DemiBold
+          color: grid.panel.foreground
+          textFormat: Text.PlainText
+          text: slot.radio ? slot.name.slice(0, -6) : slot.name
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
+          elide: Text.ElideRight
+          ToolTip.visible: truncated && hover.hovered
+          ToolTip.text: slot.name
+        }
+        Text {
+          anchors.horizontalCenter: parent.horizontalCenter
+          visible: slot.radio
+          text: "RADIO"
+          font.family: grid.panel.displayFamily
+          font.pixelSize: Style.space(10)
+          font.letterSpacing: 2
+          font.weight: Font.Medium
+          color: slot.highlighted ? grid.panel.selectionAccent : grid.panel.muted
+        }
+      }
+      TransportButton {
+        objectName: "launchPin_" + slot.index
+        anchors.right: art.right
+        anchors.top: art.top
+        anchors.margins: 5
+        controlSize: Style.space(30)
+        glyphSize: Style.space(17)
+        radius: width / 2
+        glyphText: slot.pinned ? "󰐃" : "󰤱"
+        background: slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
+        foreground: slot.pinned ? (Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white") : "white"
+        accent: foreground
+        tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
+        visible: slot.pinned || hover.hovered || slot.highlighted
+        onClicked: grid.service.togglePin(slot.modelData)
+      }
+      Rectangle {
+        anchors.left: art.left
+        anchors.top: art.top
+        anchors.margins: 5
+        width: 28; height: 30; radius: 8
+        color: "#ba10121d"
+        visible: grid.reorderable && (hover.hovered || drag.active)
+        Grid {
+          anchors.centerIn: parent
+          columns: 2; spacing: 3
+          Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: "white" } }
+        }
+        DragHandler {
+          id: drag
+          target: null
+          cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+          onActiveChanged: {
+            if (active) {
+              grid.cancelFlick()
+              grid.moving = grid.destination = slot.index
+            } else grid.drop()
+          }
+          onCentroidChanged: if (active) grid.targetAt(grid.mapFromItem(null, centroid.scenePosition))
+          onCanceled: grid.moving = grid.destination = -1
+        }
+      }
+    }
+  }
+}
