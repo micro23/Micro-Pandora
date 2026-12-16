@@ -20,6 +20,14 @@ public class AudioTest {
           throw new AssertionError("Stereo peak " + hz);
       }
     Shuffle shuffle = new Shuffle();
+    shuffle.choose(0);
+    for (int expected : new int[] {1, 2, 3, 4, 5, 6, 8, 0}) {
+      int next = shuffle.nextSelection();
+      if (next != expected) throw new AssertionError("Right should select " + expected);
+      int visible = shuffle.choose(next);
+      if (visible < 0 || visible >= 7 || shuffle.random != (expected == 8))
+        throw new AssertionError("Invalid full-screen effect");
+    }
     long now = 1;
     shuffle.choose(8);
     int prev = -1;
@@ -27,6 +35,8 @@ public class AudioTest {
       Set<Integer> used = new HashSet<>();
       for (int k = 0; k < 7; k++) {
         int mode = shuffle.tick(now, true);
+        if (shuffle.nextSelection() != 0)
+          throw new AssertionError("Right should leave Random for Spectrum");
         if (mode == prev || mode >= 7 || !used.add(mode)) throw new AssertionError("Rotation");
         prev = mode;
         for (int j = 0; j < 60; j++) {
