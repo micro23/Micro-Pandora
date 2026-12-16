@@ -118,7 +118,7 @@ def tv_controls(project):
     player = project / "assets" / "player"
     panel = player / "Panel.qml"
     text = panel.read_text()
-    for name in ("showMiniButton", "tileWindowButton", "showShortcutsButton", "closePlayerButton"):
+    for name in ("showMiniButton", "fullscreenButton", "showShortcutsButton", "closePlayerButton"):
         field = f'objectName: "{name}"'
         text = text.replace(field, field + "\n                    visible: false")
     panel.write_text(text)

@@ -13,6 +13,14 @@ Item {
   function isPluginOpen(id) { return panel.opened }
   readonly property bool miniActive: mini.opened && !panel.opened
   function hide(id) { panel.close() }
+  function hideToTray() {
+    if (AppPlatform.trayAvailable) panel.close()
+    else {
+      // Without a tray there must still be a way to restore the player.
+      const win = panel.playerWindow
+      win.showMinimized()
+    }
+  }
   function summon(id, payload) {
     mini.close()
     panel.open(payload)

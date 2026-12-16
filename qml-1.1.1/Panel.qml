@@ -14,6 +14,7 @@ Item {
   property var shell: null
   property var manifest: null
   property var service: null
+  readonly property alias playerWindow: window
   property bool opened: false
   property bool closingFromHost: false
   property string currentTab: "nowplaying"
@@ -161,6 +162,7 @@ Item {
 
   function open(payloadJson) {
     closingFromHost = false
+    preferencesReturnTab = "nowplaying"
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
     launchStations = firstOpen && (!options || !options.page || options.page === "stations")
@@ -239,7 +241,34 @@ Item {
     return ""
   }
 
-  function chooseTab(id) { currentTab = id }
+  property string preferencesReturnTab: "nowplaying"
+  function chooseTab(id) {
+    if (id === "setup" && currentTab !== "setup") preferencesReturnTab = currentTab
+    currentTab = id
+  }
+
+  // Each Escape consumes just the frontmost layer. Hiding leaves the session alive.
+  function windowsBack() {
+    if (shortcutHelpOpen) dismissShortcutHelp()
+    else if (visualizerPicker.popupOpen) {
+      visualizerPicker.close()
+      keyRoot.forceActiveFocus()
+    } else if (window.visibility === Window.FullScreen) toggleFullscreen()
+    else if (currentTab === "setup") {
+      chooseTab(preferencesReturnTab)
+      keyRoot.forceActiveFocus()
+    } else if (currentTab === "stations") {
+      if (stationMode === "manage" && editor.target) editor.cancel()
+      else if (stationMode === "discover" && discoverQuery) {
+        discoverQuery = ""
+        if (service) service.clearMusicSearch()
+      } else if (stationMode !== "discover" && stationFilter) stationFilter = ""
+      else if (stationMode !== "library") focusSearch()
+      else closeSearch()
+    } else if (!sidebarCollapsed) toggleSidebar()
+    else if (shell && typeof shell.hideToTray === "function") shell.hideToTray()
+    else close()
+  }
 
   function toggleLyrics() {
     if (service && service.lyricsOn !== undefined) service.lyricsOn = !service.lyricsOn
@@ -662,7 +691,18 @@ Item {
 
         var back = event.key === Qt.Key_Escape
           || (typeof AppPlatform !== "undefined" && AppPlatform.tv && event.key === Qt.Key_Back)
-        if (root.currentTab === "stations" && root.stationMode === "manage") {
+        if (event.key === Qt.Key_Escape && Qt.platform.os === "windows") {
+          if (!event.isAutoRepeat) root.windowsBack()
+          event.accepted = true
+          return
+        }
+        if (event.key === Qt.Key_Escape && window.visibility === Window.FullScreen
+            && !root.shortcutHelpOpen && !visualizerPicker.popupOpen) {
+          if (!event.isAutoRepeat) root.toggleFullscreen()
+          event.accepted = true
+          return
+        }
+        if (root.currentTab === "stations" && root.stationMode === "manage" && !root.shortcutHelpOpen) {
           if (back) {
             if (editor.target) editor.cancel()
             else root.focusSearch()
@@ -1113,7 +1153,7 @@ Item {
               anchors.right: parent.right
               anchors.top: parent.top
               height: pageHeader.height
-              enabled: window.cocoa
+              enabled: window.cocoa && window.visibility !== Window.FullScreen
               acceptedButtons: Qt.LeftButton
               onPressed: window.startSystemMove()
             }
@@ -1219,7 +1259,7 @@ Item {
                 visible: root.currentTab === "nowplaying"
                 Layout.alignment: Qt.AlignVCenter
                 Layout.preferredWidth: implicitWidth
-                Layout.preferredHeight: implicitHeight
+                Layout.preferredHeight: headerActionsPill.implicitHeight
                 modes: visualizer.modeNames
                 current: visualizer.modeSlot
                 foreground: root.foreground
@@ -1239,22 +1279,20 @@ Item {
                 visible: root.currentTab === "nowplaying"
                 Layout.alignment: Qt.AlignVCenter
                 readonly property string state: root.service ? root.service.lyricState : "none"
-                readonly property bool lyricsActive: root.lyricsOn && state === "ready"
                 readonly property bool lyricsBusy: root.lyricsOn && state === "loading"
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: "Synced lyrics"
                 Accessible.checked: root.lyricsOn
                 Accessible.onPressAction: root.toggleLyrics()
-                implicitWidth: lyricsRow.implicitWidth + Style.space(22)
+                implicitWidth: lyricsRow.implicitWidth + Style.space(24)
                 implicitHeight: Style.space(workspace.roomy ? 44 : 37)
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: implicitHeight
                 radius: Style.space(12)
-                color: lyricsActive
-                  ? Qt.tint(Util.alpha(root.controlSurface, 0.62), Util.alpha(root.accent, 0.24))
-                  : Util.alpha(root.controlSurface, 0.62)
-                borderSpec: Border.flat(
-                  lyricsActive ? Util.alpha(root.accent, 0.45) : Util.alpha(root.foreground, 0.15), 1)
+                color: lyricsPillHover.hovered
+                  ? Qt.tint(headerActionsPill.color, Util.alpha(root.accent, 0.09))
+                  : headerActionsPill.color
+                borderSpec: Border.flat(Util.alpha(root.foreground, lyricsPillHover.hovered ? 0.26 : 0.14), 1)
 
                 Behavior on color { ColorAnimation { duration: Style.duration(180) } }
 
@@ -1263,28 +1301,24 @@ Item {
                   anchors.centerIn: parent
                   spacing: Style.space(6)
 
-                  Rectangle {
-                    width: Style.space(6)
-                    height: width
-                    radius: width / 2
+                  Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.lyricsOn && !!(root.service && root.service.title)
-                    color: lyricsTogglePill.lyricsActive ? root.accent
-                      : lyricsTogglePill.lyricsBusy ? root.accentAlt
-                      : Util.alpha(root.muted, 0.55)
+                    text: "󰎈"
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.title * 1.15
+                    color: root.lyricsOn ? root.accent : root.muted
+                    opacity: lyricsTogglePill.lyricsBusy ? 0.65 : 1
                     Behavior on color { ColorAnimation { duration: Style.duration(180) } }
                   }
 
                   Text {
                     id: lyricsLabel
                     textFormat: Text.PlainText
-                    text: "♪ Lyrics"
-                    color: lyricsTogglePill.lyricsActive ? root.foreground
-                      : root.lyricsOn ? root.foreground : root.muted
-                    opacity: lyricsTogglePill.lyricsActive || !root.lyricsOn ? 1 : 0.90
+                    text: "Lyrics"
+                    color: root.lyricsOn ? root.foreground : root.muted
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.body * 1.15
-                    font.weight: lyricsTogglePill.lyricsActive ? Font.DemiBold : Font.Normal
+                    font.pixelSize: Style.font.title
+                    font.weight: Font.DemiBold
                     anchors.verticalCenter: parent.verticalCenter
                     Behavior on color { ColorAnimation { duration: Style.duration(180) } }
                     Behavior on opacity { NumberAnimation { duration: Style.duration(180) } }
@@ -1331,30 +1365,6 @@ Item {
                   spacing: Style.space(2)
 
                   TransportButton {
-                    glyphText: "󰍉"
-                    controlSize: Style.space(workspace.roomy ? 39 : 30)
-                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
-                    visible: root.sidebarCollapsed
-                    foreground: root.currentTab === "stations" && root.stationMode === "library"
-                      ? root.accentAlt : root.foreground
-                    accent: root.accentAlt
-                    tooltipText: "Search stations · F or /"
-                    onClicked: root.focusSearch()
-                  }
-
-                  TransportButton {
-                    glyphText: "󰐕"
-                    controlSize: Style.space(workspace.roomy ? 39 : 30)
-                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
-                    visible: root.sidebarCollapsed
-                    foreground: root.currentTab === "stations" && root.stationMode === "discover"
-                      ? root.accent : root.foreground
-                    accent: root.accent
-                    tooltipText: "Add station from Pandora"
-                    onClicked: root.focusAddStation("")
-                  }
-
-                  TransportButton {
                     objectName: "headerPreferencesButton"
                     glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
                     controlSize: Style.space(workspace.roomy ? 39 : 30)
@@ -1363,30 +1373,6 @@ Item {
                     accent: root.accentAlt
                     tooltipText: root.updater && root.updater.updateAvailable ? "Preferences · Update available" : "Pandora preferences"
                     onClicked: root.chooseTab(root.currentTab === "setup" ? "nowplaying" : "setup")
-                  }
-
-                  TransportButton {
-                    glyphText: "󰖲"
-                    controlSize: Style.space(workspace.roomy ? 39 : 30)
-                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
-                    foreground: root.foreground
-                    accent: root.accentAlt
-                    objectName: "showMiniButton"
-                    enabled: !!(root.service && root.service.miniSurface(root.service.preferredScreenName))
-                    tooltipText: enabled ? "Show mini player" : "Enable the mini player in the bar widget settings"
-                    onClicked: if (root.service) root.service.enterMini(root.service.preferredScreenName)
-                  }
-
-                  TransportButton {
-                    readonly property bool tiled: !!(root.service && root.service.windowTiled)
-                    glyphText: tiled ? "󰕴" : "󰕰"
-                    controlSize: Style.space(workspace.roomy ? 39 : 30)
-                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
-                    foreground: root.foreground
-                    accent: root.accentAlt
-                    objectName: "tileWindowButton"
-                    tooltipText: tiled ? "Float in the middle" : "Tile with your windows"
-                    onClicked: if (root.service) root.service.setWindowTiled(!tiled)
                   }
 
                   TransportButton {
@@ -1401,15 +1387,27 @@ Item {
                   }
 
                   TransportButton {
-                    glyphText: "󰑐"
+                    readonly property bool fullscreen: window.visibility === Window.FullScreen
+                    glyphText: fullscreen ? "󰊔" : "󰊓"
                     controlSize: Style.space(workspace.roomy ? 39 : 30)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
                     foreground: root.foreground
                     accent: root.accentAlt
-                    objectName: "refreshStationsButton"
-                    enabled: !!(root.connected && root.service.nativeBackend && !root.service.nativeBackend.refreshingStations)
-                    tooltipText: "Refresh stations"
-                    onClicked: if (root.service) root.service.refreshLibrary()
+                    objectName: "fullscreenButton"
+                    tooltipText: fullscreen ? "Exit fullscreen" : "Fullscreen"
+                    onClicked: root.toggleFullscreen()
+                  }
+
+                  TransportButton {
+                    glyphText: "󰖲"
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    objectName: "showMiniButton"
+                    enabled: !!(root.service && root.service.miniSurface(root.service.preferredScreenName))
+                    tooltipText: enabled ? "Show mini player" : "Enable the mini player in the bar widget settings"
+                    onClicked: if (root.service) root.service.enterMini(root.service.preferredScreenName)
                   }
 
                   TransportButton {

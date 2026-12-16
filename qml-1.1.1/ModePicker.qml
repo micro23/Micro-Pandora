@@ -87,16 +87,13 @@ Item {
     Keys.onDownPressed: root.openMenu(true)
     anchors.fill: parent
     radius: Style.space(root.compactStyle ? 8 : 12)
-    color: root.compactStyle
-      ? Qt.tint(Util.alpha(root.foreground, triggerHover.hovered || root.menuOpen ? 0.14 : 0.07),
-        Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.10 : 0.04))
-      : !root.isOff
-      ? Qt.tint(Util.alpha(root.controlSurface, 0.62), Util.alpha(root.accent, triggerHover.hovered || root.menuOpen ? 0.24 : 0.14))
-      : Util.alpha(root.controlSurface, triggerHover.hovered || root.menuOpen ? 0.72 : 0.62)
-    borderSpec: Border.flat(
-      pill.activeFocus || root.menuOpen || !root.isOff
-        ? Util.alpha(root.accent, pill.activeFocus ? 0.85 : root.menuOpen ? 0.58 : 0.36)
-        : Util.alpha(root.foreground, triggerHover.hovered ? 0.26 : 0.15), 1)
+    readonly property color surface: root.compactStyle
+      ? Util.alpha(root.foreground, 0.07) : Util.alpha(root.controlSurface, 0.78)
+    color: triggerHover.hovered || root.menuOpen
+      ? Qt.tint(surface, Util.alpha(root.accent, 0.09)) : surface
+    borderSpec: Border.flat(pill.activeFocus || root.menuOpen
+      ? Util.alpha(root.accent, pill.activeFocus ? 0.85 : 0.55)
+      : Util.alpha(root.foreground, triggerHover.hovered ? 0.26 : 0.14), 1)
 
     Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
@@ -111,7 +108,7 @@ Item {
         text: root.modeGlyph(root.currentLabel)
         color: root.isOff ? root.muted : root.accent
         font.family: Style.font.family
-        font.pixelSize: Style.font.body
+        font.pixelSize: Style.font.title * 1.15
         Behavior on color { ColorAnimation { duration: Style.duration(180) } }
       }
 

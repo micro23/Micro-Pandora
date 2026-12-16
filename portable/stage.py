@@ -75,22 +75,9 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     adapt("AccountController", [
         ('"Micro-Pandora is available in the app launcher."', '"Opened the application folder."')])
     adapt("Panel", [
-        ('enabled: window.cocoa', 'enabled: window.cocoa || (window.windowsDesktop && window.visibility !== Window.FullScreen)'),
+        ('enabled: window.cocoa', 'enabled: (window.cocoa || window.windowsDesktop)'),
         ('tooltipText: "Close Micro-Pandora"', 'tooltipText: window.cocoa ? "Hide player" : "Close Micro-Pandora"'),
         ('onClicked: root.stopAndClose()', 'onClicked: if (window.cocoa) root.requestClose(); else root.stopAndClose()'),
-        ('tooltipText: tiled ? "Float in the middle" : "Tile with your windows"',
-         'tooltipText: tiled ? "Restore window" : "Maximize window"'),
-        ('readonly property bool tiled: !!(root.service && root.service.windowTiled)',
-         'readonly property bool tiled: window.cocoa || window.windowsDesktop ? window.expanded : !!(root.service && root.service.windowTiled)'),
-        ('onClicked: if (root.service) root.service.setWindowTiled(!tiled)',
-         'onClicked: if (window.cocoa || window.windowsDesktop) window.toggleZoom(); else if (root.service) root.service.setWindowTiled(!tiled)'),
-        ('if (ctrl && event.key === Qt.Key_Slash) {', '''if (window.cocoa && window.visibility === Window.FullScreen && event.key === Qt.Key_Escape) {
-          window.showNormal()
-          event.accepted = true
-          return
-        }
-
-        if (ctrl && event.key === Qt.Key_Slash) {'''),
     ])
     for name in ("Service", "UpdateController", "NativePandoraController"):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])

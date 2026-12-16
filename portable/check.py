@@ -160,8 +160,6 @@ def verify(app, phone):
             center = deck.mapToScene(QPoint(int(deck.width()/2), int(deck.height()*0.75))).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
-            js("panel.focusSearch()")
-            wait()
 
             def click(name):
                 def locate(item):
@@ -177,6 +175,23 @@ def verify(app, phone):
                 QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
                 wait()
 
+            controls = ["visualizerPicker", "lyricsTogglePill", "headerActionsPill"]
+            for size in ((850, 600), (1440, 900)):
+                window.resize(*size)
+                wait()
+                items = [window.findChild(QQuickItem, name) for name in controls]
+                assert all(item.isVisible() and item.height() == items[0].height() for item in items)
+                toolbar = items[-1]
+                buttons = [item.objectName() for item in toolbar.findChildren(QQuickItem)
+                           if item.objectName().endswith("Button") and item.isVisible()]
+                assert buttons == ["headerPreferencesButton", "showShortcutsButton", "fullscreenButton",
+                                   "showMiniButton", "closePlayerButton"], buttons
+            click("fullscreenButton")
+            assert window.windowState() == Qt.WindowFullScreen
+            click("fullscreenButton")
+            assert window.windowState() != Qt.WindowFullScreen
+            js("panel.focusSearch()")
+            wait()
             click("manageStations")
             expect('panel.stationMode === "manage"')
             click("rename-ST:2")
@@ -199,7 +214,39 @@ def verify(app, phone):
             wait()
             click("settingsManageStations")
             expect('panel.currentTab === "stations" && panel.stationMode === "manage"')
-            print("Passed settings shortcut, batch removal, cards, scrolling, search, reorder, selection, rename, cancel and removal")
+            def back():
+                if window.property("windowsDesktop"):
+                    QTest.keyClick(window, Qt.Key_Escape)
+                else:
+                    js("panel.windowsBack()")
+                wait(100)
+
+            js("panel.openShortcutHelp()")
+            back()
+            expect('!panel.shortcutHelpOpen && panel.stationMode === "manage"')
+            back()
+            expect('panel.currentTab === "stations" && panel.stationMode === "library"')
+            js('panel.focusAddStation(""); panel.discoverQuery = "Indie"')
+            wait()
+            back()
+            expect('panel.stationMode === "discover" && !panel.discoverQuery')
+            back()
+            js('panel.chooseTab("setup")')
+            back()
+            expect('panel.currentTab === "stations"')
+            back()
+            expect('panel.currentTab === "nowplaying"')
+            js("if (panel.sidebarCollapsed) panel.toggleSidebar()")
+            back()
+            expect("panel.sidebarCollapsed && panel.opened")
+            previous_tray = host.tray
+            host.tray = object()
+            back()
+            expect("!panel.opened && service.playing")
+            host.tray = previous_tray
+            host.trayAction.emit("full")
+            expect("panel.opened && service.playing")
+            print("Passed toolbar, fullscreen, Escape, settings shortcut, batch removal, cards, scrolling, search, reorder, selection, rename, cancel and removal")
             return
         if "--restore" in sys.argv:
             expect("service.connected && service.stations.length === 2")
@@ -484,12 +531,6 @@ def verify(app, phone):
                 full.resize(full.minimumWidth() + 10, full.minimumHeight() + 10)
                 wait()
                 assert full.width() == full.minimumWidth() + 10
-                full.toggleZoom()
-                wait()
-                assert full.windowState() == Qt.WindowMaximized
-                full.toggleZoom()
-                wait()
-                assert full.windowState() == Qt.WindowNoState
             full.close()
             expect("!panel.opened")
             host.trayAction.emit("full")

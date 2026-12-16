@@ -27,7 +27,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
   };
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
-  final String[] tools = {"󰒓", "󰋗", "󰑐"};
+  final String[] tools = {"󰒓", "󰋗"};
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
   final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
   int theme, viz;
@@ -486,18 +486,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(x + 8, 16, 10, 9, 1, false);
     round(x + 11, 16, 1, 9, 0, muted);
     center("Stations", x + 44, 21, 11, ink, 51);
-    float tx = side ? 853 : 789;
+    float tx = 885;
     tile(tx - 144, 9, 80, 24, focus(1, 1), shell);
     icon(marks[selected()], tx - 132, 21, 11, accent);
     center(modes[selected()], tx - 102, 21, 10, ink, 46);
     icon("󰅀", tx - 73, 21, 10, muted);
-    tile(tx - 59, 9, 54, 24, focus(1, 2), lyrics ? alpha(accent, 65) : shell);
-    center("♪ Lyrics", tx - 32, 21, 11, ink, 50);
+    tile(tx - 59, 9, 54, 24, focus(1, 2), shell);
+    icon("󰎈", tx - 48, 21, 11, lyrics ? accent : muted);
+    center("Lyrics", tx - 26, 21, 10, lyrics ? ink : muted, 34);
     tile(tx, 9, 952 - tx, 24, false, shell);
-    for (int i = side ? 0 : -2; i < 3; i++) {
-      float cx = 870 + 32 * i;
-      if (focus(1, 5 + i)) tile(cx - 14, 7, 28, 28, true, shell);
-      icon(i < 0 ? (i == -2 ? "󰍉" : "󰐕") : tools[i], cx, 21, 15, ink);
+    for (int i = 0; i < tools.length; i++) {
+      float cx = tx + 17 + 32 * i;
+      if (focus(1, 3 + i)) tile(cx - 14, 7, 28, 28, true, shell);
+      icon(tools[i], cx, 21, 15, ink);
     }
   }
 
@@ -909,7 +910,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.12   /   Fire TV"
+      "Micro-Pandora 1.4.13   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -1070,7 +1071,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         header(left);
         footer();
       }
-      if (p.updates.ready) round(874, 9, 6, 6, 3, accent);
+      if (p.updates.ready) round(libraryOnly ? 927 : 910, libraryOnly ? 21 : 9, 6, 6, 3, accent);
     }
     if (popup == 5) manageStations();
     else if (popup > 0) drawMenu();
@@ -1271,17 +1272,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
           toggleLyrics();
           break;
         case 3:
-        case 4:
-          search(col == 4);
-          break;
-        case 5:
           menu(2);
           break;
-        case 6:
+        case 4:
           menu(3);
-          break;
-        case 7:
-          p.refresh();
           break;
       }
       return;
@@ -1393,10 +1387,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
           }
         } else if (left && col == 0 && side) showSide();
         else if (left || right) {
-          col = max(0, min(7, col + dir));
-          if (side && (col == 3 || col == 4)) col = right ? 5 : 2;
-          if (col >= 5)
-            say(new String[] {"Settings", "Remote controls", "Refresh stations"}[col - 5]);
+          col = max(0, min(4, col + dir));
+          if (col >= 3)
+            say(col == 3 ? "Settings" : "Remote controls");
           else say("");
         }
       } else if (zone == 3) {
@@ -1411,7 +1404,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           col = 0;
         } else {
           zone = 1;
-          col = col == 5 ? 5 : 1;
+          col = col == 5 ? 3 : 1;
         }
       } else if (down) expand();
       else if (left && col == 0) showSide();
