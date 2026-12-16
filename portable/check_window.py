@@ -19,7 +19,9 @@ def check_layout():
     mac = display("Built-in", "", QRect(0, 0, 1710, 1112), QRect(0, 38, 1710, 1013))
     left = display("External", "123", QRect(-1280, 0, 1280, 800), QRect(-1280, 0, 1280, 760))
     minimum = QSize(850, 600)
-    assert placement(mac, minimum, QMargins(), None, False) == QRect(174, 109, 1440, 900)
+    assert placement(mac, minimum, QMargins(), None, False) == QRect(160, 91, 1449, 917)
+    custom = dict(x=174, y=109, width=1440, height=900)
+    assert placement(mac, minimum, QMargins(), custom, True) == QRect(174, 109, 1440, 900)
     saved = dict(name="Old port", serial="123", x=100, y=60, width=960, height=640)
     assert target_screen([mac, left], saved) is left
     assert target_screen([mac], saved) is None

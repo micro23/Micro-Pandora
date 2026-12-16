@@ -33,14 +33,14 @@ def target_screen(screens, saved):
 def placement(screen, minimum, margins, saved, same_screen):
     bounds = screen.geometry()
     area = screen.availableGeometry().marginsRemoved(margins)
-    width = min(area.width(), max(minimum.width(), saved["width"] if saved else 1440))
-    height = min(area.height(), max(minimum.height(), saved["height"] if saved else 900))
+    width = min(area.width(), max(minimum.width(), saved["width"] if saved else 1449))
+    height = min(area.height(), max(minimum.height(), saved["height"] if saved else 917))
     if saved and same_screen:
         x, y = saved["x"], saved["y"]
     else:
-        # Reference desktop: (174, 109) on a 1710 x 1112 logical display.
-        x = round((bounds.width() - width) / 2 + bounds.width() * 39 / 1710)
-        y = round((bounds.height() - height) / 2 + bounds.height() * 3 / 1112)
+        # Reference desktop: (160, 91) on a 1710 x 1112 logical display.
+        x = round((bounds.width() - width) / 2 + bounds.width() * 29.5 / 1710)
+        y = round((bounds.height() - height) / 2 - bounds.height() * 6.5 / 1112)
     return QRect(max(area.x(), min(bounds.x() + x, area.x() + area.width() - width)),
                  max(area.y(), min(bounds.y() + y, area.y() + area.height() - height)),
                  width, height)
