@@ -1,8 +1,6 @@
 name: Build unsigned iPhone IPA
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/iphone-parity]
 permissions:
   contents: read
 jobs:

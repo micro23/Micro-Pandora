@@ -149,9 +149,33 @@ def verify(app, phone):
             assert not store.authorize_next
             print("Silent startup and explicit reconnect passed")
             return
+        if "--restore" in sys.argv and phone:
+            wait(100)
+            assert js('page === "loading" && service.sessionPending')
         if "--restore" in sys.argv and not phone:
             wait(100)
             expect('panel.currentTab === "stations" && panel.loadingStations && service.sessionPending')
+        if "--cards" in sys.argv and phone:
+            expect('showCards && service.stations.length === 21')
+            wait()
+            js('openPage("setup")')
+            wait()
+            button = window.findChild(QQuickItem, "settingsManageStations")
+            assert button.isVisible()
+            button.clicked.emit()
+            expect('page === "manage"')
+            wait()
+            js('editor.begin(service.stations[0], false, false)')
+            wait()
+            window.findChild(QQuickItem, "stationNameInput").setProperty("text", "Night Drive")
+            js('editor.submit()')
+            expect('!editor.target && service.stations.some(s => s.name === "Night Drive")')
+            js('editor.begin(service.stations[0], true, false); editor.cancel()')
+            expect('!editor.target && service.stations.length === 21')
+            js('editor.begin(service.stations[0], true, false); editor.submit()')
+            expect('!editor.target && service.stations.length === 20')
+            print("Phone station cards, settings, rename, cancel and removal passed")
+            return
         if "--cards" in sys.argv:
             window.resize(1440, 900)
             expect("service.connected && service.stations.length === 21 && panel.launchStations")
@@ -278,7 +302,7 @@ def verify(app, phone):
             expect("service.connected && service.stations.length === 2")
             expect('page === "stations"' if phone else 'panel.currentTab === "stations"')
             wait()
-            stations = window.findChild(QQuickItem, "stationList" if phone else "launchDeck")
+            stations = window.findChild(QQuickItem, "launchDeck")
             assert stations and stations.isVisible() and stations.property("count") == 2
             if not phone:
                 sidebar = window.findChild(QQuickItem, "stationSidebar")
@@ -325,13 +349,26 @@ def verify(app, phone):
         expect("service.connected && service.stations.length === 2")
         js('openPage("stations")' if phone else 'panel.chooseTab("stations")')
         wait()
-        stations = window.findChild(QQuickItem, "stationList")
-        assert stations and stations.property("count") == 2 and stations.isVisible()
-        start = stations.mapToScene(QPoint(16, 23)).toPoint()
-        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
-        for y in (9, 20, 33, 43, 52):
-            QTest.mouseMove(window, start + QPoint(0, y), 30)
-        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(0, 52))
+        if phone:
+            expect("showCards")
+            deck = window.findChild(QQuickItem, "launchDeck")
+            assert deck.isVisible() and deck.property("count") == 2
+            stacked = deck.property("columns") == 1
+            start = deck.mapToScene(QPoint(int(deck.width()/(2 if stacked else 4)),
+                                           int(deck.height()/(4 if stacked else 2)))).toPoint()
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            wait(430)
+            end = start + (QPoint(0, int(deck.height()/2)) if stacked else QPoint(int(deck.width()/2), 0))
+            QTest.mouseMove(window, end, 50)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
+        else:
+            stations = window.findChild(QQuickItem, "stationList")
+            assert stations and stations.property("count") == 2 and stations.isVisible()
+            start = stations.mapToScene(QPoint(16, 23)).toPoint()
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            for y in (9, 20, 33, 43, 52):
+                QTest.mouseMove(window, start + QPoint(0, y), 30)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(0, 52))
         expect('service.orderedStations[0].path === "ST:2"')
         if phone:
             js('query.text = "gláss radio"')
