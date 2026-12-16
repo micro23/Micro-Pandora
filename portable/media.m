@@ -89,15 +89,46 @@ static MPMediaItemArtwork *coverForURL(NSString *source) {
     return artwork;
 }
 
+#if TARGET_OS_OSX
+// Only change this application's Now Playing session. The global menu bar
+// preference and other media players remain untouched.
+static BOOL islandVisible;
+static NSDictionary *currentTrack;
+static BOOL currentPlaying;
+static BOOL published;
+
+static void publishMacTrack(void) {
+    MPNowPlayingInfoCenter *info = MPNowPlayingInfoCenter.defaultCenter;
+    if (islandVisible || !currentTrack) {
+        if (published) {
+            info.nowPlayingInfo = nil;
+            info.playbackState = MPNowPlayingPlaybackStateStopped;
+            published = NO;
+        }
+        return;
+    }
+    info.nowPlayingInfo = currentTrack;
+    info.playbackState = currentPlaying ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+    published = YES;
+}
+
+void setIslandVisible(BOOL visible, BOOL active) {
+    islandVisible = visible;
+    if (!active) currentTrack = nil;
+    publishMacTrack();
+}
+#endif
+
 void updateNowPlaying(const char *title, const char *artist, const char *album, const char *artURL,
                       double duration, double elapsed, bool playing, bool canSkip) {
-    MPNowPlayingInfoCenter *info = MPNowPlayingInfoCenter.defaultCenter;
     MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand.enabled = canSkip;
     if (!title[0]) {
-        info.nowPlayingInfo = nil;
         coverForURL(@"");
 #if TARGET_OS_OSX
-        info.playbackState = MPNowPlayingPlaybackStateStopped;
+        currentTrack = nil;
+        publishMacTrack();
+#else
+        MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil;
 #endif
         return;
     }
@@ -111,8 +142,11 @@ void updateNowPlaying(const char *title, const char *artist, const char *album, 
     if (album[0]) metadata[MPMediaItemPropertyAlbumTitle] = [NSString stringWithUTF8String:album];
     MPMediaItemArtwork *art = coverForURL([NSString stringWithUTF8String:artURL]);
     if (art) metadata[MPMediaItemPropertyArtwork] = art;
-    info.nowPlayingInfo = metadata;
 #if TARGET_OS_OSX
-    info.playbackState = playing ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+    currentTrack = metadata;
+    currentPlaying = playing;
+    publishMacTrack();
+#else
+    MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = metadata;
 #endif
 }

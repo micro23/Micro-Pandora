@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.9] - 2026-12-15
+
+- Click the cover or live meter beside the MacBook camera to open the mini player centered underneath. Right-click for the app menu. Remove the separate song title, playback buttons and redundant app icon while the island is visible.
+- While using the island, withhold Micro-Pandora’s system Now Playing card to avoid duplicate artwork. This also removes its Control Center track details and may affect system media keys.
+
 ## [1.4.8] - 2026-12-15
 
 - On MacBooks with a camera cutout, show album artwork to its left and a live audio meter to its right while the menu bar is visible. Pausing settles the meter and stopping clears both sides. Other displays keep their usual menu bar.
