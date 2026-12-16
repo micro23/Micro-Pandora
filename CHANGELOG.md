@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.15] - 2026-12-16
+
+- Close the station drawer when the selected station starts playing, including pinned stations, keyboard picks, searches and new stations. Keep it open across ordinary song changes if you reopen it.
+- Bring station cards, drag reordering and Manage stations to iPhone. Show a loading message while restoring a saved session.
+- Include an unsigned iPhone IPA with CarPlay and widgets alongside the desktop and TV downloads. Device signing is required.
+
 ## [1.4.14] - 2026-12-16
 
 - Center the Mac mini player flush below the camera bar, including after display changes.
