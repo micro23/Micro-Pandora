@@ -107,7 +107,9 @@ class Platform(QObject):
     layoutRequested = Signal(bool)
     trayAction = Signal(str)
     metadata = Signal(object)
-    carPlayRequested = Signal(str, str)
+    playerRequested = Signal(str, str)
+    widgetsEnabledChanged = Signal()
+    widgetStateChanged = Signal(str, str)
     carPlayConnectedChanged = Signal()
     carPlayStationsChanged = Signal(str)
     carPlayStateChanged = Signal(str)
@@ -123,6 +125,7 @@ class Platform(QObject):
         self.is_mobile = mobile
         self.is_tv = tv
         self._carplay_connected = False
+        self._widgets_enabled = False
         self.last_metadata = None
         self.art_url = ""
         self.media_track = ""
@@ -190,7 +193,7 @@ class Platform(QObject):
         data = text.encode()
         return file.open(QIODevice.WriteOnly) and file.write(data) == len(data) and file.commit()
 
-    def media(self, command):
+    def media(self, command, value=None):
         try:
             if command in ("network-lost", "network-ready"):
                 # Keep the last path even if the event queue is temporarily full.
@@ -198,14 +201,28 @@ class Platform(QObject):
                 self.bridge.inbox.put_nowait(("network", 0, self.network_online))
                 return
             # Bind a repeated skip to the track the listener actually heard.
-            track = self.media_track if command == "next" else None
-            self.bridge.inbox.put_nowait(("media", 0, (command, track)))
+            if command == "next":
+                value = self.media_track
+            self.bridge.inbox.put_nowait(("media", 0, (command, value)))
         except Full:
             pass
 
     @Property(bool, notify=carPlayConnectedChanged)
     def carPlayConnected(self):
         return self._carplay_connected
+
+    @Property(bool, notify=widgetsEnabledChanged)
+    def widgetsEnabled(self):
+        return self._widgets_enabled
+
+    def enable_widgets(self):
+        self._widgets_enabled = True
+        self.widgetsEnabledChanged.emit()
+
+    @Slot(str, str)
+    def publishWidgetState(self, state, cover):
+        if self.widgetsEnabled:
+            self.widgetStateChanged.emit(state, cover)
 
     @Slot(str)
     def publishCarPlayStations(self, value):
@@ -222,7 +239,7 @@ class Platform(QObject):
             self._carplay_connected = action == "connected"
             self.carPlayConnectedChanged.emit()
         elif self.carPlayConnected:
-            self.carPlayRequested.emit(action, value)
+            self.playerRequested.emit(action, value)
 
     def emit_message(self, kind, data):
         if not self.stopping.is_set() and self.backend:
@@ -232,7 +249,8 @@ class Platform(QObject):
                     self.art_url = data.get("artwork", {}).get("artUrl", "")
                 self.media_track = data["trackId"]
                 identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
-                            data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url)
+                            data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
+                            data["canRate"], data["loved"], data["thumbedDown"])
                 if self.last_metadata != identity:
                     self.last_metadata = identity
                     self.metadata.emit({**data, "artUrl": self.art_url})

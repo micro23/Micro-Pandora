@@ -8,13 +8,14 @@ typedef void (*CarPlayActionHandler)(const char *, const char *);
 static CarPlayActionHandler actionHandler;
 static CPInterfaceController *interfaceController;
 static CPTabBarTemplate *tabs;
+static CPListTemplate *playerTemplate;
 static CPListTemplate *stationsTemplate;
 static CPListTemplate *lyricsTemplate;
 static CPListTemplate *visualizersTemplate;
 static NSArray<NSDictionary *> *stations = @[];
 static NSDictionary *playback = @{};
 static NSUInteger firstStation;
-static BOOL openingPlayer;
+static BOOL navigating;
 
 static void sendAction(NSString *action, NSString *value) {
     if (actionHandler) actionHandler(action.UTF8String, (value ?: @"").UTF8String);
@@ -26,7 +27,7 @@ static UIImage *symbol(NSString *name) {
 
 static CPListItem *actionItem(NSString *title, NSString *detail, NSString *icon,
                               dispatch_block_t action) {
-    CPListItem *item = [[CPListItem alloc] initWithText:title detailText:detail image:symbol(icon)];
+    CPListItem *item = [[CPListItem alloc] initWithText:title detailText:detail image:icon ? symbol(icon) : nil];
     item.handler = ^(id<CPSelectableListItem> selected, dispatch_block_t completion) {
         action();
         completion();
@@ -40,14 +41,33 @@ static CPListItem *label(NSString *title, NSString *detail) {
     return row;
 }
 
-static void showPlayer(void) {
+// The app's Player is a first-class tab. The system Now Playing view is still
+// available for playback progress and via CarPlay's mini-player.
+static void showPage(CPTemplate *page) {
     CPInterfaceController *controller = interfaceController;
-    if (!controller || openingPlayer || controller.topTemplate == CPNowPlayingTemplate.sharedTemplate) return;
-    openingPlayer = YES;
-    [controller pushTemplate:CPNowPlayingTemplate.sharedTemplate animated:YES
-                  completion:^(BOOL success, NSError *error) {
-        if (controller == interfaceController) openingPlayer = NO;
-    }];
+    if (!controller || !page || navigating || controller.topTemplate == page) return;
+    navigating = YES;
+    void (^finished)(BOOL, NSError *) = ^(BOOL success, NSError *error) {
+        if (controller == interfaceController) navigating = NO;
+    };
+    void (^selectPage)(BOOL, NSError *) = ^(BOOL success, NSError *error) {
+        if (controller != interfaceController) return;
+        if (success && [tabs.templates containsObject:page]) [tabs selectTemplate:page];
+        else if (success && controller.rootTemplate != page) {
+            [controller pushTemplate:page animated:YES completion:finished];
+            return;
+        }
+        finished(success, error);
+    };
+    if (controller.topTemplate != controller.rootTemplate)
+        [controller popToRootTemplateAnimated:YES completion:selectPage];
+    else selectPage(YES, nil);
+}
+
+static CPListItem *emptyLibrary(void) {
+    if (!playback.count || [playback[@"loading"] boolValue]) return label(@"Loading stations…", nil);
+    if (![playback[@"connected"] boolValue]) return label(@"Sign in to Pandora", @"Open Micro-Pandora on your iPhone.");
+    return label(@"No stations yet", @"Add a station on your iPhone.");
 }
 
 // Only the current CarPlay page owns list items. Repeated status updates can
@@ -104,19 +124,31 @@ static void stationImage(CPListItem *item, NSString *address) {
     }] resume];
 }
 
+static CPListItem *stationItem(NSDictionary *station) {
+    NSString *path = station[@"path"];
+    BOOL current = [path isEqualToString:playback[@"stationPath"]];
+    NSString *status = nil;
+    if (current) {
+        status = [playback[@"reconnecting"] boolValue] ? @"Waiting for service…"
+            : [playback[@"playing"] boolValue] ? @"Playing" : [playback[@"track"] length] ? @"Paused" : @"Stopped";
+    }
+    NSString *icon = [station[@"pinned"] boolValue] ? @"pin.fill" : @"music.note.radio";
+    CPListItem *item = actionItem(station[@"name"], status, icon, ^{
+        sendAction(@"play", path);
+        if ([playback[@"autoHide"] boolValue]) showPage(playerTemplate);
+    });
+    stationImage(item, station[@"thumbnail"]);
+    item.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
+    item.playing = current && [playback[@"playing"] boolValue];
+    return item;
+}
+
 static void refreshStations(void) {
     if (!stationsTemplate) return;
     NSMutableArray<CPListItem *> *items = [NSMutableArray array];
-    NSString *track = playback[@"title"];
-    NSString *artist = playback[@"artist"];
-    NSString *detail = track.length ? track : @"Nothing playing";
-    if (track.length && artist.length) detail = [NSString stringWithFormat:@"%@ — %@", track, artist];
-    if ([playback[@"reconnecting"] boolValue]) detail = @"Waiting for service…";
-    [items addObject:actionItem(@"Now Playing", detail, @"waveform", ^{ showPlayer(); })];
-
     // Stay within the car's row limit without discarding the tail of the library.
     NSUInteger limit = CPListTemplate.maximumItemCount;
-    NSUInteger pageSize = limit > 3 && stations.count >= limit ? limit - 3 : MAX(2UL, limit) - 1;
+    NSUInteger pageSize = stations.count > limit && limit > 2 ? limit - 2 : MAX(1UL, limit);
     if (firstStation >= stations.count) firstStation = 0;
     if (firstStation) {
         [items addObject:actionItem(@"Previous stations", nil, @"chevron.up", ^{
@@ -125,35 +157,128 @@ static void refreshStations(void) {
         })];
     }
     NSUInteger last = MIN(stations.count, firstStation + pageSize);
-    for (NSUInteger index = firstStation; index < last; ++index) {
-        NSDictionary *station = stations[index];
-        NSString *path = station[@"path"];
-        BOOL current = [path isEqualToString:playback[@"stationPath"]];
-        NSString *status = nil;
-        if (current) {
-            status = [playback[@"reconnecting"] boolValue] ? @"Waiting for service…"
-                : [playback[@"playing"] boolValue] ? @"Playing" : [playback[@"track"] length] ? @"Paused" : @"Stopped";
-        }
-        CPListItem *item = actionItem(station[@"name"], status, @"music.note.radio", ^{
-            sendAction(@"play", path);
-            if ([playback[@"autoHide"] boolValue]) showPlayer();
-        });
-        stationImage(item, station[@"thumbnail"]);
-        item.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
-        item.playing = current && [playback[@"playing"] boolValue];
-        [items addObject:item];
-    }
+    for (NSUInteger index = firstStation; index < last; ++index)
+        [items addObject:stationItem(stations[index])];
     if (last < stations.count) {
         [items addObject:actionItem(@"More stations", nil, @"chevron.down", ^{
             firstStation = last;
             refreshStations();
         })];
     }
-    if (!stations.count) {
-        [items addObject:label(@"No stations available", [playback[@"connected"] boolValue]
-            ? @"Add a station on your iPhone." : @"Sign in to Pandora on your iPhone.")];
-    }
+    if (!stations.count) [items addObject:emptyLibrary()];
     [stationsTemplate updateSections:@[[[CPListSection alloc] initWithItems:items]]];
+}
+
+static UIImage *playerCover(void) {
+    static NSString *lastURL;
+    static UIImage *cover;
+    NSString *source = playback[@"artUrl"];
+    if (![lastURL isEqualToString:source]) {
+        lastURL = source;
+        NSURL *url = source.length ? [NSURL URLWithString:source] : nil;
+        cover = url.isFileURL ? [UIImage imageWithContentsOfFile:url.path] : nil;
+    }
+    return cover ?: [UIImage imageNamed:@"assets/micro-pandora.png"] ?: symbol(@"music.note");
+}
+
+// Keep the controls reachable as rows when an older system or a smaller
+// header can't present all five actions.
+static void addControl(NSMutableArray<CPButton *> *buttons, NSMutableArray<CPListItem *> *rows,
+                       NSString *title, NSString *icon, NSString *action, NSString *permission) {
+    NSString *track = playback[@"track"];
+    BOOL enabled = [playback[permission] boolValue];
+    if (@available(iOS 26.4, *)) {
+        if (buttons.count < CPListTemplateDetailsHeader.maximumActionButtonCount) {
+            CPButton *button = [[CPButton alloc] initWithImage:symbol(icon) handler:^(CPButton *sender) {
+                sendAction(action, track);
+            }];
+            button.title = title;
+            button.enabled = enabled;
+            [buttons addObject:button];
+            return;
+        }
+    }
+    CPListItem *row = actionItem(title, nil, icon, ^{ sendAction(action, track); });
+    row.enabled = enabled;
+    [rows addObject:row];
+}
+
+static void refreshPlayer(void) {
+    if (!playerTemplate) return;
+    NSMutableArray<CPListItem *> *rows = [NSMutableArray array];
+    NSString *path = playback[@"stationPath"];
+    NSString *station = playback[@"stationName"];
+    BOOL hasTrack = [playback[@"track"] length] > 0;
+    if (hasTrack) {
+        BOOL waiting = [playback[@"reconnecting"] boolValue];
+        BOOL pause = [playback[@"playing"] boolValue] || waiting;
+        BOOL loved = [playback[@"loved"] boolValue];
+        BOOL banned = [playback[@"thumbedDown"] boolValue];
+        NSString *title = [playback[@"title"] length] ? playback[@"title"] : station;
+        NSString *artist = playback[@"artist"];
+        NSString *album = playback[@"album"];
+        UIImage *cover = playerCover();
+        NSMutableArray<CPButton *> *buttons = [NSMutableArray array];
+        addControl(buttons, rows, pause ? @"Pause" : @"Play", pause ? @"pause.fill" : @"play.fill", @"toggle", @"canToggle");
+        addControl(buttons, rows, @"Next", @"forward.end.fill", @"next", @"canSkip");
+        addControl(buttons, rows, loved ? @"Undo thumbs up" : @"Thumbs up",
+                   loved ? @"hand.thumbsup.fill" : @"hand.thumbsup", @"love", @"canRate");
+        addControl(buttons, rows, banned ? @"Undo thumbs down" : @"Thumbs down",
+                   banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown", @"ban", @"canRate");
+        addControl(buttons, rows, @"Snooze", @"moon.zzz.fill", @"snooze", @"canSnooze");
+        if (@available(iOS 26.4, *)) {
+            NSString *context = waiting ? @"Waiting for service…" : album;
+            NSArray *body = context.length ? @[[[NSAttributedString alloc] initWithString:context]] : @[];
+            CPListTemplateDetailsHeader *header = [[CPListTemplateDetailsHeader alloc]
+                initWithThumbnail:[[CPThumbnailImage alloc] initWithImage:cover]
+                title:title subtitle:artist bodyVariants:body actionButtons:buttons];
+            header.adaptiveBackgroundStyle = YES;
+            if (buttons.count) {
+                header.playbackConfiguration = [[CPPlaybackConfiguration alloc]
+                    initWithPreferredPresentation:CPPlaybackPresentationNone
+                    playbackAction:pause ? CPPlaybackActionPause : CPPlaybackActionPlay
+                    elapsedTime:CMTimeMakeWithSeconds([playback[@"elapsed"] doubleValue], 1000)
+                    duration:CMTimeMakeWithSeconds([playback[@"duration"] doubleValue], 1000)];
+            }
+            playerTemplate.listHeader = header;
+            [rows addObject:actionItem(@"Now Playing", station, @"waveform", ^{
+                showPage(CPNowPlayingTemplate.sharedTemplate);
+            })];
+        } else {
+            CPListItem *song = actionItem(title, waiting ? @"Waiting for service…" : artist, nil, ^{
+                showPage(CPNowPlayingTemplate.sharedTemplate);
+            });
+            [song setImage:[cover imageByPreparingThumbnailOfSize:CPListItem.maximumImageSize]];
+            [rows insertObject:song atIndex:0];
+        }
+        if ([playback[@"canPin"] boolValue]) {
+            BOOL pinned = [playback[@"pinned"] boolValue];
+            NSString *detail = station;
+            if (@available(iOS 26.4, *)) detail = nil;
+            [rows addObject:actionItem(pinned ? @"Unpin station" : @"Pin station", detail,
+                                       pinned ? @"pin.slash" : @"pin", ^{ sendAction(@"pin", path); })];
+        }
+    } else {
+        if (@available(iOS 26.4, *)) playerTemplate.listHeader = nil;
+        if (!stations.count) [rows addObject:emptyLibrary()];
+        else {
+            [rows addObject:actionItem(@"Choose a station", @"View all stations", @"music.note.list", ^{
+                showPage(stationsTemplate);
+            })];
+            // Offer the start of the user's own order, including pins, on a cold launch.
+            for (NSUInteger i = 0; i < MIN(4UL, stations.count); i++)
+                [rows addObject:stationItem(stations[i])];
+        }
+    }
+    if (hasTrack && ![tabs.templates containsObject:stationsTemplate])
+        [rows addObject:actionItem(@"Stations", nil, @"music.note.list", ^{ showPage(stationsTemplate); })];
+    if (![tabs.templates containsObject:lyricsTemplate])
+        [rows addObject:actionItem(@"Lyrics", nil, @"text.quote", ^{ showPage(lyricsTemplate); })];
+    if (![tabs.templates containsObject:visualizersTemplate])
+        [rows addObject:actionItem(@"iPhone visualizer", playback[@"mode"], @"waveform", ^{
+            showPage(visualizersTemplate);
+        })];
+    [playerTemplate updateSections:@[[[CPListSection alloc] initWithItems:rows]]];
 }
 
 static void refreshLyrics(void) {
@@ -207,20 +332,16 @@ static CPNowPlayingImageButton *trackButton(NSString *icon, NSString *action,
 }
 
 static void refreshButtons(void) {
+    CPNowPlayingImageButton *library = [[CPNowPlayingImageButton alloc] initWithImage:symbol(@"music.note.list")
+        handler:^(__kindof CPNowPlayingButton *sender) { showPage(stationsTemplate); }];
     CPNowPlayingImageButton *words = [[CPNowPlayingImageButton alloc] initWithImage:symbol(@"text.alignleft")
-        handler:^(__kindof CPNowPlayingButton *sender) {
-            // Lyrics is already in the root tab bar. Never push the same template twice.
-            CPTabBarTemplate *root = tabs;
-            [interfaceController popToRootTemplateAnimated:YES completion:^(BOOL success, NSError *error) {
-                if (success && root == tabs) [root selectTemplate:lyricsTemplate];
-            }];
-        }];
+        handler:^(__kindof CPNowPlayingButton *sender) { showPage(lyricsTemplate); }];
     words.enabled = [playback[@"lyricsEnabled"] boolValue] && [playback[@"lines"] count] > 0;
     [CPNowPlayingTemplate.sharedTemplate updateNowPlayingButtons:@[
         trackButton(@"hand.thumbsdown.fill", @"ban", @"canRate", @"thumbedDown"),
         trackButton(@"moon.zzz.fill", @"snooze", @"canSnooze", nil),
         trackButton(@"hand.thumbsup.fill", @"love", @"canRate", @"loved"),
-        words
+        words, library
     ]];
 }
 
@@ -241,6 +362,7 @@ void updateCarPlayStations(const char *json) {
     stations = value;
     firstStation = 0;
     refreshStations();
+    if (![playback[@"track"] length]) refreshPlayer();
 }
 
 static BOOL changed(NSDictionary *previous, NSArray<NSString *> *keys) {
@@ -255,8 +377,11 @@ void updateCarPlayState(const char *json) {
     if (![value isKindOfClass:NSDictionary.class]) return;
     NSDictionary *previous = playback;
     playback = value;
-    if (changed(previous, @[@"connected", @"track", @"title", @"artist", @"stationPath", @"playing", @"reconnecting"]))
-        refreshStations();
+    BOOL stationChanged = changed(previous, @[@"connected", @"loading", @"track", @"stationPath", @"playing", @"reconnecting"]);
+    if (stationChanged) refreshStations();
+    if (stationChanged || changed(previous, @[@"title", @"artist", @"album", @"stationName", @"artUrl",
+        @"duration", @"canToggle", @"canSkip", @"canRate", @"canSnooze", @"loved", @"thumbedDown",
+        @"pinned", @"canPin", @"mode"])) refreshPlayer();
     if (changed(previous, @[@"track", @"title", @"artist", @"lyricsEnabled", @"lyricState", @"lines"]))
         refreshLyrics();
     if (changed(previous, @[@"modes", @"mode", @"effect"])) refreshVisualizers();
@@ -268,29 +393,33 @@ void updateCarPlayState(const char *json) {
 @interface MicroPandoraCarPlaySceneDelegate : UIResponder <CPTemplateApplicationSceneDelegate>
 @end
 
+static CPListTemplate *makePage(NSString *title, NSString *icon) {
+    CPListTemplate *page = [[CPListTemplate alloc] initWithTitle:title sections:@[]];
+    page.tabTitle = title;
+    page.tabImage = symbol(icon);
+    return page;
+}
+
 @implementation MicroPandoraCarPlaySceneDelegate
 - (void)templateApplicationScene:(CPTemplateApplicationScene *)scene
          didConnectInterfaceController:(CPInterfaceController *)controller {
     interfaceController = controller;
-    stationsTemplate = [[CPListTemplate alloc] initWithTitle:@"Stations" sections:@[]];
-    stationsTemplate.tabTitle = @"Stations";
-    stationsTemplate.tabImage = symbol(@"music.note.list");
-    lyricsTemplate = [[CPListTemplate alloc] initWithTitle:@"Lyrics" sections:@[]];
-    lyricsTemplate.tabTitle = @"Lyrics";
-    lyricsTemplate.tabImage = symbol(@"text.quote");
-    NSMutableArray *pages = [NSMutableArray arrayWithObjects:stationsTemplate, lyricsTemplate, nil];
-    if (CPTabBarTemplate.maximumTabCount >= 3) {
-        visualizersTemplate = [[CPListTemplate alloc] initWithTitle:@"iPhone visualizer" sections:@[]];
-        visualizersTemplate.tabTitle = @"Visualizers";
-        visualizersTemplate.tabImage = symbol(@"waveform");
-        [pages addObject:visualizersTemplate];
-    }
-    tabs = [[CPTabBarTemplate alloc] initWithTemplates:pages];
-    [controller setRootTemplate:tabs animated:NO completion:nil];
+    navigating = NO;
+    playerTemplate = makePage(@"Player", @"play.circle.fill");
+    stationsTemplate = makePage(@"Stations", @"music.note.list");
+    lyricsTemplate = makePage(@"Lyrics", @"text.quote");
+    visualizersTemplate = makePage(@"iPhone visualizer", @"waveform");
+    visualizersTemplate.tabTitle = @"Visualizers";
+    NSArray *pages = @[playerTemplate, stationsTemplate, lyricsTemplate, visualizersTemplate];
+    NSUInteger count = MIN(pages.count, CPTabBarTemplate.maximumTabCount);
+    tabs = count > 1 ? [[CPTabBarTemplate alloc] initWithTemplates:[pages subarrayWithRange:NSMakeRange(0, count)]] : nil;
+    refreshPlayer();
     refreshStations();
     refreshLyrics();
     refreshVisualizers();
     refreshButtons();
+    CPTemplate *root = tabs ? (CPTemplate *)tabs : playerTemplate;
+    [controller setRootTemplate:root animated:NO completion:nil];
     sendAction(@"connected", nil);
 }
 
@@ -303,11 +432,12 @@ void updateCarPlayState(const char *json) {
     stationImages = nil;
     interfaceController = nil;
     tabs = nil;
-    stationsTemplate = lyricsTemplate = visualizersTemplate = nil;
+    playerTemplate = stationsTemplate = lyricsTemplate = visualizersTemplate = nil;
+    [CPNowPlayingTemplate.sharedTemplate updateNowPlayingButtons:@[]];
     stations = @[];
     playback = @{};
     firstStation = 0;
-    openingPlayer = NO;
+    navigating = NO;
     sendAction(@"disconnected", nil);
 }
 @end

@@ -43,9 +43,29 @@ The Mac script builds for the host architecture, checks the signature, launches 
 
 The [Qt for Python iOS deployment tool](https://doc.qt.io/qtforpython-6/deployment/deployment-pyside6-ios-deploy.html) generates a device project at `build/iphone/deployment/ios_arm64/MicroPandora.xcodeproj`. Regenerate it after moving the repository because it contains local paths. Open it in full Xcode with the iOS SDK installed, select a development team under Signing & Capabilities, choose an attached iPhone, and run. The project includes the original icon, FFmpeg frameworks, system media commands and background audio mode. Regeneration replaces local project settings.
 
-For the native CarPlay interface, run `python portable/iphone.py --carplay`. The separate project at `build/iphone-carplay/deployment/ios_arm64/MicroPandora.xcodeproj` needs a profile with the [CarPlay audio entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.carplay-audio). The standard iPhone project retains system Now Playing and media commands. The CarPlay project adds Stations, timed lyrics, and feedback controls. On displays with room for a third tab, **Visualizers** controls the effect shown on the iPhone. The car screen shows the selected mode and the current effect in Random.
-
 Build the [universal Fire TV APK](tv/README.md#build) with JDK 17 and Android SDK 35. The earlier arm64-only Qt build remains available as a separate developer target through `python portable/firetv.py`.
+
+### iPhone and CarPlay widgets
+
+Run `python portable/iphone.py --widgets` and open `build/iphone-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. Use the same development team for **MicroPandora** and **MicroPandoraWidgets**. This build embeds two small WidgetKit widgets. The app writes a compact snapshot of playback, cover art and the first three stations to a dedicated device-only Keychain group. Account credentials stay in the app's private group. Sign-out removes the snapshot.
+
+Open the app once on iPhone, sign in and start a station. On iOS 26 or later, while parked, open **Settings → General → CarPlay → your car → Widgets → Add Widgets** and choose **Micro-Pandora**. You can also test both widgets from the iPhone Home Screen.
+
+- **Player** shows artwork, song and artist. Use the buttons for play/pause, next or thumbs up/down. When idle it offers station shortcuts.
+- **Stations** shows the first three entries in your iPhone station order, with pins first. Pin or reorder stations in the app to change the shortcuts.
+
+[CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) work on touchscreen displays. Other vehicles can display the widgets. The system controls the widget background and refresh timing. Widgets work independently of the CarPlay Home Screen app.
+
+### CarPlay Home Screen app
+
+The standard iPhone build sends metadata and media commands to Apple's system Now Playing screen. A launchable **Micro-Pandora** icon requires the CarPlay build and [Apple's CarPlay Audio entitlement](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development), including for a development install.
+
+1. [Request CarPlay Audio](https://developer.apple.com/contact/carplay/). After approval, enable **CarPlay Audio App** on the App ID `io.github.micro23.micro-pandora` and generate a new iOS development profile that includes the test iPhone.
+2. Run `python portable/iphone.py --carplay` with the iOS 26.4 SDK or newer. Open `build/iphone-carplay/deployment/ios_arm64/MicroPandora.xcodeproj` and select that profile under **Signing & Capabilities**. The same app contains both the iPhone and CarPlay interfaces.
+3. Install directly from Xcode or export a development IPA. Before transferring a sideload build, run `python portable/iphone.py --verify-carplay /path/to/MicroPandora.ipa` on the signing Mac. This checks the compiled scene, native functions, signature and embedded profile.
+4. Sign in on iPhone and connect to CarPlay while parked. Open **Micro-Pandora** on the car's Home Screen. If the icon is hidden, check **Settings → General → CarPlay → your car → Customize** on iPhone.
+
+**Player** starts with shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
 
 ## Verify
 
@@ -53,6 +73,7 @@ Build the [universal Fire TV APK](tv/README.md#build) with JDK 17 and Android SD
 python portable/stage.py
 python portable/check.py
 python portable/check.py --phone
+swift test --package-path portable/widgets --scratch-path "$PWD/build/swift-widget-tests"
 python -m unittest discover -s tests
 ```
 
