@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## [1.4.19] - 2026-12-16
 
 - Mac now requests Keychain permission at launch if it needs approval to restore your saved sign-in. If you cancel, you can retry in Preferences.
 - After signing in with no station selected, desktop and iPhone open the station cards. CarPlay opens its Stations tab.
+- The iPhone app and widgets move to build 10. The universal, arm64 and 32-bit TV packages use version code 1041900.
 
 ## [1.4.18] - 2026-12-16
 
