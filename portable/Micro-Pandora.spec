@@ -1,4 +1,5 @@
 import json
+import ssl
 from pathlib import Path
 
 source = Path(SPECPATH).parent / "build" / "app"
@@ -6,9 +7,15 @@ assets = source / "assets"
 manifest = json.loads((assets / "manifest.json").read_text())
 name = manifest["name"]
 icon = str(assets / "micro-pandora.png")
+# Some Python distributions load an additional certificate policy beside ssl.py
+# when creating any TLS context. PyInstaller only collects the Python module.
+data_files = [(str(assets), "assets")]
+policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+if policy.is_file():
+    data_files.append((str(policy), "."))
 analysis = Analysis([str(source / "main.py")],
                     binaries=[(str(source / "media.dylib"), ".")],
-                    datas=[(str(assets), "assets")])
+                    datas=data_files)
 exe = EXE(PYZ(analysis.pure), analysis.scripts, [], exclude_binaries=True,
           name=name, console=False, icon=[icon])
 collected = COLLECT(exe, analysis.binaries, analysis.datas, name=name)

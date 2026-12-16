@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.4] - 2026-12-15
+
+- Fix secure connections in the packaged Mac app so sign-in, Check connection and GitHub update checks work again.
+- Open Preferences for sign-in when no Pandora session is available. Fire TV and Android TV focus the email field on their sign-in screen.
+- Show a visible result for each manual update check on desktop and iPhone, including when the app is up to date. Background checks stay quiet when there is no update.
+
 ## [1.4.3] - 2026-12-15
 
 - Windows now downloads verified updates in the background. Choose **Install and restart** in Preferences → App updates when you are ready. Extract the Windows ZIP once to upgrade from 1.4.2 or earlier.

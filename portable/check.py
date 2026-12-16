@@ -27,6 +27,9 @@ from native_pandora_rest import DirectPandora
 
 class Fixture(DirectPandora):
     def restore(self):
+        if "--restore" in sys.argv:
+            self.session = "fixture"
+            return True
         return False
 
     def login(self, email, password, keep_signed_in=False):
@@ -105,13 +108,36 @@ def verify(app, phone):
         raise AssertionError(code)
 
     try:
-        expect("service.nativeBackend.canSignIn")
         js("service.updater.automaticChecks = false")
+        setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
+        window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--restore" in sys.argv:
+            expect("service.connected && service.stations.length === 2")
+            expect('page === "stations"' if phone else 'panel.currentTab === "stations"')
+            print("Saved session opened Stations")
+            return
+        expect("service.nativeBackend.canSignIn && !service.sessionPending")
+        expect(setup)
+        wait()
+        email = window.findChild(QQuickItem, "nativeEmailField")
+        assert email and email.isVisible() and email.isEnabled()
+        notice = window.findChild(QQuickItem, "updateNotice")
+        button = window.findChild(QQuickItem, "checkUpdatesButton")
+        assert button and button.isEnabled() and notice and not notice.isVisible()
+        version = js("service.updater.currentVersion")
+        with patch("tasks.release_update.latest_version", return_value=version), \
+                patch("windows_update.prepare", return_value=version):
+            js("service.updater.check()")
+            expect("!service.updater.busy && service.updater.latestVersion !== ''")
+            assert not notice.isVisible()
+            button.clicked.emit()
+            expect("!service.updater.busy")
+            assert notice.isVisible() and "up to date" in notice.property("message")
+            assert version in notice.property("message")
         js('service.nativeBackend.login("player@example.invalid", "fixture", false)')
         expect("service.connected && service.stations.length === 2")
         js('openPage("stations")' if phone else 'panel.chooseTab("stations")')
         wait()
-        window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
         stations = window.findChild(QQuickItem, "stationList")
         assert stations and stations.property("count") == 2 and stations.isVisible()
         start = stations.mapToScene(QPoint(16, 23)).toPoint()
@@ -347,6 +373,7 @@ def verify(app, phone):
             assert full.windowState() != Qt.WindowMinimized
         js("service.nativeBackend.signOut()")
         expect("!service.connected && !service.stations.length")
+        expect(setup)
         if phone:
             wait()
             state, cover = widget_events[-1]

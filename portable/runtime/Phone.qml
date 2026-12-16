@@ -27,11 +27,11 @@ Window {
   readonly property color muted: paletteColors.muted || Commons.Color.muted
   readonly property string family: "Adwaita Sans"
   readonly property var service: player
-  function summon(id, payload) { page = JSON.parse(payload).page || "player" }
+  function summon(id, payload) { openPage(JSON.parse(payload).page || "player") }
   function openPage(name) {
     Qt.inputMethod.hide()
     mode.close()
-    page = name
+    page = player.connected ? name : "setup"
   }
   function textEntryFocused() {
     var item = activeFocusItem
@@ -203,6 +203,14 @@ Window {
     lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
     onConnectedChanged: phone.openPage(connected ? "stations" : "setup")
     onStationCreated: if (player.autoHideStations !== false) phone.openPage("player")
+  }
+
+  Player.UpdateNotice {
+    updater: player.updater
+    surface: phone.base
+    ink: phone.ink
+    accent: phone.accent
+    anchors.topMargin: SafeArea.margins.top + 12
   }
 
   Player.AlbumBackdrop {
