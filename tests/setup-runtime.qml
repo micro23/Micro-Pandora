@@ -154,8 +154,8 @@ ShellRoot {
           root.check(mini.opened, "Show mini player selects the registered bar widget")
           mini.miniPlayerEnabled = false
           root.check(!root.playerControl("showMiniButton").enabled, "Disable mini control when the widget is unavailable")
-          root.click("tileWindowButton")
-          root.check(root.service.windowTiled, "Request tiled layout")
+          root.click("fullscreenButton")
+          root.check(root.playerControl("fullscreenButton").fullscreen, "Enter fullscreen")
           root.click("showShortcutsButton")
           root.check(root.panel.shortcutHelpOpen, "Open help from the header")
           root.check(pointer.keyClick(Qt.Key_Escape, Qt.NoModifier, 0) && !root.panel.shortcutHelpOpen,
@@ -163,8 +163,8 @@ ShellRoot {
           root.panel.focusSearch()
         } else if (root.phase === 3) {
           if (!root.playerControl("stationPin_0") || root.service.currentPins.state === "loading") return
-          root.click("tileWindowButton")
-          root.check(!root.service.windowTiled, "Request floating layout")
+          root.click("fullscreenButton")
+          root.check(!root.playerControl("fullscreenButton").fullscreen, "Leave fullscreen")
           root.click("stationPin_0")
           root.check(root.service.pinnedStations.length === 1, "Pin a station")
         } else if (root.phase === 4) {
@@ -190,7 +190,7 @@ ShellRoot {
                      !!root.service.artPalette.background, "The player renders local cover art and album colors")
           root.check(/^Micro-Pandora [a-f0-9]{32}$/.test(root.service.nativeAudioStream),
                      "The visualizer follows only the native audio stream")
-          root.click("refreshStationsButton")
+          root.service.refreshLibrary()
         } else if (root.phase === 7) {
           root.check(!root.service.nativeBackend.error, root.service.nativeBackend.error)
           if (root.service.stations.length < 2) return

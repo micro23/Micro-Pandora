@@ -10,12 +10,6 @@ Window {
     ? Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     : AppPlatform.mobile || AppPlatform.tv ? Qt.Window : Qt.Window | Qt.FramelessWindowHint
   readonly property bool cocoa: Qt.platform.os === "osx"
-  readonly property bool expanded: visibility === Window.Maximized || visibility === Window.FullScreen
-  function toggleZoom() {
-    if (expanded) showNormal()
-    else showMaximized()
-  }
-
   // On macOS Qt maps Ctrl to Command and Meta to the physical Control key.
   Shortcut {
     enabled: playerWindow.cocoa

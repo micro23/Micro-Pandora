@@ -68,9 +68,11 @@ static NSPanel *notchPanel(id target) {
     panel.canHide = NO;
     panel.hidesOnDeactivate = NO;
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
-    panel.level = NSMainMenuWindowLevel;
+    // The system bar can cover peers at NSMainMenuWindowLevel on a normal desktop.
+    panel.level = NSStatusWindowLevel;
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
+        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle |
+        NSWindowCollectionBehaviorFullScreenAuxiliary;
     MPNotchView *view = [[MPNotchView alloc] initWithFrame:panel.contentView.bounds];
     panel.contentView = view;
     for (NSString *label in @[@"Album cover — Open mini player", @"Audio meter — Open mini player"]) {
@@ -106,7 +108,6 @@ static NSPanel *notchPanel(id target) {
         for (NSScreen *screen in NSScreen.screens) {
             if (!notchFrames(screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea,
                              &cover, &meter)) continue;
-            if (NSMaxY(screen.visibleFrame) > NSMinY(cover) + 1) continue;
             // Join across the housing so its rounded corners do not leak wallpaper.
             if (!self.panel) self.panel = notchPanel(self.target);
             MPNotchView *view = (MPNotchView *)self.panel.contentView;

@@ -104,6 +104,7 @@ def artwork(cache, url):
 
 class Platform(QObject):
     quitRequested = Signal()
+
     notifyRequested = Signal(str, str)
     layoutRequested = Signal(bool)
     trayAction = Signal(str)
@@ -115,6 +116,10 @@ class Platform(QObject):
     carPlayStationsChanged = Signal(str)
     carPlayStateChanged = Signal(str)
     themeModeChanged = Signal()
+
+    @Property(bool)
+    def trayAvailable(self):
+        return getattr(self, "tray", None) is not None
 
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()

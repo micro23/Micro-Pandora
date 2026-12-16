@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.13] - 2026-12-15
+
+- Keep the Mac album cover and audio meter visible beside the camera in windowed and fullscreen playback.
+- Give the desktop player a fullscreen toggle and place Mini Player beside Close. On Windows, Escape backs out one step at a time, then hides the window without interrupting playback.
+- Keep station search and creation inside Stations, remove the manual station refresh button, and match the visualizer and lyrics controls to the toolbar.
+
 ## [1.4.12] - 2026-12-15
 
 - Restore the searchable station manager on Linux and add it to Mac and Windows. Rename a station or select several to remove from Pandora after confirmation. QuickMix and Shuffle are protected.

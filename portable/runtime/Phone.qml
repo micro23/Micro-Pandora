@@ -299,6 +299,9 @@ Window {
 
         Action {
           glyphText: "󰎈"
+          foreground: player.lyricsOn ? phone.accent : phone.muted
+          color: Commons.Util.alpha(phone.ink, hot ? 0.14 : 0.07)
+          borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.14), 1)
           tooltipText: "Synced lyrics"
           active: player.lyricsOn
           onClicked: player.lyricsOn = !player.lyricsOn
@@ -317,17 +320,6 @@ Window {
           Layout.preferredHeight: 40
           onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
         }
-      }
-
-      Action {
-        id: refreshAction
-        anchors.right: preferencesAction.left
-        anchors.rightMargin: 2
-        anchors.verticalCenter: parent.verticalCenter
-        visible: phone.page === "stations"
-        glyphText: "󰑐"
-        tooltipText: "Refresh stations"
-        onClicked: player.refreshLibrary()
       }
 
       Action {
