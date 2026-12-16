@@ -40,6 +40,70 @@ class Port(unittest.TestCase):
         engine.current = None
         self.assertFalse(call("boot", self.v)["signed"])
 
+    def test_station_art_pages(self):
+        host = "https://cont-1.p-cdn.com/"
+        sizes = [dict(size=n, url=host + str(n)) for n in (90, 500, 130)]
+        page = [dict(stationId=str(i), name="Radio", art=sizes) for i in range(1, 51)]
+        last = dict(stationId="51", name="Last", art=[{"url": "https://example.org/x"}])
+        with patch.object(
+            engine.DirectPandora,
+            "request",
+            side_effect=[
+                dict(stations=page, totalStations=51),
+                dict(stations=[last], totalStations=51),
+            ],
+        ) as request:
+            rows = call("stations")["rows"]
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(rows[0], ["ST:1", "Radio", host + "130"])
+            self.assertEqual(rows[-1], ["ST:51", "Last", ""])
+        with patch.object(
+            engine.DirectPandora,
+            "request",
+            return_value=dict(stations=[dict(stationId="1", name="Radio")]),
+        ):
+            self.assertEqual(call("stations")["rows"], [["ST:1", "Radio", ""]])
+
+    def test_search_thumbnails(self):
+        url = "https://mediaserver-cont-1.pandora.com/image.jpg"
+        artists = [
+            dict(musicId="R10", artistName="Artist", art=[dict(size=90, url=url)])
+        ]
+        with patch.object(
+            engine.DirectPandora, "request", return_value=dict(artists=artists)
+        ):
+            self.assertEqual(
+                call("search", "Artist")["results"], [["SF:mcR10", "Artist", url]]
+            )
+
+    def test_legacy_public_station_image(self):
+        path = "/images/public/int/1/cover_130W_130H.jpg"
+        url = "https://mediaserver-cont-1.pandora.com" + path
+        with patch.object(
+            engine, "_station_image", side_effect=[b"", b"original"]
+        ) as fetch:
+            self.assertEqual(engine.station_art(url), b"original")
+            self.assertEqual(
+                fetch.call_args_list[0].args, ("https://cont-1.p-cdn.com" + path,)
+            )
+            self.assertEqual(fetch.call_args_list[1].args, (url,))
+
+    def test_thumbnail_download(self):
+        url = "https://cont-1.p-cdn.us/thumb"
+        self.assertEqual(
+            engine.thumbnail(dict(artUrl=url.replace("https:", "http:"))), url
+        )
+        with patch.object(engine, "build_opener") as opener:
+            fetch = opener.return_value.open
+            self.assertFalse(engine.station_art("https://example.org/image"))
+            fetch.assert_not_called()
+            fetch.return_value = BytesIO(b"photo")
+            self.assertEqual(engine.station_art(url), b"photo")
+            fetch.return_value = BytesIO(b"x" * 1048577)
+            self.assertFalse(engine.station_art(url))
+            fetch.side_effect = TimeoutError
+            self.assertFalse(engine.station_art(url))
+
     def test_session(self):
         with (
             patch.object(engine.client, "_authenticate", return_value="mock-session"),

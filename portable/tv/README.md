@@ -6,7 +6,7 @@ The universal APK runs on 32-bit and 64-bit ARM devices with Android API 24 or l
 
 Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. In full screen, the track, artist and album appear along the bottom. Press Left to show or hide synced lyrics. The current line appears above the upcoming line, with word highlights when timing is available. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout. D-pad Left opens Stations from Play. Choosing a station closes the list and focuses Play/Pause. From a station row, press Right for the rating controls or Back for Play. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume.
 
-The Stations panel shows seven rows. The solid highlight follows remote focus, and the playing station shows album art and a playback indicator. Press Left on a station to pin or unpin it. Pinned stations appear first. Search filters the library and + searches Pandora.
+The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Search filters the library and + searches Pandora.
 
 ## Updates
 
