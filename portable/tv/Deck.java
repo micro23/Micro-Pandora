@@ -681,7 +681,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.5   /   Fire TV"
+      "Micro-Pandora 1.3.6   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -866,10 +866,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void toggleStations() {
     // A full-screen effect hides the sidebar even when the saved layout includes it.
-    if (!side || full) {
-      openStations();
-      return;
-    }
+    if (!side || full) openStations();
+    else closeStations();
+  }
+
+  void closeStations() {
+    full = false;
     popup = 0;
     notice = "";
     side = false;
@@ -1086,9 +1088,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
         notice = "";
       } else if (key == KEYCODE_DPAD_RIGHT) {
         if (repeat % 5 == 0) {
-          setMode((viz + 1) % 7);
+          setMode(rotation.nextSelection());
           save();
-          say(modes[selected()]);
+          say(rotation.random ? "Random   ·   30s" : modes[selected()]);
         }
       } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
         if (repeat == 0) p.toggle();
@@ -1178,10 +1180,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void playing() {
     if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))
       prefs.edit().putString("last", p.stationId).apply();
-    if (popup == 0 && !full && zone == 2) {
-      zone = 0;
-      col = 2;
-    }
+    setArt(p.art);
+    invalidate();
+  }
+
+  void stationSelected() {
+    closeStations();
     if (results) {
       filter = "";
       results = false;
@@ -1196,8 +1200,5 @@ final class Deck extends View implements Choreographer.FrameCallback {
             rows(p.rows, false);
           });
     }
-    setArt(p.art);
-    requestFocus();
-    invalidate();
   }
 }

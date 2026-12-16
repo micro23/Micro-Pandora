@@ -18,6 +18,13 @@ final class Shuffle {
     return current;
   }
 
+  // Random is a selection, independent of which effect it currently displays.
+  // Leave Off in the menu so cycling never blanks the full-screen player.
+  int nextSelection() {
+    if (random || current >= bag.length) return 0;
+    return current == bag.length - 1 ? 8 : current + 1;
+  }
+
   void advance() {
     if (size == 0) {
       for (int i = 0; i < 7; i++) bag[i] = i;

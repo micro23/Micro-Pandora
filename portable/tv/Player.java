@@ -215,7 +215,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     1.3.5", 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     1.3.6", 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -410,6 +410,7 @@ public class Player extends Activity {
     if (changing) return;
     if (id.equals(stationId) && track != null) {
       now();
+      if (deck != null) deck.stationSelected();
       if (retry) load();
       else if (ready && !player.isPlaying()) play();
       return;
@@ -423,9 +424,14 @@ public class Player extends Activity {
         "",
         0,
         j -> {
+          if (!j.has("track")) {
+            accept(j);
+            return;
+          }
           station = name;
           stationId = id;
           accept(j);
+          if (deck != null) deck.stationSelected();
         });
   }
 
