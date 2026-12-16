@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.5] - 2026-12-15
+
+- Keep the Mac menu bar icon, playback controls and track title in separate slots. Shorten the label on crowded displays and allow space beside the camera cutout. Hover for full track details.
+- Position the mini player below the menu bar even when the bar normally hides.
+
 ## [1.4.4] - 2026-12-15
 
 - Fix secure connections in the packaged Mac app so sign-in, Check connection and GitHub update checks work again.

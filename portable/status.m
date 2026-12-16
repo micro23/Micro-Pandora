@@ -3,15 +3,36 @@
 // A single menu-bar item keeps the mini player and transport buttons together.
 typedef void (*StatusAction)(const char *);
 
+// AppKit lays out right-aligned menu items from the trailing edge. Reserve
+// room beside the camera for the system media capsule and overflow control.
+static CGFloat statusBudget(NSRect frame, NSRect screen, NSRect rightArea, CGFloat padding) {
+    if (NSIsEmptyRect(frame) || NSIsEmptyRect(screen)) return 160;
+    CGFloat edge = NSMinX(screen);
+    if (!NSIsEmptyRect(rightArea) && NSMaxX(frame) > NSMinX(rightArea))
+        edge = NSMinX(rightArea) + 88;
+    return MAX(26, floor(NSMaxX(frame) - edge - padding - 6));
+}
+
+// Decorative views should forward clicks to the underlying status button.
+@interface MPStatusArtwork : NSImageView
+@end
+@implementation MPStatusArtwork
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+@interface MPStatusTitle : NSTextField
+@end
+@implementation MPStatusTitle
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
 @interface MPStatusController : NSObject
 @property NSStatusItem *item;
 @property NSButton *toggle;
 @property NSButton *skip;
-@property NSImage *logo;
-@property NSImage *wideLogo;
 @property NSImageView *logoView;
 @property NSTextField *trackLabel;
 @property NSString *trackText;
+@property NSString *song;
 @property StatusAction action;
 @property BOOL background;
 @property BOOL station;
@@ -30,25 +51,38 @@ typedef void (*StatusAction)(const char *);
 }
 
 - (void)refresh {
-    BOOL compact = self.station && (self.background || NSApp.hidden);
-    CGFloat textStart = compact ? 78 : 26;
+    NSStatusBarButton *button = self.item.button;
+    NSWindow *window = button.window;
+    NSScreen *screen = window.screen;
+    CGFloat padding = MAX(0, NSWidth(window.frame) - NSWidth(button.bounds));
+    CGFloat budget = statusBudget(window.frame, screen.frame, screen.auxiliaryTopRightArea, padding);
+    BOOL controls = self.station && (self.background || NSApp.hidden) && budget >= 78;
+    CGFloat textStart = controls ? 78 : 26;
     CGFloat textWidth = 0;
-    if (self.station && self.trackText.length) {
+    NSString *text = self.trackText ?: @"";
+    if (self.station && self.trackText.length && budget - textStart >= 60) {
         NSDictionary *attributes = @{NSFontAttributeName: self.trackLabel.font};
-        CGFloat measured = [self.trackText sizeWithAttributes:attributes].width;
-        textWidth = MIN(250, ceil(measured) + 8);
+        CGFloat measured = [text sizeWithAttributes:attributes].width;
+        if (self.song.length && measured + 8 > budget - textStart && budget - textStart < 140) {
+            text = self.song;
+            measured = [text sizeWithAttributes:attributes].width;
+        }
+        textWidth = MIN(MIN(250, ceil(measured) + 8), budget - textStart);
     }
-    self.item.length = textStart + textWidth;
-    // NSStatusBarButton centers its image in the full item width. Once the
-    // track label widens the item, that puts the logo on top of the text.
-    // Keep the logo in a fixed leading slot while the label is visible.
-    self.item.button.image = compact ? self.wideLogo : (textWidth ? nil : self.logo);
-    self.logoView.hidden = compact || textWidth == 0;
+    if (self.item.length != textStart + textWidth) self.item.length = textStart + textWidth;
+    CGFloat height = NSHeight(button.bounds);
+    self.logoView.frame = NSMakeRect(4, (height - 17) / 2, 17, 17);
+    self.toggle.hidden = self.skip.hidden = !controls;
     self.trackLabel.hidden = textWidth == 0;
-    self.trackLabel.stringValue = self.trackText ?: @"";
-    self.trackLabel.frame = NSMakeRect(textStart, 0, textWidth,
-                                       self.item.button.bounds.size.height);
-    self.toggle.hidden = self.skip.hidden = !compact;
+    self.trackLabel.stringValue = text;
+    CGFloat line = ceil(self.trackLabel.intrinsicContentSize.height);
+    self.trackLabel.frame = NSMakeRect(textStart, floor((height - line) / 2), textWidth, line);
+}
+
+- (void)geometryChanged:(NSNotification *)note {
+    // Wait until the status window and its content have both resized.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refresh) object:nil];
+    [self performSelector:@selector(refresh) withObject:nil afterDelay:0.2];
 }
 
 - (void)visibilityChanged:(NSNotification *)note { [self refresh]; }
@@ -90,20 +124,14 @@ void installStatusItem(StatusAction action, const char *iconPath) {
     [button setAccessibilityLabel:@"Micro-Pandora mini player"];
     NSImage *logo = [[NSImage alloc] initWithContentsOfFile:@(iconPath)];
     logo.size = NSMakeSize(17, 17);
-    player.logo = logo;
-    player.wideLogo = [NSImage imageWithSize:NSMakeSize(69, 17) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        [logo drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
-        return YES;
-    }];
-    player.logoView = [NSImageView new];
+    player.logoView = [MPStatusArtwork new];
     player.logoView.image = logo;
     player.logoView.frame = NSMakeRect(4, 0, 17, 17);
     player.logoView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    player.logoView.hidden = YES;
     [player.item.button addSubview:player.logoView];
-    player.trackLabel = [NSTextField labelWithString:@""];
+    player.trackLabel = [MPStatusTitle labelWithString:@""];
     player.trackLabel.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
-    player.trackLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    player.trackLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     player.trackLabel.cell.usesSingleLineMode = YES;
     player.trackLabel.hidden = YES;
     [player.item.button addSubview:player.trackLabel];
@@ -113,12 +141,20 @@ void installStatusItem(StatusAction action, const char *iconPath) {
         [NSNotificationCenter.defaultCenter addObserver:player selector:@selector(visibilityChanged:)
                                                  name:name object:NSApp];
     }
+    for (NSString *name in @[NSWindowDidMoveNotification, NSWindowDidResizeNotification,
+                             NSWindowDidChangeScreenNotification]) {
+        [NSNotificationCenter.defaultCenter addObserver:player selector:@selector(geometryChanged:)
+                                                 name:name object:button.window];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:player selector:@selector(geometryChanged:)
+                                             name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
     [player refresh];
 }
 
-void updateStatusItem(const char *title, bool station, bool playing, bool canSkip) {
+void updateStatusItem(const char *title, const char *song, bool station, bool playing, bool canSkip) {
     player.station = station;
     player.trackText = @(title);
+    player.song = @(song);
     player.item.button.toolTip = player.trackText.length ? player.trackText : @"Micro-Pandora";
     player.item.button.accessibilityLabel = player.trackText.length
         ? player.trackText : @"Micro-Pandora mini player";
@@ -142,6 +178,7 @@ void statusAnchor(int *x, int *y) {
 }
 
 void removeStatusItem(void) {
+    [NSObject cancelPreviousPerformRequestsWithTarget:player];
     [NSNotificationCenter.defaultCenter removeObserver:player];
     [NSStatusBar.systemStatusBar removeStatusItem:player.item];
     player = nil;
