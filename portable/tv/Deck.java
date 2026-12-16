@@ -186,7 +186,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (!search)
           for (String word : filter.toLowerCase(Locale.ROOT).split(" +"))
             if (!name.toLowerCase(Locale.ROOT).contains(word)) match = false;
-        if (match) entries.add(new String[] {id, name});
+        if (match) entries.add(new String[] {id, name, row.optString(2, "")});
       }
     sel = 0;
     start = 0;
@@ -274,7 +274,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   static final int LIBRARY_EDGE = 302;
   static final int VISIBLE_ROWS = 7;
-  final StationSleeves sleeves = new StationSleeves();
+  final StationArt stationArt = new StationArt(this);
   final RectF sleeveBounds = new RectF();
   final Path sleeveClip = new Path();
 
@@ -323,8 +323,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
       c.save();
       c.clipPath(sleeveClip);
       brush.setColor(-1);
-      c.drawBitmap(
-          active && cover != null ? cover : sleeves.get(row[0]), null, sleeveBounds, brush);
+      Bitmap photo = stationArt.get(row[2]);
+      if (photo != null) c.drawBitmap(photo, null, sleeveBounds, brush);
+      else {
+        round(24, y - 16, 32, 32, 5, alpha(fg, 24));
+        icon("󰐹", 40, y, 18, fg);
+      }
       c.restore();
       text(
           row[1],
@@ -714,7 +718,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.7   /   Fire TV"
+      "Micro-Pandora 1.3.8   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;

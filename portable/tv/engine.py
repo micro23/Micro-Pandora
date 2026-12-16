@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 from contextlib import nullcontext
 from urllib.request import build_opener
@@ -7,8 +8,94 @@ from urllib.request import build_opener
 import lyrics
 from native_pandora import MediaRedirects, PandoraError, media_url
 from native_pandora_art import CoverRedirects, supported_url
-from native_pandora_rest import DirectPandora
+from native_pandora_rest import DirectPandora, _station, _https
 from native_pandora_session import KeyringError, SavedSession
+
+
+def thumbnail(row):
+    # A 32-unit tile occupies 64 px at 1080p and 128 px at 4K.
+    choices = []
+    for field in ("art", "stationArt", "artUrl", "stationArtUrl", "albumArt"):
+        value = row.get(field)
+        for item in value if isinstance(value, list) else [value]:
+            size = item.get("size") if isinstance(item, dict) else None
+            url = item.get("url") if isinstance(item, dict) else item
+            if not isinstance(url, str):
+                continue
+            try:
+                url = media_url(_https(url))
+            except PandoraError:
+                continue
+            if type(size) is not int or size <= 0:
+                size = 0
+            choices.append((size < 128, size if size >= 128 else -size, url))
+        if choices:
+            return min(choices)[2]
+    return ""
+
+
+class TVPandora(DirectPandora):
+    # Capture artwork before the shared client reduces each page to ID/name pairs.
+    def request(self, endpoint, payload):
+        result = super().request(endpoint, payload)
+        if endpoint == "/v1/station/getStations":
+            rows = result.get("stations")
+            for row in rows[:50] if isinstance(rows, list) else ():
+                station = _station(row)
+                if station:
+                    self.images[station[0]] = thumbnail(row)
+        elif endpoint == "/v1/search/fullSearch":
+            for category in ("artists", "songs", "genres", "stations"):
+                rows = result.get(category)
+                for row in rows[:30] if isinstance(rows, list) else ():
+                    if not isinstance(row, dict):
+                        continue
+                    code = row.get("stationCode")
+                    music = row.get("musicId")
+                    if (
+                        not code
+                        and isinstance(music, str)
+                        and re.fullmatch("[RSG][0-9]+", music)
+                    ):
+                        code = "mc" + music
+                    if isinstance(code, str):
+                        self.images["SF:" + code.strip()] = thumbnail(row)
+        return result
+
+    def stations(self):
+        self.images = {}
+        rows = super().stations()
+        return [(key, name, self.images.get(key, "")) for key, name in rows]
+
+    def search_factories(self, text):
+        self.images = {}
+        rows = super().search_factories(text)
+        return [(key, name, self.images.get(key, "")) for key, name in rows]
+
+
+def station_art(url):
+    # Older station records reference retired hosts for public artwork.
+    legacy = re.fullmatch(
+        r"https://mediaserver-cont-[a-z0-9-]+\.pandora\.com(/images/public/[A-Za-z0-9_./-]+)",
+        url,
+    )
+    if legacy and ".." not in url:
+        data = _station_image("https://cont-1.p-cdn.com" + legacy[1])
+        if data:
+            return data
+    return _station_image(url)
+
+
+def _station_image(url):
+    # Separate opener, no listener headers or session cookies.
+    try:
+        with build_opener(MediaRedirects()).open(media_url(url), timeout=5) as response:
+            data = response.read(1048577)
+            if len(data) <= 1048576:
+                return data
+    except Exception:
+        pass
+    return b""
 
 
 class Store:
@@ -38,7 +125,7 @@ def run(action, x="", y="", pos=0):
     global client, current
     if action == "boot":
         if client is None:
-            client = DirectPandora(session_store=Store(x))
+            client = TVPandora(session_store=Store(x))
             client.restore()
         if client.session:
             return dict(rows=client.stations())
