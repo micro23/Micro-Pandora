@@ -61,8 +61,11 @@ Item {
     }
   }
   property bool returnAfterNativeSignIn: false
-  readonly property bool sidebarCollapsed: service && service.stationSidebarCollapsed !== undefined
-    ? service.stationSidebarCollapsed : localSidebarCollapsed
+  // The initial station picker owns the whole workspace, without changing
+  // the user's drawer preference for the player or later searches.
+  property bool launchStations: false
+  readonly property bool sidebarCollapsed: launchStations || (service && service.stationSidebarCollapsed !== undefined
+    ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
@@ -128,7 +131,11 @@ Item {
   readonly property string fontFamily: Style.font.family
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool sessionPending: !!(service && service.sessionPending)
-  onSessionPendingChanged: if (!sessionPending) maybeOpenSetup()
+  onSessionPendingChanged: {
+    if (sessionPending) return
+    if (launchStations && service && service.connected && service.stationPath) chooseTab("nowplaying")
+    else maybeOpenSetup()
+  }
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
@@ -155,8 +162,9 @@ Item {
     closingFromHost = false
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
-    var showStations = !!(options && options.page === "stations")
-      || ((!options || !options.page) && firstOpen)
+    launchStations = firstOpen && (!options || !options.page || options.page === "stations")
+      && !(service && service.stationPath)
+    var showStations = launchStations || !!(options && options.page === "stations" && !firstOpen)
     firstOpen = false
     shortcutHelpOpen = false
     opened = true
@@ -248,6 +256,7 @@ Item {
   }
 
   function toggleSidebar() {
+    if (launchStations) return
     var next = !sidebarCollapsed
     if (service && service.stationSidebarCollapsed !== undefined)
       service.stationSidebarCollapsed = next
@@ -488,7 +497,10 @@ Item {
   }
   onOpenedChanged: if (service) service.lyricsPanelVisible = opened
   onCurrentTabChanged: {
-    if (currentTab !== "stations") stationSearch.focus = false
+    if (currentTab !== "stations") {
+      launchStations = false
+      stationSearch.focus = false
+    }
     if (currentTab !== "setup") returnAfterNativeSignIn = false
   }
   onConnectedChanged: {
@@ -778,11 +790,13 @@ Item {
           Item {
             id: sidebarSlot
             objectName: "stationSidebar"
+            visible: !root.launchStations
             anchors.left: parent.left
             width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(12)
             height: parent.height
             clip: true
             Behavior on width {
+              enabled: !root.launchStations
               NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic }
             }
 
@@ -1091,6 +1105,7 @@ Item {
 
               TransportButton {
                 id: sidebarToggle
+                visible: !root.launchStations
                 background: Util.alpha(root.controlSurface, 0.62)
                 objectName: "stationSidebarToggle"
                 Layout.preferredWidth: stationToggleContent.implicitWidth + Style.space(23)

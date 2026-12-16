@@ -51,5 +51,5 @@ Item {
       if (action === "settings") player.openFullPlayer("", "setup")
     }
   }
-  Component.onCompleted: panel.open('{"page":"stations"}')
+  Component.onCompleted: panel.open("{}")
 }

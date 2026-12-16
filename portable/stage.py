@@ -64,7 +64,7 @@ def assemble(*, build_mac_media=True, destination=STAGE):
         ("Add Micro-Pandora to the Omarchy launcher to open the player from app search.",
          "Open the folder containing Micro-Pandora to add it to your launcher."),
         ('text: "Add to app launcher"', 'text: "Show in folder"'),
-        ("Layout.row: layout.launcherRow", "visible: !AppPlatform.mobile\n      Layout.row: layout.launcherRow"),
+        ("Layout.row: layout.launcherRow", "visible: !AppPlatform.mobile && !root.macDesktop\n      Layout.row: layout.launcherRow"),
         ("desktop keyring", "secure system storage"),
     ])
     adapt("Service", [

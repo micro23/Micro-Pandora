@@ -1,6 +1,6 @@
 # Standalone Micro-Pandora
 
-The desktop app loads the original full player, mini player, shaders and service from the version selected by [manifest.json](../manifest.json). The portrait iPhone layout uses the same playback, preferences, artwork, lyrics and visualizer components. Station browsing moves to a separate touch screen. Desktop and iPhone open Preferences when signed out and Stations when a saved session resumes; after choosing a station, they return to Now Playing by default. Change **Preferences → Station list** to keep the list open after a selection.
+The desktop app loads the original full player, mini player, shaders and service from the version selected by [manifest.json](../manifest.json). The portrait iPhone layout uses the same playback, preferences, artwork, lyrics and visualizer components. Station browsing moves to a separate touch screen. Desktop and iPhone open Preferences when signed out. A saved session without a selected station opens one full-width station list at launch. Desktop keeps your drawer preference for later use. After selection, they return to Now Playing by default. Change **Preferences → Station list** to keep the list open after a selection.
 
 ## Open the player
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.6] - 2026-12-15
+
+- On launch with no station selected, show one full-width station list after restoring a session. Preserve the desktop drawer preference for Now Playing and later searches.
+- Remove App launcher from Mac Preferences and use the space for account and theme settings.
+- Use the main area for the opening station list on Fire TV and Android TV. Selecting a station returns focus to playback.
+
 ## [1.4.5] - 2026-12-15
 
 - Keep the Mac menu bar icon, playback controls and track title in separate slots. Shorten the label on crowded displays and allow space beside the camera cutout. Hover for full track details.
