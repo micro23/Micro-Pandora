@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.16] - 2026-12-16
+
+- Open the Mac and Windows player centered at 1449 × 917 where space permits. Remember the last display, size and position across restarts, including when switching to the mini player or fullscreen.
+- Use the available desktop when a display is disconnected and distinguish same-name monitors by their desktop positions.
+- Refresh the TV, Linux and iPhone packages for the coordinated release. The iPhone app and widgets use build 6.
+
 ## [1.4.15] - 2026-12-16
 
 - Close the station drawer when the selected station starts playing, including pinned stations, keyboard picks, searches and new stations. Keep it open across ordinary song changes if you reopen it.
