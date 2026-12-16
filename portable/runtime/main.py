@@ -115,6 +115,7 @@ def mac_windows(app, host, root):
 
     root.presentPlayer.connect(lambda: present(full))
     mini.visibleChanged.connect(place_mini)
+    mini.widthChanged.connect(place_mini)
     host.trayAction.connect(tray_action)
     app.applicationStateChanged.connect(activated, Qt.QueuedConnection)
 
@@ -152,8 +153,6 @@ def create(app, mobile, client=None):
             from windows_update import cleanup
             QTimer.singleShot(2500, cleanup)
             host.commands = WindowsKeys(app, host)
-        elif sys.platform in ("ios", "darwin"):
-            host.commands = AppleMedia(host)
     app.setQuitOnLastWindowClosed(not (cocoa or host.tray or tv))
 
     def layout(maximized):
@@ -175,6 +174,9 @@ def create(app, mobile, client=None):
         mac_windows(app, host, engine.rootObjects()[0])
     else:
         host.trayAction.connect(show_player)
+    # Decide island visibility before publishing the same track to macOS.
+    if client is None and sys.platform in ("ios", "darwin"):
+        host.commands = AppleMedia(host)
     return engine, host
 
 

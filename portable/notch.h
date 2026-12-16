@@ -10,6 +10,14 @@ static BOOL notchFrames(NSRect left, NSRect right, NSRect *cover, NSRect *meter)
     return YES;
 }
 
+// Nonactivating panels must accept the first click even with another app in front.
+@interface MPIslandButton : NSButton
+@end
+@implementation MPIslandButton
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (void)rightMouseUp:(NSEvent *)event { [self sendAction:self.action to:self.target]; }
+@end
+
 @interface MPNotchView : NSView {
     CGFloat bars[5];
 }
@@ -50,14 +58,14 @@ static BOOL notchFrames(NSRect left, NSRect right, NSRect *cover, NSRect *meter)
 }
 @end
 
-static NSPanel *notchPanel(void) {
+static NSPanel *notchPanel(id target) {
     NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,26,38)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     panel.opaque = NO;
     panel.backgroundColor = NSColor.clearColor;
     panel.hasShadow = NO;
-    panel.ignoresMouseEvents = YES;
+    panel.canHide = NO;
     panel.hidesOnDeactivate = NO;
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.level = NSMainMenuWindowLevel;
@@ -65,11 +73,21 @@ static NSPanel *notchPanel(void) {
         NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
     MPNotchView *view = [[MPNotchView alloc] initWithFrame:panel.contentView.bounds];
     panel.contentView = view;
+    for (NSString *label in @[@"Album cover — Open mini player", @"Audio meter — Open mini player"]) {
+        MPIslandButton *button = [[MPIslandButton alloc] initWithFrame:NSZeroRect];
+        button.bordered = NO;
+        button.title = @"";
+        button.accessibilityLabel = label;
+        button.target = target;
+        button.action = @selector(clicked:);
+        [view addSubview:button];
+    }
     return panel;
 }
 
 @interface MPNotch : NSObject
 @property NSPanel *panel;
+@property (weak) id target;
 @property NSString *source;
 @property NSImage *art;
 @property BOOL active;
@@ -90,11 +108,13 @@ static NSPanel *notchPanel(void) {
                              &cover, &meter)) continue;
             if (NSMaxY(screen.visibleFrame) > NSMinY(cover) + 1) continue;
             // Join across the housing so its rounded corners do not leak wallpaper.
-            if (!self.panel) self.panel = notchPanel();
+            if (!self.panel) self.panel = notchPanel(self.target);
             MPNotchView *view = (MPNotchView *)self.panel.contentView;
             view.art = self.art;
             view.needsDisplay = YES;
             [self.panel setFrame:NSUnionRect(cover, meter) display:YES];
+            view.subviews.firstObject.frame = [self.panel convertRectFromScreen:cover];
+            view.subviews.lastObject.frame = [self.panel convertRectFromScreen:meter];
             if (!self.panel.visible) [self.panel orderFrontRegardless];
             return;
         }

@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unicodedata
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPoint, Qt, Slot
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPoint, Slot
 
 
 class MacStatus(QObject):
@@ -17,10 +17,6 @@ class MacStatus(QObject):
         self.action = ct.CFUNCTYPE(None, ct.c_char_p)(
             lambda key: app.exit(0) if key == b"quit" else host.trayAction.emit(key.decode()))
         api.installStatusItem.restype = None
-        api.updateStatusItem.argtypes = [ct.c_char_p, ct.c_char_p, ct.c_bool, ct.c_bool, ct.c_bool]
-        api.updateStatusItem.restype = None
-        api.statusBackground.argtypes = [ct.c_bool]
-        api.statusBackground.restype = None
         api.updateNotch.argtypes = [ct.c_char_p, ct.c_bool, ct.c_bool]
         api.updateNotch.restype = None
         api.notchAudio.argtypes = [ct.c_char_p, ct.c_size_t]
@@ -31,8 +27,6 @@ class MacStatus(QObject):
         api.installStatusItem(self.action, bytes(Path(__file__).parent / "assets" / "micro-pandora.png"))
         self.update({})
         full.installEventFilter(self)
-        full.visibilityChanged.connect(self.background)
-        self.background()
         host.metadata.connect(self.update)
         app.aboutToQuit.connect(self.remove)
 
@@ -51,18 +45,9 @@ class MacStatus(QObject):
         self.host.audio.meter = None
         self.api.removeStatusItem()
 
-    @Slot()
-    def background(self):
-        self.api.statusBackground(not self.full.isVisible() or bool(self.full.windowStates() & Qt.WindowMinimized))
-
     @Slot(object)
     def update(self, data):
-        artist, title = data.get("artist", ""), data.get("title", "")
-        label = title if artist.casefold() == title.casefold() else " — ".join(filter(None, (artist, title)))
-        self.api.updateStatusItem((label or "Micro-Pandora").encode(), title.encode(),
-                                  bool(data.get("stationPath")),
-                                  data.get("status") == "Playing", bool(data.get("canGoNext")))
-
+        title = data.get("title")
         status = data.get("status")
         self.api.updateNotch(data.get("artUrl", "").encode(),
                              bool(title) and status in ("Playing", "Paused"), status == "Playing")
