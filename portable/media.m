@@ -27,6 +27,28 @@ static void connectCommand(MPRemoteCommand *command, const char *name, CommandHa
     }];
 }
 
+#if TARGET_OS_IOS
+// MediaPlayer also serves vehicles and lock screens that have no app scene.
+static void connectRating(MPFeedbackCommand *command, NSString *title, const char *rating, CommandHandler handler) {
+    command.localizedTitle = title;
+    command.enabled = NO;
+    [command addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
+        MPFeedbackCommandEvent *feedback = (MPFeedbackCommandEvent *)event;
+        if (feedback.isNegative && ![(MPFeedbackCommand *)event.command isActive])
+            return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+        handler(feedback.isNegative ? "unrate" : rating);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+}
+
+void updateFeedback(bool canRate, bool loved, bool banned) {
+    MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
+    center.likeCommand.enabled = center.dislikeCommand.enabled = canRate;
+    center.likeCommand.active = loved;
+    center.dislikeCommand.active = banned;
+}
+#endif
+
 void registerCommands(CommandHandler handler) {
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     connectCommand(center.playCommand, "resume", handler);
@@ -36,6 +58,8 @@ void registerCommands(CommandHandler handler) {
     connectCommand(center.stopCommand, "stop", handler);
     center.previousTrackCommand.enabled = NO;
 #if TARGET_OS_IOS
+    connectRating(center.likeCommand, @"Thumbs up", "like", handler);
+    connectRating(center.dislikeCommand, @"Thumbs down", "dislike", handler);
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
     monitor = nw_path_monitor_create();
     nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
@@ -79,12 +103,12 @@ void updateNowPlaying(const char *title, const char *artist, const char *album, 
     }
     NSMutableDictionary *metadata = [@{
         MPMediaItemPropertyTitle: [NSString stringWithUTF8String:title],
-        MPMediaItemPropertyArtist: [NSString stringWithUTF8String:artist],
-        MPMediaItemPropertyAlbumTitle: [NSString stringWithUTF8String:album],
         MPMediaItemPropertyPlaybackDuration: @(duration),
         MPNowPlayingInfoPropertyElapsedPlaybackTime: @(elapsed),
         MPNowPlayingInfoPropertyPlaybackRate: @(playing ? 1.0 : 0.0)
     } mutableCopy];
+    if (artist[0]) metadata[MPMediaItemPropertyArtist] = [NSString stringWithUTF8String:artist];
+    if (album[0]) metadata[MPMediaItemPropertyAlbumTitle] = [NSString stringWithUTF8String:album];
     MPMediaItemArtwork *art = coverForURL([NSString stringWithUTF8String:artURL]);
     if (art) metadata[MPMediaItemPropertyArtwork] = art;
     info.nowPlayingInfo = metadata;

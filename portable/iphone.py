@@ -1,5 +1,6 @@
 """Generate the device project with matching Qt for iOS wheels."""
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import json
@@ -9,14 +10,124 @@ import os
 import PySide6
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from urllib.request import urlretrieve
 
 from PIL import Image
 
 from stage import HERE, ROOT, assemble
 
+MEDIA_SYMBOLS = ("registerCommands", "updateNowPlaying", "updateFeedback")
+CARPLAY_SYMBOLS = ("registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState")
+CARPLAY_AUDIO = "com.apple.developer.carplay-audio"
+CARPLAY_ROLE = "CPTemplateApplicationSceneSessionRoleApplication"
+CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
+WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
+WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
+# Keep the app and extension on the same build in every device configuration.
+IOS_BUILD = "3"
 
-def link_media(project, carplay):
+
+def check_carplay_bundle(app):
+    """Check the actual compiled app, including symbols found by ctypes at runtime."""
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    manifest = json.loads((ROOT / "manifest.json").read_text())
+    if info["CFBundleIdentifier"] != manifest["id"]:
+        raise ValueError("This is not the Micro-Pandora app.")
+    scenes = info.get("UIApplicationSceneManifest", {}).get("UISceneConfigurations", {})
+    if not any(scene.get("UISceneClassName") == "CPTemplateApplicationScene"
+               and scene.get("UISceneDelegateClassName") == CARPLAY_DELEGATE
+               for scene in scenes.get(CARPLAY_ROLE, [])):
+        raise ValueError("Missing the CarPlay scene. Generate the iPhone project with --carplay.")
+    exe = app / info["CFBundleExecutable"]
+    exports = subprocess.check_output(["xcrun", "dyld_info", "-exports", exe], text=True).split()
+    for name in MEDIA_SYMBOLS + CARPLAY_SYMBOLS:
+        if "_" + name not in exports:
+            raise ValueError(f"Missing native function {name}. Check Release stripping settings.")
+    classes = subprocess.check_output(["xcrun", "dyld_info", "-objc", exe], text=True)
+    if f"@interface {CARPLAY_DELEGATE} " not in classes:
+        raise ValueError("The CarPlay scene delegate is missing from the executable.")
+    return info
+
+
+def verify_carplay(ipa):
+    """Reject a phone-only or incorrectly provisioned sideload export."""
+    with TemporaryDirectory() as directory:
+        subprocess.run(["ditto", "-x", "-k", ipa, directory], check=True)
+        app, = (Path(directory) / "Payload").glob("*.app")
+        info = check_carplay_bundle(app)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        signed = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", app]))
+        profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", app / "embedded.mobileprovision"]))
+        allowed = profile["Entitlements"]
+        if signed.get(CARPLAY_AUDIO) is not True or allowed.get(CARPLAY_AUDIO) is not True:
+            raise ValueError("Both the signature and the profile must include CarPlay Audio.")
+        identifier = signed.get("application-identifier", "")
+        if identifier != allowed.get("application-identifier") or not identifier.endswith("." + info["CFBundleIdentifier"]):
+            raise ValueError("The signed app and provisioning profile do not match.")
+        if profile["ExpirationDate"] <= datetime.now(timezone.utc).replace(tzinfo=None):
+            raise ValueError("The provisioning profile has expired.")
+        print(f"Verified CarPlay scene, native functions and signing for Micro-Pandora {info['CFBundleShortVersionString']}.")
+
+
+def add_widgets(project, config, add, manifest):
+    """Embed a standalone native WidgetKit extension. Keep Qt/Python in the app."""
+    objects = config["objects"]
+    root = objects[config["rootObject"]]
+    host = objects[root["targets"][0]]
+    target_name = "MicroPandoraWidgets"
+    name = target_name + ".appex"
+    ref = add("PBXFileReference", explicitFileType="wrapper.app-extension", path=name,
+              sourceTree="BUILT_PRODUCTS_DIR", includeInIndex="0")
+    objects[root["productRefGroup"]]["children"].append(ref)
+    files = {}
+    for file in ("Playback.swift", "WidgetBridge.swift", "Widgets.swift"):
+        files[file] = add("PBXFileReference", lastKnownFileType="sourcecode.swift", name=file,
+                          path=str(HERE / "widgets" / file), sourceTree="<absolute>")
+    objects[root["mainGroup"]]["children"].append(add(
+        "PBXGroup", name="Widgets", children=list(files.values()), sourceTree="<group>"))
+    host_sources = next(objects[k] for k in host["buildPhases"] if objects[k]["isa"] == "PBXSourcesBuildPhase")
+    for file in ("Playback.swift", "WidgetBridge.swift"):
+        host_sources["files"].append(add("PBXBuildFile", fileRef=files[file]))
+    sources = [add("PBXBuildFile", fileRef=files[file]) for file in ("Playback.swift", "Widgets.swift")]
+    phases = [add(kind, buildActionMask="2147483647", files=items, runOnlyForDeploymentPostprocessing="0")
+              for kind, items in (("PBXSourcesBuildPhase", sources), ("PBXFrameworksBuildPhase", []),
+                                  ("PBXResourcesBuildPhase", []))]
+    widget_info = {
+        "CFBundleDisplayName": "Micro-Pandora", "CFBundleExecutable": "$(EXECUTABLE_NAME)",
+        "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)", "CFBundleName": "$(PRODUCT_NAME)",
+        "CFBundlePackageType": "XPC!", "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleShortVersionString": manifest["version"], "CFBundleVersion": IOS_BUILD,
+        "WidgetAccessGroup": WIDGET_GROUP,
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+    }
+    (project.parent / "Widgets-Info.plist").write_bytes(plistlib.dumps(widget_info))
+    settings = {
+        "APPLICATION_EXTENSION_API_ONLY": "YES", "SKIP_INSTALL": "YES", "LD_ENTRY_POINT": "",
+        "OTHER_LDFLAGS": "", "INFOPLIST_FILE": "Widgets-Info.plist", "SWIFT_VERSION": "6.0",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "WIDGET_EXTENSION", "TARGETED_DEVICE_FAMILY": "1",
+        "CODE_SIGN_STYLE": "Automatic", "CODE_SIGN_ENTITLEMENTS": "Widgets.entitlements",
+        "PRODUCT_BUNDLE_IDENTIFIER": manifest["id"] + ".widgets", "PRODUCT_NAME": "$(TARGET_NAME)",
+        "LD_RUNPATH_SEARCH_PATHS": ["@executable_path/Frameworks", "@executable_path/../../Frameworks"],
+    }
+    configurations = [add("XCBuildConfiguration", name=mode, buildSettings=settings)
+                      for mode in ("Debug", "Release")]
+    configs = add("XCConfigurationList", buildConfigurations=configurations,
+                  defaultConfigurationIsVisible="0", defaultConfigurationName="Release")
+    target = add("PBXNativeTarget", buildConfigurationList=configs, buildPhases=phases, buildRules=[],
+                 dependencies=[], name=target_name, productName=target_name, productReference=ref,
+                 productType="com.apple.product-type.app-extension")
+    root["targets"].append(target)
+    proxy = add("PBXContainerItemProxy", containerPortal=config["rootObject"], proxyType="1",
+                remoteGlobalIDString=target, remoteInfo=target_name)
+    host["dependencies"].append(add("PBXTargetDependency", target=target, targetProxy=proxy))
+    copy = add("PBXBuildFile", fileRef=ref, settings={"ATTRIBUTES": ["RemoveHeadersOnCopy"]})
+    host["buildPhases"].append(add("PBXCopyFilesBuildPhase", name="Embed App Extensions",
+        buildActionMask="2147483647", dstPath="", dstSubfolderSpec="13", files=[copy],
+        runOnlyForDeploymentPostprocessing="0"))
+
+
+def link_media(project, carplay, widgets, manifest):
     """Embed Qt's FFmpeg XCFrameworks alongside Python and link system media controls."""
     pbx = project / "project.pbxproj"
     config = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", str(pbx)]))
@@ -79,13 +190,22 @@ def link_media(project, carplay):
     # Build the Objective-C bridges as ARC translation units. The Qt launcher
     # is Objective-C++ and would otherwise mangle ctypes entry point names.
     sources = ["media.m"]
-    symbols = ["registerCommands", "updateNowPlaying"]
+    symbols = MEDIA_SYMBOLS
+    entitlements = {}
     flags = " -framework MediaPlayer -framework AVFAudio -framework Network -Wl,-export_dynamic"
     if carplay:
         sources.append("carplay.m")
-        symbols += ["registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState"]
-        flags += " -framework CarPlay"
-        entitlements = {"com.apple.developer.carplay-audio": True}
+        symbols += CARPLAY_SYMBOLS
+        flags += " -framework CarPlay -framework CoreMedia"
+        entitlements[CARPLAY_AUDIO] = True
+    if widgets:
+        symbols += WIDGET_SYMBOLS
+        # Keep each bundle's private group first. Only the compact widget
+        # snapshot is shared. The extension cannot access the Pandora login.
+        entitlements["keychain-access-groups"] = ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", WIDGET_GROUP]
+        (project.parent / "Widgets.entitlements").write_bytes(plistlib.dumps({
+            "keychain-access-groups": entitlements["keychain-access-groups"]}))
+    if entitlements:
         (project.parent / "MicroPandora.entitlements").write_bytes(plistlib.dumps(entitlements))
     for name in sources:
         ref = add("PBXFileReference", lastKnownFileType="sourcecode.c.objc",
@@ -101,13 +221,22 @@ def link_media(project, carplay):
             settings["OTHER_LDFLAGS"] += flags
         if "INFOPLIST_FILE" in settings:
             settings["TARGETED_DEVICE_FAMILY"] = "1"
-            if carplay:
+            # Archive's post-link strip can remove functions looked up by ctypes.
+            settings["STRIP_INSTALLED_PRODUCT"] = "NO"
+            settings["COPY_PHASE_STRIP"] = "NO"
+            if widgets:
+                settings["SWIFT_VERSION"] = "6.0"
+            if entitlements:
                 settings["CODE_SIGN_ENTITLEMENTS"] = "MicroPandora.entitlements"
+            if carplay:
+                settings["CODE_SIGN_STYLE"] = "Manual"
+    if widgets:
+        add_widgets(project, config, add, manifest)
     pbx.write_bytes(plistlib.dumps(config))
 
 
-def generate(*, carplay=False):
-    target = ROOT / "build" / ("iphone-carplay" if carplay else "iphone")
+def generate(*, carplay=False, widgets=False):
+    target = ROOT / "build" / ("iphone" + ("-carplay" if carplay else "") + ("-widgets" if widgets else ""))
     source = assemble(build_mac_media=False, destination=target.with_name(target.name + "-stage"))
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.dylib"))
     shutil.rmtree(source)
@@ -141,28 +270,45 @@ def generate(*, carplay=False):
     ios_deploy.main(main_file=target / "main.py", name="MicroPandora",
                     bundle_id=manifest["id"], app_version=manifest["version"], **options)
     project, = target.glob("deployment/*/*.xcodeproj")
-    link_media(project, carplay)
+    link_media(project, carplay, widgets, manifest)
     info = project.parent / "Info.plist"
     values = plistlib.loads(info.read_bytes())
     # The generic template adds unrelated camera, microphone and personal data permissions.
     values = {k: v for k, v in values.items() if not k.endswith("UsageDescription")}
     values.update(CFBundleDisplayName="Micro-Pandora", UIBackgroundModes=["audio"],
+                  CFBundleShortVersionString=manifest["version"], CFBundleVersion=IOS_BUILD,
                   UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
+    if widgets:
+        values["WidgetAccessGroup"] = WIDGET_GROUP
     if carplay:
         scenes = values.setdefault("UIApplicationSceneManifest", {})
         scenes["UIApplicationSupportsMultipleScenes"] = True
         configurations = scenes.setdefault("UISceneConfigurations", {})
-        configurations["CPTemplateApplicationSceneSessionRoleApplication"] = [{
+        configurations[CARPLAY_ROLE] = [{
             "UISceneClassName": "CPTemplateApplicationScene",
             "UISceneConfigurationName": "CarPlay",
-            "UISceneDelegateClassName": "MicroPandoraCarPlaySceneDelegate",
+            "UISceneDelegateClassName": CARPLAY_DELEGATE,
         }]
     info.write_bytes(plistlib.dumps(values))
     subprocess.run(["plutil", "-lint", str(project / "project.pbxproj"), str(info)], check=True)
     print(project)
+    if widgets:
+        print("WidgetKit • sign the app and extension with the same team and shared widget keychain group.")
+    print("CarPlay app • select a provisioning profile with CarPlay Audio." if carplay
+          else "Use --carplay for a separate CarPlay Home Screen icon.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement and scene")
-    generate(carplay=parser.parse_args().carplay)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement and scene")
+    parser.add_argument("--widgets", action="store_true", help="Embed the player and station widgets")
+    mode.add_argument("--verify-carplay", type=Path, metavar="IPA", help="Check a signed CarPlay export before installation")
+    args = parser.parse_args()
+    if args.verify_carplay:
+        try:
+            verify_carplay(args.verify_carplay)
+        except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
+    else:
+        generate(carplay=args.carplay, widgets=args.widgets)

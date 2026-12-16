@@ -180,6 +180,19 @@ ShellRoot {
         const highNote = Array(49).fill(0).concat(Array(7).fill(0.9))
         prismAudio.active = true
         prismAudio.present(Array(56).fill(0), 1/60, true)
+        function verifyPrismJoints() {
+          const white = root.findVisualChild(prism, "prismWhiteCore")
+          root.check(white.start.x < white.end.x && Math.abs(white.end.x - prism.width / 2) < 0.01,
+                     "the white beam reaches the center of the front face")
+          for (let i = 0; i < 8; ++i) {
+            const inner = root.findVisualChild(prism, "prismInside" + i)
+            const outer = root.findVisualChild(prism, "prismOutside" + i)
+            root.check(inner.start.x === white.end.x && inner.start.y === white.end.y
+                       && inner.end.x === outer.start.x && inner.end.y === outer.start.y,
+                       "ray " + i + " starts at the split and stays connected through the exit face")
+          }
+        }
+        verifyPrismJoints()
         const quietReach = lowRay.reach
         const quietMouth = lowRay.mouth
         prismAudio.present(lowNote, 1/60, true)
@@ -192,6 +205,7 @@ ShellRoot {
                    "A treble note opens the cool fan and extends the violet ray independently")
         const soloSpan = lowRay.tip.y - highRay.tip.y
         prismAudio.present(Array(56).fill(0.91), 1/60, true)
+        verifyPrismJoints()
         const chordLow = lowRay.tip.y, chordHigh = highRay.tip.y
         root.check(prism.fanOpening > 0.95 && chordLow - chordHigh > soloSpan
                    && chordHigh >= -prism.fanClearance && chordLow <= prism.height + prism.fanClearance,

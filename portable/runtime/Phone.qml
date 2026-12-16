@@ -63,7 +63,8 @@ Window {
   // adjustments. Publish only changed rows while a CarPlay scene is attached.
   readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
     JSON.stringify(player.orderedStations.map(station => ({
-      name: station.name || "Station", path: station.path, thumbnail: station.thumbnail || ""
+      name: station.name || "Station", path: station.path,
+      thumbnail: station.thumbnail || "", pinned: player.isPinned(station.path)
     })))
   readonly property var carPlayLyrics: {
     if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
@@ -75,14 +76,51 @@ Window {
       (first + index === active ? "♪  " : "") + page.text)
   }
   readonly property string carPlayTrack: player.status.trackId || ""
-  readonly property string carPlayState: !AppPlatform.carPlayConnected ? "" : JSON.stringify({
+  readonly property bool carPlayLoading: player.sessionPending || !!player.status.stationsPending
+  // Widgets use a small independent snapshot, even with no CarPlay scene.
+  // Never send credentials, stream URLs, lyrics or per-tick progress.
+  readonly property string widgetState: !AppPlatform.widgetsEnabled ? "" : JSON.stringify({
     connected: player.connected,
+    loading: carPlayLoading,
     track: carPlayTrack,
     title: player.title,
     artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
+    station: player.stationName,
     stationPath: player.stationPath,
     playing: player.playing,
     reconnecting: player.reconnecting,
+    canSkip: player.canGoNext,
+    canRate: player.canRate,
+    loved: player.loved,
+    thumbedDown: player.thumbedDown,
+    stations: player.orderedStations.slice(0, 3).map(s => ({
+      path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
+    }))
+  })
+  readonly property string widgetCover: AppPlatform.widgetsEnabled ? player.artUrl : ""
+  onWidgetStateChanged: Qt.callLater(publishWidget)
+  onWidgetCoverChanged: Qt.callLater(publishWidget)
+  function publishWidget() {
+    if (widgetState) AppPlatform.publishWidgetState(widgetState, widgetCover)
+  }
+  readonly property string carPlayState: !AppPlatform.carPlayConnected ? "" : JSON.stringify({
+    connected: player.connected,
+    loading: carPlayLoading,
+    track: carPlayTrack,
+    title: player.title,
+    artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
+    album: Api.metadataIsDistinct(player.album, [player.title, player.artist]) ? player.album : "",
+    duration: player.lengthSeconds,
+    artUrl: player.artUrl,
+    stationName: Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
+      ? player.stationName : "",
+    stationPath: player.stationPath,
+    pinned: player.isPinned(player.stationPath),
+    canPin: player.currentPins.state === "ok" && player.stations.some(s => s.path === player.stationPath),
+    playing: player.playing,
+    reconnecting: player.reconnecting,
+    canToggle: player.canTogglePlayback,
+    canSkip: player.canGoNext,
     canRate: player.canRate,
     loved: player.loved,
     thumbedDown: player.thumbedDown,
@@ -101,24 +139,37 @@ Window {
     if (carPlayStations) AppPlatform.publishCarPlayStations(carPlayStations)
   }
   function publishCarPlayState() {
-    if (carPlayState) AppPlatform.publishCarPlayState(carPlayState)
+    if (!carPlayState) return
+    // Take a progress snapshot on player changes, not on every audio tick.
+    const state = JSON.parse(carPlayState)
+    state.elapsed = player.positionSeconds
+    AppPlatform.publishCarPlayState(JSON.stringify(state))
   }
 
   Connections {
     target: AppPlatform
-    function onCarPlayRequested(action, value) {
+    function onPlayerRequested(action, value) {
       if (action === "visualizer") {
         const id = visualizer.modeLabels.indexOf(value)
         if (id >= 0) player.visualizerMode = id
         return
       }
       if (!player.connected) return
-      if (action === "play") {
-        if (player.stations.some(station => station.path === value)) player.activateStation(value)
+      if (action === "play" || action === "pin") {
+        const station = player.stations.find(s => s.path === value)
+        if (!station) return
+        if (action === "pin") {
+          if (player.stationPath === value) player.togglePin(station)
+        } else if (value === player.stationPath && phone.carPlayTrack) {
+          // Opening the current station must not discard the buffered song.
+          if (!player.playing && !player.reconnecting) player.play()
+        } else player.activateStation(value)
         return
       }
       if (!value || value !== phone.carPlayTrack) return
-      if (action === "love") player.toggleLove()
+      if (action === "toggle") player.togglePlayback()
+      else if (action === "next") player.next()
+      else if (action === "love") player.toggleLove()
       else if (action === "ban") player.ban()
       else if (action === "snooze") player.snooze()
     }

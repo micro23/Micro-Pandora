@@ -2,7 +2,7 @@
 
 **Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
-The [latest release](https://github.com/micro23/Micro-Pandora/releases/latest) includes apps for macOS (Apple silicon), Windows x64, Fire TV and Android TV, plus the [iPhone and CarPlay project generator](portable/README.md#build-locally). Stations uses the player theme and shows Pandora artwork when available. CarPlay keeps its native list styling.
+Find macOS (Apple silicon), Windows x64, Fire TV and Android TV downloads on [GitHub Releases](https://github.com/micro23/Micro-Pandora/releases). Use the [iPhone project generator](portable/README.md#build-locally) to build the app with [Player and Stations widgets](portable/README.md#iphone-and-carplay-widgets). The separate [CarPlay Home Screen app](portable/README.md#carplay-home-screen-app) requires Apple's CarPlay Audio entitlement.
 
 [Install](#install) · [Controls](#controls) · [Lyrics and visualizers](#lyrics-and-visualizers) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 

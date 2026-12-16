@@ -98,6 +98,17 @@ for p in qml.glob("*.frag"):
         code,
         flags=re.S,
     )
+    if p.stem == "prism-beam":
+        code = code.replace(
+            "void main() {",
+            """uniform sampler2D plate;
+uniform bool drawPlate;
+void main() {
+    if (drawPlate) {
+        fragColor = texture(plate, qt_TexCoord0);
+        return;
+    }""",
+        )
     if p.stem == "orbit":
         # Only fragments near the planet need cloud, atmosphere and shadow sampling.
         code = (
