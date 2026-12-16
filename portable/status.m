@@ -91,7 +91,10 @@ static CGFloat statusBudget(NSRect frame, NSRect screen, NSRect rightArea, CGFlo
 - (void)menuAction:(NSMenuItem *)sender { self.action([sender.representedObject UTF8String]); }
 
 - (void)clicked:(NSStatusBarButton *)sender {
-    NSEvent *event = NSApp.currentEvent;
+    [self clicked:sender event:NSApp.currentEvent];
+}
+
+- (void)clicked:(NSStatusBarButton *)sender event:(NSEvent *)event {
     if (event.type == NSEventTypeRightMouseUp ||
         (event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagControl))) {
         NSMenu *menu = [[NSMenu alloc] init];
@@ -104,9 +107,25 @@ static CGFloat statusBudget(NSRect frame, NSRect screen, NSRect rightArea, CGFlo
             item.target = self;
         }
         [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:sender];
-    } else {
-        self.action(event.type == NSEventTypeOtherMouseUp ? "toggle" : "mini");
+        return;
     }
+    if (event.type == NSEventTypeOtherMouseUp) {
+        self.action("toggle");
+        return;
+    }
+    // AppKit can deliver clicks on child controls to the status item itself.
+    // Use the actual subview frames, including the full menu bar height.
+    if (event && event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) {
+        NSPoint location = event.window == sender.window
+            ? event.locationInWindow : sender.window.mouseLocationOutsideOfEventStream;
+        CGFloat x = [sender convertPoint:location fromView:nil].x;
+        for (NSButton *control in @[self.toggle, self.skip]) {
+            if (control.hidden || x < NSMinX(control.frame) || x >= NSMaxX(control.frame)) continue;
+            if (control.enabled) [control sendAction:control.action to:control.target];
+            return;
+        }
+    }
+    self.action("mini");
 }
 @end
 

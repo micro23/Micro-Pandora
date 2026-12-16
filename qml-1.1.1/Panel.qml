@@ -57,14 +57,15 @@ Item {
     function onStationCreated() {
       if (root.opened && root.currentTab === "stations"
           && root.service && root.service.autoHideStations !== false)
-        root.chooseTab("nowplaying")
+        root.finishStationPick()
     }
   }
   property bool returnAfterNativeSignIn: false
   // The initial station picker owns the whole workspace, without changing
   // the user's drawer preference for the player or later searches.
   property bool launchStations: false
-  readonly property bool sidebarCollapsed: launchStations || (service && service.stationSidebarCollapsed !== undefined
+  property bool closedAfterLaunchPick: false
+  readonly property bool sidebarCollapsed: launchStations || closedAfterLaunchPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
@@ -258,6 +259,7 @@ Item {
   function toggleSidebar() {
     if (launchStations) return
     var next = !sidebarCollapsed
+    closedAfterLaunchPick = false
     if (service && service.stationSidebarCollapsed !== undefined)
       service.stationSidebarCollapsed = next
     else localSidebarCollapsed = next
@@ -380,7 +382,13 @@ Item {
   function playStation(path) {
     if (!service || !path) return
     service.activateStation(path)
-    if (service.autoHideStations !== false && currentTab === "stations") closeSearch()
+    if (service.autoHideStations !== false && currentTab === "stations") finishStationPick()
+  }
+
+  function finishStationPick() {
+    // Leaving the opening list by choosing a station should reveal only the player.
+    if (launchStations) closedAfterLaunchPick = true
+    closeSearch()
   }
 
   function focusStationField() {

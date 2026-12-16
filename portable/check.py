@@ -123,7 +123,12 @@ def verify(app, phone):
                 assert not sidebar.isVisible() and sidebar.width() == 0 and not toggle.isVisible()
                 js("panel.toggleSidebar()")
                 expect("panel.sidebarCollapsed && !service.stationSidebarCollapsed")
-                js('panel.chooseTab("nowplaying")')
+                js('panel.playStation("ST:1")')
+                expect("panel.currentTab === 'nowplaying' && panel.sidebarCollapsed && service.playing")
+                wait(300)
+                assert sidebar.width() == 0 and toggle.isVisible()
+                assert not js("service.stationSidebarCollapsed")
+                js("panel.toggleSidebar()")
                 wait(300)
                 assert sidebar.isVisible() and sidebar.width() > 0 and toggle.isVisible()
                 js("panel.focusSearch()")
@@ -337,13 +342,20 @@ def verify(app, phone):
         assert not host.audio.capture
         js("service.setVolume(0.4)")
         expect("Math.abs(service.volume - 0.4) < 0.01")
-        js("service.togglePlayback()")
+        def transport(action):
+            if phone:
+                js("service.togglePlayback()" if action == "toggle" else "service.next()")
+            else:
+                host.trayAction.emit(action)
+                assert not js("mini.opened")
+
+        transport("toggle")
         expect("!service.playing")
-        js("service.togglePlayback()")
+        transport("toggle")
         expect("service.playing")
         js("service.toggleLove()")
         expect("service.loved")
-        js("service.next()")
+        transport("next")
         expect('service.title === "Second song" && service.playing && service.canSnooze')
         js("service.snooze()")
         expect('service.title === "Third song" && service.playing')

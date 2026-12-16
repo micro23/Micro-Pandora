@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtCore import QLockFile, QSaveFile, QIODevice
 
-from native_pandora_session import KeyringError, KeyringSessionStore
+from native_pandora_session import KeyringAccessDenied, KeyringError, KeyringSessionStore
 
 
 class SessionStore(KeyringSessionStore):
@@ -106,6 +106,10 @@ class AppleStore(SessionStore):
                 status = sec.SecItemCopyMatching(dictionary(attrs), ct.byref(result))
                 if status == -25300:
                     return None
+                # macOS user cancellation, failed authorization or locked Keychain.
+                # The generic transient-error path would keep asking in the background.
+                if sys.platform == "darwin" and status in (-128, -25293, -25308, -25315):
+                    raise KeyringAccessDenied("Keychain access unavailable.")
                 if status or not result:
                     raise OSError
                 owned.append(result)

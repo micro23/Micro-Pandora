@@ -10,7 +10,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 from native_pandora import MAX_JSON, ConnectionUnavailable, PandoraError
-from native_pandora_session import InvalidSession, KeyringError, KeyringSessionStore, Login, TOKEN
+from native_pandora_session import InvalidSession, KeyringAccessDenied, KeyringError, KeyringSessionStore, Login, TOKEN
 
 
 HOST = "www.pandora.com"
@@ -258,6 +258,9 @@ class RestSession:
                 with self.session_store.transaction():
                     saved = self.session_store.load()
                 break
+            except KeyringAccessDenied:
+                self.session_notice = "Keychain access was not granted. Sign in again or reopen the app to retry."
+                return False
             except InvalidSession:
                 self.session_notice = "The saved Pandora session could not be read. Sign in again."
                 return False

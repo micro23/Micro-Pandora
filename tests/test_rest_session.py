@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
 from native_pandora import MAX_JSON, PandoraError
 from native_pandora_rest_session import KEYRING_SCOPE, RestSession
-from native_pandora_session import KeyringError, KeyringSessionStore, SavedSession
+from native_pandora_session import KeyringAccessDenied, KeyringError, KeyringSessionStore, SavedSession
 
 
 STATIONS = "/v1/station/getStations"
@@ -92,6 +92,16 @@ class RestSessionTests(unittest.TestCase):
             self.assertNotIn(PASSWORD, repr(vars(client)))
             self.assertIn("this session", client.session_notice)
             self.assertEqual(client.request(STATIONS, {}), {"stations": []})
+
+    def test_keychain_denial_never_repeats_an_interactive_request(self):
+        self.store.load.side_effect = KeyringAccessDenied()
+        with patch("native_pandora_rest_session.sleep") as sleep:
+            self.assertFalse(self.client.restore())
+            sleep.assert_not_called()
+        self.store.load.assert_called_once()
+        self.assertFalse(self.client.restore_retryable)
+        self.assertIn("Keychain", self.client.session_notice)
+        self.http.request.assert_not_called()
 
     def test_delayed_keyring_retries_only_fast_failures(self):
         with patch("native_pandora_rest_session.sleep") as sleep:
