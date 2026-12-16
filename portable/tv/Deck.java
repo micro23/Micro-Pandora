@@ -153,6 +153,24 @@ final class Deck extends View implements Choreographer.FrameCallback {
       panel = alpha(mix(0xff151624, palette[0], .065f), 206);
     }
     accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
+    int base = mix(panel, shell, .46f);
+    int primary = theme == 0 ? palette[0] : accent;
+    int secondary = theme == 0 ? palette[3] : accent;
+    stationWash =
+        new LinearGradient(
+            8,
+            8,
+            264,
+            470,
+            new int[] {
+              mix(base, primary, light ? .13f : .27f),
+              mix(base, secondary, .06f),
+              mix(base, secondary, light ? .09f : .18f)
+            },
+            new float[] {0, .58f, 1},
+            Shader.TileMode.CLAMP);
+    stationFocus = light ? accent : mix(accent, WHITE, .38f);
+    stationText = light ? WHITE : 0xff12111e;
     invalidate();
   }
 
@@ -274,6 +292,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   static final int LIBRARY_EDGE = 302;
   static final int VISIBLE_ROWS = 7;
+  LinearGradient stationWash;
+  int stationFocus, stationText;
   final StationArt stationArt = new StationArt(this);
   final RectF sleeveBounds = new RectF();
   final Path sleeveClip = new Path();
@@ -281,20 +301,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void sidebar() {
     int count = entries.size();
     boolean searching = results || !filter.isEmpty();
-    int base = mix(panel, shell, .46f);
-    int contrast = theme == 2 ? WHITE : 0xff151426;
-    round(8, 8, 286, 462, 13, base);
+    int contrast = stationText;
+    brush.setShader(stationWash);
+    round(8, 8, 286, 462, 13, WHITE);
+    brush.setShader(null);
     outline(8, 8, 286, 462, 13, false);
     text(results ? "Add station" : "Stations", 24, 33, 21, ink, 184, false, true, false);
     String position = sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count);
     center(position, 245, 34, 12, muted, 66);
 
     boolean search = focus(2, -2), add = focus(2, -1);
-    round(19, 55, 220, 34, 9, search ? ink : alpha(ink, 22));
+    round(19, 55, 220, 34, 9, search ? stationFocus : alpha(ink, 22));
     icon("󰍉", 36, 72, 16, search ? contrast : muted);
     label(
         filter.isEmpty() ? "Search stations" : filter, 52, 72, 13, search ? contrast : muted, 177);
-    round(246, 55, 36, 34, 9, add ? ink : alpha(accent, 44));
+    round(246, 55, 36, 34, 9, add ? stationFocus : alpha(accent, 44));
     icon("󰐕", 264, 72, 19, add ? contrast : accent);
     if (count == 0) {
       icon("󰍉", 151, 216, 30, accent);
@@ -316,7 +337,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       float y = 120 + (i - start) * 46;
       int fg = selected ? contrast : ink;
       int detail = selected ? contrast : accent;
-      if (selected || active) round(18, y - 21, 262, 42, 9, selected ? ink : alpha(accent, 32));
+      if (selected || active)
+        round(18, y - 21, 262, 42, 9, selected ? stationFocus : alpha(accent, 42));
       sleeveBounds.set(24, y - 16, 56, y + 16);
       sleeveClip.rewind();
       sleeveClip.addRoundRect(sleeveBounds, 5, 5, Path.Direction.CW);
@@ -357,7 +379,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
     round(22, 425, 258, 1, 0, alpha(ink, 29));
     boolean settings = focus(2, count);
-    if (settings) round(18, 431, 102, 33, 8, ink);
+    if (settings) round(18, 431, 102, 33, 8, stationFocus);
     icon("󰒓", 35, 447, 15, settings ? contrast : muted);
     label("Settings", 51, 447, 13, settings ? contrast : ink, 67);
     String hint =
@@ -718,7 +740,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.3.8   /   Fire TV"
+      "Micro-Pandora 1.4.0   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;

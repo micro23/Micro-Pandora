@@ -784,7 +784,7 @@ Item {
               height: parent.height
               visible: sidebarSlot.width > 0
               enabled: !root.sidebarCollapsed
-              baseColor: Qt.tint(root.surface, Util.alpha(root.accentAlt, 0.06))
+              baseColor: Qt.tint(root.surface, Util.alpha(root.selectionAccent, 0.11))
               accent: root.accentAlt
               secondaryAccent: root.detailAccent
               themed: true
@@ -875,7 +875,9 @@ Item {
                   color: "transparent"
                   borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
                   accent: root.accentAlt
-                  themed: false
+                  themed: true
+                  secondaryAccent: root.detailAccent
+                  materialOpacity: 0.44
                   emphasized: root.browseTarget === "nowplaying" && root.pinCursor >= 0
 
                   ColumnLayout {
@@ -930,7 +932,8 @@ Item {
                             readonly property var pin: root.pinnedStations[index]
                             width: pinnedContents.width
                             text: pin && pin.name ? pin.name : "Station"
-                            iconText: "󰐃"
+                            stationRow: true
+                            thumbnail: pin && pin.thumbnail || ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
                             foreground: root.foreground
                             accent: root.selectionAccent
@@ -959,7 +962,9 @@ Item {
                   color: "transparent"
                   borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
                   accent: root.accent
-                  themed: false
+                  themed: true
+                  secondaryAccent: root.detailAccent
+                  materialOpacity: 0.44
                   emphasized: root.browseTarget === "stations"
 
                   ColumnLayout {
@@ -999,7 +1004,8 @@ Item {
                           required property var modelData
                           width: stationFlick.width - (stationScrollBar.visible ? stationScrollBar.width + Style.space(4) : 0)
                           text: modelData.name || "Station"
-                          iconText: "󰐹"
+                          stationRow: true
+                          thumbnail: modelData.thumbnail || ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
                           foreground: root.foreground
                           accent: root.selectionAccent
@@ -1813,7 +1819,7 @@ Item {
                 objectName: "stationsDeck"
                 anchors.fill: parent
                 visible: root.currentTab === "stations"
-                baseColor: root.surface
+                baseColor: Qt.tint(root.surface, Util.alpha(root.selectionAccent, 0.08))
                 accent: root.stationMode === "discover" ? root.accent : root.accentAlt
                 secondaryAccent: root.detailAccent
                 themed: true
@@ -1990,7 +1996,8 @@ Item {
                             objectName: "stationResult_" + searchResult.index
                             text: searchResult.station.name || "Station"
                             tooltipText: text
-                            iconText: currentStation ? "󰐊" : "󰐹"
+                            stationRow: true
+                            thumbnail: searchResult.station.thumbnail || ""
                             foreground: root.foreground
                             accent: root.selectionAccent
                             active: searchResult.selected
@@ -2170,7 +2177,15 @@ Item {
                               border.width: 1
                               border.color: Util.alpha(resultCard.kindColor, 0.34)
 
+                              StationCover {
+                                id: discoveryCover
+                                anchors.fill: parent
+                                thumbnail: resultCard.modelData.thumbnail || ""
+                                visible: !!thumbnail
+                                tone: resultCard.kindColor
+                              }
                               OpticalGlyph {
+                                visible: !discoveryCover.visible
                                 anchors.centerIn: parent
                                 width: Style.space(18)
                                 height: width

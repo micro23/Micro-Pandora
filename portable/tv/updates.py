@@ -30,7 +30,7 @@ def choose(releases, installed):
     selected = None
     for row in releases:
         tag = row.get("tag_name", "")
-        match = re.fullmatch(r"tv-v([1-9][0-9]{0,2})\.([0-9]{1,2})\.([0-9]{1,2})", tag)
+        match = re.fullmatch(r"(?:tv-)?v([1-9][0-9]{0,2})\.([0-9]{1,2})\.([0-9]{1,2})", tag)
         if not match or row.get("draft") or row.get("prerelease"):
             continue
         major, minor, patch = map(int, match.groups())

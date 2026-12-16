@@ -32,6 +32,16 @@ class Updates(unittest.TestCase):
         ):
             self.assertIsNone(u.choose([{**self.release, **override}], 0))
 
+    def test_unified_release(self):
+        tag = "v1.4.0"
+        asset = {
+            **self.asset,
+            "browser_download_url": f"https://github.com/{u.REPO}/releases/download/{tag}/{u.ASSET}",
+        }
+        release = dict(tag_name=tag, assets=[asset])
+        self.assertEqual(u.choose([self.release, release], 1030800)[0], 1040000)
+        self.assertIsNone(u.choose([release], 1040000))
+
     def test_asset(self):
         for override in (
             dict(name="other.apk"),

@@ -5,6 +5,8 @@ import qs.Ui
 Button {
   id: root
 
+  property string thumbnail: ""
+  property bool stationRow: false
   property bool currentStation: false
   property bool playingStation: false
 
@@ -21,7 +23,7 @@ Button {
   // The shell button subtracts horizontalPadding once when fitting its label.
   // Give the playing indicator a separate trailing slot inside that allowance.
   horizontalPadding: leftPadding + (playingStation ? Style.space(26) : Style.space(8))
-  leftPadding: Style.space(11)
+  leftPadding: stationRow ? cover.width + Style.space(18) : Style.space(11)
   verticalPadding: Style.space(4)
   iconSize: Style.font.title * 1.16
   fontFamily: "Adwaita Sans"
@@ -30,6 +32,18 @@ Button {
   color: hot ? Util.alpha(accent, 0.20) : background
   borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.55 : active ? 0.55 : bordered ? 0.27 : 0), 1)
   rightPadding: playingStation ? Style.space(26) : Style.space(8)
+
+  StationCover {
+    id: cover
+    visible: root.stationRow
+    anchors.left: parent.left
+    anchors.leftMargin: Style.space(9)
+    anchors.verticalCenter: parent.verticalCenter
+    width: Math.min(Style.space(40), root.height - Style.space(10))
+    height: width
+    tone: root.accent
+    thumbnail: root.thumbnail
+  }
 
   Rectangle {
     anchors.left: parent.left

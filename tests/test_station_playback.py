@@ -53,6 +53,20 @@ class StationPlaybackTests(TestCase):
     def paths(self):
         return [call.args[1] for call in self.requests()]
 
+    def test_station_images_in_library_and_search(self):
+        url = "https://cont-1.p-cdn.com/station.jpg"
+        art = [{"size": 130, "url": url}, {"size": 500, "url": "https://other.test/private"}]
+        with patch.object(self.client, "request", side_effect=[
+            {"stations": [{"name": "Radio", "stationId": "123", "art": art}]},
+            {"artists": [{"name": "Artist", "musicId": "R1", "art": art}]},
+        ]):
+            key, name = self.client.stations()[0]
+            self.assertEqual(self.bridge.station_row(key, name)["thumbnail"], url)
+            self.assertEqual(self.bridge._search({"query": "Artist"})["results"][0]["thumbnail"], url)
+            self.assertEqual(self.bridge.station_row(key, name)["thumbnail"], url)
+            self.client._forget()
+            self.assertNotIn("thumbnail", self.bridge.station_row(key, name))
+
     def test_service_loss_preserves_track_and_user_pause_wins(self):
         track = self.play(response({}))
         audio = self.bridge.audio

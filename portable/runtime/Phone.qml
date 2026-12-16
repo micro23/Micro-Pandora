@@ -63,7 +63,7 @@ Window {
   // adjustments. Publish only changed rows while a CarPlay scene is attached.
   readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
     JSON.stringify(player.orderedStations.map(station => ({
-      name: station.name || "Station", path: station.path
+      name: station.name || "Station", path: station.path, thumbnail: station.thumbnail || ""
     })))
   readonly property var carPlayLyrics: {
     if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
@@ -165,7 +165,22 @@ Window {
   }
   Rectangle {
     anchors.fill: parent
-    color: Commons.Util.alpha(phone.base, phone.page === "player" ? 0.32 : 0.82)
+    color: Commons.Util.alpha(phone.base, phone.page === "player" ? 0.32 : phone.page === "stations" ? 0.57 : 0.82)
+  }
+
+  Player.DeckSurface {
+    visible: phone.page === "stations"
+    x: phoneLibrary.parent.x + phoneLibrary.x - 6
+    y: phoneLibrary.parent.y + phoneLibrary.y - 6
+    width: phoneLibrary.width + 12
+    height: phoneLibrary.height + 12
+    baseColor: phone.base
+    accent: phone.accent
+    secondaryAccent: phone.secondary
+    materialOpacity: 0.72
+    themed: true
+    litEdge: true
+    radius: 16
   }
 
   component Action: Player.TransportButton {
@@ -302,6 +317,7 @@ Window {
     }
 
     ColumnLayout {
+      id: phoneLibrary
       visible: phone.page === "stations"
       Layout.fillHeight: true
       Layout.fillWidth: true
@@ -369,7 +385,7 @@ Window {
         rows: phone.discover ? player.musicSearchResults : Api.filterStations(player.orderedStations, query.text)
         reorderable: !phone.discover && !query.text.trim() && !player.creatingStation
         delegate: Item {
-          id: stationRow
+          id: stationRowItem
           required property int index
           required property var station
           readonly property string stationPath: station.path || ""
@@ -381,13 +397,15 @@ Window {
             anchors.fill: parent
             Player.StationHandle {
               view: stationList
-              rowIndex: stationRow.index
+              rowIndex: stationRowItem.index
               tone: phone.muted
             }
             Player.StationTile {
               Layout.fillWidth: true
               Layout.fillHeight: true
               text: stationName
+              stationRow: true
+              thumbnail: stationRowItem.station.thumbnail || ""
               foreground: phone.ink
               accent: phone.accent
               fontSize: 16
@@ -395,7 +413,7 @@ Window {
               playingStation: currentStation && player.playing
               enabled: !player.creatingStation
               onClicked: {
-                if (phone.discover) player.createPandoraStation(stationRow.station.musicId, true)
+                if (phone.discover) player.createPandoraStation(stationRowItem.station.musicId, true)
                 else {
                   player.activateStation(stationPath)
                   if (player.autoHideStations !== false) phone.openPage("player")
@@ -408,7 +426,7 @@ Window {
               active: player.isPinned(stationPath)
               tooltipText: active ? "Unpin" : "Pin"
               foreground: active ? phone.accent : phone.muted
-              onClicked: player.togglePin(stationRow.station)
+              onClicked: player.togglePin(stationRowItem.station)
             }
           }
         }
