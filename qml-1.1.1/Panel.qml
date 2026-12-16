@@ -55,18 +55,18 @@ Item {
       if (root.service && root.service.visualizerMode !== undefined)
         visualizer.selectMode(root.service.visualizerMode)
     }
-    function onStationCreated() {
-      if (root.opened && root.currentTab === "stations"
-          && root.service && root.service.autoHideStations !== false)
-        root.finishStationPick()
+    function onStationPickPlaying() {
+      if (!root.opened || root.currentTab === "setup" || root.stationMode === "manage" && root.currentTab === "stations") return
+      root.closedAfterStationPick = true
+      root.closeSearch()
     }
   }
   property bool returnAfterNativeSignIn: false
   // The initial station picker owns the whole workspace, without changing
   // the user's drawer preference for the player or later searches.
   property bool launchStations: false
-  property bool closedAfterLaunchPick: false
-  readonly property bool sidebarCollapsed: launchStations || closedAfterLaunchPick || (service && service.stationSidebarCollapsed !== undefined
+  property bool closedAfterStationPick: false
+  readonly property bool sidebarCollapsed: launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
@@ -290,7 +290,7 @@ Item {
   function toggleSidebar() {
     if (launchStations) return
     var next = !sidebarCollapsed
-    closedAfterLaunchPick = false
+    closedAfterStationPick = false
     if (service && service.stationSidebarCollapsed !== undefined)
       service.stationSidebarCollapsed = next
     else localSidebarCollapsed = next
@@ -403,7 +403,7 @@ Item {
     if (browseTarget === "nowplaying") {
       var pins = pinnedList()
       if (pinCursor >= 0 && pinCursor < pins.length)
-        service.activateStation(pins[pinCursor].path)
+        playStation(pins[pinCursor].path)
       return
     }
     var list = keyboardStations
@@ -415,13 +415,6 @@ Item {
   function playStation(path) {
     if (!service || !path) return
     service.activateStation(path)
-    if (service.autoHideStations !== false && currentTab === "stations") finishStationPick()
-  }
-
-  function finishStationPick() {
-    // Leaving the opening list by choosing a station should reveal only the player.
-    if (launchStations) closedAfterLaunchPick = true
-    closeSearch()
   }
 
   function focusStationField() {
@@ -1018,6 +1011,7 @@ Item {
                           StationTile {
                             required property int index
                             readonly property var pin: root.pinnedStations[index]
+                            objectName: "drawerPin_" + index
                             width: pinnedContents.width
                             text: pin && pin.name ? pin.name : "Station"
                             stationRow: true
@@ -1032,7 +1026,7 @@ Item {
                               root.browseTarget = "nowplaying"
                               root.pinCursor = index
                               root.chooseTab("nowplaying")
-                              if (root.service && pin) root.service.activateStation(pin.path)
+                              if (pin) root.playStation(pin.path)
                             }
                             onRightClicked: if (root.service && pin) root.service.togglePin(pin)
                           }
@@ -1090,6 +1084,7 @@ Item {
                         delegate: StationTile {
                           required property int index
                           required property var modelData
+                          objectName: "drawerStation_" + index
                           width: stationFlick.width - (stationScrollBar.visible ? stationScrollBar.width + Style.space(4) : 0)
                           text: modelData.name || "Station"
                           stationRow: true

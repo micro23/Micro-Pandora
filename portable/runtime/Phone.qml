@@ -29,7 +29,6 @@ Window {
     property int stationCursor: -1
     function playStation(path) {
       player.activateStation(path)
-      if (player.autoHideStations !== false) phone.openPage("player")
     }
   }
   property bool discover: false
@@ -178,10 +177,9 @@ Window {
         if (!station) return
         if (action === "pin") {
           if (player.stationPath === value) player.togglePin(station)
-        } else if (value === player.stationPath && phone.carPlayTrack) {
-          // Opening the current station must not discard the buffered song.
-          if (!player.playing && !player.reconnecting) player.play()
-        } else player.activateStation(value)
+        } else if (value === player.stationPath && phone.carPlayTrack && (player.playing || player.reconnecting)) {
+          if (phone.page === "stations" && player.autoHideStations) phone.openPage("player")
+        } else library.playStation(value)
         return
       }
       if (!value || value !== phone.carPlayTrack) return
@@ -224,7 +222,7 @@ Window {
     })
     onConnectedChanged: phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
     Component.onCompleted: Qt.callLater(function() { if (phone.page === "loading") phone.openPage("stations") })
-    onStationCreated: if (player.autoHideStations !== false) phone.openPage("player")
+    onStationPickPlaying: if (phone.page === "stations") phone.openPage("player")
   }
 
   Player.UpdateNotice {
@@ -430,8 +428,7 @@ Window {
           onAccepted: {
             if (phone.discover) player.searchPandoraMusic(text)
             else if (text.trim() && stationList.rows.length) {
-              player.activateStation(stationList.rows[0].path)
-              if (player.autoHideStations) phone.openPage("player")
+              library.playStation(stationList.rows[0].path)
             } else if (text.trim()) {
               phone.discover = true
               player.searchPandoraMusic(text)
@@ -517,10 +514,7 @@ Window {
               enabled: !player.creatingStation
               onClicked: {
                 if (phone.discover) player.createPandoraStation(stationRowItem.station.musicId, true)
-                else {
-                  player.activateStation(stationPath)
-                  if (player.autoHideStations !== false) phone.openPage("player")
-                }
+                else library.playStation(stationPath)
               }
             }
             Action {

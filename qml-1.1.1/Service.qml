@@ -47,6 +47,16 @@ Item {
     if (!editBusy) editError = "Pandora is not connected."
   }
   signal stationCreated(string stationPath, string stationName)
+  signal stationPickPlaying()
+  property string pendingStationPick: ""
+
+  // Only an explicit selection can dismiss the list. Consume it once, so
+  // resume, track changes and status updates never close a reopened drawer.
+  function finishStationPickIfPlaying() {
+    if (!pendingStationPick || !playing || stationPath !== pendingStationPick) return
+    pendingStationPick = ""
+    if (autoHideStations) stationPickPlaying()
+  }
   property var paletteColors: ({})
   property string paletteSnapshot: "{}"
 
@@ -514,6 +524,8 @@ Item {
     if (parsed.backdropUrl === undefined && parsed.artUrl === status.artUrl)
       parsed.backdropUrl = status.backdropUrl || ""
     status = parsed
+    if (!connected) pendingStationPick = ""
+    else finishStationPickIfPlaying()
   }
 
   function refreshLibrary() {
@@ -544,7 +556,9 @@ Item {
   function adjustVolume(delta) { setVolume(volume + delta) }
 
   function activateStation(path) {
-    if (connected && Api.isNativeStationPath(path)) player.play(String(path))
+    if (!connected || !Api.isNativeStationPath(path)) return
+    pendingStationPick = player.play(String(path)) ? String(path) : ""
+    finishStationPickIfPlaying()
   }
 
   function clearMusicSearch() {
@@ -613,6 +627,8 @@ Item {
     var path = String(station.path || "")
     musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
     stationCreated(path, name)
+    pendingStationPick = path
+    finishStationPickIfPlaying()
   }
 
   function isPinned(path) {
@@ -831,6 +847,7 @@ Item {
   NativePandoraController {
     id: player
     onSnapshotChanged: root.applyStatus(snapshot)
+    onErrorChanged: if (error) root.pendingStationPick = ""
     onReadyChanged: {
       if (ready) return
       root.nativeSearchInFlight = 0

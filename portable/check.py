@@ -225,6 +225,28 @@ def verify(app, phone):
                 QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
                 wait()
 
+            # Exercise both kinds of drawer rows after the first launch pick.
+            js("service.togglePin(service.stations[0]); panel.toggleSidebar()")
+            expect("service.pinnedStations.length === 1 && !panel.sidebarCollapsed")
+            wait(350)
+            click("drawerPin_0")
+            expect('service.stationPath === "ST:1" && service.playing && panel.sidebarCollapsed && panel.browseTarget === "player"')
+            js("panel.toggleSidebar()")
+            wait(350)
+            click("drawerStation_0")
+            expect('service.stationPath === "ST:2" && service.playing && panel.sidebarCollapsed')
+            js("panel.toggleSidebar()")
+            wait(350)
+            js('panel.browseTarget = "nowplaying"; panel.pinCursor = 0; panel.activateCursorStation()')
+            expect('service.stationPath === "ST:1" && service.playing && panel.sidebarCollapsed')
+            js("panel.toggleSidebar(); service.next()")
+            expect('service.title === "Second song" && !panel.sidebarCollapsed')
+            js('service.autoHideStations = false; panel.playStation("ST:2")')
+            expect('service.stationPath === "ST:2" && service.playing && !panel.sidebarCollapsed')
+            js('service.autoHideStations = true; panel.focusSearch(); panel.playStation("ST:19")')
+            expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed && panel.currentTab === "nowplaying"')
+            js("service.togglePin(service.stations[0])")
+            wait(350)
             controls = ["visualizerPicker", "lyricsTogglePill", "headerActionsPill"]
             for size in ((850, 600), (1440, 900)):
                 window.resize(*size)
@@ -425,6 +447,7 @@ def verify(app, phone):
             expect("!service.playing")
             host.carplay_action("play", "ST:1")
             expect("service.playing")
+            expect('page === "player"')
             assert host.audio.player is decoder and js("carPlayTrack") == track
             host.carplay_action("pin", "ST:1")
             expect('service.isPinned("ST:1")')
@@ -499,7 +522,9 @@ def verify(app, phone):
                 wait()
                 outgoing = apple.api.updateWidgetState.call_args.args
                 assert not json.loads(outgoing[0])["playing"] and outgoing[1].startswith(b"file:")
+                js('openPage("stations")')
                 apple.widget_handler(b"play", b"ST:2")
+                expect('page === "player"')
                 expect('service.stationPath === "ST:2" && service.playing')
                 apple.widget_handler(b"next", track.encode())
                 wait()
@@ -565,8 +590,10 @@ def verify(app, phone):
         expect("service.playing")
         js('service.searchPandoraMusic("Twilight")')
         expect("service.musicSearchResults.length === 1")
+        js('openPage("stations")' if phone else 'panel.focusAddStation("")')
         js('service.createPandoraStation("fixture", true)')
-        expect('service.stationPath === "ST:3"')
+        expect('service.stationPath === "ST:3" && service.playing')
+        expect('page === "player"' if phone else 'panel.sidebarCollapsed && panel.currentTab === "nowplaying"')
         if not phone:
             js('service.enterMini("")')
             wait()
