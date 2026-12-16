@@ -56,7 +56,7 @@ Item {
     }
     installing = true
     message = "Installing Micro-Pandora " + latestVersion + "…"
-    process.exec(["timeout", "600", helper, "install"])
+    process.exec(["timeout", "600", helper, "install", latestVersion])
   }
 
   readonly property string releaseUrl: updateAvailable

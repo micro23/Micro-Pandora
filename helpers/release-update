@@ -166,12 +166,14 @@ def install_macos(release):
     return "The update is ready. Micro-Pandora is restarting with the new version."
 
 
-def install_update():
-    if platform.system() == "Darwin":
-        return install_macos(latest_release())
+def install_update(release=None, version=None):
     if platform.system() == "Linux":
         # A shell may still have the old update controller loaded after an upgrade.
         raise ValueError("Review changes in a terminal with omarchy plugin update io.github.micro23.micro-pandora")
+    if not release or release["tag_name"] != "v" + (version or ""):
+        raise ValueError("The update offer changed. Check for updates again.")
+    if platform.system() == "Darwin":
+        return install_macos(release)
     raise ValueError("In-app updates are not supported on this platform.")
 
 

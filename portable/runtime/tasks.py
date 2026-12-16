@@ -313,6 +313,7 @@ class PortableTask(QObject):
         super().__init__(parent)
         self.action = ""
         self.serial = 0
+        self.offered_release = None
         self.completed.connect(self.complete, Qt.QueuedConnection)
 
     @Property(bool, notify=activeChanged)
@@ -362,6 +363,26 @@ class PortableTask(QObject):
         else:
             self.background(options)
 
+    def update(self, options):
+        # Keep the checked asset URL and digest even if GitHub's latest release changes.
+        if options == ["check"]:
+            self.offered_release = None
+            release = release_update.latest_release()
+            if sys.platform == "win32":
+                import windows_update
+                windows_update.prepare(self.platform.update_cache, release)
+            self.offered_release = release
+            return release["tag_name"][1:]
+        if len(options) != 2 or options[0] != "install":
+            raise ValueError("Check for updates before installing.")
+        release = self.offered_release
+        if not release or release["tag_name"] != "v" + options[1]:
+            raise ValueError("The update offer changed. Check for updates again.")
+        if sys.platform == "win32":
+            import windows_update
+            return windows_update.prepare(self.platform.update_cache, release, install=True)
+        return release_update.install_update(release, options[1])
+
     def background(self, options):
         action, serial = self.action, self.serial
 
@@ -371,15 +392,7 @@ class PortableTask(QObject):
                     record = lyrics.lookup(*options)
                     result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":
-                    if sys.platform == "win32" and options in (["check"], ["install"]):
-                        import windows_update
-                        result = windows_update.prepare(self.platform.update_cache, options == ["install"])
-                    elif options == ["check"]:
-                        result = release_update.latest_version()
-                    elif options == ["install"]:
-                        result = release_update.install_update()
-                    else:
-                        raise ValueError
+                    result = self.update(options)
                 elif action == "pins_store.py":
                     result = json.dumps({"pins": set_pin(self.platform.pins, json.loads(options[0]))})
                 else:
@@ -391,7 +404,7 @@ class PortableTask(QObject):
                 response = (1, "", detail.strip()[:200] or "Could not complete the request. Try again.")
             if not self.platform.stopping.is_set():
                 self.completed.emit(serial, *response)
-                if (response[0] == 0 and action == "release-update" and options == ["install"]
+                if (response[0] == 0 and action == "release-update" and options[:1] == ["install"]
                         and sys.platform in ("darwin", "win32")):
                     self.platform.quitRequested.emit()
 

@@ -17,10 +17,9 @@ PARTS = ("app", "runtime", EXE)
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def prepare(cache, install=False):
+def prepare(cache, release, *, install=False):
     import release_update as releases
 
-    release = releases.latest_release()
     version = release["tag_name"][1:]
     local = json.loads((ROOT / "app/assets/manifest.json").read_text("utf-8"))
     saved = cache / ASSET

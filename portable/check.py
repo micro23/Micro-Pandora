@@ -405,8 +405,8 @@ def verify(app, phone):
         button = window.findChild(QQuickItem, "checkUpdatesButton")
         assert button and button.isEnabled() and notice and not notice.isVisible()
         version = js("service.updater.currentVersion")
-        with patch("tasks.release_update.latest_version", return_value=version), \
-                patch("windows_update.prepare", return_value=version):
+        with patch("tasks.release_update.latest_release", return_value={"tag_name": "v" + version}), \
+                patch("windows_update.prepare"):
             js("service.updater.check()")
             expect("!service.updater.busy && service.updater.latestVersion !== ''")
             assert not notice.isVisible()
@@ -414,6 +414,23 @@ def verify(app, phone):
             expect("!service.updater.busy")
             assert notice.isVisible() and "up to date" in notice.property("message")
             assert version in notice.property("message")
+        if not phone and sys.platform in ("darwin", "win32"):
+            offer = {"tag_name": "v9999.0.0", "assets": [{"digest": "checked"}]}
+            with patch("tasks.release_update.latest_release", return_value=offer) as latest, \
+                    patch("tasks.release_update.install_macos", side_effect=ValueError("Test stopped install")) as mac, \
+                    patch("windows_update.prepare") as windows:
+                js("service.updater.check()")
+                expect("!service.updater.busy && service.updater.updateAvailable")
+                latest.return_value = {"tag_name": "v9999.0.1"}
+                windows.side_effect = ValueError("Test stopped install")
+                js("service.updater.install()")
+                expect("!service.updater.busy && service.updater.failed")
+                latest.assert_called_once()
+                if sys.platform == "darwin":
+                    mac.assert_called_once_with(offer)
+                else:
+                    windows.assert_called_with(host.update_cache, offer, install=True)
+                assert js("service.updater.message") == "Test stopped install"
         js('service.nativeBackend.login("player@example.invalid", "fixture", false)')
         expect("service.connected && service.stations.length === 2")
         js('openPage("stations")' if phone else 'panel.chooseTab("stations")')

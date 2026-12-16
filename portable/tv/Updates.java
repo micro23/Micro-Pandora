@@ -103,6 +103,7 @@ final class Updates {
               prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
             }
             final String v = next == null ? null : next.versionName;
+            final int offeredCode = next == null ? 0 : next.versionCode;
             p.ui(
                 () -> {
                   android.util.Log.i(
@@ -117,7 +118,7 @@ final class Updates {
                       return;
                     }
                     asked = true;
-                    offer(v);
+                    offer(v, offeredCode);
                   } else if (manual && !ready) notice("Micro-Pandora is up to date.");
                 });
           } catch (Exception ex) {
@@ -135,18 +136,18 @@ final class Updates {
         });
   }
 
-  void offer(String version) {
+  void offer(String version, int offeredCode) {
     new AlertDialog.Builder(p)
         .setTitle("Micro-Pandora " + version)
         .setMessage(
             "A verified Fire TV update is ready. Installing will stop playback and keep your"
                 + " settings.")
         .setNegativeButton("Later", null)
-        .setPositiveButton("Install", (d, w) -> install())
+        .setPositiveButton("Install", (d, w) -> install(offeredCode))
         .show();
   }
 
-  void install() {
+  void install(int offeredCode) {
     if (Build.VERSION.SDK_INT >= 26 && !p.getPackageManager().canRequestPackageInstalls()) {
       try {
         p.startActivity(
@@ -158,6 +159,18 @@ final class Updates {
       } catch (ActivityNotFoundException | SecurityException ignored) {
       }
     }
+    jobs.execute(
+        () -> {
+          try {
+            verify(apk, installed(), offeredCode);
+            p.ui(this::openInstaller);
+          } catch (Exception e) {
+            p.ui(() -> notice("The update could not be verified. Check for updates again."));
+          }
+        });
+  }
+
+  void openInstaller() {
     try {
       p.startActivity(
           new Intent(Intent.ACTION_VIEW)

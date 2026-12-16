@@ -96,19 +96,20 @@ class WindowsUpdateTests(unittest.TestCase):
         data = self.package()
         asset = {"name": updater.ASSET, "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
                  "browser_download_url": "https://github.com/micro23/Micro-Pandora/releases/download/v1.1.0/" + updater.ASSET}
-        releases.latest_release = Mock(return_value={"tag_name": "v1.1.0", "assets": [asset]})
+        release = {"tag_name": "v1.1.0", "assets": [asset]}
+        releases.latest_release = Mock(side_effect=AssertionError("Do not reselect the release"))
         releases.build_opener = Mock()
         fetch = releases.build_opener.return_value.open
         fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"corrupt")]
-        self.assertEqual(updater.prepare(self.cache), "1.1.0")
+        self.assertEqual(updater.prepare(self.cache, release), "1.1.0")
         with patch.object(sys, "executable", str(self.root / "runtime/pythonw.exe")), patch.object(updater, "stage") as stage:
-            updater.prepare(self.cache, True)
+            updater.prepare(self.cache, release, install=True)
             stage.assert_called_once()
             fetch.assert_called_once()
             (self.cache / updater.ASSET).write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                updater.prepare(self.cache, True)
+                updater.prepare(self.cache, release, install=True)
             stage.assert_called_once()
-        releases.latest_release.return_value["tag_name"] = "v0.9.0"
+        release["tag_name"] = "v0.9.0"
         with self.assertRaisesRegex(ValueError, "No newer"):
-            updater.prepare(self.cache, True)
+            updater.prepare(self.cache, release, install=True)

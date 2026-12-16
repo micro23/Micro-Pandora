@@ -59,6 +59,19 @@ class ReleaseUpdateTests(unittest.TestCase):
             run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                                          "-R=" + updater.MAC_REQUIREMENT, str(root)], check=True)
 
+    def test_macos_install_keeps_the_original_offer(self):
+        release = {"tag_name": "v1.2.3", "assets": [{"digest": "original"}]}
+        with patch.object(updater.platform, "system", return_value="Darwin"), \
+                patch.object(updater, "latest_release") as latest, \
+                patch.object(updater, "install_macos") as install:
+            for args in [(), (release, "1.2.4")]:
+                with self.assertRaisesRegex(ValueError, "offer changed"):
+                    updater.install_update(*args)
+            install.assert_not_called()
+            updater.install_update(release, "1.2.3")
+            install.assert_called_once_with(release)
+            latest.assert_not_called()
+
     def test_legacy_linux_install_cannot_bypass_terminal_confirmation(self):
         with patch.object(updater.platform, "system", return_value="Linux"), \
                 patch.object(updater, "latest_release") as latest, \

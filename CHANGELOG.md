@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.18] - 2026-12-16
+
+- On Omarchy, **Review in terminal** shows the changes on the default branch and asks for confirmation before updating. Declining keeps your current installation.
+- Mac and Windows install the package verified for the displayed release even if a newer release appears after the check. Fire TV and Android TV recheck the selected version and signer before opening the system installer.
+- The iPhone app and widgets use build 9. iPhone and CarPlay updates still require signing.
+
 ## [1.4.17] - 2026-12-16
 
 - Restore station artwork on the iPhone launch screen and station list. The Player and Stations widgets follow the app’s album, light and dark themes. The iPhone app and widgets use build 8.
