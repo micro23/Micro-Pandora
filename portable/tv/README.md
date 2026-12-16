@@ -1,6 +1,6 @@
 # Micro-Pandora for Fire TV
 
-The universal APK runs on 32-bit and 64-bit ARM devices with Android API 24 or later. It uses the repository's Pandora helpers through Chaquopy, with a native remote interface and OpenGL ES effects. Its package ID stays `org.micro23.micropandora.tv32` for in-place updates of the early TV builds.
+The app targets ARM Fire TV and Android TV devices with Android API 24 or later. Choose `armeabi-v7a` for a 32-bit OS or `arm64-v8a` for a 64-bit OS. Older updaters and users unsure of their OS can use the universal APK. It uses the repository's Pandora helpers through Chaquopy, with a native remote interface and OpenGL ES effects. Its package ID stays `org.micro23.micropandora.tv32` for in-place updates of the early TV builds.
 
 ## Using the remote
 
@@ -23,7 +23,7 @@ adb install -r portable/tv/build/tv/tv.apk
 
 The build downloads pinned Chaquopy, Python and certifi artifacts and verifies dependencies.sha256. Local builds generate a development key under build/. Keep it for subsequent development installs. A different key cannot upgrade a published build.
 
-For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach the signed `Micro-Pandora-FireTV.apk` to the stable `vX.Y.Z` release. Versions before 1.4.0 require the one-time `tv-v1.4.0` compatibility release with the identical APK and `--latest=false`.
+For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach `build/tv/tv.apk` as `Micro-Pandora-FireTV.apk` and each `build/<abi>/tv.apk` as `Micro-Pandora-FireTV-<abi>.apk` to the stable `vX.Y.Z` release. Versions before 1.4.0 require the one-time `tv-v1.4.0` compatibility release with the identical APK and `--latest=false`.
 
 ## Tests
 

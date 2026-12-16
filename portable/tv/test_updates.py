@@ -42,6 +42,14 @@ class Updates(unittest.TestCase):
         self.assertEqual(u.choose([self.release, release], 1030800)[0], 1040000)
         self.assertIsNone(u.choose([release], 1040000))
 
+    def test_abi_preference_and_legacy_fallback(self):
+        name = u.ASSET.replace(".apk", "-arm64-v8a.apk")
+        arm = dict(self.asset, name=name, browser_download_url=self.asset["browser_download_url"].replace(u.ASSET, name))
+        self.release["assets"].append(arm)
+        self.assertTrue(u.choose([self.release], 0, "arm64-v8a")[1].endswith(name))
+        self.assertTrue(u.choose([self.release], 0, "armeabi-v7a")[1].endswith(u.ASSET))
+        self.assertTrue(u.choose([self.release], 0)[1].endswith(u.ASSET))
+
     def test_asset(self):
         for override in (
             dict(name="other.apk"),

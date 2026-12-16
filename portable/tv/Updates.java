@@ -93,7 +93,8 @@ final class Updates {
               int code =
                   Python.getInstance()
                       .getModule("updates")
-                      .callAttr("download", p.getCacheDir().getAbsolutePath(), local.versionCode)
+                      .callAttr("download", p.getCacheDir().getAbsolutePath(), local.versionCode,
+                          null, android.os.Process.is64Bit() ? "arm64-v8a" : "armeabi-v7a")
                       .toInt();
               if (code > 0) {
                 next = verify(candidate, local, code);

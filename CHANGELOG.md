@@ -3,7 +3,11 @@
 ## [1.4.10] - 2026-12-15
 
 - Open the desktop station library as a centered, scrollable deck of artwork cards when no station is selected on launch. Cards resize for the window and library, including filtered results. Keep the compact sidebar during playback.
-- Prefer larger Pandora artwork when available for high-resolution screens.
+- Hold a card to rearrange stations within the pinned or unpinned group. Short rows are centered.
+- Download Windows as one EXE. Existing folder installs keep the ZIP updater.
+- Slim Qt packages and ship only the icons the app uses. Support Apple silicon Macs running macOS 26 and 27. Provide separate ARM TV downloads alongside the universal update.
+- Prefer high-resolution Pandora station artwork on every platform. Keep the TV image cache bounded.
+- Switching between the desktop mini and full players hides the previous window without stopping playback.
 
 ## [1.4.9] - 2026-12-15
 

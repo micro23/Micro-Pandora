@@ -55,7 +55,7 @@ class Port(unittest.TestCase):
         ) as request:
             rows = call("stations")["rows"]
             self.assertEqual(request.call_count, 2)
-            self.assertEqual(rows[0], ["ST:1", "Radio", host + "130"])
+            self.assertEqual(rows[0], ["ST:1", "Radio", host + "500"])
             self.assertEqual(rows[-1], ["ST:51", "Last", ""])
         with patch.object(
             engine.DirectPandora,

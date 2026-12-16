@@ -34,6 +34,45 @@ GridView {
   property int moving: -1
   property int destination: -1
   property point pointer
+  // Keep adjacent rows warm without allocating artwork for the whole library.
+  cacheBuffer: Math.ceil(height / 2)
+  currentIndex: moving
+  Rectangle {
+    parent: grid
+    z: 10
+    visible: grid.moving >= 0 && grid.moving < grid.count
+    x: grid.pointer.x - width / 2
+    y: grid.pointer.y - height / 2
+    width: Math.min(220, grid.width)
+    height: 54
+    radius: 12
+    color: grid.panel.surface
+    border.color: grid.panel.selectionAccent
+    border.width: 2
+    StationCover {
+      id: draggedArt
+      anchors.left: parent.left
+      anchors.leftMargin: 7
+      anchors.verticalCenter: parent.verticalCenter
+      width: 40; height: 40
+      tone: grid.panel.selectionAccent
+      thumbnail: parent.visible ? grid.panel.filteredStations[grid.moving].thumbnail || "" : ""
+    }
+    Text {
+      anchors.left: draggedArt.right
+      anchors.leftMargin: 9
+      anchors.right: parent.right
+      anchors.rightMargin: 9
+      anchors.verticalCenter: parent.verticalCenter
+      text: parent.visible ? grid.panel.filteredStations[grid.moving].name : ""
+      textFormat: Text.PlainText
+      color: grid.panel.foreground
+      font.family: grid.panel.displayFamily
+      font.pixelSize: 14
+      font.bold: true
+      elide: Text.ElideRight
+    }
+  }
   objectName: "launchDeck"
   model: visible ? panel.filteredStations : []
   clip: true
@@ -115,7 +154,25 @@ GridView {
         id: play
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        property bool held: false
+        pressAndHoldInterval: 320
+        preventStealing: held
+        cursorShape: held ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        onPressed: held = false
+        onPressAndHold: mouse => {
+          if (!grid.reorderable || mouse.button !== Qt.LeftButton) return
+          held = true
+          grid.cancelFlick()
+          grid.moving = grid.destination = slot.index
+          grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
+        }
+        onPositionChanged: mouse => {
+          if (held && grid.moving >= 0) grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
+        }
+        onReleased: if (held) grid.drop()
+        onCanceled: if (held) grid.moving = grid.destination = -1
         onClicked: mouse => {
+          if (held) return
           if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.modelData)
           else grid.panel.playStation(slot.modelData.path)
         }
@@ -129,7 +186,7 @@ GridView {
         height: Math.max(1, parent.height - Style.space(80))
         thumbnail: slot.modelData.thumbnail || ""
         tone: grid.panel.selectionAccent
-        decodeSize: width > 230 ? 600 : 400
+        decodeSize: width > 230 ? 960 : 500
         monogram: slot.name.charAt(0).toUpperCase()
         radius: Style.space(10)
         Rectangle {
@@ -216,6 +273,7 @@ GridView {
             if (active) {
               grid.cancelFlick()
               grid.moving = grid.destination = slot.index
+              grid.targetAt(grid.mapFromItem(null, centroid.scenePosition))
             } else grid.drop()
           }
           onCentroidChanged: if (active) grid.targetAt(grid.mapFromItem(null, centroid.scenePosition))

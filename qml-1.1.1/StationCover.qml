@@ -7,7 +7,7 @@ Rectangle {
   id: root
   required property color tone
   property string thumbnail: ""
-  property int decodeSize: 128
+  property int decodeSize: 256
   property string monogram: ""
   radius: Style.space(6)
   color: Util.alpha(tone, 0.15)
@@ -43,7 +43,7 @@ Rectangle {
     asynchronous: true
     sourceSize.width: root.decodeSize
     sourceSize.height: root.decodeSize
-    layer.enabled: root.decodeSize > 128 && GraphicsInfo.api !== GraphicsInfo.Software
+    layer.enabled: root.decodeSize > 256 && GraphicsInfo.api !== GraphicsInfo.Software
     layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true

@@ -2,6 +2,7 @@
 from hashlib import sha256
 from http.client import HTTPException
 import json
+import os
 from math import ceil, exp
 import subprocess
 import sys
@@ -335,7 +336,7 @@ class PortableTask(QObject):
         elif self.action == "setup-deps":
             folder = Path(sys.executable).resolve().parent
             if folder.name == "runtime":
-                folder = folder.parent
+                folder = Path(os.environ["MICRO_PANDORA_LAUNCHER"]).parent if os.environ.get("MICRO_PANDORA_LAUNCHER") else folder.parent
             elif folder.name == "MacOS":
                 folder = folder.parents[2]
             ok = QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

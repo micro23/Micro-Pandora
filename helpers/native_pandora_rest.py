@@ -22,7 +22,7 @@ def _text(value, limit=512):
 
 
 def thumbnail(row):
-    # Retina launch cards need about 400 pixels. Prefer the closest adequate
+    # Use the same high-resolution source for cards and station menus. Prefer the closest adequate
     # image, falling back to the largest available smaller size.
     choices = []
     for field in ("art", "stationArt", "artUrl", "stationArtUrl", "albumArt"):
@@ -38,7 +38,7 @@ def thumbnail(row):
                 continue
             if type(size) is not int or size <= 0:
                 size = 0
-            choices.append((size < 400, size if size >= 400 else -size, url))
+            choices.append((size < 500, size if size >= 500 else -size, url))
         if choices:
             return min(choices)[2]
     return ""

@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
+from compact import windows_runtime
 from stage import ROOT, HERE, assemble
 
 
@@ -57,13 +58,27 @@ def build():
         with ZipFile(wheel) as archive:
             archive.extractall(runtime)
     (runtime / "python313._pth").write_text("python313.zip\n.\n../app\nimport site\n")
+    windows_runtime(runtime)
     resource = folder.parent / "player.res"
     icon_resource(source / "assets" / "micro-pandora.png", resource)
     subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu",
                     "-municode", "-Wl,--subsystem,windows", "-Os", "-s", str(HERE / "launcher.c"),
                     str(resource), "-o", str(folder / "Micro-Pandora.exe")], cwd=folder.parent, check=True)
     (ROOT / "dist").mkdir(exist_ok=True)
+    # Keep the folder archive for older updaters that validate its layout.
     shutil.make_archive(str(ROOT / "dist" / "Micro-Pandora-Windows-x64"), "zip", folder.parent, folder.name)
+    single = ROOT / "dist" / "Micro-Pandora-Windows-x64.exe"
+    single.unlink(missing_ok=True)
+    subprocess.run([sys.executable, "-m", "ziglang", "build-exe", str(HERE / "single.zig"),
+                    str(resource), "-target", "x86_64-windows-gnu", "-O", "ReleaseSmall",
+                    "-fstrip", "--subsystem", "windows", "-luser32", "-femit-bin=" + str(single)],
+                   cwd=folder.parent, check=True)
+    from zipfile import ZIP_DEFLATED
+    with ZipFile(single, "a", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+        for directory in (folder / "app", runtime):
+            for path in sorted(directory.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(folder).as_posix())
 
 
 if __name__ == "__main__":

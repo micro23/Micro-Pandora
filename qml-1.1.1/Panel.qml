@@ -1934,7 +1934,7 @@ Item {
                         ? (root.service && root.service.musicSearchQuery
                           ? "Results for “" + root.service.musicSearchQuery + "”"
                           : "Create a Pandora station")
-                        : (root.stationFilter.trim() ? "Filtered library" : "All stations")
+                        : (root.stationFilter.trim() ? "Filtered library" : "")
                       color: root.muted
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.14

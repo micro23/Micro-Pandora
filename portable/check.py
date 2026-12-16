@@ -131,10 +131,12 @@ def verify(app, phone):
             assert deck.property("cardStride") > 300
             js('panel.stationFilter = ""')
             wait()
-            start = deck.mapToScene(QPoint(30, 32)).toPoint()
+            start = deck.mapToScene(QPoint(85, 100)).toPoint()
             QTest.mouseMove(window, start, 50)
             wait()
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            wait(410)
+            assert deck.property("moving") == 0
             for x in range(10, 185, 10):
                 QTest.mouseMove(window, start + QPoint(x, 0), 20)
             QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(180, 0))
@@ -407,7 +409,15 @@ def verify(app, phone):
             js('service.enterMini("")')
             wait()
             mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
-            assert mini.isVisible() and mini.height() > 250
+            assert mini.isVisible() and mini.height() > 250 and not window.isVisible()
+            host.trayAction.emit("full")
+            expect("panel.opened && !mini.opened")
+            host.trayAction.emit("mini")
+            expect("mini.opened && !panel.opened")
+            assert mini.isVisible() and not window.isVisible()
+            host.trayAction.emit("full")
+            wait(180)
+            assert window.isVisible() and not mini.isVisible()
             js('service.openFullPlayer("", "setup")')
             expect('panel.opened && !mini.opened')
             full, = [w for w in app.allWindows() if w.objectName() == "fullWindow"]

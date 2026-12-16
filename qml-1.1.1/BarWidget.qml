@@ -51,7 +51,7 @@ BarWidget {
   }
 
   function open() {
-    if (miniPlayerEnabled) popupOpen = true
+    if (miniPlayerEnabled) openMiniPopup()
     else openFullPanel()
   }
   function close() {
@@ -62,7 +62,8 @@ BarWidget {
       openFullPanel()
       return
     }
-    popupOpen = !popupOpen
+    if (popupOpen) close()
+    else openMiniPopup()
   }
   function closeForPopoutSwitch() { popupOpen = false }
 
@@ -85,6 +86,7 @@ BarWidget {
   }
 
   function openMiniPopup() {
+    hideFullPanel()
     popupOpen = true
   }
 
@@ -122,6 +124,7 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   onSettingsChanged: syncSettings()
+  onPanelOpenChanged: if (panelOpen && popupOpen) close()
   onPopupOpenChanged: if (popupOpen) shortcutFocus.focus = true
   onPandoraChanged: {
     syncSettings()

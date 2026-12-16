@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QEvent, QMetaObject, QStandardPaths, Qt, QUrl, QTimer
+from PySide6.QtCore import QEvent, QStandardPaths, Qt, QUrl, QTimer
 from PySide6.QtGui import QCursor, QFontDatabase, QIcon, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuick import QQuickWindow
@@ -95,15 +95,17 @@ def mac_windows(app, host, root):
         # Qt also sends ApplicationActive for Dock reopens while already active.
         if state != Qt.ApplicationActive or host.stopping.is_set():
             return
-        if mini.isVisible():
+        if mini.isVisible() or root.property("miniActive"):
             return
         if not full.isVisible() or full.windowStates() & Qt.WindowMinimized:
             host.trayAction.emit("full")
 
     def tray_action(action):
         if action == "mini":
-            QMetaObject.invokeMethod(root, "openMiniPlayer", Qt.QueuedConnection)
             def reveal_mini():
+                # Ignore stale callbacks after switching back to the full player.
+                if not root.property("miniActive") or host.stopping.is_set():
+                    return
                 # A native macOS window can lose visibility with its owner
                 # even while the QML popup's visible binding remains true.
                 if not mini.isVisible():

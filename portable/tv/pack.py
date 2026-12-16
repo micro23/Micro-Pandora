@@ -1,4 +1,5 @@
 import hashlib
+import sys
 import json
 import shutil
 import zipfile as z
@@ -17,19 +18,27 @@ qml = (
     s / P(json.loads((s / "manifest.json").read_text())["entryPoints"]["panel"]).parent
 )
 d = P("deps")
-out = P("build/tv")
+abis = ("armeabi-v7a", "arm64-v8a")
+target = sys.argv[1] if len(sys.argv) > 1 else "tv"
+if target not in (*abis, "tv"):
+    raise ValueError("Unknown Android target")
+out = P("build") / target
 if out.exists():
     shutil.rmtree(out)
 
 a = out / "assets/chaquopy"
 put(d / "bootstrap-3.11.imy", a / "bootstrap.imy")
-put(d / "stdlib-pyc.zip", a / "stdlib-common.imy")
+# Leave codecs, TLS, networking and the Chaquopy bootstrap intact.
+with z.ZipFile(d / "stdlib-pyc.zip") as src, z.ZipFile(a / "stdlib-common.imy", "w", 8) as dest:
+    for member in src.namelist():
+        if member.split("/")[0] not in {"lib2to3", "distutils", "unittest", "idlelib", "tkinter", "turtledemo"}:
+            dest.writestr(member, src.read(member))
 with z.ZipFile(d / "certifi.whl") as ca:
     (a / "cacert.pem").write_bytes(ca.read("certifi/cacert.pem"))
     (out / "assets/certifi-LICENSE.txt").write_bytes(
         ca.read(next(n for n in ca.namelist() if n.endswith("/LICENSE")))
     )
-for abi in ("armeabi-v7a", "arm64-v8a"):
+for abi in abis if target == "tv" else (target,):
     b = a / "bootstrap-native" / abi
     put(d / f"chaquopy-3.11-{abi}.so", b / "java/chaquopy.so")
     put(
@@ -52,7 +61,7 @@ for abi in ("armeabi-v7a", "arm64-v8a"):
                 (b / name).write_bytes(src.read(n))
             else:
                 f.writestr(name, src.read(n))
-    for t in [abi, "common"] if abi == "armeabi-v7a" else [abi]:
+    for t in [abi, "common"] if abi == "armeabi-v7a" or target == abi else [abi]:
         with z.ZipFile(a / ("requirements-" + t + ".imy"), "w") as f:
             f.writestr("empty.txt", "")
 with z.ZipFile(a / "app.imy", "w", 8) as f:
