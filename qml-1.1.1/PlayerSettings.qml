@@ -19,6 +19,7 @@ Flickable {
   required property color accentAlt
   required property color background
   readonly property real readingSize: Style.font.body * (width >= Style.space(1030) ? 1.39 : 1.30)
+  readonly property bool macDesktop: Qt.platform.os === "osx" && typeof AppPlatform !== "undefined" && !AppPlatform.mobile
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
     && (typeof AppPlatform === "undefined" || !AppPlatform.mobile)
   readonly property bool hasThemeModePreference: typeof AppPlatform !== "undefined"
@@ -76,8 +77,8 @@ Flickable {
     id: layout
     readonly property bool splitSignIn: root.directSignIn && columns === 2
     readonly property int accountRow: root.directSignIn || !root.hasThemePreference ? 0 : 1
-    readonly property int launcherRow: accountRow + (columns === 1 ? 1 : 0)
-    readonly property int themeRow: root.directSignIn ? launcherRow + 1 : 0
+    readonly property int launcherRow: accountRow + (columns === 1 && !root.macDesktop ? 1 : 0)
+    readonly property int themeRow: root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
     readonly property int lyricsRow: Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
     width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn && root.width < Style.space(1030) ? 740 : 1080)))
     anchors.horizontalCenter: parent.horizontalCenter
@@ -92,7 +93,9 @@ Flickable {
       Layout.column: layout.splitSignIn ? 1 : 0
       visible: root.hasThemePreference
       Layout.columnSpan: layout.splitSignIn ? 1 : layout.columns
+      Layout.fillHeight: root.macDesktop && layout.splitSignIn
       Layout.fillWidth: true
+      Layout.preferredWidth: root.macDesktop && layout.splitSignIn ? Style.space(350) : -1
       Layout.preferredHeight: appearance.implicitHeight + Style.space(42)
       baseColor: root.formSurface
       accent: root.accent
@@ -164,6 +167,7 @@ Flickable {
     DeckSurface {
       objectName: "nativePandoraAccount"
       Layout.row: layout.accountRow
+      Layout.columnSpan: root.macDesktop && !layout.splitSignIn ? layout.columns : 1
       Layout.rowSpan: layout.splitSignIn ? layout.lyricsRow + 1 : 1
       Layout.column: 0
       litEdge: root.directSignIn
@@ -171,6 +175,7 @@ Flickable {
       Layout.fillHeight: true
       Layout.preferredWidth: Style.space(450)
       Layout.fillWidth: true
+      Layout.minimumHeight: root.macDesktop ? nativeSignIn.implicitHeight + Style.space(42) : 0
       Layout.preferredHeight: nativeSignIn.implicitHeight + Style.space(42)
       baseColor: root.formSurface
       accent: root.accent
@@ -436,6 +441,7 @@ Flickable {
       Layout.column: layout.splitSignIn ? 1 : 0
       visible: !!root.service
       Layout.columnSpan: layout.splitSignIn ? 1 : layout.columns
+      Layout.fillHeight: root.macDesktop && layout.splitSignIn
       Layout.fillWidth: true
       Layout.preferredHeight: lyricsPrefs.implicitHeight + Style.space(42)
       baseColor: root.formSurface

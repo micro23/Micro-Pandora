@@ -400,7 +400,12 @@ ShellRoot {
         root.check(root.testedBackdrop && root.testedBackdrop.fullWindow
                    && root.testedBackdrop.width === content.width, "the album backdrop fills the window")
         var sidebarToggle = root.findVisualChild(content, "stationSidebarToggle")
-        root.check(sidebar && sidebarToggle && sidebar.width > 0, "station sidebar starts expanded")
+        root.check(panel.currentTab === "stations" && !sidebar.visible && sidebar.width === 0
+                   && !sidebarToggle.visible && !service.stationSidebarCollapsed,
+                   "launch uses the main list without changing the saved drawer preference")
+        panel.chooseTab("nowplaying")
+        root.check(sidebar.visible && sidebarToggle.visible && sidebar.width > 0,
+                   "the player restores the saved drawer preference")
         var headerSettings = root.findVisualChild(root.findVisualChild(content, "headerActionsPill"), "headerPreferencesButton")
         var sidebarSettings = root.findVisualChild(sidebar, "sidebarPreferencesButton")
         panel.chooseTab("stations")

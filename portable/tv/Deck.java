@@ -41,7 +41,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     viz = rotation.choose(id);
   }
 
-  boolean side, lyrics, full, results;
+  boolean side, lyrics, full, results, launchStations;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", notice = "";
   long until;
@@ -297,31 +297,34 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final RectF sleeveBounds = new RectF();
   final Path sleeveClip = new Path();
 
-  void sidebar() {
+  void stationList(float width) {
+    // Expand the same list on launch. Artwork and remote targets retain their size.
+    float extra = width - 286;
+    float mid = 8 + width / 2;
     int count = entries.size();
     boolean searching = results || !filter.isEmpty();
     int contrast = stationText;
     brush.setShader(stationWash);
-    round(8, 8, 286, 462, 13, WHITE);
+    round(8, 8, width, 462, 13, WHITE);
     brush.setShader(null);
-    outline(8, 8, 286, 462, 13, false);
+    outline(8, 8, width, 462, 13, false);
     text(results ? "Add station" : "Stations", 24, 33, 21, ink, 184, false, true, false);
     String position = sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count);
-    center(position, 245, 34, 12, muted, 66);
+    center(position, 245 + extra, 34, 12, muted, 66);
 
     boolean search = focus(2, -2), add = focus(2, -1);
-    round(19, 55, 220, 34, 9, search ? stationFocus : alpha(ink, 22));
+    round(19, 55, 220 + extra, 34, 9, search ? stationFocus : alpha(ink, 22));
     icon("󰍉", 36, 72, 16, search ? contrast : muted);
     label(
-        filter.isEmpty() ? "Search stations" : filter, 52, 72, 13, search ? contrast : muted, 177);
-    round(246, 55, 36, 34, 9, add ? stationFocus : alpha(accent, 44));
-    icon("󰐕", 264, 72, 19, add ? contrast : accent);
+        filter.isEmpty() ? "Search stations" : filter, 52, 72, 13, search ? contrast : muted, 177 + extra);
+    round(246 + extra, 55, 36, 34, 9, add ? stationFocus : alpha(accent, 44));
+    icon("󰐕", 264 + extra, 72, 19, add ? contrast : accent);
     if (count == 0) {
-      icon("󰍉", 151, 216, 30, accent);
-      text(searching ? "No matches" : "No stations yet", 151, 251, 16, ink, 245, true, true, false);
+      icon("󰍉", mid, 216, 30, accent);
+      text(searching ? "No matches" : "No stations yet", mid, 251, 16, ink, 245, true, true, false);
       center(
           searching ? "Press Back to clear search" : "Choose + to add your first station",
-          151,
+          mid,
           277,
           12,
           muted,
@@ -337,7 +340,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       int fg = selected ? contrast : ink;
       int detail = selected ? contrast : accent;
       if (selected || active)
-        round(18, y - 21, 262, 42, 9, selected ? stationFocus : alpha(accent, 42));
+        round(18, y - 21, 262 + extra, 42, 9, selected ? stationFocus : alpha(accent, 42));
       sleeveBounds.set(24, y - 16, 56, y + 16);
       sleeveClip.rewind();
       sleeveClip.addRoundRect(sleeveBounds, 5, 5, Path.Direction.CW);
@@ -357,7 +360,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           active ? y - 7 : y,
           14.5f,
           fg,
-          pinned ? 182 : 205,
+          (pinned ? 182 : 205) + extra,
           false,
           selected || active,
           false);
@@ -368,15 +371,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
         label(running ? "Now playing" : "Paused", 84, y + 10, 10.5f, detail, 151);
       }
-      if (pinned) icon("󰐃", 263, y, 14, detail);
+      if (pinned) icon("󰐃", 263 + extra, y, 14, detail);
     }
     if (count > VISIBLE_ROWS) {
       float h = max(18, 318f * VISIBLE_ROWS / count);
-      round(285, 99, 2, 318, 1, alpha(ink, 26));
-      round(285, 99 + (318 - h) * start / (count - VISIBLE_ROWS), 2, h, 1, alpha(ink, 155));
+      round(285 + extra, 99, 2, 318, 1, alpha(ink, 26));
+      round(285 + extra, 99 + (318 - h) * start / (count - VISIBLE_ROWS), 2, h, 1, alpha(ink, 155));
     }
 
-    round(22, 425, 258, 1, 0, alpha(ink, 29));
+    round(22, 425, 258 + extra, 1, 0, alpha(ink, 29));
     boolean settings = focus(2, count);
     if (settings) round(18, 431, 102, 33, 8, stationFocus);
     icon("󰒓", 35, 447, 15, settings ? contrast : muted);
@@ -389,7 +392,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
                 : sel >= 0 && sel < count
                     ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
                     : "Rewind to close";
-    center(hint, 203, 447, 11.5f, muted, 149);
+    center(hint, 203 + extra, 447, 11.5f, muted, 149);
   }
 
   void indicator(float x, float y) {
@@ -732,7 +735,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.5   /   Fire TV"
+      "Micro-Pandora 1.4.6   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 90 + j * 46;
@@ -877,11 +880,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
     c.scale(getWidth() / 960f, getHeight() / 540f);
     lastDraw = SystemClock.uptimeMillis();
     if (layoutFrame == null) meter();
+    boolean libraryOnly = launchStations && side && !full && zone == 2
+        && p.stationId.isEmpty() && p.track == null;
     float left = side && !full ? LIBRARY_EDGE : 8;
-    stage(left);
+    if (libraryOnly) {
+      layoutFrame = new Field.Frame();
+      layoutFrame.mode = 7;
+    } else {
+      stage(left);
+    }
     if (!full) {
-      if (side) sidebar();
-      header(left);
+      if (side) stationList(libraryOnly ? 944 : 286);
+      if (!libraryOnly) header(left);
       footer();
       if (p.updates.ready) round(874, 9, 6, 6, 3, accent);
     }
@@ -922,6 +932,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void closeStations() {
+    launchStations = false;
     full = false;
     popup = 0;
     notice = "";
@@ -1186,6 +1197,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           zone = 0;
           col = 2;
         } else if (up || down) sel = sel < 0 ? 0 : sel == 0 && up ? -2 : sel + dir;
+        if (zone != 2) launchStations = false;
       } else if (zone == 1) {
         if (down) {
           if (col == 0 && side) showSide();

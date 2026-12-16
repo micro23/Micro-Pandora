@@ -201,7 +201,7 @@ Window {
     shell: phone
     manifest: AppManifest
     lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
-    onConnectedChanged: phone.openPage(connected ? "stations" : "setup")
+    onConnectedChanged: phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
     onStationCreated: if (player.autoHideStations !== false) phone.openPage("player")
   }
 

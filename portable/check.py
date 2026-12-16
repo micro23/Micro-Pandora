@@ -114,6 +114,23 @@ def verify(app, phone):
         if "--restore" in sys.argv:
             expect("service.connected && service.stations.length === 2")
             expect('page === "stations"' if phone else 'panel.currentTab === "stations"')
+            wait()
+            stations = window.findChild(QQuickItem, "stationList")
+            assert stations and stations.isVisible() and stations.property("count") == 2
+            if not phone:
+                sidebar = window.findChild(QQuickItem, "stationSidebar")
+                toggle = window.findChild(QQuickItem, "stationSidebarToggle")
+                assert not sidebar.isVisible() and sidebar.width() == 0 and not toggle.isVisible()
+                js("panel.toggleSidebar()")
+                expect("panel.sidebarCollapsed && !service.stationSidebarCollapsed")
+                js('panel.chooseTab("nowplaying")')
+                wait(300)
+                assert sidebar.isVisible() and sidebar.width() > 0 and toggle.isVisible()
+                js("panel.focusSearch()")
+                expect("!panel.sidebarCollapsed && !panel.launchStations")
+                js('panel.chooseTab("nowplaying")')
+                js("panel.firstOpen = true; service.applyStatus({connected:true, stationPath:'ST:1'}); panel.open('{}')")
+                expect("panel.currentTab === 'nowplaying' && !panel.sidebarCollapsed")
             print("Saved session opened Stations")
             return
         expect("service.nativeBackend.canSignIn && !service.sessionPending")
@@ -121,6 +138,8 @@ def verify(app, phone):
         wait()
         email = window.findChild(QQuickItem, "nativeEmailField")
         assert email and email.isVisible() and email.isEnabled()
+        launcher = window.findChild(QQuickItem, "registerLauncherButton")
+        assert launcher and launcher.isVisible() == (not phone and sys.platform != "darwin")
         notice = window.findChild(QQuickItem, "updateNotice")
         button = window.findChild(QQuickItem, "checkUpdatesButton")
         assert button and button.isEnabled() and notice and not notice.isVisible()
