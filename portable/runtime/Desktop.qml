@@ -60,5 +60,14 @@ Item {
       if (action === "settings") player.openFullPlayer("", "setup")
     }
   }
-  Component.onCompleted: panel.open("{}")
+  Component.onCompleted: {
+    const win = panel.playerWindow
+    if (win.cocoa || win.windowsDesktop) {
+      // Release the initial screen-size bindings before restoring a user size.
+      win.width = win.width
+      win.height = win.height
+      AppPlatform.restorePlayerWindow(win)
+    }
+    panel.open("{}")
+  }
 }

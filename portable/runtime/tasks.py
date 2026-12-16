@@ -147,6 +147,15 @@ class Platform(QObject):
                                      volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio))
         self.worker = Thread(target=self.serve, daemon=True)
 
+    @Slot(QObject)
+    def restorePlayerWindow(self, window):
+        from PySide6.QtGui import QGuiApplication
+        if (self.is_mobile or self.is_tv or "--smoke-test" in sys.argv
+                or QGuiApplication.platformName() not in ("windows", "cocoa")):
+            return
+        from window_placement import WindowPlacement
+        self.placement = WindowPlacement(window, self.directory / "player-geometry.json")
+
     @Property(str, constant=True)
     def stateDirectory(self):
         return self.directory.as_posix()

@@ -1,0 +1,107 @@
+"""Remember the normal desktop player in Qt logical, display-relative units."""
+import json
+
+from PySide6.QtCore import QObject, QIODevice, QRect, QSaveFile, QTimer, Qt
+from PySide6.QtGui import QGuiApplication, QWindow
+
+
+def read_layout(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (isinstance(data, dict) and isinstance(data.get("name"), str)
+                and isinstance(data.get("serial"), str)
+                and all(type(data[k]) is int and abs(data[k]) < 100000
+                        for k in ("x", "y", "width", "height"))
+                and min(data["width"], data["height"]) > 0):
+            return data
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
+def target_screen(screens, saved):
+    if saved:
+        if saved["serial"]:
+            matches = [s for s in screens if s.serialNumber() == saved["serial"]]
+        else:
+            matches = [s for s in screens if s.name() == saved["name"]]
+        if matches:
+            return next((s for s in matches if s.name() == saved["name"]), matches[0])
+    return None
+
+
+def placement(screen, minimum, margins, saved, same_screen):
+    bounds = screen.geometry()
+    area = screen.availableGeometry().marginsRemoved(margins)
+    width = min(area.width(), max(minimum.width(), saved["width"] if saved else 1440))
+    height = min(area.height(), max(minimum.height(), saved["height"] if saved else 900))
+    if saved and same_screen:
+        x, y = saved["x"], saved["y"]
+    else:
+        # Reference desktop: (174, 109) on a 1710 x 1112 logical display.
+        x = round((bounds.width() - width) / 2 + bounds.width() * 39 / 1710)
+        y = round((bounds.height() - height) / 2 + bounds.height() * 3 / 1112)
+    return QRect(max(area.x(), min(bounds.x() + x, area.x() + area.width() - width)),
+                 max(area.y(), min(bounds.y() + y, area.y() + area.height() - height)),
+                 width, height)
+
+
+class WindowPlacement(QObject):
+    def __init__(self, window, path):
+        super().__init__(window)
+        self.window = window
+        self.path = path
+        saved = read_layout(path)
+        match = target_screen(QGuiApplication.screens(), saved)
+        screen = match or QGuiApplication.primaryScreen()
+        window.setScreen(screen)
+        window.create()  # Include native Windows caption and borders before showing.
+        rect = placement(screen, window.minimumSize(), window.frameMargins(), saved, bool(match))
+        window.setGeometry(rect)
+        self.pending = None
+        self.timer = QTimer(self, interval=400, singleShot=True)
+        self.timer.timeout.connect(self.flush)
+        # Cocoa can resize before reporting the maximized/fullscreen state.
+        # Keep the previous normal frame until the native event has settled.
+        self.settle = QTimer(self, interval=0, singleShot=True)
+        self.settle.timeout.connect(self.capture)
+        for signal in (window.xChanged, window.yChanged, window.widthChanged,
+                       window.heightChanged, window.screenChanged):
+            signal.connect(self.schedule)
+        window.visibleChanged.connect(self.visibility_changed)
+        QGuiApplication.instance().aboutToQuit.connect(self.finish)
+
+    def schedule(self, *_):
+        if self.window.isVisible():
+            self.settle.start()
+
+    def finish(self):
+        if self.settle.isActive():
+            self.settle.stop()
+            self.capture()
+        self.flush()
+
+    def visibility_changed(self, visible):
+        if not visible:
+            self.finish()
+
+    def capture(self):
+        w = self.window
+        if w.visibility() not in (QWindow.Windowed, QWindow.Hidden) or w.windowStates() != Qt.WindowNoState:
+            return
+        screen = w.screen()
+        if not screen or not screen.geometry().intersects(w.geometry()):
+            return
+        pos = w.geometry().topLeft() - screen.geometry().topLeft()
+        self.pending = dict(name=screen.name(), serial=screen.serialNumber(),
+                            x=pos.x(), y=pos.y(), width=w.width(), height=w.height())
+        self.timer.start()
+
+    def flush(self):
+        if self.pending is None:
+            return
+        file = QSaveFile(str(self.path))
+        if file.open(QIODevice.WriteOnly):
+            file.write(json.dumps(self.pending).encode())
+            if file.commit():
+                self.pending = None

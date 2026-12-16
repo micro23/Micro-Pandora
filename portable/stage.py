@@ -75,6 +75,10 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     adapt("AccountController", [
         ('"Micro-Pandora is available in the app launcher."', '"Opened the application folder."')])
     adapt("Panel", [
+        ('function applyPreferredScreen() {',
+         'function applyPreferredScreen() {\n    if (window.cocoa || window.windowsDesktop) return'),
+        ('if (root.service && typeof root.service.pinWindowToPreferredScreen',
+         'if (!window.cocoa && !window.windowsDesktop && root.service && typeof root.service.pinWindowToPreferredScreen'),
         ('enabled: window.cocoa', 'enabled: (window.cocoa || window.windowsDesktop)'),
         ('tooltipText: "Close Micro-Pandora"', 'tooltipText: window.cocoa ? "Hide player" : "Close Micro-Pandora"'),
         ('onClicked: root.stopAndClose()', 'onClicked: if (window.cocoa) root.requestClose(); else root.stopAndClose()'),
