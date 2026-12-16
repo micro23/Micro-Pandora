@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.2] - 2026-12-15
+
+- Restore the native Windows title bar, minimize and maximize buttons, system menu and resizable window borders. Drag the title bar or unused toolbar space to move the player.
+- Keep the in-player maximize button in sync with the Windows window state.
+
 ## [1.4.1] - 2026-12-15
 
 - Add **Player** and **Stations** widgets to iPhone or CarPlay. On touchscreen systems you can control playback, rate a song or jump to one of your first three stations. Pins come first.
