@@ -59,12 +59,14 @@ class ReleaseUpdateTests(unittest.TestCase):
             run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                                          "-R=" + updater.MAC_REQUIREMENT, str(root)], check=True)
 
-    def test_linux_install_uses_the_installed_plugin_manager(self):
-        with patch.object(updater.shutil, "which", return_value="/usr/bin/omarchy"), \
+    def test_legacy_linux_install_cannot_bypass_terminal_confirmation(self):
+        with patch.object(updater.platform, "system", return_value="Linux"), \
+                patch.object(updater, "latest_release") as latest, \
                 patch.object(updater.subprocess, "run") as run:
-            updater.install_linux()
-            self.assertEqual(run.call_args.args[0],
-                             ["/usr/bin/omarchy", "plugin", "update", "io.github.micro23.micro-pandora", "--yes"])
+            with self.assertRaisesRegex(ValueError, "omarchy plugin update io.github.micro23.micro-pandora"):
+                updater.install_update()
+            latest.assert_not_called()
+            run.assert_not_called()
 
     def test_release_helper_rejects_user_supplied_install_arguments(self):
         result = subprocess.run([ROOT / "helpers/release-update", "install", "1.2.3", "a" * 40],

@@ -265,6 +265,11 @@ done
 # Exercise a clean desktop with only the expected local tools available.
 native_bin="$scratch/native-bin"
 mkdir "$native_bin"
+cat >"$native_bin/omarchy-launch-tui" <<'REVIEW'
+#!/bin/sh
+printf '%s\n' "$@" >>"$XDG_STATE_HOME/update-review"
+REVIEW
+chmod +x "$native_bin/omarchy-launch-tui"
 printf '#!/bin/sh\nexit 0\n' >"$scratch/bin/notify-send"
 cat >"$scratch/bin/hyprctl" <<'HYPR'
 #!/bin/sh
@@ -283,6 +288,9 @@ XDG_RUNTIME_DIR="$scratch/upgrade-runtime" XDG_DATA_HOME="$scratch/upgrade-data"
   run_shell_test "$root/tests/setup-runtime.qml" MICRO_PANDORA_SETUP_RUNTIME_OK
 grep -Fq 'action = "unset"' "$scratch/setup-state/window-requests"
 grep -Fq 'action = "set"' "$scratch/setup-state/window-requests"
+for state in setup-state upgrade-state; do
+  printf '%s\n' omarchy plugin update "$id" | cmp - "$scratch/$state/update-review"
+done
 test -s "$XDG_DATA_HOME/applications/io.github.micro23.MicroPandora.desktop"
 test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"
 (

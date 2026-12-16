@@ -346,8 +346,12 @@ ShellRoot {
           if (root.service.updater.busy || (!root.service.updater.failed && !root.service.updater.latestVersion)) return
           root.check(root.service.updater.updateAvailable, "Manual update result " + root.service.updater.message)
           root.check(root.playerControl("releaseNotesButton").visible, "Offer release notes")
-          root.check(root.playerControl("installUpdateButton").visible === root.service.updater.canInstall,
-                     "Offer installation on supported platforms")
+          const update = root.service.updater
+          root.check(root.playerControl("installUpdateButton").text === "Review in terminal"
+                     && update.message.includes("default branch"), "Explain which changes Omarchy will review")
+          root.clickSetting("installUpdateButton")
+          root.check(!update.busy && !update.installing && !update.installedVersion && update.updateAvailable,
+                     "Opening a terminal must not mark the release installed")
           root.clickSetting("nativeSignOutButton")
         } else if (root.phase === 32) {
           const backend = root.service.nativeBackend

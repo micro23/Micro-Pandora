@@ -94,7 +94,7 @@ Micro-Pandora requests high quality when your account supports it. Open **Prefer
 - **Account.** Micro-Pandora sends your credentials directly to Pandora over HTTPS. By default, **Keep me signed in** stores your session and login in the desktop keyring to renew expired sessions; uncheck it before signing in to store only a session token and device ID. **Sign out** removes the saved session and login. [Sign-in details](docs/native-sign-in.md)
 - **Lyrics.** Lyrics are on by default. With lyrics enabled and the full player open or CarPlay connected, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Turning off lyrics cancels lookups.
 - **Desktop.** Choose **Add to app launcher** in Preferences. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
-- **Updates.** The player checks GitHub for releases. Open **Preferences → App updates** to view release notes, install updates on Mac and Omarchy Linux, or turn off automatic checks. [Updating](docs/install.md#app-updates)
+- **Updates.** The player checks GitHub for releases. Open **Preferences → App updates** to view release notes, review plugin changes in an Omarchy terminal, install Mac updates, or turn off automatic checks. [Updating](docs/install.md#app-updates)
 
 ## Uninstall
 

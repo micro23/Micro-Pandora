@@ -166,21 +166,12 @@ def install_macos(release):
     return "The update is ready. Micro-Pandora is restarting with the new version."
 
 
-def install_linux():
-    executable = shutil.which("omarchy")
-    if not executable:
-        raise ValueError("Automatic Linux updates require the Omarchy plugin installation.")
-    subprocess.run([executable, "plugin", "update", "io.github.micro23.micro-pandora", "--yes"],
-                   check=True, timeout=180, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    return "Micro-Pandora was updated. Restart the Omarchy shell to load the new version."
-
-
 def install_update():
-    release = latest_release()
     if platform.system() == "Darwin":
-        return install_macos(release)
+        return install_macos(latest_release())
     if platform.system() == "Linux":
-        return install_linux()
+        # A shell may still have the old update controller loaded after an upgrade.
+        raise ValueError("Review changes in a terminal with omarchy plugin update io.github.micro23.micro-pandora")
     raise ValueError("In-app updates are not supported on this platform.")
 
 
