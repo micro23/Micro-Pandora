@@ -30,8 +30,14 @@ Item {
     return false
   }
 
-  function check() {
-    if (busy || !currentVersion) return
+  property bool manualCheck: false
+  signal manualResult(string result)
+
+  function check(manual) {
+    if (installing || !currentVersion) return
+    // A manual click can join an automatic check already in progress.
+    if (manual) manualCheck = true
+    if (busy) return
     failed = false
     message = Qt.platform.os === "windows" ? "Checking for and downloading updates…" : "Checking GitHub for a release…"
     process.exec(["timeout", "25", helper, "check"])
@@ -54,7 +60,7 @@ Item {
       message = "Micro-Pandora " + latestVersion + (canInstall ? " is ready to install."
         : Qt.platform.os === "ios" ? " is available. Update your iPhone build through Xcode."
         : " is available. Open Release notes for downloads.")
-    } else if (!installedVersion) message = "You’re up to date."
+    } else if (!installedVersion) message = "Micro-Pandora " + currentVersion + " is up to date."
     else message = "Update installed. Restart to load the new version."
     if (!updateAvailable || preferences.lastNotified === latestVersion) return
     preferences.lastNotified = latestVersion
@@ -105,6 +111,10 @@ Item {
         root.installed(output.text.trim())
       } else {
         root.checked(output.text.trim())
+      }
+      if (root.manualCheck) {
+        root.manualCheck = false
+        root.manualResult(root.message)
       }
     }
   }

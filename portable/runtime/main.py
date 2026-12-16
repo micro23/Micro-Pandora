@@ -176,6 +176,16 @@ def create(app, mobile, client=None):
 
 
 def main():
+    if "--check-connection" in sys.argv:
+        from native_pandora_rest import DirectPandora
+        DirectPandora(session_store=None).check_connection()
+        print("Pandora connection verified.")
+        return 0
+    if "--smoke-test" in sys.argv:
+        import ssl
+        context = ssl.create_default_context()
+        if not context.check_hostname or not context.get_ca_certs():
+            raise RuntimeError("Missing TLS trust store")
     tv = is_tv()
     mobile = sys.platform == "ios" or "--phone" in sys.argv
     if mobile or tv:

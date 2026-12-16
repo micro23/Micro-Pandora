@@ -267,7 +267,7 @@ Item {
   }
 
   function maybeOpenSetup() {
-    if (!opened || sessionPending || connected || currentTab !== "nowplaying") return
+    if (!opened || !service || service.sessionPending || service.connected || currentTab === "setup") return
     returnAfterNativeSignIn = true
     currentTab = "setup"
   }
@@ -492,7 +492,8 @@ Item {
     if (currentTab !== "setup") returnAfterNativeSignIn = false
   }
   onConnectedChanged: {
-    if (connected && opened && currentTab === "setup" && returnAfterNativeSignIn)
+    if (!connected) Qt.callLater(maybeOpenSetup)
+    else if (opened && currentTab === "setup" && returnAfterNativeSignIn)
       chooseTab("nowplaying")
   }
   Component.onDestruction: if (service) service.lyricsPanelVisible = false
@@ -534,6 +535,13 @@ Item {
       focus: true
       LayoutMirroring.enabled: Commons.I18n.rightToLeft
       LayoutMirroring.childrenInherit: true
+
+      UpdateNotice {
+        updater: root.updater
+        surface: root.surface
+        ink: root.foreground
+        accent: root.accent
+      }
 
       AlbumBackdrop {
         id: windowBackdrop

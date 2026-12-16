@@ -33,6 +33,7 @@ Flickable {
   readonly property bool directSignIn: !!(nativeBackend && nativeBackend.ready && !nativeBackend.restoring && !service.connected)
   readonly property var playback: nativeBackend ? nativeBackend.snapshot : ({})
   readonly property string outputStream: playback.volumeSupported ? String(playback.audioStream || "") : ""
+  onDirectSignInChanged: if (directSignIn) contentY = 0
   property string outputQuality: ""
   signal nativeSignInStarted()
 
@@ -564,10 +565,10 @@ Flickable {
 
           SettingsAction {
             objectName: "checkUpdatesButton"
-            text: "Check for updates"
-            enabled: !!(root.updater && root.updater.currentVersion && !root.updater.busy)
+            text: root.updater && root.updater.busy && !root.updater.installing ? "Checking…" : "Check for updates"
+            enabled: !!(root.updater && root.updater.currentVersion && !root.updater.installing)
             accent: root.accent
-            onClicked: root.updater.check()
+            onClicked: root.updater.check(true)
           }
 
           SettingsAction {
