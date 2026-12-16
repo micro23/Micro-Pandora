@@ -1,0 +1,83 @@
+import hashlib
+import importlib.machinery
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from portable.runtime import windows_update as updater
+
+
+class WindowsUpdateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "My Music"
+        self.cache = self.root / "cache"
+        self.work = self.root / "staging"
+        self.info = self.root / "app/assets/manifest.json"
+        self.info.parent.mkdir(parents=True)
+        self.info.write_text('{"id":"test","version":"1.0.0"}')
+        (self.root / updater.EXE).touch()
+        (self.root / "runtime").mkdir()
+        self.enterContext(patch.object(updater, "ROOT", self.root))
+
+    def package(self, extra=None):
+        data = io.BytesIO()
+        with ZipFile(data, "w") as z:
+            for name in (updater.EXE, "runtime/pythonw.exe", "app/main.py"):
+                z.writestr("Micro-Pandora/" + name, "new")
+            z.writestr("Micro-Pandora/app/assets/manifest.json", '{"id":"test","version":"1.1.0"}')
+            if extra:
+                z.writestr(extra, "bad")
+        return data.getvalue()
+
+    def test_swap_rolls_back_on_failure_then_retries(self):
+        with ZipFile(io.BytesIO(self.package())) as z:
+            updater.unpack(z, self.work, "1.1.0", "test")
+        personal = self.root / "notes"
+        personal.write_text("keep")
+        with self.assertRaises(OSError):
+            updater.swap(self.root, self.work, Mock(side_effect=OSError()))
+        self.assertEqual(json.loads(self.info.read_text())["version"], "1.0.0")
+        launch = Mock()
+        updater.swap(self.root, self.work, launch)
+        launch.assert_called_once_with([self.root / updater.EXE], cwd=self.root)
+        self.assertEqual(json.loads(self.info.read_text())["version"], "1.1.0")
+        self.assertEqual(personal.read_text(), "keep")
+
+    def test_rejects_wrong_version_identity_and_paths(self):
+        for version, identity, extra in (("1.2.0", "test", None), ("1.1.0", "other", None),
+                                         ("1.1.0", "test", "Micro-Pandora/app/../bad")):
+            with ZipFile(io.BytesIO(self.package(extra))) as z, self.assertRaises(ValueError):
+                updater.unpack(z, self.work, version, identity)
+
+    def test_verified_download_reuse_and_corruption(self):
+        source = Path(__file__).resolve().parents[1] / "helpers/release-update"
+        loader = importlib.machinery.SourceFileLoader("release_update", str(source))
+        releases = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(releases)
+        self.enterContext(patch.dict(sys.modules, release_update=releases))
+        data = self.package()
+        asset = {"name": updater.ASSET, "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                 "browser_download_url": "https://github.com/micro23/Micro-Pandora/releases/download/v1.1.0/" + updater.ASSET}
+        releases.latest_release = Mock(return_value={"tag_name": "v1.1.0", "assets": [asset]})
+        releases.build_opener = Mock()
+        fetch = releases.build_opener.return_value.open
+        fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"corrupt")]
+        self.assertEqual(updater.prepare(self.cache), "1.1.0")
+        with patch.object(sys, "executable", str(self.root / "runtime/pythonw.exe")), patch.object(updater, "stage") as stage:
+            updater.prepare(self.cache, True)
+            stage.assert_called_once()
+            fetch.assert_called_once()
+            (self.cache / updater.ASSET).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                updater.prepare(self.cache, True)
+            stage.assert_called_once()
+        releases.latest_release.return_value["tag_name"] = "v0.9.0"
+        with self.assertRaisesRegex(ValueError, "No newer"):
+            updater.prepare(self.cache, True)

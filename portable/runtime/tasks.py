@@ -118,6 +118,7 @@ class Platform(QObject):
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()
         self.directory = state
+        self.update_cache = cache / "updates"
         self.directory.mkdir(parents=True, exist_ok=True)
         self.pins = state / "pins.json"
         self.files = {"micro-pandora-native-pins.json": self.pins,
@@ -355,7 +356,10 @@ class PortableTask(QObject):
                     record = lyrics.lookup(*options)
                     result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":
-                    if options == ["check"]:
+                    if sys.platform == "win32" and options in (["check"], ["install"]):
+                        import windows_update
+                        result = windows_update.prepare(self.platform.update_cache, options == ["install"])
+                    elif options == ["check"]:
                         result = release_update.latest_version()
                     elif options == ["install"]:
                         result = release_update.install_update()
@@ -373,7 +377,7 @@ class PortableTask(QObject):
             if not self.platform.stopping.is_set():
                 self.completed.emit(serial, *response)
                 if (response[0] == 0 and action == "release-update" and options == ["install"]
-                        and sys.platform == "darwin"):
+                        and sys.platform in ("darwin", "win32")):
                     self.platform.quitRequested.emit()
 
         Thread(target=run, daemon=True).start()
