@@ -91,6 +91,7 @@ Item {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
     Text {
+      textFormat: Text.PlainText
       anchors.centerIn: parent
       visible: list.count === 0
       text: manager.panel.stationFilter ? "No matching stations" : "No stations to manage"
@@ -161,6 +162,7 @@ Item {
     width: parent.width
     visible: !manager.target
     Text {
+      textFormat: Text.PlainText
       Layout.fillWidth: true
       color: manager.panel.muted
       font.pixelSize: Style.font.title

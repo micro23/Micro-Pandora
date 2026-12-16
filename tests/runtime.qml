@@ -434,8 +434,8 @@ ShellRoot {
         panel.selectVisualizer(2)
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
         var picker = root.findVisualChild(content, "visualizerPicker")
-        root.check(picker.modes.length === 8 && picker.modes[picker.modes.length - 1] === "Off",
-                   "all 7 visualizers and Off appear in the picker with Off last")
+        root.check(picker.modes.length === 9 && picker.modes[7] === "Random" && picker.modes[8] === "Off",
+                   "the seven visualizers are followed by Random and Off")
         root.check(!picker.popupOpen && picker.currentLabel === "Orbit" && picker.width < 220,
                    "ModePicker renders a single compact pill until opened")
         picker.openMenu()

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 Item {
   id: root
@@ -12,7 +13,7 @@ Item {
   property int contentHeight
   property int padding: Style.spacing.popupPadding
   property var borderSpec: Border.none()
-  property color cardColor: Color.background
+  property color cardColor: Commons.Color.background
   default property alias content: contentHolder.data
   readonly property var screen: Window.window ? Window.window.screen : null
   readonly property real screenW: screen ? screen.width : 0

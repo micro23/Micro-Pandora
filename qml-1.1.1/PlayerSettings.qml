@@ -573,6 +573,7 @@ Flickable {
               tone: root.accent
             }
             Text {
+              textFormat: Text.PlainText
               visible: manage.width > Style.space(440)
               text: "Rename or remove"
               font.family: root.displayFamily
@@ -580,6 +581,7 @@ Flickable {
               color: root.muted
             }
             Text {
+              textFormat: Text.PlainText
               Layout.rightMargin: Style.space(16)
               text: "›"
               font.pixelSize: root.readingSize * 1.7

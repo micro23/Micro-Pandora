@@ -31,4 +31,16 @@ for path in sorted(panel.parent.glob("*.qml")):
 if bad:
     sys.exit("Text items without textFormat: " + ", ".join(bad))
 print("every Text item sets textFormat")
+
+# Marketplace scans the portable shims too. Qt 6.12 shadows the shell palette.
+bare_color = re.compile(r"(?<![\w.])Color\s*\.")
+bad = []
+for folder in (*root.glob("qml-*"), root / "mini", root / "portable/imports", root / "portable/runtime", root / "tests"):
+    for path in sorted(folder.rglob("*.qml")):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if bare_color.search(line.split("//", 1)[0]):
+                bad.append(f"{path.relative_to(root)}:{n}")
+if bad:
+    sys.exit("Use Commons.Color instead of bare Color in " + ", ".join(bad))
+print("QML palette references are qualified")
 PY

@@ -76,6 +76,8 @@ Item {
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
+  // Quickshell wraps the Qt window in a FloatingWindow.
+  readonly property bool fullscreen: keyRoot.Window.visibility === Window.FullScreen
   property int fullscreenRestoreVisibility: Window.Windowed
 
   readonly property string pluginId: manifest && manifest.id
@@ -114,7 +116,7 @@ Item {
     function onShellValuesChanged() { themeFile.reload() }
   }
   readonly property var themeSwatches: Api.themeSwatches(themeFile.contents,
-    [Commons.Color.accent, Commons.Color.urgent, Commons.Color.warning,
+    [Commons.Color.accent, Commons.Color.urgent, Commons.Color.warning ?? Commons.Color.urgent,
      Commons.Color.foreground, Commons.Color.muted, Commons.Color.background])
   // A cover can arrive after playback starts. Keep the stage neutral until
   // its swatches arrive, including when a song has no artwork.
@@ -217,12 +219,14 @@ Item {
   }
 
   function toggleFullscreen() {
-    if (window.visibility === Window.FullScreen) {
-      if (fullscreenRestoreVisibility === Window.Maximized) window.showMaximized()
-      else window.showNormal()
+    const target = keyRoot.Window.window
+    if (!target) return
+    if (fullscreen) {
+      if (fullscreenRestoreVisibility === Window.Maximized) target.showMaximized()
+      else target.showNormal()
     } else {
-      fullscreenRestoreVisibility = window.visibility
-      window.showFullScreen()
+      fullscreenRestoreVisibility = target.visibility
+      target.showFullScreen()
     }
   }
 
@@ -260,7 +264,7 @@ Item {
     else if (visualizerPicker.popupOpen) {
       visualizerPicker.close()
       keyRoot.forceActiveFocus()
-    } else if (window.visibility === Window.FullScreen) toggleFullscreen()
+    } else if (fullscreen) toggleFullscreen()
     else if (currentTab === "setup") {
       chooseTab(preferencesReturnTab)
       keyRoot.forceActiveFocus()
@@ -696,7 +700,7 @@ Item {
           event.accepted = true
           return
         }
-        if (event.key === Qt.Key_Escape && window.visibility === Window.FullScreen
+        if (event.key === Qt.Key_Escape && root.fullscreen
             && !root.shortcutHelpOpen && !visualizerPicker.popupOpen) {
           if (!event.isAutoRepeat) root.toggleFullscreen()
           event.accepted = true
@@ -1170,7 +1174,7 @@ Item {
               anchors.right: parent.right
               anchors.top: parent.top
               height: pageHeader.height
-              enabled: window.cocoa && window.visibility !== Window.FullScreen
+              enabled: window.cocoa === true && !root.fullscreen
               acceptedButtons: Qt.LeftButton
               onPressed: window.startSystemMove()
             }
@@ -1319,6 +1323,7 @@ Item {
                   spacing: Style.space(6)
 
                   Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     text: "󰎈"
                     font.family: Style.font.family
@@ -1404,7 +1409,7 @@ Item {
                   }
 
                   TransportButton {
-                    readonly property bool fullscreen: window.visibility === Window.FullScreen
+                    readonly property bool fullscreen: root.fullscreen
                     glyphText: fullscreen ? "󰊔" : "󰊓"
                     controlSize: Style.space(workspace.roomy ? 39 : 30)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)

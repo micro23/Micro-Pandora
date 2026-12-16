@@ -165,6 +165,8 @@ ShellRoot {
           if (!root.playerControl("stationPin_0") || root.service.currentPins.state === "loading") return
           root.click("fullscreenButton")
           root.check(!root.playerControl("fullscreenButton").fullscreen, "Leave fullscreen")
+          // Fullscreen uses Qt. Exercise the separate Hyprland layout requests.
+          root.service.setWindowTiled(true)
           root.click("stationPin_0")
           root.check(root.service.pinnedStations.length === 1, "Pin a station")
         } else if (root.phase === 4) {
@@ -175,12 +177,16 @@ ShellRoot {
         } else if (root.phase === 5) {
           root.check(!root.service.commandError, root.service.commandError)
           if (root.service.currentPins.pins.length) return
+          root.service.setWindowTiled(false)
           root.click("stationResult_0")
-          root.check(root.panel.currentTab === "nowplaying", "Choose station from the library")
+          root.check(root.panel.currentTab === "stations" && !!root.service.pendingStationPick,
+                     "Keep the station library open while playback starts")
         } else if (root.phase === 6) {
           const backend = root.service.nativeBackend
           root.check(!backend.error, backend.error)
           if (!root.service.playing || root.service.positionSeconds !== 1.25 || !root.service.artUrl) return
+          root.check(root.panel.currentTab === "nowplaying" && root.panel.sidebarCollapsed,
+                     "Hide the library and sidebar once the station is playing")
           const spectrum = root.playerControl("playerVisualizer")
           if (spectrum.monitor !== "headphones.monitor 100" || !spectrum.levels.some(level => level > 0.1)) return
           root.check(root.service.title === "Fixture song" && root.service.stationName === "Fixture radio" &&
@@ -190,6 +196,8 @@ ShellRoot {
                      !!root.service.artPalette.background, "The player renders local cover art and album colors")
           root.check(/^Micro-Pandora [a-f0-9]{32}$/.test(root.service.nativeAudioStream),
                      "The visualizer follows only the native audio stream")
+          root.click("stationSidebarToggle")
+          root.check(!root.panel.sidebarCollapsed, "Reopen stations after automatic dismissal")
           root.service.refreshLibrary()
         } else if (root.phase === 7) {
           root.check(!root.service.nativeBackend.error, root.service.nativeBackend.error)
@@ -304,11 +312,14 @@ ShellRoot {
         } else if (root.phase === 27) {
           root.check(!root.service.musicSearchError, root.service.musicSearchError)
           if (!root.service.musicSearchResults.length || !root.playerControl("discoverAddStationButton")) return
+          root.service.autoHideStations = false
           root.click("discoverAddStationButton")
         } else if (root.phase === 28) {
           root.check(!root.service.createStationError, root.service.createStationError)
           if (root.service.creatingStation || !root.service.playing || root.service.title !== "Indie song") return
           root.check(root.service.stationName === "Indie radio", "Play the new station")
+          root.check(root.panel.currentTab === "stations" && !root.panel.sidebarCollapsed,
+                     "Keep stations open during playback when automatic dismissal is off")
           root.click("headerPreferencesButton")
         } else if (root.phase === 29) {
           root.check(root.panel.currentTab === "setup", "Settings opens from search")

@@ -23,6 +23,7 @@ Rectangle {
     fontSize: width
   }
   Text {
+    textFormat: Text.PlainText
     anchors.centerIn: parent
     visible: !!root.monogram && photo.status !== Image.Ready
     text: root.monogram

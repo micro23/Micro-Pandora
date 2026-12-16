@@ -18,7 +18,12 @@ BarWidget {
   // Ask the host to mirror fullscreen coverage into this third-party widget.
   // The popup is an overlay, so close it when the bar is covered.
   property bool acceptsUnderFullscreen: true
-  onUnderFullscreenChanged: if (underFullscreen) close()
+  // Omarchy 4.5 does not expose the bar's fullscreen signal.
+  Connections {
+    target: root
+    ignoreUnknownSignals: true
+    function onUnderFullscreenChanged() { if (root.underFullscreen) root.close() }
+  }
 
   readonly property var pandora: {
     const host = bar && bar.shell

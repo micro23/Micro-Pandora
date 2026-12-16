@@ -226,6 +226,7 @@ GridView {
           elide: Text.ElideRight
         }
         Text {
+          textFormat: Text.PlainText
           anchors.horizontalCenter: parent.horizontalCenter
           visible: slot.radio
           text: "RADIO"
