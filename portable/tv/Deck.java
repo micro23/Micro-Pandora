@@ -41,7 +41,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     viz = rotation.choose(id);
   }
 
-  boolean side, lyrics, full, results, launchStations;
+  boolean side, lyrics, full, results;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", notice = "";
   long until;
@@ -187,6 +187,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void say(String s) {
     notice = s;
     until = SystemClock.uptimeMillis() + 4000;
+    if (launchGrid() && !s.isEmpty()) postInvalidateDelayed(4000);
     invalidate();
   }
 
@@ -205,6 +206,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
             if (!name.toLowerCase(Locale.ROOT).contains(word)) match = false;
         if (match) entries.add(new String[] {id, name, row.optString(2, "")});
       }
+    grid = new StationGrid(entries.size());
     sel = 0;
     start = 0;
     for (int i = 0; i < entries.size(); i++)
@@ -297,8 +299,85 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final RectF sleeveBounds = new RectF();
   final Path sleeveClip = new Path();
 
+  StationGrid grid = new StationGrid(0);
+
+  boolean launchGrid() {
+    return side && !full && zone == 2 && p.stationId.isEmpty() && p.track == null;
+  }
+
+  void gridButton(int index, float x, float width, String glyph, String title) {
+    boolean active = focus(2, index);
+    round(x, 20, width, 34, 10, active ? stationFocus : alpha(ink, 22));
+    icon(glyph, x + 18, 37, 16, active ? stationText : accent);
+    label(title, x + 34, 37, 13, active ? stationText : ink, width - 44);
+  }
+
+  void stationCards() {
+    int count = entries.size();
+    grid.reveal(sel);
+    brush.setShader(stationWash);
+    round(8, 8, 944, 524, 16, WHITE);
+    brush.setShader(null);
+    outline(8, 8, 944, 524, 16, false);
+    text(results ? "Add station" : "Your stations", 28, 37, 22, ink, 172, false, true, false);
+    label(sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count),
+        205, 37, 13, muted, 94);
+    gridButton(-2, 374, 290, "󰍉", filter.isEmpty() ? "Search stations" : filter);
+    gridButton(-1, 674, 138, "󰐕", "Add station");
+    gridButton(count, 822, 110, "󰒓", "Settings");
+    if (count == 0) {
+      center(results || !filter.isEmpty() ? "No matches. Press Back to clear." :
+          "Choose Add station to find your first station.", 480, 265, 19, ink, 800);
+      return;
+    }
+
+    float gap = 12;
+    float width = min((910 + gap) / grid.columns - gap, grid.rows == 1 ? 350 : 172);
+    float art = width - 10, height = width + 26;
+    float top = 277 - (grid.visible * (height + gap) - gap) / 2;
+    for (int r = grid.first; r < grid.first + grid.visible; r++) {
+      int length = grid.length(r);
+      float y = top + (r - grid.first) * (height + gap);
+      for (int j = 0; j < length; j++) {
+        int i = r * grid.columns + j;
+        float x = 480 + (j - (length - 1) * .5f) * (width + gap) - width / 2;
+        String[] row = entries.get(i);
+        boolean active = focus(2, i);
+        if (active) round(x - 4, y - 4, width + 8, height + 8, 15, alpha(stationFocus, 80));
+        round(x, y, width, height, 11, active ? stationFocus : shell);
+        if (!active) outline(x, y, width, height, 11, false);
+        sleeveBounds.set(x + 5, y + 5, x + 5 + art, y + 5 + art);
+        sleeveClip.rewind();
+        sleeveClip.addRoundRect(sleeveBounds, 8, 8, Path.Direction.CW);
+        c.save();
+        c.clipPath(sleeveClip);
+        image(stationArt.get(row[2]), x + 5, y + 5, art);
+        c.restore();
+        if (pins.contains(row[0])) {
+          round(x + width - 30, y + 9, 21, 21, 11, stationFocus);
+          icon("󰐃", x + width - 19.5f, y + 19.5f, 14, stationText);
+        }
+        if (active) {
+          round(x + 10, y + art - 25, 25, 25, 13, stationFocus);
+          icon("󰐊", x + 23, y + art - 12.5f, 18, stationText);
+        }
+        String title = row[1];
+        if (title.length() > 6 && title.endsWith(" Radio")) title = title.substring(0, title.length() - 6);
+        text(title, x + width / 2, y + height - 16, min(18, width * .13f),
+            active ? stationText : ink, width - 12, true, true, false);
+      }
+    }
+    if (grid.rows > grid.visible) {
+      float h = max(18, 380f * grid.visible / grid.rows);
+      round(940, 87, 3, 380, 2, alpha(ink, 35));
+      round(940, 87 + (380 - h) * grid.first / (grid.rows - grid.visible), 3, h, 2, stationFocus);
+    }
+    String hint = results ? "Select to add and play" : "Select to play     ·     Menu to pin or unpin";
+    if (sel >= 0 && sel < count) hint = entries.get(sel)[1] + "     ·     " + hint;
+    center(hint, 480, 508, 14, muted, 890);
+  }
+
   void stationList(float width) {
-    // Expand the same list on launch. Artwork and remote targets retain their size.
     float extra = width - 286;
     float mid = 8 + width / 2;
     int count = entries.size();
@@ -838,7 +917,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void schedule() {
-    if (!scheduled && p.foreground && isAttachedToWindow()) {
+    // The idle library only redraws for focus, artwork and status changes.
+    if (!scheduled && !launchGrid() && p.foreground && isAttachedToWindow()) {
       scheduled = true;
       Choreographer.getInstance().postFrameCallbackDelayed(this, running && viz != 7 ? 0 : 150);
     }
@@ -847,7 +927,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   @Override
   public void doFrame(long ns) {
     scheduled = false;
-    if (!p.foreground || !isAttachedToWindow()) return;
+    if (!p.foreground || !isAttachedToWindow() || launchGrid()) return;
     // Orbit in the panel, Starling and Prism have smaller GPU workloads.
     boolean light = viz == 3 || viz == 6 || (viz == 2 && !full);
     if (ns - lastTick >= (light ? 15000000L : 31000000L)) {
@@ -880,8 +960,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     c.scale(getWidth() / 960f, getHeight() / 540f);
     lastDraw = SystemClock.uptimeMillis();
     if (layoutFrame == null) meter();
-    boolean libraryOnly = launchStations && side && !full && zone == 2
-        && p.stationId.isEmpty() && p.track == null;
+    boolean libraryOnly = launchGrid();
     float left = side && !full ? LIBRARY_EDGE : 8;
     if (libraryOnly) {
       layoutFrame = new Field.Frame();
@@ -890,15 +969,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
       stage(left);
     }
     if (!full) {
-      if (side) stationList(libraryOnly ? 944 : 286);
-      if (!libraryOnly) header(left);
-      footer();
+      if (libraryOnly) stationCards();
+      else {
+        if (side) stationList(286);
+        header(left);
+        footer();
+      }
       if (p.updates.ready) round(874, 9, 6, 6, 3, accent);
     }
     if (popup > 0) drawMenu();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
+      if (libraryOnly) round(20, 490, 920, 35, 10, shell);
       float w = min(649, notice.length() * 6.4f + 40);
-      float y = full ? (running ? 42 : 77) : 452;
+      float y = libraryOnly ? 508 : full ? (running ? 42 : 77) : 452;
       round(480 - w / 2, y - 14, w, 28, 9, shell);
       center(notice, 480, y, 12, ink, w - 20);
     }
@@ -932,7 +1015,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void closeStations() {
-    launchStations = false;
     full = false;
     popup = 0;
     notice = "";
@@ -1172,7 +1254,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
         col = 2;
       } else showSide();
     } else if (key == KEYCODE_MENU) {
-      if (repeat == 0) menu(popup == 1 ? 0 : 1);
+      if (repeat == 0 && popup == 0 && launchGrid() && !results && sel >= 0 && sel < entries.size())
+        pin(entries.get(sel)[0]);
+      else if (repeat == 0) menu(popup == 1 ? 0 : 1);
     } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
       if (repeat == 0) select();
     } else if (key >= 19 && key <= 22) {
@@ -1181,6 +1265,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (popup > 0) {
         int len = options().length;
         choice = (choice + dir + len) % len;
+      } else if (launchGrid()) {
+        grid.reveal(sel);
+        sel = grid.move(sel, left ? -1 : right ? 1 : 0, up ? -1 : down ? 1 : 0);
+        grid.reveal(sel);
+        notice = "";
       } else if (zone == 2) {
         if (right && sel == -2) sel = -1;
         else if (left && sel == -1) sel = -2;
@@ -1197,7 +1286,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
           zone = 0;
           col = 2;
         } else if (up || down) sel = sel < 0 ? 0 : sel == 0 && up ? -2 : sel + dir;
-        if (zone != 2) launchStations = false;
       } else if (zone == 1) {
         if (down) {
           if (col == 0 && side) showSide();

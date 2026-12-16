@@ -239,10 +239,8 @@ public class Player extends Activity {
                         "",
                         0,
                         j -> {
-                          if (signed) {
-                            library(j);
-                            deck.launchStations = stationId.isEmpty() && track == null;
-                          } else login();
+                          if (signed) library(j);
+                          else login();
                           timer.removeCallbacks(checkUpdates);
                           timer.postDelayed(checkUpdates, 2000);
                         }));
