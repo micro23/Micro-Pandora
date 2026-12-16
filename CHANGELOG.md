@@ -2,6 +2,7 @@
 
 ## [1.4.17] - 2026-12-16
 
+- Restore station artwork on the iPhone launch screen and station list. The Player and Stations widgets follow the app’s album, light and dark themes. The iPhone app and widgets use build 8.
 - Send Thumbs Up, Thumbs Down and Tired of this song for the current track. Keep the previous rating if Pandora declines the request. After a dislike, check whether Pandora advanced the station before moving on.
 - On Fire TV and Android TV, press Left from Play to reach Tired of this song, then Thumbs Down, then Stations.
 - Hide Stations when the selected station starts playing. Turn off auto-hide to keep the list open. TV now has this option in Settings, and CarPlay follows the iPhone preference.

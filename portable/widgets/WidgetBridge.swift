@@ -23,7 +23,7 @@ enum WidgetBridge {
         encoder.outputFormat = .binary
         var compact = state
         var data = try encoder.encode(compact)
-        if data.count > 4096 {
+        if data.count > 4096, compact.artwork != nil {
             compact.artwork = nil
             data = try encoder.encode(compact)
         }
@@ -48,7 +48,7 @@ enum WidgetBridge {
         let old = current
         current = value
         lastCover = coverURL
-        let libraryChanged = old?.stations != value.stations || old?.stationPath != value.stationPath ||
+        let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
             old?.playing != value.playing || old?.loading != value.loading || old?.connected != value.connected
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
@@ -62,10 +62,12 @@ enum WidgetBridge {
         do {
             if value.connected, !value.track.isEmpty, let url = URL(string: coverURL), url.isFileURL,
                let image = UIImage(contentsOfFile: url.path) {
-                for side in [104, 80, 60] {
+                let metadataSize = try PropertyListEncoder().encode(value).count
+                let budget = min(2900, 4096 - metadataSize - 128)
+                for side in [104, 80, 60, 44, 32] {
                     let size = CGSize(width: side, height: side)
                     if let icon = image.preparingThumbnail(of: size)?.jpegData(compressionQuality: 0.64),
-                       icon.count <= 2900 {
+                       icon.count <= budget {
                         value.artwork = icon
                         break
                     }

@@ -3,6 +3,12 @@ import Foundation
 import Security
 
 struct Playback: Codable, Equatable, Sendable {
+    struct Theme: Codable, Equatable, Sendable {
+        let background: UInt32
+        let foreground: UInt32
+        let accent: UInt32
+    }
+
     struct Station: Codable, Equatable, Sendable, Identifiable {
         let path: String
         let name: String
@@ -24,6 +30,7 @@ struct Playback: Codable, Equatable, Sendable {
     var loved = false
     var thumbedDown = false
     var stations: [Station] = []
+    var theme: Theme?
     var artwork: Data?
     var session: String?
 

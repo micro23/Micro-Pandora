@@ -29,16 +29,38 @@ struct PlayerProvider: TimelineProvider {
     }
 }
 
-private let mint = Color(red: 0.46, green: 0.92, blue: 0.80)
-private let navy = Color(red: 0.04, green: 0.12, blue: 0.16)
+private extension Color {
+    init(rgb: UInt32) {
+        self.init(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255,
+                  blue: Double(rgb & 255) / 255)
+    }
+}
 
-struct PlayerView: View {
+private struct WidgetPalette {
+    let base: Color
+    let ink: Color
+    let accent: Color
+
+    init(_ theme: Playback.Theme?, hasBackground: Bool, dark: Bool) {
+        // CarPlay and StandBy may remove the card. Use system contrast there.
+        base = hasBackground ? Color(rgb: theme?.background ?? 0x1a1b26) : (dark ? .black : .white)
+        ink = hasBackground ? Color(rgb: theme?.foreground ?? 0xc0caf5) : .primary
+        accent = hasBackground ? Color(rgb: theme?.accent ?? 0x7aa2f7) : .primary
+    }
+
+    var gradient: LinearGradient {
+        LinearGradient(colors: [accent.opacity(0.16), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct PlayerView: View {
+    let palette: WidgetPalette
     let state: Playback
 
     @ViewBuilder private var cover: some View {
         #if os(iOS)
         if let data = state.artwork, let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().scaledToFill()
+            Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
         } else { fallback }
         #else
         if let data = state.artwork, let image = NSImage(data: data) {
@@ -49,8 +71,8 @@ struct PlayerView: View {
 
     private var fallback: some View {
         ZStack {
-            navGradient
-            Image(systemName: "waveform").font(.title2.bold()).foregroundStyle(mint)
+            palette.gradient.background(palette.base)
+            Image(systemName: "waveform").font(.title2.bold()).foregroundStyle(palette.accent)
         }
     }
 
@@ -60,8 +82,9 @@ struct PlayerView: View {
             Image(systemName: icon)
                 .font(.system(size: primary ? 19 : 17, weight: .semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(primary ? navy : selected ? mint : .white)
-                .background(primary ? mint : .white.opacity(selected ? 0.24 : 0.13), in: Capsule())
+                .foregroundStyle(primary ? palette.base : selected ? palette.accent : palette.ink)
+                .widgetAccentable(selected)
+                .background(primary ? palette.accent : palette.ink.opacity(selected ? 0.24 : 0.13), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -72,7 +95,7 @@ struct PlayerView: View {
 
     var body: some View {
         if state.track.isEmpty {
-            StationsView(state: state)
+            StationsView(palette: palette, state: state)
         } else {
             GeometryReader { bounds in
                 let height = bounds.size.height
@@ -95,7 +118,7 @@ struct PlayerView: View {
                         Text(state.title.isEmpty ? state.station : state.title)
                             .font(.headline).fontWeight(.bold)
                         Text(state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist)
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.82))
+                            .font(.subheadline).foregroundStyle(palette.ink.opacity(0.82))
                     }
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(maxHeight: .infinity)
@@ -112,16 +135,14 @@ struct PlayerView: View {
     }
 }
 
-private let navGradient = LinearGradient(colors: [Color(red: 0.12, green: 0.29, blue: 0.34), navy],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing)
-
-struct StationsView: View {
+private struct StationsView: View {
+    let palette: WidgetPalette
     let state: Playback
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Stations", systemImage: "music.note.list")
-                .font(.subheadline.bold()).foregroundStyle(mint).padding(.leading, 4)
+                .font(.subheadline.bold()).foregroundStyle(palette.accent).widgetAccentable().padding(.leading, 4)
             if state.stations.isEmpty {
                 Text(state.loading ? "Loading stations…" : state.connected
                      ? "Add a station on iPhone" : "Open Micro-Pandora on iPhone to sign in")
@@ -132,14 +153,14 @@ struct StationsView: View {
                     Button(intent: PlayerIntent("station", station.path)) {
                         HStack(spacing: 5) {
                             Image(systemName: active ? "waveform" : station.pinned ? "pin.fill" : "play.fill")
-                                .font(.caption.bold()).foregroundStyle(active ? navy : mint)
+                                .font(.caption.bold()).foregroundStyle(active ? palette.base : palette.accent)
                             Text(station.name).font(.subheadline.weight(.semibold))
                                 .lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .foregroundStyle(active ? navy : .white)
-                        .background(active ? mint : .white.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(active ? palette.base : palette.ink)
+                        .background(active ? palette.accent : palette.ink.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -151,18 +172,29 @@ struct StationsView: View {
     }
 }
 
-private struct WidgetCard<Content: View>: View {
-    let content: Content
+private struct WidgetCard: View {
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let state: Playback
+    let player: Bool
+
     var body: some View {
-        content.foregroundStyle(.white)
-            .containerBackground(for: .widget) { navGradient }
+        let palette = WidgetPalette(state.theme, hasBackground: showsBackground && renderingMode == .fullColor,
+                                    dark: colorScheme == .dark)
+        Group {
+            if player { PlayerView(palette: palette, state: state) }
+            else { StationsView(palette: palette, state: state) }
+        }
+        .foregroundStyle(palette.ink)
+        .containerBackground(for: .widget) { palette.gradient.background(palette.base) }
     }
 }
 
 private struct PlayerWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Playback.playerKind, provider: PlayerProvider()) { entry in
-            WidgetCard(content: PlayerView(state: entry.state))
+            WidgetCard(state: entry.state, player: true)
         }
         .configurationDisplayName("Player")
         .description("Play, pause, skip and rate the current song.")
@@ -174,7 +206,7 @@ private struct PlayerWidget: Widget {
 private struct StationsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Playback.stationsKind, provider: PlayerProvider()) { entry in
-            WidgetCard(content: StationsView(state: entry.state))
+            WidgetCard(state: entry.state, player: false)
         }
         .configurationDisplayName("Stations")
         .description("Play your first three stations, pinned stations first.")

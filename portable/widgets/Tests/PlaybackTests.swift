@@ -13,10 +13,19 @@ private func playing() throws -> Playback {
 }
 @Test func roundTrip() throws {
     var s = try playing()
+    #expect(s.theme == nil) // Existing widget snapshots predate the phone palette.
+    s.theme = Playback.Theme(background: 0xf4f5f8, foreground: 0x20212a, accent: 0x365fba)
     s.artwork = Data(repeating: 31, count: 2900)
     let data = try PropertyListEncoder().encode(s)
     #expect(data.count < 4096)
     #expect(try PropertyListDecoder().decode(Playback.self, from: data) == s)
+}
+@Test func widgetPalette() throws {
+    let json = #"{"background":1710886,"foreground":12634869,"accent":8037111}"#
+    let colors = try JSONDecoder().decode(Playback.Theme.self, from: Data(json.utf8))
+    #expect(colors.background == 0x1a1b26)
+    #expect(colors.foreground == 0xc0caf5)
+    #expect(colors.accent == 0x7aa2f7)
 }
 @Test func selections() throws {
     var s = try playing()

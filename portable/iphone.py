@@ -25,7 +25,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "7"
+IOS_BUILD = "8"
 
 
 def check_carplay_bundle(app):
@@ -169,6 +169,11 @@ def link_media(project, carplay, widgets, manifest):
     python_phase["shellScript"] = python_phase["shellScript"].replace(
         "set -e\n", 'set -e\nEXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"\n', 1)
 
+    # QML station images use Qt Network rather than Python's playback loader.
+    launcher = (project.parent / "main.mm").read_text()
+    for plugin in ("QSecureTransportBackend", "QWebpPlugin", "QJpegPlugin"):
+        if f"Q_IMPORT_PLUGIN({plugin})" not in launcher:
+            raise RuntimeError(f"Missing iOS station artwork plugin {plugin}")
     libs = project.parent / "_wheels" / "PySide6" / "Qt" / "lib" / "ffmpeg"
     frameworks = sorted(libs.glob("*.xcframework"))
     if len(frameworks) != 5:
@@ -252,6 +257,14 @@ def generate(*, carplay=False, widgets=False):
     import ios_deploy
     from deploy_lib.ios import ios_dependency, IOSConfig
     ios_dependency._QT_PLUGIN_MODULE_GATE["QtMultimedia"] = ("plugins/multimedia/libffmpegmediaplugin.a",)
+    # The deployment scanner cannot infer HTTPS from an Image source binding.
+    # Always link the TLS and WebP plugins, even without a direct QtNetwork import.
+    for archive in ("plugins/tls/libqsecuretransportbackend.a", "plugins/imageformats/libqwebp.a"):
+        if archive not in ios_dependency._QT_PLUGINS:
+            ios_dependency._QT_PLUGINS.append(archive)
+    ios_dependency._QT_PLUGIN_MODULE_GATE["QtNetwork"] = tuple(
+        path for path in ios_dependency._QT_PLUGIN_MODULE_GATE["QtNetwork"]
+        if path not in ios_dependency._QT_PLUGINS)
     # PySide ignores every QML file below a parent named build. The top-level
     # assets folder also carries the fonts, baked shaders and trust store.
     IOSConfig._find_qml_files = lambda cfg: [cfg.project_dir / "assets" / "Phone.qml"]

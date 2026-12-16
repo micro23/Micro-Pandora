@@ -95,6 +95,9 @@ Window {
   readonly property string carPlayTrack: player.status.trackId || ""
   property int completedStationPicks: 0
   readonly property bool carPlayLoading: player.sessionPending || !!player.status.stationsPending
+  function widgetRGB(color) {
+    return (Math.round(color.r * 255) << 16) | (Math.round(color.g * 255) << 8) | Math.round(color.b * 255)
+  }
   // Widgets use a small independent snapshot, even with no CarPlay scene.
   // Never send credentials, stream URLs, lyrics or per-tick progress.
   readonly property string widgetState: !AppPlatform.widgetsEnabled ? "" : JSON.stringify({
@@ -111,6 +114,7 @@ Window {
     canRate: player.canRate,
     loved: player.loved,
     thumbedDown: player.thumbedDown,
+    theme: { background: widgetRGB(base), foreground: widgetRGB(ink), accent: widgetRGB(accent) },
     stations: player.orderedStations.slice(0, 3).map(s => ({
       path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
     }))

@@ -12,8 +12,8 @@ import time
 from unittest.mock import patch
 import wave
 
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt
-from PySide6.QtQml import QQmlEngine, QQmlExpression
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt, QUrl
+from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -25,6 +25,13 @@ from main import create
 from media import AppleMedia, now_playing_fields
 from native_pandora import Item
 from native_pandora_rest import DirectPandora
+
+
+class StationImages(QQmlAbstractUrlInterceptor):
+    def intercept(self, url, kind):
+        if url.toString() == "https://fixture.p-cdn.com/station.png":
+            return QUrl.fromLocalFile(str(STAGE / "assets/micro-pandora.png"))
+        return url
 
 
 class Fixture(DirectPandora):
@@ -55,6 +62,8 @@ class Fixture(DirectPandora):
             if not hasattr(self, "library"):
                 self.library = {f"ST:{i}": f"Library {i} Radio" for i in range(1, 22)}
             self.station_ids = {key: key[3:] for key in self.library}
+            if "--phone" in sys.argv:
+                self.station_images = {"ST:1": "https://fixture.p-cdn.com/station.png"}
             return list(self.library.items())
         self.station_images = {"ST:2": "fixture://art/2"}
         return [("ST:1", "Glasshouse Radio"), ("ST:2", "Blue Hour Radio")]
@@ -114,6 +123,9 @@ def wait(milliseconds=240):
 def verify(app, phone):
     store = SimpleNamespace(authorize_next=False, needs_authorization=False) if "--keychain" in sys.argv else None
     engine, host = create(app, phone, Fixture(session_store=store))
+    if phone and "--cards" in sys.argv:
+        images = StationImages()
+        engine.addUrlInterceptor(images)
     host.audio.output.setMuted(True)
     frames = []
     host.audio.spectrum.connect(frames.append)
@@ -172,7 +184,17 @@ def verify(app, phone):
             expect('panel.currentTab === "stations" && panel.loadingStations && service.sessionPending')
         if "--cards" in sys.argv and phone:
             expect('showCards && service.stations.length === 21')
-            wait()
+            # Qt keeps the original source URL when the interceptor resolves it
+            # to a local fixture. Check the actual visible Image in both layouts.
+            ready = """(function ready(item) {
+                if (item.visible && String(item.source) === "https://fixture.p-cdn.com/station.png"
+                    && item.status === 1 && item.sourceSize.width === SIZE) return true
+                return Array.from(item.children).some(ready)
+            })(phone.contentItem)"""
+            expect(ready.replace("SIZE", "500"))
+            js('query.text = "Library 1 Radio"')
+            expect("!showCards && " + ready.replace("SIZE", "256"))
+            js('query.text = ""')
             js('openPage("setup")')
             wait()
             button = window.findChild(QQuickItem, "settingsManageStations")
@@ -448,6 +470,13 @@ def verify(app, phone):
             assert widget["stations"][0] == {"name": "Blue Hour Radio", "path": "ST:2", "pinned": True}
             assert not {"artUrl", "lines", "session", "stream", "password", "email"} & widget.keys()
             assert len(widget_events) == 1  # Audio ticks must not trigger widget reloads.
+            for mode, colors in [("light", (0xf4f5f8, 0x20212a, 0x365fba)), ("dark", (0x1a1b26, 0xc0caf5, 0x7aa2f7))]:
+                js(f'service.themeMode = "{mode}"')
+                wait()
+                assert widget_events[-1][0]["theme"] == dict(zip(("background", "foreground", "accent"), colors))
+            js('service.themeMode = "album"')
+            wait()
+            assert widget_events[-1][0]["theme"] == widget["theme"]
             assert now_playing_fields({"title": "Rêve sans fin", "artist": "PLÜM",
                                        "album": " RE\u0302VE  SANS FIN "}) == ["Rêve sans fin", "PLÜM", ""]
             assert now_playing_fields({"title": "Song", "artist": "song",
