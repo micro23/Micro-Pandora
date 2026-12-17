@@ -308,10 +308,83 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void gridButton(int index, float x, float width, String glyph, String title) {
+    target(2,index,x,12,width,49);
     boolean active = focus(2, index);
     round(x, 20, width, 34, 10, active ? stationFocus : alpha(ink, 22));
     icon(glyph, x + 18, 37, 16, active ? stationText : accent);
     label(title, x + 34, 37, 13, active ? stationText : ink, width - 44);
+  }
+
+  // Register bounds in the same logical space and paint order as the controls.
+  final RectF[] targets = new RectF[64];
+  final int[] areas = new int[64], items = new int[64];
+  int targetCount, pressedArea, pressedItem, pressedPopup;
+  float downX, downY;
+  boolean dragged;
+  void target(int area, int item, float x, float y, float w, float h) {
+    if (targetCount >= targets.length) return;
+    int n = targetCount++;
+    if (targets[n] == null) targets[n] = new RectF();
+    targets[n].set(x,y,x+w,y+h);
+    areas[n] = area;
+    items[n] = item;
+  }
+  int hit(float x,float y) {
+    for (int n=targetCount-1;n>=0;n--)
+      if (targets[n].contains(x,y)) return n;
+    return -1;
+  }
+  @Override public boolean onTouchEvent(MotionEvent e) {
+    float x=e.getX()*960f/getWidth(), y=e.getY()*540f/getHeight();
+    int n=hit(x,y);
+    switch(e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        downX=x; downY=y; dragged=false; pressedPopup=popup;
+        pressedArea=n<0?-1:areas[n]; pressedItem=n<0?-1:items[n];
+        return true;
+      case MotionEvent.ACTION_POINTER_DOWN:
+      case MotionEvent.ACTION_CANCEL:
+        pressedPopup=-1;
+        return true;
+      case MotionEvent.ACTION_MOVE:
+        if (abs(x-downX)>10 || abs(y-downY)>10) dragged=true;
+        return true;
+      case MotionEvent.ACTION_UP:
+        if (pressedPopup!=popup) return true;
+        int direction = y<downY ? 1 : -1;
+        if (dragged || abs(y-downY)>10 || abs(x-downX)>10) {
+          if (abs(y-downY)<22 || abs(y-downY)<abs(x-downX)) return true;
+          if (popup==5) {
+            editIndex=max(0,min(p.rows.length()-1,editIndex+direction*4));
+            removeAction=false;
+          } else if (popup==0 && side && !full && !entries.isEmpty() && (launchGrid()||downX<LIBRARY_EDGE)) {
+            boolean cards=launchGrid();
+            zone=2;
+            if (cards) sel=direction>0?min(entries.size()-1,(grid.first+grid.visible)*grid.columns):max(0,(grid.first-1)*grid.columns);
+            else sel=max(0,min(entries.size()-1,start+VISIBLE_ROWS/2+direction*4));
+          }
+        } else if (n<0) {
+          if (pressedArea==-1 && (popup!=0 || full)) key(KEYCODE_BACK,0);
+        } else if (areas[n]==pressedArea && items[n]==pressedItem) {
+          if (popup==5) {
+            editIndex=pressedItem;
+            removeAction=pressedArea==6;
+            manageKey(KEYCODE_ENTER,0);
+          } else if (popup!=0) {
+            choice=pressedItem;
+            select();
+          } else {
+            zone=pressedArea;
+            if (zone==2) sel=pressedItem; else col=pressedItem;
+            if (zone==2 && !results && sel>=0 && sel<entries.size()
+                && e.getEventTime()-e.getDownTime()>=550) pin(entries.get(sel)[0]);
+            else select();
+          }
+        }
+        invalidate();
+        return true;
+    }
+    return true;
   }
 
   void stationCards() {
@@ -343,6 +416,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       for (int j = 0; j < length; j++) {
         int i = r * grid.columns + j;
         float x = 480 + (j - (length - 1) * .5f) * (width + gap) - width / 2;
+        target(2,i,x,y,width,height);
         String[] row = entries.get(i);
         boolean active = focus(2, i);
         if (active) round(x - 4, y - 4, width + 8, height + 8, 15, alpha(stationFocus, 80));
@@ -374,12 +448,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
       round(940, 87, 3, 380, 2, alpha(ink, 35));
       round(940, 87 + (380 - h) * grid.first / (grid.rows - grid.visible), 3, h, 2, stationFocus);
     }
-    String hint = results ? "Select to add and play" : "Select to play     ·     Menu to pin or unpin";
+    String hint = results ? "Select to add and play" : "Tap to play   ·   Hold to pin   ·   Swipe to scroll";
     if (sel >= 0 && sel < count) hint = entries.get(sel)[1] + "     ·     " + hint;
     center(hint, 480, 508, 14, muted, 890);
   }
 
   void stationList(float width) {
+    target(2,-2,15,51,226,42); target(2,-1,242,51,48,42); target(2,entries.size(),15,428,110,40);
     float extra = width - 286;
     float mid = 8 + width / 2;
     int count = entries.size();
@@ -418,6 +493,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           active = row[0].equals(p.stationId),
           pinned = pins.contains(row[0]);
       float y = 120 + (i - start) * 46;
+      target(2,i,16,y-22,266,44);
       int fg = selected ? contrast : ink;
       int detail = selected ? contrast : accent;
       if (selected || active)
@@ -484,6 +560,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void header(float x) {
+    target(1,0,x,3,78,36); target(1,1,737,3,86,36); target(1,2,824,3,59,36); target(1,3,884,3,33,36); target(1,4,917,3,37,36);
     tile(x, 9, 72, 24, focus(1, 0), shell);
     outline(x + 8, 16, 10, 9, 1, false);
     round(x + 11, 16, 1, 9, 0, muted);
@@ -536,6 +613,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if ((k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP")))
         color = 0xffff6657;
       float x = xs[k];
+      target(0,k,x-17,478,34,41);
       boolean focused = focus(0, k);
       if (k == 2) {
         brush.setShader(
@@ -567,6 +645,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(367, 522, progress, 3, 2, accent);
     round(365 + progress, 521, 5, 5, 3, ink);
     tile(776, 490, 160, 30, focus(0, 5), shell);
+    target(0,5,768,482,176,46);
     icon("󰊓", 791, 505, 15, accent);
     center("Full screen", 863, 505, 13, ink, 133);
   }
@@ -657,6 +736,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(cx - sw / 2, sy - 10, sw, 20, 10, shell);
     outline(cx - sw / 2, sy - 10, sw, 20, 10, focus(3, 0));
     indicator(cx - sw / 2 + 10, sy);
+    target(3,0,cx-sw/2,sy-14,sw,28);
     text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
     icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
     if (singing) {
@@ -801,6 +881,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       JSONArray row = p.rows.optJSONArray(i);
       if (row == null) continue;
       float y = 75 + (i - first) * 59;
+      target(5,i,635,y+5,123,44); target(6,i,770,y+5,128,44);
       boolean current = i == editIndex;
       boolean playing = row.optString(0).equals(p.stationId);
       round(46, y, 868, 53, 10, current ? mix(shell, accent, .24f) : alpha(ink, 15));
@@ -916,10 +997,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
       "Your saved session is encrypted on this TV.",
-      "Micro-Pandora 1.4.19   /   Fire TV"
+      "Micro-Pandora 1.4.20   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
       float y = 86 + j * 42;
+      target(4,j,x,y,w,40);
       tile(x, y, w, 40, choice == j, alpha(ink, 18));
       text(names[j], x + 14, y + 13, 14, ink, w - 162, false, true, false);
       label(notes[j], x + 14, y + 30, 11, muted, w - 165);
@@ -955,6 +1037,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         false);
     for (int k = 0; k < list.length; k++) {
       float yy = y + 61 + 39 * k;
+      target(4,k,x,yy-19,w,38);
       if (choice == k) tile(x + 9, yy - 17, w - 18, 34, true, shell);
       if (popup == 1) {
         icon(marks[k], x + 25, yy, 12, accent);
@@ -1057,6 +1140,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   public void onDraw(Canvas canvas) {
+    targetCount=0;
     c = canvas;
     c.save();
     c.scale(getWidth() / 960f, getHeight() / 540f);
@@ -1079,6 +1163,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       if (p.updates.ready) round(libraryOnly ? 927 : 910, libraryOnly ? 21 : 9, 6, 6, 3, accent);
     }
+    if (popup!=0) targetCount=0;
     if (popup == 5) manageStations();
     else if (popup > 0) drawMenu();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
@@ -1417,8 +1502,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
       } else if (down) expand();
       else if (left || right) {
         PlaybackControls next = PlaybackControls.move(col, dir);
-        if (next == null) openStations();
-        else {
+        if (next == null) {
+          if (repeat == 0) openStations();
+        } else {
           col = next.ordinal();
           say(next.label);
         }

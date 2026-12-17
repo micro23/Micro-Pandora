@@ -2,6 +2,10 @@
 
 The app targets ARM Fire TV and Android TV devices with Android API 24 or later. Choose `armeabi-v7a` for a 32-bit OS or `arm64-v8a` for a 64-bit OS. Older updaters and users unsure of their OS can use the universal APK. It uses the repository's Pandora helpers through Chaquopy, with a native remote interface and OpenGL ES effects. Its package ID stays `org.micro23.micropandora.tv32` for in-place updates of the early TV builds.
 
+## Touch controls
+
+Tap a station to play, hold a station to pin or unpin it, and swipe vertically to browse. Tap the playback row to use its buttons.
+
 ## Using the remote
 
 When signed in, launch into a centered grid of up to 16 station covers. Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to search, add stations or open Settings.
