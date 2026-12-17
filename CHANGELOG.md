@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## [1.4.21] - 2026-12-17
 
 - Keep artwork for saved and pinned stations on the device so covers can be reused after restarting. Search suggestions are not added to the persistent cache, and signing out removes saved station artwork.
+- TV update 1.4.21 uses Android version code 1042100. The unsigned iPhone package with widgets and CarPlay sources is build 11 and requires provisioning before installation.
 
 ## [1.4.19] - 2026-12-16
 
