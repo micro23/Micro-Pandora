@@ -236,7 +236,7 @@ public class Player extends Activity {
                     request(
                         "boot",
                         new Vault(this),
-                        "",
+                        getFilesDir().getAbsolutePath(),
                         0,
                         j -> {
                           if (signed) library(j);

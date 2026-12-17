@@ -124,6 +124,30 @@ static void stationImage(CPListItem *item, NSString *address) {
     }] resume];
 }
 
+static BOOL setCachedStationImage(CPListItem *item, id value) {
+    if (![value isKindOfClass:NSString.class] || ![value length]) return NO;
+    NSURL *url = [NSURL URLWithString:value];
+    if (!url.isFileURL || ![url.pathExtension isEqualToString:@"station-image"]) return NO;
+    NSURL *root = [[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory
+                                                       inDomains:NSUserDomainMask] firstObject];
+    NSString *rootPath = root.URLByResolvingSymlinksInPath.path;
+    NSString *imagePath = url.URLByResolvingSymlinksInPath.path;
+    if (!rootPath.length || ![imagePath hasPrefix:[rootPath stringByAppendingString:@"/"]]) return NO;
+    NSNumber *bytes = nil;
+    if (![url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL] ||
+        !bytes.unsignedIntegerValue || bytes.unsignedIntegerValue > 1048576) return NO;
+    UIImage *source = [UIImage imageWithContentsOfFile:imagePath];
+    CGSize limit = CPListItem.maximumImageSize;
+    if (!source || source.images.count || source.size.width > 8192 || source.size.height > 8192 ||
+        limit.width <= 0 || limit.height <= 0) return NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:limit];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [source drawInRect:(CGRect){CGPointZero, limit}];
+    }];
+    [item setImage:image];
+    return YES;
+}
+
 static CPListItem *stationItem(NSDictionary *station) {
     NSString *path = station[@"path"];
     BOOL current = [path isEqualToString:playback[@"stationPath"]];
@@ -136,7 +160,8 @@ static CPListItem *stationItem(NSDictionary *station) {
     CPListItem *item = actionItem(station[@"name"], status, icon, ^{
         sendAction(@"play", path);
     });
-    stationImage(item, station[@"thumbnail"]);
+    if (!setCachedStationImage(item, station[@"cachedThumbnail"]))
+        stationImage(item, station[@"thumbnail"]);
     item.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
     item.playing = current && [playback[@"playing"] boolValue];
     return item;

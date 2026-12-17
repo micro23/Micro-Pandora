@@ -30,7 +30,7 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     shutil.copy(certifi.where(), assets / "cacert.pem")
     for name in ("native_pandora", "native_pandora_bridge", "native_pandora_rest",
                  "native_pandora_session", "native_pandora_rest_session",
-                 "native_pandora_pulse", "native_pandora_art", "cover_art", "pins_store"):
+                 "native_pandora_pulse", "native_pandora_art", "cover_art", "pins_store", "station_art_cache"):
         shutil.copy(ROOT / "helpers" / (name + ".py"), destination)
     for name in ("lyrics", "release-update", "spectrum-feed"):
         shutil.copy(ROOT / "helpers" / name, destination / (name.replace("-", "_") + ".py"))

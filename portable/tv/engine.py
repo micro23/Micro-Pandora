@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+from pathlib import Path
 from contextlib import nullcontext
 from dataclasses import replace
 from urllib.request import build_opener
@@ -10,11 +11,14 @@ from native_pandora import MediaRedirects, PandoraError, media_url
 from native_pandora_art import CoverRedirects, supported_url
 from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
 from native_pandora_session import KeyringError, SavedSession
+from station_art_cache import StationArtCache, fetch_image
 
 
 class TVPandora(DirectPandora):
     def stations(self):
         rows = super().stations()
+        if station_cache is not None:
+            station_cache.set_library(public_thumbnail(self.station_images.get(key, "")) for key, _ in rows)
         return [(key, name, self.station_images.get(key, "")) for key, name in rows]
 
     def search_factories(self, text):
@@ -22,25 +26,26 @@ class TVPandora(DirectPandora):
         return [(key, name, self.search_images.get(key, "")) for key, name in rows]
 
 
-def station_art(url):
+def station_art(url, saved=False):
     preferred = public_thumbnail(url)
-    if preferred != url:
-        data = _station_image(preferred)
+
+    def download(wanted):
+        image = _station_image(wanted)
+        if not image and preferred != url:
+            image = _station_image(url)
+        return image
+
+    if saved and station_cache is not None:
+        data = station_cache.get(preferred, download=download)
         if data:
             return data
-    return _station_image(url)
+        # Missing or invalid images are retried only on the UI's normal schedule.
+        return b""
+    return download(preferred)
 
 
 def _station_image(url):
-    # Separate opener, no listener headers or session cookies.
-    try:
-        with build_opener(MediaRedirects()).open(media_url(url), timeout=5) as response:
-            data = response.read(1048577)
-            if len(data) <= 1048576:
-                return data
-    except Exception:
-        pass
-    return b""
+    return fetch_image(url)
 
 
 class Store:
@@ -64,11 +69,14 @@ class Store:
 
 client = None
 current = None
+station_cache = None
 
 
 def run(action, x="", y="", pos=0):
-    global client, current
+    global client, current, station_cache
     if action == "boot":
+        if station_cache is None and y:
+            station_cache = StationArtCache(Path(y) / "saved-station-art")
         if client is None:
             client = TVPandora(session_store=Store(x))
             client.restore()
@@ -83,6 +91,8 @@ def run(action, x="", y="", pos=0):
         return dict(rows=client.stations(), saved=client.saved_session)
     if action == "logout":
         current = None
+        if station_cache is not None:
+            station_cache.set_library(())
         client.sign_out()
         return {}
     if action == "stations":

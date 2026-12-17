@@ -4,6 +4,8 @@ from contextlib import suppress
 from dataclasses import replace
 from http.client import HTTPException
 import json
+import os
+from pathlib import Path
 from queue import Empty, Full, Queue
 import signal
 from threading import Thread, Timer
@@ -12,6 +14,7 @@ from time import monotonic
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, PandoraError, render_audio
 from native_pandora_art import load_artwork
 from native_pandora_rest import public_thumbnail
+from station_art_cache import StationArtCache, public_url
 from native_pandora_pulse import pulse_volume
 
 
@@ -20,7 +23,7 @@ MAX_COMMAND = 16384
 
 class PlaybackBridge:
     def __init__(self, client, emit, *, render=render_audio, artwork=load_artwork,
-                 volume=pulse_volume, audio_control=AudioControl):
+                 volume=pulse_volume, audio_control=AudioControl, station_art_cache=None):
         self.client = client
         self.emit = emit
         self.render = render
@@ -30,6 +33,13 @@ class PlaybackBridge:
         self.inbox = Queue(maxsize=64)
         self.cover_requests = Queue(maxsize=1)
         self.cover_worker = None
+        self.station_art_cache = station_art_cache
+        self.station_art_requests = Queue(maxsize=1)
+        self.station_art_worker = None
+        self.station_art_scope = None
+        self.station_art_generation = 0
+        self.station_art_paths = {}
+        self.station_art_changed = False
         self.cover = {}
         self.cover_changed = True
         self.stations = {}
@@ -65,6 +75,44 @@ class PlaybackBridge:
         if isinstance(image, str) and image:
             row["thumbnail"] = public_thumbnail(image)
         return row
+
+    def _station_art_library(self, rows):
+        cache = self.station_art_cache
+        if cache is None:
+            return
+        urls = tuple(dict.fromkeys(url for row in rows
+                                   if (url := public_url(row.get("thumbnail")))))
+        if urls == self.station_art_scope:
+            return
+        self.station_art_scope = urls
+        self.station_art_generation = cache.set_library(urls)
+        self.station_art_paths = {url: path.as_uri() for url in urls
+                                  if (path := cache.path(url)) is not None}
+        self.station_art_changed = True
+        missing = [url for url in urls if url not in self.station_art_paths]
+        with suppress(Empty):
+            self.station_art_requests.get_nowait()
+        if missing:
+            self.station_art_requests.put_nowait((self.station_art_generation, missing))
+            if self.station_art_worker is None:
+                self.station_art_worker = Thread(target=self._load_station_art, daemon=True)
+                self.station_art_worker.start()
+
+    def _load_station_art(self):
+        cache = self.station_art_cache
+        while True:
+            generation, urls = self.station_art_requests.get()
+            paths = {}
+            for url in urls:
+                if not cache.current(generation):
+                    break
+                if cache.get(url, generation=generation) and (path := cache.path(url)) is not None:
+                    paths[url] = path.as_uri()
+                    if len(paths) >= 4:
+                        self.inbox.put(("station-art", generation, paths))
+                        paths = {}
+            if paths:
+                self.inbox.put(("station-art", generation, paths))
 
     @property
     def track_key(self):
@@ -125,7 +173,14 @@ class PlaybackBridge:
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
+            if self.stations_loaded or (self.client.session is None and self.station_art_scope is not None):
+                self._station_art_library(snapshot["stations"])
             self.library_changed = False
+            if self.station_art_cache is not None:
+                self.station_art_changed = True
+        if self.station_art_changed:
+            snapshot["stationCoverFiles"] = self.station_art_paths
+            self.station_art_changed = False
         if self.cover_changed:
             snapshot["artwork"] = self.cover
             self.cover_changed = False
@@ -326,6 +381,9 @@ class PlaybackBridge:
         self.factories.clear()
         self.station_origins.clear()
         self.library_changed = True
+        self._station_art_library([])
+        if self.station_art_cache is not None:
+            self.station_art_cache.set_library(())
         other_session_saved = False
         try:
             other_session_saved = bool(self.client.sign_out())
@@ -590,7 +648,12 @@ class PlaybackBridge:
 
     def dispatch(self, kind, generation, value):
         try:
-            if kind == "network":
+            if kind == "station-art":
+                if generation == self.station_art_generation:
+                    self.station_art_paths = {**self.station_art_paths, **value}
+                    self.station_art_changed = True
+                    self.snapshot()
+            elif kind == "network":
                 self._network_changed(value)
             elif kind == "retry":
                 if generation == self.generation and value is self.retry_timer and value is not None:
@@ -624,7 +687,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
         if session is None:
             print(json.dumps({"type": kind, **payload}), file=output, flush=True)
         elif session.output is not None:
-            replaceable = kind == "state" and "stations" not in payload and "artwork" not in payload
+            replaceable = kind == "state" and not {"stations", "artwork", "stationCoverFiles"}.intersection(payload)
             session.send(json.dumps({"type": kind, **payload}), replaceable=replaceable)
         if kind != "state":
             return
@@ -657,7 +720,9 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
     def interrupt(_signal, _frame):
         raise KeyboardInterrupt
 
-    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume)
+    station_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume,
+                            station_art_cache=StationArtCache(station_cache / "micro-pandora-station-art"))
     signal.signal(signal.SIGTERM, interrupt)
     if session is None:
         Thread(target=receive, daemon=True).start()

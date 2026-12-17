@@ -23,6 +23,10 @@ Item {
   property var playerSurfaces: []
   property var stationRows: []
   property string stationSnapshot: "[]"
+  property var stationCoverFiles: ({})
+  function savedStationCover(url) {
+    return stationCoverFiles[String(url || "")] || ""
+  }
   property var musicSearchResults: []
   property string musicSearchQuery: ""
   property bool musicSearching: false
@@ -509,6 +513,8 @@ Item {
       creatingMusicId = ""
       createStationError = ""
     }
+    if (parsed.connected === false) stationCoverFiles = ({})
+    else if (parsed.stationCoverFiles !== undefined) stationCoverFiles = parsed.stationCoverFiles
     var incomingPalette = parsed.artPalette || ({})
     var stationKey = Array.isArray(nextStations) ? JSON.stringify(nextStations) : stationSnapshot
     var paletteKey = parsed.artPalette === undefined || incomingPalette === paletteColors

@@ -121,6 +121,7 @@ Item {
         StationCover {
           tone: manager.panel.accentAlt
           thumbnail: row.modelData.thumbnail || ""
+          cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
           Layout.preferredWidth: Style.space(manager.compact ? 36 : 46)
           Layout.alignment: Qt.AlignLeft
           Layout.preferredHeight: Layout.preferredWidth
@@ -196,6 +197,7 @@ Item {
       Layout.preferredHeight: Layout.preferredWidth
       tone: manager.panel.accentAlt
       thumbnail: manager.target ? manager.target.thumbnail || "" : ""
+      cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
     }
     Text {
       Layout.fillWidth: true

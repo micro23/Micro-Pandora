@@ -22,6 +22,7 @@ from audio import AudioEngine, Track
 from cover_art import cover_decoder, palette_from_rgba, prune_cache
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_bridge import PlaybackBridge
+from station_art_cache import StationArtCache
 from native_pandora_rest import DirectPandora
 from pins_store import set_pin
 from vault import vault
@@ -144,7 +145,8 @@ class Platform(QObject):
         self.client = client or DirectPandora(session_store=None if "--smoke-test" in sys.argv else vault(state))
         self.bridge = PlaybackBridge(self.client, self.emit_message, render=self.audio.render,
                                      artwork=lambda url: artwork(cache, url),
-                                     volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio))
+                                     volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio),
+                                     station_art_cache=StationArtCache(cache / "station-art") if client is None else None)
         self.worker = Thread(target=self.serve, daemon=True)
 
     @Slot(QObject)

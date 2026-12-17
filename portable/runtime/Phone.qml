@@ -81,7 +81,8 @@ Window {
   readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
     JSON.stringify(player.orderedStations.map(station => ({
       name: station.name || "Station", path: station.path,
-      thumbnail: station.thumbnail || "", pinned: player.isPinned(station.path)
+      thumbnail: station.thumbnail || "", cachedThumbnail: player.savedStationCover(station.thumbnail),
+      pinned: player.isPinned(station.path)
     })))
   readonly property var carPlayLyrics: {
     if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
@@ -518,6 +519,7 @@ Window {
               text: stationName
               stationRow: true
               thumbnail: stationRowItem.station.thumbnail || ""
+              cachedThumbnail: !phone.discover ? player.savedStationCover(thumbnail) : ""
               foreground: phone.ink
               accent: phone.accent
               fontSize: 16

@@ -427,7 +427,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         sleeveClip.addRoundRect(sleeveBounds, 8, 8, Path.Direction.CW);
         c.save();
         c.clipPath(sleeveClip);
-        image(stationArt.get(row[2]), x + 5, y + 5, art);
+        image(stationArt.get(row[2], !results), x + 5, y + 5, art);
         c.restore();
         if (pins.contains(row[0])) {
           round(x + width - 30, y + 9, 21, 21, 11, stationFocus);
@@ -504,7 +504,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       c.save();
       c.clipPath(sleeveClip);
       brush.setColor(-1);
-      Bitmap photo = stationArt.get(row[2]);
+      Bitmap photo = stationArt.get(row[2], !results);
       if (photo != null) c.drawBitmap(photo, null, sleeveBounds, brush);
       else {
         round(24, y - 16, 32, 32, 5, alpha(fg, 24));
@@ -886,7 +886,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       boolean playing = row.optString(0).equals(p.stationId);
       round(46, y, 868, 53, 10, current ? mix(shell, accent, .24f) : alpha(ink, 15));
       if (current) outline(46, y, 868, 53, 10, true);
-      image(stationArt.get(row.optString(2)), 54, y + 6, 41);
+      image(stationArt.get(row.optString(2), true), 54, y + 6, 41);
       text(row.optString(1), 112, y + 26, 16, ink, 495, false, current, false);
       boolean rename = current && !removeAction;
       boolean remove = current && removeAction;

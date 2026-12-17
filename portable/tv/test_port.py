@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from io import BytesIO
+import base64
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,9 @@ sys.path.insert(0, "build/tv/assets/chaquopy/app.imy")
 from native_pandora_rest import _track
 
 import engine
+import station_art_cache
+
+PHOTO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z/AfAAQAAf8iCjrwAAAAAElFTkSuQmCC")
 
 
 class Vault:
@@ -38,6 +42,7 @@ class Port(unittest.TestCase):
         self.v = Vault()
         engine.client = None
         engine.current = None
+        engine.station_cache = None
         self.assertFalse(call("boot", self.v)["signed"])
 
     def test_station_art_pages(self):
@@ -104,16 +109,39 @@ class Port(unittest.TestCase):
         self.assertEqual(
             engine.thumbnail(dict(artUrl=url.replace("https:", "http:"))), url
         )
-        with patch.object(engine, "build_opener") as opener:
+        with patch.object(station_art_cache, "build_opener") as opener:
             fetch = opener.return_value.open
             self.assertFalse(engine.station_art("https://example.org/image"))
             fetch.assert_not_called()
-            fetch.return_value = BytesIO(b"photo")
-            self.assertEqual(engine.station_art(url), b"photo")
+            fetch.return_value = BytesIO(PHOTO)
+            self.assertEqual(engine.station_art(url), PHOTO)
             fetch.return_value = BytesIO(b"x" * 1048577)
             self.assertFalse(engine.station_art(url))
             fetch.side_effect = TimeoutError
             self.assertFalse(engine.station_art(url))
+
+    def test_saved_thumbnail_survives_restart_but_search_does_not_persist(self):
+        url = "https://cont-1.p-cdn.com/cover"
+        search = "https://cont-1.p-cdn.com/search"
+        stations = {"stations": [{"stationId": "1", "name": "Station", "artUrl": url}]}
+        with tempfile.TemporaryDirectory() as directory:
+            call("boot", self.v, directory)
+            with patch.object(engine.client, "request", return_value=stations):
+                call("stations")
+            with patch.object(engine, "_station_image", return_value=PHOTO) as fetch:
+                self.assertEqual(engine.station_art(search), PHOTO)
+                self.assertEqual(engine.station_art(url, saved=True), PHOTO)
+                self.assertEqual(fetch.call_count, 2)
+                self.assertIsNone(engine.station_cache.path(search))
+            engine.client = engine.station_cache = None
+            call("boot", self.v, directory)
+            with patch.object(engine.client, "request", return_value=stations):
+                call("stations")
+            with patch.object(engine, "_station_image") as fetch:
+                self.assertEqual(engine.station_art(url, saved=True), PHOTO)
+                fetch.assert_not_called()
+            call("logout")
+            self.assertFalse(list((Path(directory) / "saved-station-art").iterdir()))
 
     def test_session(self):
         with (

@@ -58,6 +58,7 @@ GridView {
       width: 40; height: 40
       tone: grid.panel.selectionAccent
       thumbnail: parent.visible ? grid.panel.filteredStations[grid.moving].thumbnail || "" : ""
+      cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
     }
     Text {
       anchors.left: draggedArt.right
@@ -186,6 +187,7 @@ GridView {
         width: parent.width - 2 * y
         height: Math.max(1, parent.height - Style.space(80))
         thumbnail: slot.modelData.thumbnail || ""
+        cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
         tone: grid.panel.selectionAccent
         decodeSize: width > 230 ? 960 : 500
         monogram: slot.name.charAt(0).toUpperCase()

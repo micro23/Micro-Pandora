@@ -1051,6 +1051,7 @@ Item {
                             text: pin && pin.name ? pin.name : "Station"
                             stationRow: true
                             thumbnail: pin && pin.thumbnail || ""
+                            cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
                             foreground: root.foreground
                             accent: root.selectionAccent
@@ -1124,6 +1125,7 @@ Item {
                           text: modelData.name || "Station"
                           stationRow: true
                           thumbnail: modelData.thumbnail || ""
+                          cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
                           foreground: root.foreground
                           accent: root.selectionAccent

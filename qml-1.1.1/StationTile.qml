@@ -6,6 +6,7 @@ Button {
   id: root
 
   property string thumbnail: ""
+  property string cachedThumbnail: ""
   property bool stationRow: false
   property bool currentStation: false
   property bool playingStation: false
@@ -43,6 +44,7 @@ Button {
     height: width
     tone: root.accent
     thumbnail: root.thumbnail
+    cachedThumbnail: root.cachedThumbnail
   }
 
   Rectangle {

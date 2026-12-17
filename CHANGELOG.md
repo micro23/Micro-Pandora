@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep artwork for saved and pinned stations on the device so covers can be reused after restarting. Search suggestions are not added to the persistent cache, and signing out removes saved station artwork.
+
 ## [1.4.19] - 2026-12-16
 
 - Mac now requests Keychain permission at launch if it needs approval to restore your saved sign-in. If you cancel, you can retry in Preferences.

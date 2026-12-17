@@ -24,31 +24,34 @@ final class StationArt {
     this.deck = deck;
   }
 
-  Bitmap get(String url) {
+  Bitmap get(String url, boolean saved) {
     if (url.isEmpty() || workers.isShutdown()) return null;
-    Bitmap hit = cache.get(url);
-    if (hit != null || pending.size() >= 2 || pending.contains(url)) return hit;
-    Long after = retry.get(url);
+    // Transient search artwork must not prevent the same cover being stored
+    // later once the station is actually in the saved collection.
+    String key = (saved ? "saved:" : "search:") + url;
+    Bitmap hit = cache.get(key);
+    if (hit != null || pending.size() >= 2 || pending.contains(key)) return hit;
+    Long after = retry.get(key);
     if (after != null && SystemClock.elapsedRealtime() < after) return null;
-    pending.add(url);
+    pending.add(key);
     workers.execute(
         () -> {
-          Bitmap photo = load(url);
+          Bitmap photo = load(url, saved);
           deck.p.ui(
               () -> {
                 if (workers.isShutdown()) return;
-                pending.remove(url);
-                if (photo != null) cache.put(url, photo);
-                else retry.put(url, SystemClock.elapsedRealtime() + 60000L);
+                pending.remove(key);
+                if (photo != null) cache.put(key, photo);
+                else retry.put(key, SystemClock.elapsedRealtime() + 60000L);
                 if (deck.popup == 5 || (deck.side && !deck.full)) deck.invalidate();
               });
         });
     return null;
   }
 
-  private Bitmap load(String url) {
+  private Bitmap load(String url, boolean saved) {
     try {
-      byte[] bytes = deck.p.engine.callAttr("station_art", url).toJava(byte[].class);
+      byte[] bytes = deck.p.engine.callAttr("station_art", url, saved).toJava(byte[].class);
       if (bytes.length == 0) return null;
       BitmapFactory.Options options = new BitmapFactory.Options();
       options.inJustDecodeBounds = true;

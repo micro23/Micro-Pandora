@@ -7,6 +7,9 @@ Rectangle {
   id: root
   required property color tone
   property string thumbnail: ""
+  property string cachedThumbnail: ""
+  property bool cachedFailed: false
+  onCachedThumbnailChanged: cachedFailed = false
   property int decodeSize: 256
   property string monogram: ""
   radius: Style.space(6)
@@ -48,7 +51,12 @@ Rectangle {
     layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true
-    source: root.visible && /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
+    source: !root.visible ? "" :
+      !root.cachedFailed && /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(root.cachedThumbnail)
+      ? root.cachedThumbnail :
+      /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
       ? root.thumbnail : ""
+    onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)
+      root.cachedFailed = true
   }
 }
