@@ -1,6 +1,25 @@
 name: Verify bundled visualizers
 
-on: [push, pull_request, workflow_dispatch]
+# The manifest selects the panel directory that check-shaders.sh reads.
+# Keep tag pushes and manual verification available for releases.
+on:
+  push:
+    paths:
+      - '**/*.frag'
+      - '**/*.qsb'
+      - 'manifest.json'
+      - 'scripts/check-shaders.sh'
+      - '.github/workflows/shaders.yml'
+      - '.gitattributes'
+  pull_request:
+    paths:
+      - '**/*.frag'
+      - '**/*.qsb'
+      - 'manifest.json'
+      - 'scripts/check-shaders.sh'
+      - '.github/workflows/shaders.yml'
+      - '.gitattributes'
+  workflow_dispatch:
 
 permissions:
   contents: read
