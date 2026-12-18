@@ -1,6 +1,7 @@
 #import "carplay.m"
 UIImage *microPandoraCover(NSDictionary *state) {
-    return [UIImage imageNamed:[NSURL URLWithString:state[@"artUrl"]].path];
+    // Match media.m, which renders a placeholder until album art is ready.
+    return [UIImage imageNamed:[NSURL URLWithString:state[@"artUrl"]].path ?: @"fallback"];
 }
 static NSString *lastAction, *lastValue;
 static void feedback(const char *a, const char *v) {
@@ -24,6 +25,26 @@ static void tap(CPListItem *item) {
 static void tapButton(CPButton *button) {
     NSCAssert(button.enabled && button.handler, @"button disabled");
     button.handler(button);
+}
+static void tapBar(CPBarButton *button) {
+    NSCAssert(button.enabled && button.handler, @"bar button disabled");
+    button.handler(button);
+}
+static CPTemplate *visiblePage(void) {
+    return tabs && interfaceController.topTemplate == tabs ? tabs.selectedTemplate : interfaceController.topTemplate;
+}
+static void openLibrary(CPListTemplate *page) {
+    showPage(stationsTemplate);
+    if ([tabs.templates containsObject:page]) [tabs selectTemplate:page];
+    else {
+        for (CPBarButton *link in stationsTemplate.leadingNavigationBarButtons) {
+            if ([link.title isEqual:page.tabTitle]) {
+                tapBar(link);
+                break;
+            }
+        }
+    }
+    NSCAssert(visiblePage() == page, @"missing station collection");
 }
 static void test(void) {
     MicroPandoraCarPlaySceneDelegate *delegate = [MicroPandoraCarPlaySceneDelegate new];
@@ -53,14 +74,23 @@ static void test(void) {
     tap(find(playerTemplate, @"Choose a station"));
     NSCAssert(tabs ? tabs.selectedTemplate == stationsTemplate : controller.topTemplate == stationsTemplate,
               @"library navigation");
-    tapButton(stationsTemplate.leadingNavigationBarButtons[0]);
-    NSCAssert(stationsTemplate.rows.count == 1 && find(stationsTemplate, @"Station 0"), @"pins");
-    tapButton(stationsTemplate.leadingNavigationBarButtons[1]);
-    NSCAssert(stationsTemplate.rows.count == 3 &&
-                  [stationsTemplate.rows.firstObject.text isEqual:@"Station 34"],
+    NSArray *titles = @[@"Player", @"Stations", @"Pinned", @"Recent"];
+    if (tabs) NSCAssert([[tabs.templates valueForKey:@"tabTitle"]
+        isEqual:[titles subarrayWithRange:NSMakeRange(0, tabLimit)]], @"audio tabs");
+    NSCAssert(stationsTemplate.leadingNavigationBarButtons.count == (tabs ? 4 - tabLimit : 2),
+              @"show only missing tabs as links");
+    openLibrary(pinnedTemplate);
+    NSCAssert(pinnedTemplate.rows.count == 1 && find(pinnedTemplate, @"Station 0"), @"pins");
+    tap(find(pinnedTemplate, @"Station 0"));
+    NSCAssert([lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:0"], @"play a pin");
+    openLibrary(recentTemplate);
+    NSCAssert(recentTemplate.rows.count == 3 &&
+                  [recentTemplate.rows.firstObject.text isEqual:@"Station 34"],
               @"recents order");
-    tapButton(stationsTemplate.leadingNavigationBarButtons[1]);
-    tapButton(stationsTemplate.trailingNavigationBarButtons[0]);
+    tap(find(recentTemplate, @"Station 33"));
+    NSCAssert([lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:33"], @"play a recent");
+    showPage(stationsTemplate);
+    tapBar(stationsTemplate.trailingNavigationBarButtons[0]);
     NSCAssert([lastAction isEqual:@"refresh"], @"refresh");
     NSMutableSet *seen = [NSMutableSet set];
     for (int page = 0; page < 40; page++) {
@@ -91,8 +121,7 @@ static void test(void) {
                        "test.png\",\"stationPath\":\"ST:34\",\"stationName\":\"Station "
                        "34\",\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Record\",\"duration\":30,"
                        "\"elapsed\":4,\"playing\":true,\"canSkip\":true,\"canToggle\":true,\"canRate\":true,"
-                       "\"canPin\":true,\"canSnooze\":true,\"lyricsEnabled\":true,\"lines\":[\"Line\"],"
-                       "\"modes\":[\"Spectrum\",\"Random\",\"Off\"],\"mode\":\"Off\"}");
+                       "\"canPin\":true,\"canSnooze\":true,\"completedStationPicks\":1}");
     if (legacy) {
         NSCAssert(find(playerTemplate, @"Song") && !playerTemplate.listHeader, @"song row");
     } else {
@@ -130,22 +159,45 @@ static void test(void) {
     [delegate nowPlayingTemplateUpNextButtonTapped:CPNowPlayingTemplate.sharedTemplate];
     NSCAssert(tabs ? tabs.selectedTemplate == stationsTemplate : controller.topTemplate == stationsTemplate,
               @"system to stations");
-    showPage(playerTemplate);
-    if (tabLimit < 4)
-        tap(find(playerTemplate, @"iPhone visualizer"));
-    tap(find(visualizersTemplate, @"Random"));
-    NSCAssert([lastAction isEqual:@"visualizer"] && [lastValue isEqual:@"Random"], @"visualizers");
+    openLibrary(recentTemplate);
+    tap(find(recentTemplate, @"Station 32"));
+    updateCarPlayState("{\"connected\":true,\"track\":\"S\",\"completedStationPicks\":2}");
+    NSCAssert(visiblePage() == playerTemplate, @"return from recent");
+    openLibrary(pinnedTemplate);
+    tap(find(pinnedTemplate, @"Station 0"));
+    updateCarPlayState("{\"connected\":true,\"track\":\"P\",\"completedStationPicks\":3}");
+    NSCAssert(visiblePage() == playerTemplate, @"return from pins");
+    NSCAssert(find(stationsTemplate, @"Station 34"), @"all stations lost its page");
     rowLimit = 4;
     [delegate sessionConfiguration:session limitedUserInterfacesChanged:CPLimitableUserInterfaceLists];
-    NSCAssert(find(lyricsTemplate, @"Lyrics paused") && find(stationsTemplate, @"More stations"),
-              @"limited lists");
+    NSCAssert(find(stationsTemplate, @"Station 0") && find(stationsTemplate, @"More stations"),
+              @"limited list reset");
+    rowLimit = 2;
+    [delegate sessionConfiguration:session limitedUserInterfacesChanged:CPLimitableUserInterfaceLists];
+    openLibrary(recentTemplate);
+    tapBar(recentTemplate.trailingNavigationBarButtons[0]);
+    NSCAssert(find(recentTemplate, @"Station 32") && find(stationsTemplate, @"Station 0"),
+              @"independent pagination on short displays");
+    tapBar(recentTemplate.trailingNavigationBarButtons[0]);
+    NSCAssert(find(recentTemplate, @"Station 34"), @"return to recent page one");
     rowLimit = 12;
     [delegate sessionConfiguration:session limitedUserInterfacesChanged:0];
-    NSCAssert(find(lyricsTemplate, @"Line"), @"restore lyrics");
+    NSCAssert(recentTemplate.rows.count == 3 && find(stationsTemplate, @"Station 9"), @"restore lists");
+    updateCarPlayStations("[{\"name\":\"Other\",\"path\":\"X\",\"recent\":-1,\"pinned\":false}]");
+    tap(find(recentTemplate, @"No recent stations"));
+    NSCAssert(visiblePage() == stationsTemplate, @"empty recent list");
+    openLibrary(pinnedTemplate);
+    tap(find(pinnedTemplate, @"No pinned stations"));
+    NSCAssert(visiblePage() == stationsTemplate, @"empty pin list");
+    updateCarPlayStations("[]");
+    updateCarPlayState("{\"connected\":false,\"track\":\"\"}");
+    NSCAssert(find(pinnedTemplate, @"Sign in to Pandora") && find(recentTemplate, @"Sign in to Pandora"),
+              @"sign out cleared all stations");
     [delegate templateApplicationScene:nil didDisconnectInterfaceController:[CPInterfaceController new]];
     NSCAssert(interfaceController == controller, @"ignore stale disconnect");
     [delegate templateApplicationScene:nil didDisconnectInterfaceController:controller];
-    NSCAssert(!interfaceController && !session && !playerTemplate && !stations.count && !playback.count &&
+    NSCAssert(!interfaceController && !session && !playerTemplate && !pinnedTemplate && !recentTemplate &&
+                  !stations.count && !playback.count &&
                   [lastAction isEqual:@"disconnected"] &&
                   !CPNowPlayingTemplate.sharedTemplate.upNextButtonEnabled,
               @"Teardown");

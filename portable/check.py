@@ -624,10 +624,11 @@ def verify(app, phone, store=None, unlock=None):
             host.carPlayStationsChanged.connect(lambda data: collections.append(json.loads(data)))
             host.carplay_action("connected")
             js('openPage("stations")')
-            expect('!showingPlayer && service.lyricsPanelVisible && carPlayLyrics.length > 0')
+            expect('!showingPlayer && !service.lyricsPanelVisible')
             wait()
             state = states[-1]
-            assert state["lines"] and collections[-1][0]["path"] == "ST:2"
+            assert not {"mode", "modes", "effect", "lyricsEnabled", "lyricState", "lines"}.intersection(state)
+            assert collections[-1][0]["path"] == "ST:2"
             assert collections[-1][1]["recent"] == 0 and state["theme"] == widget["theme"]
             assert collections[-1][0]["thumbnail"] == "fixture://art/2"
             assert collections[-1][0]["pinned"] and not state["pinned"] and state["canPin"]
@@ -710,10 +711,10 @@ def verify(app, phone, store=None, unlock=None):
                 expect("!service.loved")
                 apple.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-            host.carplay_action("visualizer", "Random")
-            expect('service.visualizerMode === 8 && mode.currentLabel === "Random"')
+            phone_mode = js("service.visualizerMode")
+            host.carplay_action("visualizer", "Off" if phone_mode == 8 else "Random")
             wait()
-            assert states[-1]["mode"] == "Random" and states[-1]["effect"] not in ("Random", "Off")
+            assert js("service.visualizerMode") == phone_mode
             track = states[-1]["track"]
             decoder = host.audio.player
             host.media("network-lost")

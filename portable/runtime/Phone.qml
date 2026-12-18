@@ -131,15 +131,6 @@ Window {
       thumbnail: station.thumbnail || "", cachedThumbnail: player.savedStationCover(station.thumbnail),
       pinned: player.isPinned(station.path), recent: recentPaths.indexOf(station.path)
     })))
-  readonly property var carPlayLyrics: {
-    if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
-    const pages = words.score.pages
-    const active = words.page ? words.cue.page : -1
-    const next = words.nextPage < 0 ? pages.length : words.nextPage
-    const first = Math.max(0, (active >= 0 ? active : next) - 2)
-    return pages.slice(first, first + 10).map((page, index) =>
-      (first + index === active ? "♪  " : "") + page.text)
-  }
   readonly property string carPlayTrack: player.status.trackId || ""
   property int completedStationPicks: 0
   readonly property bool carPlayLoading: player.sessionPending || !!player.status.stationsPending
@@ -209,13 +200,7 @@ Window {
     loved: player.loved,
     thumbedDown: player.thumbedDown,
     canSnooze: player.canSnooze,
-    completedStationPicks: phone.completedStationPicks,
-    modes: visualizer.modeNames,
-    mode: visualizer.modeName,
-    effect: visualizer.modeLabels[visualizer.displayMode],
-    lyricsEnabled: player.lyricsOn,
-    lyricState: player.lyricState,
-    lines: carPlayLyrics
+    completedStationPicks: phone.completedStationPicks
   })
   onCarPlayStationsChanged: Qt.callLater(publishCarPlayStations)
   onCarPlayStateChanged: Qt.callLater(publishCarPlayState)
@@ -242,11 +227,6 @@ Window {
   Connections {
     target: AppPlatform
     function onPlayerRequested(action, value) {
-      if (action === "visualizer") {
-        const id = visualizer.modeLabels.indexOf(value)
-        if (id >= 0) player.visualizerMode = id
-        return
-      }
       if (!player.connected) return
       if (action === "refresh") { player.refreshLibrary(); return }
       if (action === "play" || action === "pin" || action === "addPin" || action === "removePin") {
@@ -295,7 +275,7 @@ Window {
     id: player
     shell: phone
     manifest: AppManifest
-    lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
+    lyricsPanelVisible: phone.showingPlayer
     onSessionPendingChanged: if (!connected && !sessionPending) Qt.callLater(function() {
       if (!player.connected && !player.sessionPending) phone.openPage("setup")
     })
@@ -642,7 +622,7 @@ Window {
         objectName: "playerVisualizer"
         anchors.fill: parent
         active: phone.showingPlayer
-        rotationVisible: active || AppPlatform.carPlayConnected
+        rotationVisible: active
         playing: player.playing
         streamName: player.nativeAudioStream
         modeIndex: player.visualizerMode

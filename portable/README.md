@@ -111,12 +111,14 @@ The standard iPhone build sends metadata and media commands to Apple's system No
 
 For a bench test on iOS 27, run the app on the connected iPhone, select the phone in Xcode's Device Hub, then choose **Device → CarPlay Simulator**. Check the Dashboard and widget pages even when testing the widgets-only build. See [Apple's CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator).
 
-CarPlay opens **Stations** after sign-in if no station is selected. On cars with fewer tabs, use Player to reach the other pages.
+CarPlay opens **Stations** after sign-in if no station is selected. On cars with fewer tabs, open **Stations** from **Player**. The Stations page has buttons for any missing tabs.
 
 - **Player** lets you resume the last station or pick one of the first stations in your library. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, stop, next, thumbs up/down, snooze and pinning.
-- **Stations** shares the phone's pins and order. Tap **Pinned** or **Recent** to filter the list, **All** to clear the filter or the refresh arrow to reload it.
+- **Stations** shares the phone's pins and order. Use the refresh arrow to reload the library.
+- **Pinned** shows your favorites. **Recent** shows up to six stations, most recently played first. Each list keeps its place as you browse the other tabs.
 - In **Now Playing**, tap **Stations** to browse, the artist for Player details or the return arrow for the previous station when available. The other buttons control thumbs, snooze and pinning.
-- **Lyrics** follows the current track when enabled and pauses while the car restricts lists. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone.
+
+Lyrics and visualizers stay on the iPhone. The CarPlay app only sends playback controls and station selections to the player.
 
 ## Verify
 
