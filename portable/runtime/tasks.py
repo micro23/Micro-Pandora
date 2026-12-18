@@ -143,10 +143,16 @@ class Platform(QObject):
         self.backend = None
         self.stopping = Event()
         self.client = client or DirectPandora(session_store=None if "--smoke-test" in sys.argv else vault(state))
+        # Mobile OSes may purge their cache directory when the app is not running.
+        # Saved artwork is bounded and pruned with the library, so keep it in app data.
+        station_cache = None if client is not None else StationArtCache(
+            (state if mobile else cache) / "station-art")
+        if station_cache is not None and mobile:
+            station_cache.adopt(cache / "station-art")
         self.bridge = PlaybackBridge(self.client, self.emit_message, render=self.audio.render,
                                      artwork=lambda url: artwork(cache, url),
                                      volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio),
-                                     station_art_cache=StationArtCache(cache / "station-art") if client is None else None)
+                                     station_art_cache=station_cache)
         self.worker = Thread(target=self.serve, daemon=True)
 
     @Slot(QObject)

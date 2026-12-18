@@ -66,12 +66,29 @@ class StationArtCache:
         self.generation = 0
         self.lock = Lock()
 
-    def _directory(self):
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = self.directory.lstat()
+    @staticmethod
+    def _verify_directory(directory):
+        info = directory.lstat()
         if not stat.S_ISDIR(info.st_mode) or (
                 os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
             raise OSError("Station cache directory is not private.")
+
+    def _directory(self):
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._verify_directory(self.directory)
+
+    def adopt(self, previous):
+        """Move a private cache on the same volume without copying unverified files."""
+        previous = Path(previous)
+        with self.lock:
+            try:
+                if previous == self.directory or os.path.lexists(self.directory):
+                    return
+                self._verify_directory(previous)
+                previous.rename(self.directory)
+            except OSError:
+                # A missing, purged or unreadable old cache is only a cache miss.
+                pass
 
     def _prune(self):
         keep = set(self.allowed.values())
