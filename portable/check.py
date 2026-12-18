@@ -286,6 +286,22 @@ def verify(app, phone, store=None, unlock=None):
             js('query.text = ""')
             js('openPage("setup")')
             wait()
+            host.enable_widgets()
+            expect('settings.carPlayStatus === "CarPlay widgets"')
+            assert len(json.loads(js("widgetState"))["stations"]) == 21
+            for mode in ("dark", "light", "album"):
+                click("themeOption" + mode)
+                expect(f'service.themeMode === "{mode}"')
+            click("nowPlayingFrame")
+            expect("!JSON.parse(phoneMedia).frame")
+            click("nowPlayingFrame")
+            expect("JSON.parse(phoneMedia).frame")
+            click("stationLiveActivity")
+            expect("!JSON.parse(widgetState).liveStation")
+            click("stationLiveActivity")
+            expect("JSON.parse(widgetState).liveStation")
+            host.enable_carplay()
+            expect('settings.carPlayStatus === "CarPlay app"')
             button = window.findChild(QQuickItem, "settingsManageStations")
             assert button.isVisible()
             button.clicked.emit()
@@ -585,6 +601,8 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             widget, cover = widget_events[-1]
             assert widget["track"] and widget["title"] == "After the Rain" and widget["playing"]
+            assert widget["lastStation"]["path"] == "ST:1" and widget["duration"] == 30
+            assert widget["elapsed"] > 0 and widget["canPin"] and widget["canSnooze"]
             assert cover.startswith("file:") and not host.carPlayConnected
             assert widget["stations"][0] == {"name": "Blue Hour Radio", "path": "ST:2", "pinned": True}
             assert not {"artUrl", "lines", "session", "stream", "password", "email"} & widget.keys()
@@ -609,6 +627,7 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             state = states[-1]
             assert state["lines"] and collections[-1][0]["path"] == "ST:2"
+            assert collections[-1][1]["recent"] == 0 and state["theme"] == widget["theme"]
             assert collections[-1][0]["thumbnail"] == "fixture://art/2"
             assert collections[-1][0]["pinned"] and not state["pinned"] and state["canPin"]
             assert state["stationName"] == "Glasshouse Radio" and state["album"] == "Nightfall"
@@ -661,7 +680,29 @@ def verify(app, phone, store=None, unlock=None):
             with patch("media.ct.CDLL"), patch("media.sys") as system:
                 system.platform = "ios"
                 apple = AppleMedia(host)
-                apple.rate_track = js("carPlayTrack")
+                js("publishPhoneMedia()")
+                media_state = json.loads(apple.api.updatePhoneNowPlaying.call_args.args[0])
+                assert media_state["track"] == js("carPlayTrack") and media_state["frame"]
+                assert media_state["canRate"] and media_state["canPin"]
+                apple.handler(b"addPin")
+                expect('service.isPinned("ST:1")')
+                apple.handler(b"addPin")
+                wait()
+                assert js('service.isPinned("ST:1")')
+                apple.handler(b"removePin")
+                expect('!service.isPinned("ST:1")')
+                apple.handler(b"interrupt")
+                expect("!service.playing")
+                apple.handler(b"interrupt-resume")
+                expect("service.playing")
+                apple.handler(b"interrupt")
+                expect("!service.playing")
+                apple.handler(b"pause")
+                apple.handler(b"interrupt-resume")
+                wait()
+                assert not js("service.playing")
+                apple.handler(b"resume")
+                expect("service.playing")
                 apple.handler(b"like")
                 expect("service.loved")
                 apple.handler(b"unrate")

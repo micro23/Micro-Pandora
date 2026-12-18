@@ -104,7 +104,10 @@ def phone(mode, home):
                 wait(100)
                 # Supply only a synthetic playback context: reopening Stations now
                 # uses the list/drawer rather than the idle startup grid.
-                js('service.status = Object.assign({}, service.status, {stationPath:"ST:1"}); openPage("stations")')
+                # A stopped player retains its station path. Only a loaded
+                # track switches the phone from launch cards to the list.
+                js('service.status = Object.assign({}, service.status, '
+                   '{stationPath:"ST:1", trackId:"native-1", title:"Fixture"}); openPage("stations")')
                 eventually(lambda: js('!showCards && page === "stations"') and all_local_covers(256), wait)
                 opener.assert_not_called()
         finally:

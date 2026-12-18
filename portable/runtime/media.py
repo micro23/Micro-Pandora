@@ -1,5 +1,6 @@
 """System media commands use the same serialized queue as the player."""
 import ctypes as ct
+import json
 from pathlib import Path
 import sys
 import unicodedata
@@ -76,16 +77,19 @@ class AppleMedia(QObject):
         library = Path(__file__).parent / "media.dylib"
         self.api = ct.CDLL(None if sys.platform == "ios" else str(library))
         self.rate_track = ""
+        self.pin_station = ""
         self.handler = ct.CFUNCTYPE(None, ct.c_char_p)(self.command)
         self.api.registerCommands.argtypes = [type(self.handler)]
         self.api.registerCommands.restype = None
         self.api.registerCommands(self.handler)
-        self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 2
-        self.api.updateNowPlaying.restype = None
         if sys.platform == "ios":
-            self.api.updateFeedback.argtypes = [ct.c_bool] * 3
-            self.api.updateFeedback.restype = None
-        host.metadata.connect(self.update)
+            self.api.updatePhoneNowPlaying.argtypes = [ct.c_char_p]
+            self.api.updatePhoneNowPlaying.restype = None
+            host.phoneMediaChanged.connect(self.update_phone)
+        else:
+            self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 2
+            self.api.updateNowPlaying.restype = None
+            host.metadata.connect(self.update)
         if sys.platform == "ios" and hasattr(self.api, "registerWidgetHandler"):
             self.widget_handler = ct.CFUNCTYPE(None, ct.c_char_p, ct.c_char_p)(
                 lambda action, value: host.playerRequested.emit(action.decode(), value.decode()))
@@ -106,9 +110,13 @@ class AppleMedia(QObject):
             host.carPlayStationsChanged.connect(self.update_carplay_stations)
             host.carPlayStateChanged.connect(self.update_carplay_state)
             self.api.registerCarPlayActionHandler(self.carplay_handler)
+            host.enable_carplay()
 
     def command(self, command):
-        if command in (b"like", b"dislike", b"unrate"):
+        if command in (b"addPin", b"removePin"):
+            if self.pin_station:
+                self.host.playerRequested.emit(command.decode(), self.pin_station)
+        elif command in (b"like", b"dislike", b"unrate"):
             track = self.rate_track
             if track:
                 rating = {b"like": "UP", b"dislike": "DOWN", b"unrate": ""}[command]
@@ -131,11 +139,15 @@ class AppleMedia(QObject):
     def update_widget(self, state, cover):
         self.api.updateWidgetState(state.encode(), cover.encode())
 
+    @Slot(str)
+    def update_phone(self, state):
+        data = json.loads(state)
+        self.rate_track = data["track"] if data["canRate"] else ""
+        self.pin_station = data["stationPath"] if data["canPin"] else ""
+        self.api.updatePhoneNowPlaying(state.encode())
+
     @Slot(object)
     def update(self, data):
-        if sys.platform == "ios":
-            self.rate_track = data["trackId"] if data["canRate"] else ""
-            self.api.updateFeedback(data["canRate"], data["loved"], data["thumbedDown"])
         self.api.updateNowPlaying(*(field.encode() for field in now_playing_fields(data)), data["artUrl"].encode(),
                                   data["lengthMs"] / 1000, data["positionMs"] / 1000,
                                   data["status"] == "Playing", data["canGoNext"])

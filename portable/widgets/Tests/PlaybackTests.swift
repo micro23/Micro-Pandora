@@ -43,7 +43,7 @@ func previousRun(_ action: String) throws {
 }
 @Test func playbackAndRating() throws {
     var s = try playing()
-    #expect(s.command("pause", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("pause", target: s.trackToken)?.0 == "pause")
     #expect(s.command("resume", target: s.trackToken) == nil)
     #expect(s.command("next", target: s.trackToken)?.1 == s.track)
     #expect(s.command("love", target: s.trackToken)?.0 == "love")
@@ -54,10 +54,111 @@ func previousRun(_ action: String) throws {
     s.playing = false
     s.canRate = false
     s.canSkip = false
-    #expect(s.command("resume", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("resume", target: s.trackToken)?.0 == "resume")
     #expect(s.command("unlove", target: s.trackToken) == nil)
     #expect(s.command("next", target: s.trackToken) == nil)
     s.reconnecting = true
-    #expect(s.command("pause", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("pause", target: s.trackToken)?.0 == "pause")
     #expect(s.command("resume", target: s.trackToken) == nil)
+}
+
+@Test func libraryPaging() throws {
+    var s = try playing()
+    s.stations = (0..<35).map { .init(path: "ST:\($0)", name: "Radio \($0)", pinned: $0 < 3) }
+    s.lastStation = s.stations.last
+    var page = s.page(startingAt: nil)
+    #expect(page.previousPage == nil)
+    #expect(page.resumeStation?.path == "ST:34")
+    var visited = page.stations
+    while let next = page.nextPage, visited.count < 40 {
+        page = s.page(startingAt: next)
+        visited += page.stations
+    }
+    #expect(visited == s.stations)
+    #expect(page.stations.count == 2)
+    #expect(page.previousPage == "ST:30")
+    #expect(s.page(startingAt: "deleted").offset == 0)
+    #expect(s.command("station", target: "ST:34")?.0 == "play")
+    s.loading = true
+    #expect(s.command("station", target: "ST:34") == nil)
+}
+
+@Test func extendedControls() throws {
+    var s = try playing()
+    #expect(s.command("snooze", target: s.trackToken) == nil)
+    #expect(s.command("pin", target: s.trackToken) == nil)
+    s.canPin = true
+    s.pinned = false
+    s.canSnooze = true
+    #expect(s.command("pin", target: s.trackToken)?.0 == "addPin")
+    #expect(s.command("unpin", target: s.trackToken) == nil)
+    s.pinned = true
+    #expect(s.command("pin", target: s.trackToken) == nil)
+    #expect(s.command("unpin", target: s.trackToken)?.1 == s.stationPath)
+    #expect(s.command("snooze", target: s.trackToken)?.1 == s.track)
+    #expect(s.command("stop", target: s.trackToken)?.0 == "stop")
+    for action in ["pin", "unpin", "snooze", "stop"] {
+        #expect(s.command(action, target: "other:track") == nil)
+    }
+}
+
+@Test func progressAndStorage() throws {
+    var s = try playing()
+    s.captured = Date(timeIntervalSinceReferenceDate: 100)
+    s.duration = 240
+    s.elapsed = 18
+    #expect(s.progressInterval?.lowerBound.timeIntervalSinceReferenceDate == 82)
+    #expect(s.progressInterval?.upperBound.timeIntervalSinceReferenceDate == 322)
+    s.playing = false
+    #expect(s.progressInterval == nil)
+    let text = String(repeating: "🎶京都", count: 1000)
+    s.stations = (0..<500).map { .init(path: "ST:\($0)", name: text, pinned: false) }
+    s.lastStation = s.stations.last
+    s.album = text
+    s.artist = text
+    s.title = text
+    let compact = s.page(startingAt: "ST:30").compact()
+    #expect(compact.lastStation?.path == "ST:499")
+    #expect(compact.stations.map(\.path) == ["ST:30", "ST:31", "ST:32"])
+    #expect(try PropertyListEncoder().encode(compact).count < 4096)
+}
+
+@Test func handsFreeCommands() throws {
+    var s = try playing()
+    s.stations.append(.init(path: "ST:2", name: "Night Drive", pinned: false))
+    s.lastStation = s.stations.last
+    #expect(s.command(.nextStation)?.1 == "ST:1")
+    #expect(s.command(.firstPin)?.1 == "ST:1")
+    #expect(s.command(.thumbsUp)?.1 == s.track)
+    #expect(s.command(.pause)?.0 == "pause")
+    #expect(s.command(.next)?.0 == "next")
+    s.loved = true
+    #expect(s.command(.thumbsUp) == nil)
+    s.playing = false
+    #expect(s.command(.listen)?.0 == "resume")
+    s.track = ""
+    #expect(s.command(.listen)?.1 == "ST:2")
+    s.stations.removeLast()
+    #expect(s.command(.listen) == nil)
+    s.connected = false
+    #expect(s.command(.firstPin) == nil)
+    #expect(s.command(.nextStation) == nil)
+}
+
+@Test func dashboardCard() throws {
+    var s = try playing()
+    #expect(StationCard(s) == nil)
+    s.liveStation = true
+    s.artwork = Data(repeating: 1, count: 4096)
+    let card = try #require(StationCard(s))
+    #expect(card.token == s.trackToken)
+    #expect(card.playing && card.title == "Rêve sans fin")
+    let data = try JSONEncoder().encode(card)
+    #expect(data.count < 4096)
+    #expect(!String(decoding: data, as: UTF8.self).contains("Avicii Radio"))
+    s.connected = false
+    #expect(StationCard(s) == nil)
+    s.connected = true
+    s.track = ""
+    #expect(StationCard(s) == nil)
 }

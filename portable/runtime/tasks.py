@@ -113,6 +113,8 @@ class Platform(QObject):
     playerRequested = Signal(str, str)
     widgetsEnabledChanged = Signal()
     widgetStateChanged = Signal(str, str)
+    phoneMediaChanged = Signal(str)
+    carPlayAvailableChanged = Signal()
     carPlayConnectedChanged = Signal()
     carPlayStationsChanged = Signal(str)
     carPlayStateChanged = Signal(str)
@@ -133,6 +135,7 @@ class Platform(QObject):
         self.is_mobile = mobile
         self.is_tv = tv
         self._carplay_connected = False
+        self._carplay_available = False
         self._widgets_enabled = False
         self.last_metadata = None
         self.art_url = ""
@@ -234,6 +237,18 @@ class Platform(QObject):
     @Property(bool, notify=carPlayConnectedChanged)
     def carPlayConnected(self):
         return self._carplay_connected
+
+    @Property(bool, notify=carPlayAvailableChanged)
+    def carPlayAvailable(self):
+        return self._carplay_available
+
+    def enable_carplay(self):
+        self._carplay_available = True
+        self.carPlayAvailableChanged.emit()
+
+    @Slot(str)
+    def publishPhoneMedia(self, state):
+        self.phoneMediaChanged.emit(state)
 
     @Property(bool, notify=widgetsEnabledChanged)
     def widgetsEnabled(self):

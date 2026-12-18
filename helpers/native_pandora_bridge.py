@@ -62,6 +62,7 @@ class PlaybackBridge:
         self.retrying_download = False
         self.refresh_collection = False
         self.requested_volume = None
+        self.interrupted_track = ""
         self.track_volume = None
         self.volume_pending = False
         self.volume_failures = 0
@@ -303,6 +304,7 @@ class PlaybackBridge:
             self.snapshot()
 
     def close(self, *, stopped_station=""):
+        self.interrupted_track = ""
         self._cancel_retry_timer()
         self.retry = ""
         self.retry_delay = 1
@@ -522,6 +524,20 @@ class PlaybackBridge:
             self._start(following)
 
     def command(self, name, value):
+        # Keep interruptions on the playback queue. A route loss, a manual
+        # pause or a new track cancels the system's permission to resume.
+        if name == "interrupt":
+            if self.item and not self.paused:
+                self.interrupted_track = self.track_key
+                self._transport("pause")
+            return
+        if name in ("interrupt-resume", "interrupt-end"):
+            track, self.interrupted_track = self.interrupted_track, ""
+            if name == "interrupt-resume" and self.paused and track and track == self.track_key:
+                self._transport("resume")
+            return
+        if name in ("pause", "resume", "toggle", "play", "stop"):
+            self.interrupted_track = ""
         if name in ("next", "rate", "snooze") and (self.retry or self.offline or self.retrying_download):
             return
         if name == "check-connection" and value is None:

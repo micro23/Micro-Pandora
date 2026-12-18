@@ -17,7 +17,7 @@ from PIL import Image
 
 from stage import HERE, ROOT, assemble
 
-MEDIA_SYMBOLS = ("registerCommands", "updateNowPlaying", "updateFeedback")
+MEDIA_SYMBOLS = ("registerCommands", "updatePhoneNowPlaying")
 CARPLAY_SYMBOLS = ("registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState")
 CARPLAY_AUDIO = "com.apple.developer.carplay-audio"
 CARPLAY_ROLE = "CPTemplateApplicationSceneSessionRoleApplication"
@@ -25,7 +25,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "13"
+IOS_BUILD = "14"
 
 
 def check_carplay_bundle(app):
@@ -50,24 +50,74 @@ def check_carplay_bundle(app):
     return info
 
 
-def verify_carplay(ipa):
-    """Reject a phone-only or incorrectly provisioned sideload export."""
+def check_profile(bundle, info, *, carplay=False):
+    signed = plistlib.loads(subprocess.check_output(
+        ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL))
+    profile = plistlib.loads(subprocess.check_output(
+        ["security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"]))
+    allowed = profile["Entitlements"]
+    if carplay and (signed.get(CARPLAY_AUDIO) is not True or allowed.get(CARPLAY_AUDIO) is not True):
+        raise ValueError("Both the signature and the profile must include CarPlay Audio.")
+    identifier = signed.get("application-identifier", "")
+    if identifier != allowed.get("application-identifier") or not identifier.endswith("." + info["CFBundleIdentifier"]):
+        raise ValueError("The signed app and provisioning profile do not match.")
+    if profile["ExpirationDate"] <= datetime.now(timezone.utc).replace(tzinfo=None):
+        raise ValueError("The provisioning profile has expired.")
+    return signed
+
+
+def check_widget_bundle(app, *, signed=False):
+    """Check extension embedding, native exports, shortcuts and private-group isolation."""
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    app_id = json.loads((ROOT / "manifest.json").read_text())["id"]
+    widget = app / "PlugIns" / "MicroPandoraWidgets.appex"
+    child = plistlib.loads((widget / "Info.plist").read_bytes())
+    if info["CFBundleIdentifier"] != app_id or child["CFBundleIdentifier"] != app_id + ".widgets":
+        raise ValueError("Unexpected app or widget identifier.")
+    if child["NSExtension"]["NSExtensionPointIdentifier"] != "com.apple.widgetkit-extension":
+        raise ValueError("Missing the WidgetKit extension point.")
+    if info.get("NSSupportsLiveActivities") is not True:
+        raise ValueError("Missing Live Activity support.")
+    if any(info[key] != child[key] for key in ("CFBundleShortVersionString", "CFBundleVersion")):
+        raise ValueError("The app and widget versions must match.")
+    exports = subprocess.check_output(["xcrun", "dyld_info", "-exports", app / info["CFBundleExecutable"]],
+                                      text=True).split()
+    if not all("_" + symbol in exports for symbol in MEDIA_SYMBOLS + WIDGET_SYMBOLS):
+        raise ValueError("Missing native media or widget functions.")
+    for bundle, data in ((app, info), (widget, child)):
+        metadata = json.loads((bundle / "Metadata.appintents" / "extract.actionsdata").read_bytes())
+        if not {"PlayerIntent", "RadioIntent"}.issubset(metadata["actions"]):
+            raise ValueError("Missing App Intent metadata.")
+        if bundle == app and not metadata.get("autoShortcuts"):
+            raise ValueError("Missing radio shortcuts.")
+        if signed:
+            entitlements = check_profile(bundle, data)
+            identifier = entitlements["application-identifier"]
+            prefix = identifier.split(".", 1)[0] + "."
+            group = WIDGET_GROUP.replace("$(AppIdentifierPrefix)", prefix)
+            if (data["WidgetAccessGroup"] != group or info["WidgetAccessGroup"] != group
+                    or entitlements.get("keychain-access-groups") != [identifier, group]):
+                raise ValueError("Invalid private or shared widget Keychain group.")
+    return info
+
+
+def verify_export(ipa, *, carplay):
+    """Reject incorrectly provisioned sideload exports before installation."""
     with TemporaryDirectory() as directory:
-        subprocess.run(["ditto", "-x", "-k", ipa, directory], check=True)
-        app, = (Path(directory) / "Payload").glob("*.app")
-        info = check_carplay_bundle(app)
+        if ipa.is_dir():
+            app = ipa
+        else:
+            subprocess.run(["ditto", "-x", "-k", ipa, directory], check=True)
+            app, = (Path(directory) / "Payload").glob("*.app")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
-        signed = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", app]))
-        profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", app / "embedded.mobileprovision"]))
-        allowed = profile["Entitlements"]
-        if signed.get(CARPLAY_AUDIO) is not True or allowed.get(CARPLAY_AUDIO) is not True:
-            raise ValueError("Both the signature and the profile must include CarPlay Audio.")
-        identifier = signed.get("application-identifier", "")
-        if identifier != allowed.get("application-identifier") or not identifier.endswith("." + info["CFBundleIdentifier"]):
-            raise ValueError("The signed app and provisioning profile do not match.")
-        if profile["ExpirationDate"] <= datetime.now(timezone.utc).replace(tzinfo=None):
-            raise ValueError("The provisioning profile has expired.")
-        print(f"Verified CarPlay scene, native functions and signing for Micro-Pandora {info['CFBundleShortVersionString']}.")
+        if carplay:
+            info = check_carplay_bundle(app)
+            check_profile(app, info, carplay=True)
+        if not carplay or (app / "PlugIns" / "MicroPandoraWidgets.appex").exists():
+            info = check_widget_bundle(app, signed=True)
+        flavor = "CarPlay Audio" if carplay else "WidgetKit"
+        print(f"Verified {flavor} and signing for Micro-Pandora "
+              f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']}).")
 
 
 def add_widgets(project, config, add, manifest):
@@ -81,15 +131,16 @@ def add_widgets(project, config, add, manifest):
               sourceTree="BUILT_PRODUCTS_DIR", includeInIndex="0")
     objects[root["productRefGroup"]]["children"].append(ref)
     files = {}
-    for file in ("Playback.swift", "WidgetBridge.swift", "Widgets.swift"):
+    shared = ("Playback.swift", "LiveStation.swift")
+    for file in (*shared, "WidgetBridge.swift", "Widgets.swift"):
         files[file] = add("PBXFileReference", lastKnownFileType="sourcecode.swift", name=file,
                           path=str(HERE / "widgets" / file), sourceTree="<absolute>")
     objects[root["mainGroup"]]["children"].append(add(
         "PBXGroup", name="Widgets", children=list(files.values()), sourceTree="<group>"))
     host_sources = next(objects[k] for k in host["buildPhases"] if objects[k]["isa"] == "PBXSourcesBuildPhase")
-    for file in ("Playback.swift", "WidgetBridge.swift"):
+    for file in (*shared, "WidgetBridge.swift"):
         host_sources["files"].append(add("PBXBuildFile", fileRef=files[file]))
-    sources = [add("PBXBuildFile", fileRef=files[file]) for file in ("Playback.swift", "Widgets.swift")]
+    sources = [add("PBXBuildFile", fileRef=files[file]) for file in (*shared, "Widgets.swift")]
     phases = [add(kind, buildActionMask="2147483647", files=items, runOnlyForDeploymentPostprocessing="0")
               for kind, items in (("PBXSourcesBuildPhase", sources), ("PBXFrameworksBuildPhase", []),
                                   ("PBXResourcesBuildPhase", []))]
@@ -296,6 +347,7 @@ def generate(*, carplay=False, widgets=False):
                   UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
     if widgets:
         values["WidgetAccessGroup"] = WIDGET_GROUP
+        values["NSSupportsLiveActivities"] = True
     if carplay:
         scenes = values.setdefault("UIApplicationSceneManifest", {})
         scenes["UIApplicationSupportsMultipleScenes"] = True
@@ -320,10 +372,11 @@ if __name__ == "__main__":
     mode.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement and scene")
     parser.add_argument("--widgets", action="store_true", help="Embed the player and station widgets")
     mode.add_argument("--verify-carplay", type=Path, metavar="IPA", help="Check a signed CarPlay export before installation")
+    mode.add_argument("--verify-widgets", type=Path, metavar="IPA", help="Check a signed app and widget extension")
     args = parser.parse_args()
-    if args.verify_carplay:
+    if args.verify_carplay or args.verify_widgets:
         try:
-            verify_carplay(args.verify_carplay)
+            verify_export(args.verify_carplay or args.verify_widgets, carplay=bool(args.verify_carplay))
         except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
             parser.error(str(error))
     else:

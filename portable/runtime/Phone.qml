@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtCore as Core
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "player" as Player
@@ -45,7 +46,7 @@ Window {
   readonly property color base: paletteColors.background || Commons.Color.background
   readonly property color ink: paletteColors.foreground || Commons.Color.foreground
   readonly property color accent: paletteColors.accent || Commons.Color.accent
-  readonly property color secondary: paletteColors.accentAlt || "#e4b4d6"
+  readonly property color secondary: paletteColors.accentAlt || (player.themeMode === "light" ? "#924476" : "#e4b4d6")
   readonly property color muted: paletteColors.muted || Commons.Color.muted
   readonly property string family: "Adwaita Sans"
   readonly property var service: player
@@ -82,13 +83,53 @@ Window {
       showFullScreen()
     }
   }
-  // Use the same timed phrases as the phone, including breaks and timing
-  // adjustments. Publish only changed rows while a CarPlay scene is attached.
+  Core.Settings {
+    id: drive
+    location: Qt.resolvedUrl(AppPlatform.stateUrl + "/micro-pandora-view.ini")
+    category: "CarPlay"
+    property string history: "[]"
+    property bool artworkFrame: true
+    property bool liveStation: true
+  }
+  readonly property var recentPaths: {
+    try {
+      const paths = JSON.parse(drive.history)
+      return Array.isArray(paths) ? paths.filter(path => player.stations.some(s => s.path === path)) : []
+    } catch (e) { return [] }
+  }
+  // Wait for playback to start so a failed selection never becomes the default.
+  readonly property string listeningTo: player.playing ? player.stationPath : ""
+  onListeningToChanged: if (listeningTo) {
+    drive.history = JSON.stringify([listeningTo, ...recentPaths.filter(p => p !== listeningTo)].slice(0, 6))
+  }
+  readonly property bool canPinStation: player.connected && player.currentPins.state === "ok"
+    && player.stations.some(s => s.path === player.stationPath)
+  readonly property var mediaTheme: ({ background: widgetRGB(base), foreground: widgetRGB(ink), accent: widgetRGB(accent) })
+  readonly property string trackArtist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : ""
+  readonly property string trackAlbum: Api.metadataIsDistinct(player.album, [player.title, player.artist]) ? player.album : ""
+  // One snapshot for the Lock Screen, Control Center and cars without an app
+  // scene. MediaPlayer advances its clock between state changes.
+  readonly property string phoneMedia: JSON.stringify({
+    track: carPlayTrack, title: player.title, artist: trackArtist, album: trackAlbum,
+    stationPath: player.stationPath, station: player.stationName,
+    duration: player.lengthSeconds, artUrl: player.artUrl, playing: player.playing,
+    reconnecting: player.reconnecting, canSkip: player.canGoNext, canRate: player.canRate,
+    loved: player.loved, thumbedDown: player.thumbedDown, canPin: canPinStation,
+    pinned: player.isPinned(player.stationPath), theme: mediaTheme, frame: drive.artworkFrame
+  })
+  onPhoneMediaChanged: Qt.callLater(publishPhoneMedia)
+  function publishPhoneMedia() {
+    const state = JSON.parse(phoneMedia)
+    state.elapsed = player.positionSeconds
+    AppPlatform.publishPhoneMedia(JSON.stringify(state))
+  }
+
+  // Publish only changed rows while a CarPlay scene is attached.
   readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
     JSON.stringify(player.orderedStations.map(station => ({
       name: station.name || "Station", path: station.path,
       thumbnail: station.thumbnail || "", cachedThumbnail: player.savedStationCover(station.thumbnail),
-      pinned: player.isPinned(station.path)
+      pinned: player.isPinned(station.path), recent: recentPaths.indexOf(station.path)
     })))
   readonly property var carPlayLyrics: {
     if (!AppPlatform.carPlayConnected || !player.lyricsOn || !player.connected) return []
@@ -105,47 +146,60 @@ Window {
   function widgetRGB(color) {
     return (Math.round(color.r * 255) << 16) | (Math.round(color.g * 255) << 8) | Math.round(color.b * 255)
   }
-  // Widgets use a small independent snapshot, even with no CarPlay scene.
-  // Never send credentials, stream URLs, lyrics or per-tick progress.
+  // Swift keeps the full index in the app. Only a page of shortcuts and
+  // compact now-playing data go to the extension.
+  readonly property var widgetStations: player.orderedStations.map(s => ({
+    path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
+  }))
   readonly property string widgetState: !AppPlatform.widgetsEnabled ? "" : JSON.stringify({
+    liveStation: drive.liveStation,
     connected: player.connected,
     loading: carPlayLoading,
     track: carPlayTrack,
     title: player.title,
-    artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
+    artist: trackArtist,
+    album: trackAlbum,
+    duration: player.lengthSeconds,
     station: player.stationName,
     stationPath: player.stationPath,
     playing: player.playing,
     reconnecting: player.reconnecting,
     canSkip: player.canGoNext,
     canRate: player.canRate,
+    canSnooze: player.canSnooze,
+    canPin: canPinStation,
+    pinned: player.isPinned(player.stationPath),
     loved: player.loved,
     thumbedDown: player.thumbedDown,
-    theme: { background: widgetRGB(base), foreground: widgetRGB(ink), accent: widgetRGB(accent) },
-    stations: player.orderedStations.slice(0, 3).map(s => ({
-      path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
-    }))
+    theme: mediaTheme,
+    lastStation: widgetStations.find(s => s.path === recentPaths[0]),
+    stations: widgetStations
   })
   readonly property string widgetCover: AppPlatform.widgetsEnabled ? player.artUrl : ""
   onWidgetStateChanged: Qt.callLater(publishWidget)
   onWidgetCoverChanged: Qt.callLater(publishWidget)
   function publishWidget() {
-    if (widgetState) AppPlatform.publishWidgetState(widgetState, widgetCover)
+    if (!widgetState) return
+    const state = JSON.parse(widgetState)
+    state.elapsed = player.positionSeconds
+    AppPlatform.publishWidgetState(JSON.stringify(state), widgetCover)
   }
   readonly property string carPlayState: !AppPlatform.carPlayConnected ? "" : JSON.stringify({
     connected: player.connected,
     loading: carPlayLoading,
     track: carPlayTrack,
     title: player.title,
-    artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
-    album: Api.metadataIsDistinct(player.album, [player.title, player.artist]) ? player.album : "",
+    artist: trackArtist,
+    album: trackAlbum,
     duration: player.lengthSeconds,
     artUrl: player.artUrl,
     stationName: Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
       ? player.stationName : "",
     stationPath: player.stationPath,
     pinned: player.isPinned(player.stationPath),
-    canPin: player.currentPins.state === "ok" && player.stations.some(s => s.path === player.stationPath),
+    canPin: canPinStation,
+    theme: mediaTheme,
+    frame: drive.artworkFrame,
     playing: player.playing,
     reconnecting: player.reconnecting,
     canToggle: player.canTogglePlayback,
@@ -176,6 +230,15 @@ Window {
   }
 
   Connections {
+    target: Qt.application
+    function onStateChanged() {
+      // A widget can begin playback with no foreground scene. ActivityKit
+      // can start the Dashboard card when the phone next becomes active.
+      if (Qt.application.state === Qt.ApplicationActive) Qt.callLater(phone.publishWidget)
+    }
+  }
+
+  Connections {
     target: AppPlatform
     function onPlayerRequested(action, value) {
       if (action === "visualizer") {
@@ -184,16 +247,21 @@ Window {
         return
       }
       if (!player.connected) return
-      if (action === "play" || action === "pin") {
+      if (action === "refresh") { player.refreshLibrary(); return }
+      if (action === "play" || action === "pin" || action === "addPin" || action === "removePin") {
         const station = player.stations.find(s => s.path === value)
         if (!station) return
-        if (action === "pin") {
-          if (player.stationPath === value) player.togglePin(station)
+        if (action !== "play") {
+          if (phone.canPinStation && player.stationPath === value &&
+              (action === "pin" || player.isPinned(value) === (action === "removePin"))) player.togglePin(station)
         } else library.playStation(value)
         return
       }
       if (!value || value !== phone.carPlayTrack) return
       if (action === "toggle") player.togglePlayback()
+      else if (action === "stop") player.stopPlayback()
+      else if (action === "resume") player.play()
+      else if (action === "pause") player.pause()
       else if (action === "next") player.next()
       else if (action === "love") player.toggleLove()
       else if (action === "ban") player.ban()
@@ -231,6 +299,7 @@ Window {
       if (!player.connected && !player.sessionPending) phone.openPage("setup")
     })
     onConnectedChanged: {
+      if (!connected && !nativeBackend.resumeAllowed) drive.history = "[]"
       if (connected && !phone.hasTrack) {
         phone.discover = false
         query.clear()
@@ -401,6 +470,19 @@ Window {
     }
 
     Player.PlayerSettings {
+      phoneAppearance: true
+      artworkFrame: drive.artworkFrame
+      onFrameRequested: enabled => drive.artworkFrame = enabled
+      liveStationEnabled: AppPlatform.widgetsEnabled
+      liveStation: drive.liveStation
+      onLiveStationRequested: enabled => drive.liveStation = enabled
+      carPlayStatus: AppPlatform.carPlayConnected ? "CarPlay connected"
+        : AppPlatform.carPlayAvailable ? "CarPlay app" : AppPlatform.widgetsEnabled ? "CarPlay widgets" : "Now Playing"
+      carPlayHint: (AppPlatform.carPlayAvailable
+        ? "Find Micro-Pandora in your car’s Customize list. " : "")
+        + (AppPlatform.widgetsEnabled
+           ? "Add Player, Stations or Drive in Settings → General → CarPlay → your car → Widgets. " : "")
+        + "Start a station to use Now Playing in the car."
       onManageStations: phone.openPage("manage")
       id: settings
       visible: phone.page === "setup"

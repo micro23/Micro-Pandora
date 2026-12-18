@@ -69,7 +69,7 @@ The Mac check uses the updater’s designated requirement. The TV check verifies
 
 ### Build iPhone with CarPlay and widgets
 
-From the latest `main` checkout on the signing Mac, install full Xcode with the iOS 26.4 SDK or newer. Use the Python environment from **Build locally** above.
+From the current project checkout on the signing Mac, install full Xcode with the iOS 26.4 SDK or newer. Use the Python environment from **Build locally** above.
 
 ```sh
 python portable/iphone.py --carplay --widgets
@@ -82,16 +82,22 @@ For phone-only development without CarPlay or widgets, run `python portable/ipho
 
 ### iPhone and CarPlay widgets
 
-Run `python portable/iphone.py --widgets` and open `build/iphone-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. Use the same development team for **MicroPandora** and **MicroPandoraWidgets**. This build embeds two small WidgetKit widgets. The app writes a compact snapshot of playback, cover art and the first three stations to a dedicated device-only Keychain group. Account credentials stay in the app's private group. Sign-out removes the snapshot.
+Run `python portable/iphone.py --widgets` and open `build/iphone-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. Use the same team for **MicroPandora** and **MicroPandoraWidgets**. The iPhone deployment target is iOS 18. This configuration includes the widgets, Control Center actions, radio shortcuts, Live Activity and system Now Playing. It works independently of the full CarPlay app. For both, generate with `--carplay --widgets` as described above.
 
-Open the app once on iPhone, sign in and start a station. On iOS 26 or later, while parked, open **Settings → General → CarPlay → your car → Widgets → Add Widgets** and choose **Micro-Pandora**. You can also test both widgets from the iPhone Home Screen.
+Before installing, run `python portable/iphone.py --verify-widgets /path/to/MicroPandora.ipa`. The verifier accepts a signed `.app` too. It checks the signatures and profiles, native functions, App Intents metadata, version match and Keychain groups. Each target has a private group first. Only the compact playback snapshot, small cover, current station shortcuts and last station are in the shared device-only group. The app keeps the full station list and credentials private. Signing out removes the snapshot.
 
-- **Player** shows artwork, song and artist. Use the buttons for play/pause, next or thumbs up/down. When idle it offers station shortcuts.
-- **Stations** shows the first three entries in your iPhone station order, with pins first. Pin or reorder stations in the app to change the shortcuts.
+#### Start listening in the car
 
-[CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) work on touchscreen displays. Other vehicles can display the widgets. The system controls the widget background and refresh timing. Widgets work independently of the CarPlay Home Screen app.
+1. While parked, open Micro-Pandora on iPhone and start a station. The **Station Live Activity** is on by default in **Preferences**. Allow Live Activities on iPhone. On iOS 26 and later, the [CarPlay Dashboard](https://developer.apple.com/carplay/) can show the station and song automatically. The phone must be in the foreground to start this card. Open the app if you started playback from a shortcut. Stop playback, sign out or turn off the setting to end the card.
+2. To add touch controls, open **Settings → General → CarPlay → your car → Widgets → Add Widgets** on iPhone. Find **Micro-Pandora**. Choose **Player** for cover art, play/pause, next and thumbs. Choose **Drive** for play/pause, next, station pin and snooze. When idle, Drive starts your most recent station or the first station in your library. **Stations** pages through the library three at a time, pins first. [CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) require a touchscreen. The Dashboard Live Activity is display-only in the car.
+3. Open **Now Playing** in the car for system transport, progress and album artwork. **Preferences → Player theme** changes the phone, widgets and the artwork frame. Turn off **Frame Now Playing artwork** for the original cover. The system controls the layout, background and which remote controls appear. The app supplies play, pause, stop, next, thumbs and a station bookmark. Unavailable actions, including skips on ads, stay disabled.
+4. For hands-free playback, try “Siri, play Micro-Pandora” or “Siri, play next station in Micro-Pandora.” In Shortcuts, **Control radio** can play the first pinned station, pause, stop, skip, like, snooze or pin. Add **Play radio** and **Next song** in Control Center. The app also has a rectangular Lock Screen widget, larger Home Screen players with progress and a Dynamic Island presentation.
 
-To include the widgets and the full CarPlay app together, run `python portable/iphone.py --carplay --widgets`. Open `build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj` and use the CarPlay signing steps below.
+#### Check the installation while parked
+
+- Confirm that a station change updates the iPhone, Now Playing and Dashboard. Use the station page arrows to play a station outside the first three. Check the pin order and toggle a rating.
+- Pause during an interruption or a loss of service. Playback should stay paused after service returns. Disconnect the car and check that music pauses if the audio route falls back to the phone speaker.
+- Stop playback and verify the Dashboard card ends. Start the last station from Drive. After sign-out, check the widgets clear when WidgetKit refreshes.
 
 ### CarPlay Home Screen app
 
@@ -102,7 +108,7 @@ The standard iPhone build sends metadata and media commands to Apple's system No
 3. Install directly from Xcode or export a development IPA. Before transferring a sideload build, run `python portable/iphone.py --verify-carplay /path/to/MicroPandora.ipa` on the signing Mac. This checks the compiled scene, native functions, signature and embedded profile.
 4. Sign in on iPhone and connect to CarPlay while parked. Open **Micro-Pandora** on the car's Home Screen. If the icon is hidden, check **Settings → General → CarPlay → your car → Customize** on iPhone.
 
-CarPlay opens **Stations** after sign-in if no station is selected. **Player** includes shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
+CarPlay opens **Stations** after sign-in if no station is selected. **Player** includes shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, stop, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. Tap **Pinned** or **Recent** to filter the list, **All** to clear the filter or the refresh arrow to reload it. Now Playing offers thumbs, snooze, station pin and library buttons. Tap the artist for Player details. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
 
 ## Verify
 
@@ -120,7 +126,7 @@ The first two checks use a temporary profile, simulated Pandora responses, and a
 
 ## Platform differences
 
-On Mac and Windows, **Preferences → Player theme** offers Album cover, Light mode and Dark mode. iPhone keeps the album-cover theme. Fire TV offers the three themes in Settings. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
+On Mac, Windows and iPhone, **Preferences → Player theme** offers album colors, light mode and dark mode. Fire TV offers the three themes in Settings. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
 
 ## Credits
 

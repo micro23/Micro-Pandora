@@ -9,6 +9,7 @@ enum WidgetBridge {
     static var handler: WidgetHandler?
     private static let session = UUID().uuidString
     private static var current: Playback?
+    private static var firstStation: String?
     private static var lastCover = ""
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
@@ -27,6 +28,7 @@ enum WidgetBridge {
             compact.artwork = nil
             data = try encoder.encode(compact)
         }
+        guard data.count <= 4096 else { return false }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -43,17 +45,26 @@ enum WidgetBridge {
             log.error("Invalid widget state")
             return
         }
+        // Keep the time anchor with the snapshot. Turning the page later
+        // must not jump the progress indicator back to its original position.
         value.session = session
-        guard value != current || lastCover != coverURL else { return }
+        value.captured = Date()
+        StationActivityController.publish(value)
         let old = current
         current = value
         lastCover = coverURL
+        if !value.connected || value.stations != old?.stations { firstStation = nil }
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
             old?.playing != value.playing || old?.loading != value.loading || old?.connected != value.connected
+        enqueue(value, libraryChanged: libraryChanged)
+    }
+
+    private static func enqueue(_ state: Playback, libraryChanged: Bool) {
+        let page = state.page(startingAt: firstStation).compact()
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
-        writer.async { [value] in
-            write(value, coverURL: coverURL, libraryChanged: libraryChanged)
+        writer.async { [lastCover] in
+            write(page, coverURL: lastCover, libraryChanged: libraryChanged)
         }
     }
 
@@ -78,6 +89,7 @@ enum WidgetBridge {
                 return
             }
             WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
+            WidgetCenter.shared.reloadTimelines(ofKind: Playback.driveKind)
             if libraryChanged {
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
             }
@@ -88,17 +100,27 @@ enum WidgetBridge {
 
     static func perform(_ action: String, target: String) async throws {
         // A station shortcut can wake the app before Qt has restored the account.
-        for _ in 0..<40 {
+        for _ in 0..<80 {
             if let handler, let state = current, !state.loading {
-                if let (name, value) = state.command(action, target: target) {
+                let command = action == "radio"
+                    ? RadioAction(rawValue: target).flatMap { state.command($0) }
+                    : state.command(action, target: target)
+                if action == "page", state.connected, state.stations.contains(where: { $0.path == target }) {
+                    firstStation = target
+                    enqueue(state, libraryChanged: true)
+                } else if let (name, value) = command {
                     name.withCString { command in value.withCString { handler(command, $0) } }
                 } else {
                     WidgetCenter.shared.reloadAllTimelines()
                 }
+                // WidgetKit can request a timeline immediately on return.
+                // Drain already-enqueued writes before handing control back.
+                await withCheckedContinuation { done in writer.async { done.resume() } }
                 return
             }
             try await Task.sleep(for: .milliseconds(100))
         }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 

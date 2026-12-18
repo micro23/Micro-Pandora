@@ -13,6 +13,14 @@ Flickable {
   required property var account
   property var updater: null
   property var service: null
+  property bool phoneAppearance: false
+  property bool artworkFrame: true
+  property bool liveStationEnabled: false
+  property bool liveStation: false
+  property string carPlayStatus: ""
+  property string carPlayHint: ""
+  signal frameRequested(bool enabled)
+  signal liveStationRequested(bool enabled)
   required property color foreground
   required property color muted
   required property color accent
@@ -21,9 +29,9 @@ Flickable {
   readonly property real readingSize: Style.font.body * (width >= Style.space(760) ? 1.24 : 1.16)
   readonly property bool macDesktop: Qt.platform.os === "osx" && typeof AppPlatform !== "undefined" && !AppPlatform.mobile
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
-    && (typeof AppPlatform === "undefined" || !AppPlatform.mobile)
+    && (phoneAppearance || typeof AppPlatform === "undefined" || !AppPlatform.mobile)
   readonly property bool hasThemeModePreference: typeof AppPlatform !== "undefined"
-    && !AppPlatform.mobile
+    && (phoneAppearance || !AppPlatform.mobile)
     && !!(service && service.themeMode !== undefined)
   readonly property bool useOmarchyTheme: hasThemePreference && service.useOmarchyTheme
   readonly property color formSurface: useOmarchyTheme
@@ -123,13 +131,16 @@ Flickable {
 
         RowLayout {
           spacing: Style.space(4)
+          Layout.fillWidth: root.phoneAppearance
 
           Repeater {
             model: root.hasThemeModePreference
-              ? ["Album cover", "Light mode", "Dark mode"]
+              ? (root.phoneAppearance ? ["Album", "Light", "Dark"] : ["Album cover", "Light mode", "Dark mode"])
               : ["Album cover", "Omarchy theme"]
 
             PlayerButton {
+              Layout.fillWidth: root.phoneAppearance
+              Layout.minimumWidth: root.phoneAppearance ? 0 : implicitWidth
               fontSize: root.readingSize
               verticalPadding: Style.space(7)
               required property int index
@@ -162,6 +173,49 @@ Flickable {
               }
             }
           }
+        }
+
+        RowLayout {
+          visible: root.phoneAppearance
+          Layout.columnSpan: appearance.columns
+          Layout.fillWidth: true
+          FieldLabel { text: "Frame Now Playing artwork" }
+          PreferenceSwitch {
+            objectName: "nowPlayingFrame"
+            Accessible.name: "Frame Now Playing artwork"
+            checked: root.artworkFrame
+            onToggled: root.frameRequested(checked)
+          }
+        }
+        CardHeading {
+          visible: root.phoneAppearance
+          Layout.columnSpan: appearance.columns
+          Layout.fillWidth: true
+          title: root.carPlayStatus
+          symbol: "󰐊"
+          tone: root.accentAlt
+        }
+        RowLayout {
+          visible: root.liveStationEnabled
+          Layout.columnSpan: appearance.columns
+          Layout.fillWidth: true
+          FieldLabel { text: "Station Live Activity" }
+          PreferenceSwitch {
+            objectName: "stationLiveActivity"
+            Accessible.name: "Station Live Activity on the Lock Screen and CarPlay Dashboard"
+            checked: root.liveStation
+            onToggled: root.liveStationRequested(checked)
+          }
+        }
+        Text {
+          visible: root.phoneAppearance
+          Layout.columnSpan: appearance.columns
+          Layout.fillWidth: true
+          text: root.carPlayHint
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+          wrapMode: Text.WordWrap
         }
       }
     }
@@ -744,7 +798,9 @@ Flickable {
         width: parent.height - Style.space(6)
         height: width
         radius: width / 2
-        color: toggle.checked && root.accentAlt.hslLightness > 0.63 ? root.formSurface : root.foreground
+        color: toggle.checked && root.phoneAppearance
+          ? (Api.luma(root.accentAlt) > 0.179 ? "#111318" : "#ffffff")
+          : toggle.checked && root.accentAlt.hslLightness > 0.63 ? root.formSurface : root.foreground
       }
     }
   }
