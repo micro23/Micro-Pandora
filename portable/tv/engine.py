@@ -4,13 +4,14 @@ import tempfile
 from pathlib import Path
 from contextlib import nullcontext
 from dataclasses import replace
+from subprocess import CompletedProcess
 from urllib.request import build_opener
 
 import lyrics
 from native_pandora import MediaRedirects, PandoraError, media_url
 from native_pandora_art import CoverRedirects, supported_url
 from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
-from native_pandora_session import KeyringError, SavedSession
+from native_pandora_session import KeyringError, KeyringSessionStore
 from station_art_cache import StationArtCache, fetch_image
 
 
@@ -48,24 +49,35 @@ def _station_image(url):
     return fetch_image(url)
 
 
-class Store:
+class Store(KeyringSessionStore):
     def __init__(self, vault):
         self.vault = vault
 
     def transaction(self):
+        # Calls from Player are serialized on a single executor.
         return nullcontext()
 
-    def save(self, device, token, login=None):
-        if not self.vault.save(json.dumps([device, token])):
-            raise KeyringError()
-
-    def load(self):
-        value = self.vault.load()
-        return SavedSession(*json.loads(str(value))) if value else None
-
-    def clear(self, **kwargs):
-        self.vault.clear()
-
+    def _command(self, command, *, data=b""):
+        action = command[0]
+        if action == "lookup":
+            value = self.vault.load()
+            if value is None:
+                raise KeyringError("Android secure storage is unavailable.")
+            if not value:
+                return CompletedProcess(command, 1, b"", b"")
+            raw = str(value).encode()
+            # Before this version TV releases stored a token-only JSON pair.
+            # Keep valid sessions without inventing any missing credentials.
+            if raw.lstrip().startswith(b"["):
+                try:
+                    prior = json.loads(raw)
+                    if isinstance(prior, list) and len(prior) == 2:
+                        raw = json.dumps({"device": prior[0], "token": prior[1]}).encode()
+                except (ValueError, RecursionError):
+                    pass  # The common parser reports malformed data without logging it.
+            return CompletedProcess(command, 0, raw, b"")
+        ok = self.vault.save(data.decode()) if action == "store" else self.vault.clear()
+        return CompletedProcess(command, int(not ok), b"", b"")
 
 client = None
 current = None
@@ -74,27 +86,31 @@ station_cache = None
 
 def run(action, x="", y="", pos=0):
     global client, current, station_cache
-    if action == "boot":
-        if station_cache is None and y:
-            station_cache = StationArtCache(Path(y) / "saved-station-art")
-        if client is None:
-            client = TVPandora(session_store=Store(x))
+    if action in ("boot", "restore"):
+        if action == "boot":
+            if station_cache is None and y:
+                station_cache = StationArtCache(Path(y) / "saved-station-art")
+            if client is None:
+                client = TVPandora(session_store=Store(x))
+        if client.session is None:
             client.restore()
         if client.session:
             return dict(rows=client.stations())
-        return {}
+        if client.restore_retryable:
+            return dict(retryRestore=True)
+        return dict(notice=client.session_notice) if client.session_notice else {}
     if action == "check":
         client.check_connection()
         return dict(message="Connected to Pandora. Ready to sign in.")
     if action == "login":
-        client.login(x.strip(), y)
+        client.login(x.strip(), y, keep_signed_in=pos == 1)
         return dict(rows=client.stations(), saved=client.saved_session)
     if action == "logout":
         current = None
         if station_cache is not None:
             station_cache.set_library(())
         client.sign_out()
-        return {}
+        return dict(notice=client.session_notice) if client.session_notice else {}
     if action == "stations":
         return dict(rows=client.stations())
     if action in ("rename", "remove"):

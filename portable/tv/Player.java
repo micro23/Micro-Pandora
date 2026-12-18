@@ -239,10 +239,7 @@ public class Player extends Activity {
                         getFilesDir().getAbsolutePath(),
                         0,
                         j -> {
-                          if (signed) library(j);
-                          else login();
-                          timer.removeCallbacks(checkUpdates);
-                          timer.postDelayed(checkUpdates, 2000);
+                          bootResult(j);
                         }));
           } catch (Throwable e) {
             android.util.Log.e("MicroTV", "Runtime startup", e);
@@ -300,6 +297,29 @@ public class Player extends Activity {
         });
   }
 
+  void bootResult(JSONObject j) {
+    timer.removeCallbacks(checkUpdates);
+    timer.postDelayed(checkUpdates, 2000);
+    if (signed) {
+      library(j);
+    } else if (j.optBoolean("retryRestore")) {
+      page(2);
+      LinearLayout form = add(body, box(true), 0, -2, 1);
+      label(form, "Saved Pandora sign-in is temporarily unavailable", 24, WHITE);
+      gap(form, 18);
+      button(form, "Try saved sign-in again", () -> {
+        status("Restoring sign-in…");
+        request("restore", "", "", 0, this::bootResult);
+      }).requestFocus();
+      gap(form, 9);
+      button(form, "Sign in manually", this::login);
+      status("Your saved sign-in hasn't been removed.");
+    } else {
+      login();
+      if (j.has("notice")) status(j.optString("notice"));
+    }
+  }
+
   // A login can succeed even if the first station request fails. Retry only
   // the library read, without submitting credentials or showing an empty grid.
   void retryLibrary() {
@@ -337,7 +357,7 @@ public class Player extends Activity {
     gap(intro, 14);
     label(intro, "Choose a station and play music\nwith your Fire TV remote.", 17, MUTED);
     gap(intro, 24);
-    label(intro, "Your password isn’t saved on this TV.", 13, MUTED);
+    label(intro, "Keep me signed in saves your login in\nAndroid’s secure storage on this device.", 13, MUTED);
     gap(body, 32);
     LinearLayout form = add(body, box(true), 0, -2, 1);
     label(form, "Email", 14, MUTED);
@@ -352,7 +372,11 @@ public class Player extends Activity {
     gap(form, 6);
     password =
         field(form, "Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    gap(form, 18);
+    CheckBox remember = add(form, new CheckBox(this), -1, -2, 0);
+    remember.setText("Keep me signed in");
+    remember.setTextColor(WHITE);
+    remember.setChecked(true);
+    gap(form, 9);
     button(
         form,
         "Sign in with Pandora",
@@ -368,7 +392,7 @@ public class Player extends Activity {
               "login",
               user,
               pw,
-              0,
+              remember.isChecked() ? 1 : 0,
               j -> {
                 library(j);
                 if (!j.optBoolean("saved")) status("Signed in for this session only.");
@@ -421,8 +445,8 @@ public class Player extends Activity {
         "",
         0,
         j -> {
-          new Vault(this).clear();
           login();
+          if (j.has("notice")) status(j.optString("notice"));
         });
   }
 

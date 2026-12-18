@@ -134,6 +134,22 @@ Item {
     onTriggered: root.send("volume", value)
   }
 
+  function retrySavedSignIn() {
+    if (!canSignIn || snapshot.restoreRetryable !== true || !resumeAllowed) return
+    restoring = send("restore")
+  }
+
+  Connections {
+    target: Qt.application
+    enabled: Qt.platform.os === "ios"
+    function onStateChanged() {
+      // A startup lookup can happen while iOS still has the Keychain locked.
+      // Retry when the app is active again instead of asking for a password.
+      if (Qt.application.state === Qt.ApplicationActive)
+        root.retrySavedSignIn()
+    }
+  }
+
   Timer {
     id: restoreRetryTimer
     interval: 2000

@@ -55,12 +55,13 @@ public final class Vault {
       return new String(
           c.doFinal(Base64.decode(pref.getString("data", ""), 2)), StandardCharsets.UTF_8);
     } catch (Exception e) {
-      clear();
-      return "";
+      // A locked or temporarily unavailable keystore is not a missing record.
+      // Leave the ciphertext intact rather than deleting a recoverable sign-in.
+      return null;
     }
   }
 
-  public void clear() {
-    pref.edit().clear().commit();
+  public boolean clear() {
+    return pref.edit().clear().commit();
   }
 }

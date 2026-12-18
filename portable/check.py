@@ -27,7 +27,7 @@ from media import AppleMedia, now_playing_fields
 from native_pandora import Item
 from native_pandora_rest import DirectPandora
 from native_pandora_session import KeyringAccessDenied
-from vault import MacStore
+from vault import AppleStore, MacStore
 
 
 class StationImages(QQmlAbstractUrlInterceptor):
@@ -39,7 +39,7 @@ class StationImages(QQmlAbstractUrlInterceptor):
 
 class Fixture(DirectPandora):
     def restore(self):
-        if "--keychain" in sys.argv:
+        if "--keychain" in sys.argv or "--retry-saved-sign-in" in sys.argv:
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
@@ -166,7 +166,39 @@ def check_keychain(app, directory):
         assert calls == ["lookup", "authorize"] + (["authorize"] if "--deny" in sys.argv else [])
 
 
-def verify(app, phone, store=None):
+def check_phone_sign_in(app, directory):
+    # Use the production session serialization, but never access the real Keychain.
+    item = b""
+    locked = False
+    calls = []
+
+    def record(self, action, data):
+        nonlocal item
+        calls.append(action)
+        if locked:
+            raise OSError("fixture: Keychain temporarily locked")
+        if action == "lookup":
+            return item or None
+        if action == "store":
+            item = data
+        elif action == "clear":
+            item = b""
+        return b""
+
+    def unlock():
+        nonlocal locked
+        locked = False
+
+    with patch.object(AppleStore, "record", record), patch("native_pandora_rest_session.sleep"):
+        before_restart = DirectPandora(session_store=AppleStore(directory))
+        with patch.object(before_restart, "_authenticate", return_value="fixture-token"):
+            before_restart.login("player@example.invalid", "fixture", True)
+        calls.clear()
+        locked = True
+        verify(app, True, AppleStore(directory), unlock=unlock)
+        assert calls == ["lookup"] * 4 and item
+
+def verify(app, phone, store=None, unlock=None):
     engine, host = create(app, phone, Fixture(session_store=store))
     if phone and "--cards" in sys.argv:
         images = StationImages()
@@ -210,6 +242,16 @@ def verify(app, phone, store=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if unlock is not None:
+            expect(setup + " && service.nativeBackend.snapshot.restoreRetryable === true")
+            button = window.findChild(QQuickItem, "retrySavedSignIn")
+            assert button and button.isVisible() and button.isEnabled()
+            unlock()
+            button.clicked.emit()
+            expect("service.connected && service.stations.length === 2")
+            assert js("service.nativeBackend.snapshot.keepSignedIn")
+            print("Phone retries a temporarily locked saved sign-in without credentials")
+            return
         if "--keychain" in sys.argv and "--deny" in sys.argv:
             expect(setup)
             wait()
@@ -800,5 +842,7 @@ if __name__ == "__main__":
             (STAGE / "assets" / "micro-pandora.png").read_bytes())
         if "--keychain" in sys.argv:
             check_keychain(app, Path(directory))
+        elif "--retry-saved-sign-in" in sys.argv:
+            check_phone_sign_in(app, Path(directory))
         else:
             verify(app, "--phone" in sys.argv)

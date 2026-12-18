@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, "build/tv/assets/chaquopy/app.imy")
 from native_pandora_rest import _track
+from native_pandora_rest_session import LOGIN, LOGOUT, STATIONS, SessionExpired
 
 import engine
 import station_art_cache
@@ -28,6 +29,7 @@ class Vault:
 
     def clear(self):
         self.value = ""
+        return True
 
     def load(self):
         return self.value
@@ -156,6 +158,57 @@ class Port(unittest.TestCase):
         with patch.object(engine.client, "_post", return_value={}):
             call("logout")
         self.assertFalse(self.v.value)
+
+    def test_remembered_login_survives_relaunch_expiry_and_sign_out(self):
+        library = dict(stations=[dict(stationId="1", name="Fixture radio")])
+        with patch.object(engine.client, "_post", side_effect=[
+            {"authToken": "initial-token"}, library,
+        ]):
+            signed = call("login", "fixture@example.invalid", "fixture-password", 1)
+        self.assertTrue(signed["saved"])
+        self.assertNotIn("fixture-password", repr(signed))
+        self.assertNotIn("initial-token", repr(signed))
+        self.assertEqual(engine.client.session_store.load().login.email, "fixture@example.invalid")
+
+        engine.client = None  # Fresh runtime using the same encrypted-store double.
+        with patch.object(engine.TVPandora, "_post", side_effect=[
+            SessionExpired("expired"), {"authToken": "renewed-token"}, library,
+        ]) as post:
+            restored = call("boot", self.v)
+        self.assertTrue(restored["signed"])
+        self.assertEqual(restored["rows"], [["ST:1", "Fixture radio", ""]])
+        self.assertEqual([rpc.args[0] for rpc in post.call_args_list], [STATIONS, LOGIN, STATIONS])
+        self.assertEqual(post.call_args_list[1].args[1]["password"], "fixture-password")
+        self.assertEqual(post.call_args_list[2].args[2], "renewed-token")
+        self.assertEqual(engine.client.session_store.load().token, "renewed-token")
+        for value in ("fixture-password", "initial-token", "renewed-token"):
+            self.assertNotIn(value, repr(restored))
+        with patch.object(engine.TVPandora, "_post", return_value=library) as post:
+            engine.client = None
+            self.assertTrue(call("boot", self.v)["signed"])
+            post.assert_called_once_with(STATIONS, {"pageSize": 50, "startIndex": 0}, "renewed-token")
+        with patch.object(engine.client, "_post", return_value={}) as post:
+            self.assertFalse(call("logout")["signed"])
+            post.assert_called_once_with(LOGOUT, {}, "renewed-token")
+        self.assertFalse(self.v.value)
+        engine.client = None
+        self.assertFalse(call("boot", self.v)["signed"])
+
+    def test_previous_tv_builds_token_is_kept_after_upgrade(self):
+        self.v.value = json.dumps(["d57c4d27-9b18-46d2-aba8-9c363dde6599", "old-issue"])
+        engine.client = None
+        with patch.object(engine.TVPandora, "_post", return_value={"stations": []}):
+            self.assertTrue(call("boot", self.v)["signed"])
+        self.assertFalse(engine.client.keep_signed_in)
+        self.assertEqual(engine.client.session, "old-issue")
+
+    def test_unavailable_vault_does_not_destroy_saved_login(self):
+        self.v.value = json.dumps(["d57c4d27-9b18-46d2-aba8-9c363dde6599", "old-issue"])
+        with patch.object(self.v, "load", return_value=None), patch.object(self.v, "clear", wraps=self.v.clear) as clear, patch("native_pandora_rest_session.sleep"):
+            self.assertTrue(call("restore")["retryRestore"])
+            clear.assert_not_called()
+        with patch.object(engine.TVPandora, "_post", return_value={"stations": []}):
+            self.assertTrue(call("restore")["signed"])
 
     def test_login_and_feedback_use_the_same_session_and_current_song(self):
         song = dict(type="Track", index=9, trackToken="fixture-track", pandoraId="TR:1",

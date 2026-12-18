@@ -226,6 +226,8 @@ Flickable {
             : root.nativeBackend.checkingConnection ? "Checking Pandora without sending account details…"
             : root.nativeBackend.connectionChecked ? "Pandora is reachable. Sign in to check your account."
             : root.nativeBackend.pairing ? "Signing in…"
+            : root.playback.restoreRetryable === true
+              ? "Your saved sign-in may still be available. Retry it before entering your password again."
             : root.playback.status && root.playback.keepSignedIn === undefined
               ? "The previous player is still running. Log out of your desktop and back in to use automatic sign-in."
             : "Micro-Pandora sends your login directly to Pandora and saves the session in your desktop keyring when available."
@@ -271,6 +273,15 @@ Flickable {
             root.nativeSignInStarted()
             root.nativeBackend.restoring = root.nativeBackend.send("restore", "authorize")
           }
+        }
+
+        SettingsAction {
+          objectName: "retrySavedSignIn"
+          visible: root.directSignIn && root.playback.restoreRetryable === true && root.nativeBackend.resumeAllowed
+          enabled: visible && root.nativeBackend.canSignIn
+          text: "Retry saved sign-in"
+          accent: root.accent
+          onClicked: root.nativeBackend.retrySavedSignIn()
         }
 
         FieldLabel {
@@ -338,7 +349,7 @@ Flickable {
           visible: keepSignedIn.visible
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "Save my email and password in the desktop keyring for automatic sign-in when the session expires."
+          text: "Save my email and password in this device’s secure storage for automatic sign-in when the session expires."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize
