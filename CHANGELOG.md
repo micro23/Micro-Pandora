@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.22] - 2026-12-17
+
+- Keep saved and pinned station covers across phone cache cleanup and app restarts.
+- Keep TV sign-in across token expiry when Keep me signed in is enabled. Use Android Keystore to protect it.
+- Retry a temporarily unavailable iPhone sign-in without changing Keychain identity or protection.
+
 ## [1.4.21] - 2026-12-17
 
 - Keep artwork for saved and pinned stations on the device so covers can be reused after restarting. Search suggestions are not added to the persistent cache, and signing out removes saved station artwork.
