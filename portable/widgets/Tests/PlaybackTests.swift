@@ -102,6 +102,32 @@ func previousRun(_ action: String) throws {
     }
 }
 
+@Test func stationDialUsesTheLibraryNotTheCurrentPage() throws {
+    var s = try playing()
+    s.stations = (1...8).map { .init(path: "ST:\($0)", name: "Station \($0)", pinned: $0 < 3) }
+    s.stationPath = "ST:8"
+    let page = s.page(startingAt: "ST:4").compact()
+    #expect(page.dialPrevious == "ST:7")
+    #expect(page.dialNext == "ST:1")
+    #expect(page.stations.first?.path == "ST:4")
+    s.stations.removeFirst()
+    #expect(s.command("station", target: try #require(page.dialNext)) == nil)
+    s.track = ""
+    let idle = s.page(startingAt: "ST:5").compact()
+    #expect(idle.resumeStation?.path == "ST:2")
+    #expect(idle.dialPrevious == "ST:8")
+    #expect(idle.dialNext == "ST:3")
+    s.lastStation = s.stations[2]
+    let returning = s.page(startingAt: nil)
+    #expect(returning.resumeStation?.path == "ST:4")
+    #expect(returning.dialPrevious == "ST:3")
+    #expect(returning.dialNext == "ST:5")
+    s.stations = [try #require(s.lastStation)]
+    let single = s.page(startingAt: nil)
+    #expect(single.dialNext == nil && single.dialPrevious == nil)
+    #expect(Playback().page(startingAt: nil).resumeStation == nil)
+}
+
 @Test func progressAndStorage() throws {
     var s = try playing()
     s.captured = Date(timeIntervalSinceReferenceDate: 100)

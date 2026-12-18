@@ -1,5 +1,8 @@
 import SwiftUI
 import WidgetKit
+import os
+
+private let widgetLog = Logger(subsystem: "io.github.micro23.micro-pandora", category: "gallery")
 
 struct PlayerEntry: TimelineEntry {
     var date = Date()
@@ -14,6 +17,7 @@ struct PlayerProvider: TimelineProvider {
         sample.title = "After the Rain"
         sample.artist = "Violet Skies"
         sample.station = "Glasshouse Radio"
+        sample.theme = .init(background: 0x141827, foreground: 0xe2e8ff, accent: 0x92b5ff)
         sample.stationPath = "ST:1"
         sample.playing = true
         sample.canSnooze = true
@@ -34,10 +38,12 @@ struct PlayerProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PlayerEntry) -> Void) {
+        if context.isPreview { widgetLog.notice("Micro-Pandora widget gallery requested a preview") }
         completion(context.isPreview ? placeholder(in: context) : PlayerEntry(state: Playback.load().widgetSnapshot(at: Date())))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PlayerEntry>) -> Void) {
+        widgetLog.debug("Micro-Pandora widget timeline requested")
         let now = Date()
         let state = Playback.load().widgetSnapshot(at: now)
         var entries = [PlayerEntry(date: now, state: state)]
@@ -75,7 +81,8 @@ private struct WidgetPalette {
     }
 
     var gradient: LinearGradient {
-        LinearGradient(colors: [accent.opacity(0.23), .clear, accent.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [accent.opacity(0.26), .clear, ink.opacity(0.08)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -98,13 +105,22 @@ private struct PlayerView: View {
     private var fallback: some View {
         ZStack {
             palette.gradient.background(palette.base)
-            Image(systemName: "waveform").font(.title2.bold()).foregroundStyle(palette.accent)
+            GeometryReader { box in
+                let unit = min(box.size.width, box.size.height) / 10
+                HStack(spacing: unit * 0.32) {
+                    ForEach(0..<5) { index in
+                        Capsule().fill(index < 3 ? palette.accent : palette.ink)
+                            .frame(width: unit, height: unit * CGFloat([2.4, 4.8, 6.5, 4.8, 3][index]))
+                            .opacity(index == 2 ? 1 : 0.84)
+                    }
+                }.frame(width: box.size.width, height: box.size.height)
+            }
         }
     }
 
-    private func control(_ name: String, _ icon: String, _ action: String, enabled: Bool,
+    private func control(_ name: String, _ icon: String, _ action: String, path: String? = nil, enabled: Bool,
                          selected: Bool = false, primary: Bool = false) -> some View {
-        Button(intent: PlayerIntent(action, state.trackToken)) {
+        Button(intent: PlayerIntent(action, path ?? state.trackToken)) {
             Image(systemName: icon)
                 .font(.system(size: primary ? 19 : 17, weight: .semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -121,6 +137,7 @@ private struct PlayerView: View {
 
     @Environment(\.widgetFamily) private var family
     var drive = false
+    var dial = false
 
     private var transport: some View {
         let pause = state.pausable
@@ -155,7 +172,7 @@ private struct PlayerView: View {
     private func artwork(side: CGFloat) -> some View {
         cover.frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: side * 0.18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: side * 0.18).strokeBorder(palette.ink.opacity(0.2)))
+            .overlay(RoundedRectangle(cornerRadius: side * 0.18).strokeBorder(palette.accent.opacity(0.52)))
             .accessibilityHidden(true)
     }
 
@@ -206,11 +223,68 @@ private struct PlayerView: View {
                 }
                 .frame(height: height * 0.32)
                 song.frame(maxHeight: .infinity)
+                progress
                 HStack(spacing: 6) { transport; next }
                     .frame(height: height * 0.29)
             }
         }
         .padding(10)
+    }
+
+    private func adjacent(_ path: String?, previous: Bool) -> some View {
+        control(previous ? "Previous station" : "Next station",
+                previous ? "chevron.left" : "chevron.right",
+                "station", path: path, enabled: path != nil && !state.loading)
+    }
+
+    // The controls stay in the foreground when CarPlay removes the backdrop.
+    // Leave taps outside the controls for the system to open the CarPlay app.
+    @ViewBuilder private var stationDial: some View {
+        let idle = state.track.isEmpty
+        let station = idle ? state.resumeStation?.name ?? "" : state.station
+        let pinned = idle ? state.resumeStation?.pinned == true : state.pinned == true
+        if !state.connected || (idle && state.resumeStation == nil) {
+            start
+        } else {
+            GeometryReader { bounds in
+                let h = bounds.size.height
+                let side = min(bounds.size.width * 0.39, h * (idle ? 0.39 : 0.29))
+                VStack(alignment: .leading, spacing: 4) {
+                    if idle {
+                        Label("Station Dial", systemImage: "radio.fill")
+                            .font(.subheadline.bold()).foregroundStyle(palette.accent)
+                            .lineLimit(1).minimumScaleFactor(0.76).widgetAccentable()
+                    }
+                    HStack(spacing: 7) {
+                        artwork(side: side)
+                        Text(station.isEmpty ? "Micro-Pandora" : station)
+                            .font(idle ? .headline.bold() : .subheadline.bold())
+                            .foregroundStyle(idle ? palette.ink : palette.accent)
+                            .lineLimit(2).minimumScaleFactor(0.72)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if pinned {
+                            Image(systemName: "pin.fill").font(.caption2.bold())
+                                .foregroundStyle(palette.accent).accessibilityLabel("Pinned")
+                        }
+                    }.frame(maxHeight: idle ? .infinity : side)
+                    if !idle {
+                        song.frame(maxHeight: .infinity)
+                        progress
+                    }
+                    HStack(spacing: 5) {
+                        adjacent(state.dialPrevious, previous: true)
+                        if idle {
+                            control("Play " + station, "play.fill", "station", path: state.resumeStation?.path,
+                                    enabled: !state.loading, primary: true)
+                        } else {
+                            transport
+                        }
+                        adjacent(state.dialNext, previous: false)
+                    }
+                    .frame(height: min(50, h * 0.32))
+                }
+            }.padding(9)
+        }
     }
 
     private var widePlayer: some View {
@@ -277,7 +351,9 @@ private struct PlayerView: View {
     }
 
     @ViewBuilder private var dashboard: some View {
-        if state.track.isEmpty {
+        if dial {
+            stationDial
+        } else if state.track.isEmpty {
             if drive { start } else { StationsView(palette: palette, state: state) }
         } else if family == .systemLarge {
             VStack(spacing: 0) {
@@ -377,10 +453,23 @@ private struct WidgetCard: View {
         Group {
             if kind == Playback.stationsKind { StationsView(palette: palette, state: state) }
             else if kind == Playback.recentsKind { StationsView(palette: palette, state: state, recent: true) }
-            else { PlayerView(palette: palette, state: state, drive: kind == Playback.driveKind) }
+            else { PlayerView(palette: palette, state: state, drive: kind == Playback.driveKind, dial: kind == Playback.dialKind) }
         }
         .foregroundStyle(palette.ink)
         .containerBackground(for: .widget) { palette.gradient.background(palette.base) }
+    }
+}
+
+private struct DialWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: Playback.dialKind, provider: PlayerProvider()) { entry in
+            WidgetCard(state: entry.state, kind: Playback.dialKind)
+        }
+        .configurationDisplayName("Station Dial")
+        .description("Switch stations, play or pause, and see what’s on in CarPlay or on your Home Screen.")
+        .supportedFamilies([.systemSmall])
+        .containerBackgroundRemovable(true)
+        .contentMarginsDisabled()
     }
 }
 
@@ -464,7 +553,12 @@ private struct SkipControl: ControlWidget {
 
 @main
 struct MicroPandoraWidgets: WidgetBundle {
+    init() {
+        widgetLog.notice("Micro-Pandora widget bundle initialized")
+    }
+
     var body: some Widget {
+        DialWidget()
         PlayerWidget()
         StationsWidget()
         DriveWidget()

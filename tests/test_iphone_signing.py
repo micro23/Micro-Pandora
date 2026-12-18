@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from portable.iphone_signing import (CARPLAY_AUDIO, check_provisioning, check_upgrade,
-                                     set_manual_profile)
+                                     check_widget_entry, set_manual_profile)
 
 
 class SigningTests(unittest.TestCase):
@@ -34,6 +34,16 @@ class SigningTests(unittest.TestCase):
         check_provisioning(self.profile, self.bundle)
         with self.assertRaisesRegex(ValueError, "CarPlay Audio"):
             self.check()
+
+    def test_widget_needs_foundation_startup_and_swift_bundle(self):
+        loads = "segname __TEXT\n vmaddr 0x100000000\n cmd LC_MAIN\n cmdsize 24\n entryoff 4096\n"
+        stub = "0x100001000  7 _NSExtensionMain\n0x100004000  7 _NSExtensionMain\n"
+        swift = "  0x003000  _main\n  0x001E _$s7SwiftUI12WidgetBundleP0C3KitE4mainyyFZ (from WidgetKit)"
+        check_widget_entry(loads, stub, swift)
+        for invalid in ((loads.replace("4096", "12288"), stub, swift), (loads, "", swift),
+                        (loads, stub, swift.splitlines()[0]), (loads, stub, swift.splitlines()[1])):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check_widget_entry(*invalid)
 
     def test_reject_substitutions(self):
         for key, value in [

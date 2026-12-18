@@ -3,10 +3,22 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
 CARPLAY_AUDIO = "com.apple.developer.carplay-audio"
+
+
+def check_widget_entry(load_commands, indirect, symbols):
+    """Verify Foundation initializes the extension before the Swift WidgetBundle."""
+    base = re.search(r"segname __TEXT\s+vmaddr (0x[0-9a-fA-F]+)", load_commands)
+    start = re.search(r"cmd LC_MAIN\s+cmdsize \d+\s+entryoff (\d+)", load_commands)
+    stubs = re.findall(r"^\s*(0x[\da-fA-F]+)\s+\d+\s+_NSExtensionMain\s*$", indirect, re.M)
+    if not base or not start or int(base[1], 16) + int(start[1]) not in {int(s, 16) for s in stubs}:
+        raise ValueError("WidgetKit extension must start through _NSExtensionMain.")
+    if not re.search(r"\s_main\s*$", symbols, re.M) or not re.search(r"WidgetBundle\w+main\w+.*from WidgetKit", symbols):
+        raise ValueError("Missing the Swift WidgetBundle entry in the linked extension.")
 
 
 def read_profile(path):

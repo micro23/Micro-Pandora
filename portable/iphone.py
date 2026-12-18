@@ -14,7 +14,7 @@ from urllib.request import urlretrieve
 
 from PIL import Image
 
-from iphone_signing import (CARPLAY_AUDIO, bundle_identity, check_provisioning, check_upgrade,
+from iphone_signing import (CARPLAY_AUDIO, bundle_identity, check_provisioning, check_upgrade, check_widget_entry,
                             device_udid, read_profile, set_manual_profile)
 from stage import HERE, ROOT, assemble
 
@@ -25,7 +25,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "17"
+IOS_BUILD = "18"
 
 
 def check_carplay_bundle(app):
@@ -70,11 +70,22 @@ def check_widget_bundle(app, *, signed=False, carplay=False, device=None, previo
     info = plistlib.loads((app / "Info.plist").read_bytes())
     app_id = json.loads((ROOT / "manifest.json").read_text())["id"]
     widget = app / "PlugIns" / "MicroPandoraWidgets.appex"
+    if not widget.is_dir():
+        raise ValueError("Missing MicroPandoraWidgets.appex. Regenerate with --widgets or --carplay.")
     child = plistlib.loads((widget / "Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != app_id or child["CFBundleIdentifier"] != app_id + ".widgets":
         raise ValueError("Unexpected app or widget identifier.")
     if child["NSExtension"]["NSExtensionPointIdentifier"] != "com.apple.widgetkit-extension":
         raise ValueError("Missing the WidgetKit extension point.")
+    binary = widget / child["CFBundleExecutable"]
+    check_widget_entry(
+        subprocess.check_output(["xcrun", "otool", "-l", binary], text=True),
+        subprocess.check_output(["xcrun", "otool", "-Iv", binary], text=True),
+        subprocess.check_output(["xcrun", "dyld_info", "-exports", "-imports", binary], text=True))
+    contents = binary.read_bytes()
+    for kind in ("Dial", "Player", "Drive", "Stations", "Recents", "Listen", "Skip"):
+        if ("MicroPandora." + kind).encode() not in contents:
+            raise ValueError(f"Missing widget or control identifier for {kind}.")
     if info.get("NSSupportsLiveActivities") is not True:
         raise ValueError("Missing Live Activity support.")
     if any(info[key] != child[key] for key in ("CFBundleShortVersionString", "CFBundleVersion")):
@@ -124,11 +135,8 @@ def verify_export(ipa, *, carplay, device=None, previous=None):
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         if carplay:
             info = check_carplay_bundle(app)
-        if not carplay or (app / "PlugIns" / "MicroPandoraWidgets.appex").exists():
-            info = check_widget_bundle(app, signed=True, carplay=carplay, device=device, previous=previous)
-        else:
-            check_profile(app, info, carplay=True, device=device, previous=previous)
-        flavor = "CarPlay Audio" if carplay else "WidgetKit"
+        info = check_widget_bundle(app, signed=True, carplay=carplay, device=device, previous=previous)
+        flavor = "CarPlay Audio, WidgetKit" if carplay else "WidgetKit"
         print(f"Verified {flavor} and signing for Micro-Pandora "
               f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']}).")
 
@@ -167,8 +175,13 @@ def add_widgets(project, config, add, manifest):
     }
     (project.parent / "Widgets-Info.plist").write_bytes(plistlib.dumps(widget_info))
     settings = {
-        "APPLICATION_EXTENSION_API_ONLY": "YES", "SKIP_INSTALL": "YES", "LD_ENTRY_POINT": "",
-        "OTHER_LDFLAGS": "", "INFOPLIST_FILE": "Widgets-Info.plist", "SWIFT_VERSION": "6.0",
+        # The Qt project sets a custom entry at project level. Restore Xcode's
+        # app-extension bootstrap, and keep the Swift WidgetBundle entry that
+        # Foundation calls after setting up the extension process.
+        "APPLICATION_EXTENSION_API_ONLY": "YES", "SKIP_INSTALL": "YES",
+        "LD_ENTRY_POINT": "_NSExtensionMain", "OTHER_LDFLAGS": "-Wl,-u,_main",
+        "INFOPLIST_FILE": "Widgets-Info.plist", "SWIFT_VERSION": "6.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "WIDGET_EXTENSION", "TARGETED_DEVICE_FAMILY": "1",
         "CODE_SIGN_STYLE": "Automatic", "CODE_SIGN_ENTITLEMENTS": "Widgets.entitlements",
         "PRODUCT_BUNDLE_IDENTIFIER": manifest["id"] + ".widgets", "PRODUCT_NAME": "$(TARGET_NAME)",
@@ -310,6 +323,7 @@ def link_media(project, carplay, widgets, manifest, profile=None):
 
 
 def generate(*, carplay=False, widgets=False, profile=None):
+    widgets = widgets or carplay
     target = ROOT / "build" / ("iphone" + ("-carplay" if carplay else "") + ("-widgets" if widgets else ""))
     source = assemble(build_mac_media=False, destination=target.with_name(target.name + "-stage"))
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.dylib"))
@@ -385,7 +399,7 @@ def generate(*, carplay=False, widgets=False, profile=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement and scene")
+    mode.add_argument("--carplay", action="store_true", help="Include the CarPlay audio entitlement, scene and widgets")
     parser.add_argument("--widgets", action="store_true", help="Embed the player and station widgets")
     mode.add_argument("--verify-carplay", type=Path, metavar="IPA", help="Check a signed CarPlay export before installation")
     mode.add_argument("--verify-widgets", type=Path, metavar="IPA", help="Check a signed app and widget extension")

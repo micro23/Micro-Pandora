@@ -45,13 +45,16 @@ struct Playback: Codable, Equatable, Sendable {
     var offset: Int?
     var nextPage: String?
     var previousPage: String?
+    var dialPrevious: String?
+    var dialNext: String?
+    var dialStart: Station?
     var theme: Theme?
     var artwork: Data?
     var session: String?
 
     var trackToken: String { (session ?? "") + ":" + track }
     var pausable: Bool { playing || reconnecting }
-    var resumeStation: Station? { lastStation ?? stations.first }
+    var resumeStation: Station? { lastStation ?? dialStart ?? stations.first }
     var recents: [Station] { recentStations ?? lastStation.map { [$0] } ?? [] }
     var previousStation: Station? { recents.first { $0.path != stationPath } }
     var progressInterval: ClosedRange<Date>? {
@@ -81,6 +84,11 @@ struct Playback: Codable, Equatable, Sendable {
         idle.offset = offset
         idle.previousPage = previousPage
         idle.nextPage = nextPage
+        idle.dialStart = dialStart
+        if idle.resumeStation?.path == stationPath {
+            idle.dialPrevious = dialPrevious
+            idle.dialNext = dialNext
+        }
         return idle
     }
 
@@ -112,6 +120,16 @@ struct Playback: Codable, Equatable, Sendable {
     // on the destination page so reordering can't silently retarget a tap.
     func page(startingAt path: String?) -> Self {
         var copy = self
+        // Resolve adjacent stations against the entire library. The Stations
+        // widget can be on a different page, and a tap must survive reordering.
+        copy.dialStart = lastStation == nil ? stations.first : nil
+        copy.dialPrevious = nil
+        copy.dialNext = nil
+        let current = track.isEmpty ? copy.resumeStation?.path : stationPath
+        if stations.count > 1, let i = stations.firstIndex(where: { $0.path == current }) {
+            copy.dialPrevious = stations[(i + stations.count - 1) % stations.count].path
+            copy.dialNext = stations[(i + 1) % stations.count].path
+        }
         let start = path.flatMap { key in stations.firstIndex { $0.path == key } } ?? 0
         copy.offset = start
         copy.stationCount = stations.count
@@ -142,10 +160,12 @@ struct Playback: Codable, Equatable, Sendable {
         copy.album = album.map(label)
         copy.stations = stations.map(shortcut)
         copy.lastStation = lastStation.map(shortcut)
+        copy.dialStart = dialStart.map(shortcut)
         copy.recentStations = recentStations.map { $0.prefix(3).map(shortcut) }
         return copy
     }
 
+    static let dialKind = "MicroPandora.Dial"
     static let playerKind = "MicroPandora.Player"
     static let stationsKind = "MicroPandora.Stations"
     static let driveKind = "MicroPandora.Drive"

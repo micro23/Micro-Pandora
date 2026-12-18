@@ -72,7 +72,7 @@ enum WidgetBridge {
     private nonisolated static func write(_ snapshot: Playback, coverURL: String, libraryChanged: Bool) {
         var value = snapshot
         do {
-            if value.connected, !value.track.isEmpty, let url = URL(string: coverURL), url.isFileURL,
+            if value.connected, let url = URL(string: coverURL), url.isFileURL,
                let image = UIImage(contentsOfFile: url.path) {
                 let metadataSize = try PropertyListEncoder().encode(value).count
                 let budget = min(2900, 4096 - metadataSize - 128)
@@ -89,6 +89,7 @@ enum WidgetBridge {
                 log.error("Could not share playback with the widget")
                 return
             }
+            WidgetCenter.shared.reloadTimelines(ofKind: Playback.dialKind)
             WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
             WidgetCenter.shared.reloadTimelines(ofKind: Playback.driveKind)
             if libraryChanged {

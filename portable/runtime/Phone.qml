@@ -185,7 +185,11 @@ Window {
     recentStations: recentPaths.slice(0, 3).map(path => widgetStations.find(s => s.path === path)).filter(Boolean),
     stations: widgetStations
   })
-  readonly property string widgetCover: AppPlatform.widgetsEnabled ? player.artUrl : ""
+  // The idle dial uses the cached station photo. Only a thumbnail crosses
+  // into WidgetKit, never a library URL or the app's private cache path.
+  readonly property string widgetCover: !AppPlatform.widgetsEnabled || !player.connected ? ""
+    : carPlayTrack ? player.artUrl
+    : library.resumeStation?.thumbnail ? player.savedStationCover(library.resumeStation.thumbnail) : ""
   onWidgetStateChanged: Qt.callLater(publishWidget)
   onWidgetCoverChanged: Qt.callLater(publishWidget)
   function publishWidget() {
@@ -537,7 +541,7 @@ Window {
       carPlayHint: (AppPlatform.carPlayAvailable
         ? "Find Micro-Pandora in your car’s Customize list. " : "")
         + (AppPlatform.widgetsEnabled
-           ? "Add Player, Drive, Stations or Recents in Settings → General → CarPlay → your car → Widgets. " : "")
+           ? "In Settings → General → CarPlay → your car → Widgets → Add Widgets, choose Micro-Pandora. Try Station Dial to switch stations. " : "")
         + "Start a station to use Now Playing in the car."
       onManageStations: phone.openPage("manage")
       id: settings

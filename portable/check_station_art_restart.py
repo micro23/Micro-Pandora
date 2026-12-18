@@ -114,6 +114,10 @@ def phone(mode, home):
             eventually(lambda: js('showCards && page === "stations"') and all_local_covers(500), wait)
             eventually(all_cards_painted, wait)
             assert len(list((home / "data/station-art").glob("*.station-image"))) == 3
+            host.enable_widgets()
+            eventually(lambda: js('widgetCover.startsWith("file:") && widgetCover.endsWith(".station-image")'
+                                  ' && widgetCover === service.savedStationCover(library.resumeStation.thumbnail)'), wait)
+            assert ".station-image" not in js("widgetState")
             if mode == "seed":
                 assert opener.return_value.open.call_count == 3
                 eventually(lambda: js('service.currentPins.state === "ok"'), wait)
