@@ -83,8 +83,8 @@ class PlaybackBridge:
             return
         urls = tuple(dict.fromkeys(url for row in rows
                                    if (url := public_url(row.get("thumbnail")))))
-        if urls == self.station_art_scope:
-            return
+        # Even an unchanged library may have missed downloads or purged files.
+        # Recheck on library refresh, never on a playback progress tick.
         self.station_art_scope = urls
         self.station_art_generation = cache.set_library(urls)
         self.station_art_paths = {url: path.as_uri() for url in urls
@@ -290,7 +290,12 @@ class PlaybackBridge:
     def _network_changed(self, online):
         if self.offline == (not online) and not (online and self.retry):
             return
+        reconnected = self.offline and online
         self.offline = not online
+        if (reconnected and self.stations_loaded and self.station_art_scope
+                and len(self.station_art_paths) < len(self.station_art_scope)):
+            self.library_changed = True
+            self.snapshot()
         if self.item is None and not self.retry:
             return
         if self.offline:

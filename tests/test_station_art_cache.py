@@ -48,6 +48,40 @@ class StationArtTests(unittest.TestCase):
             cache.set_library(())
             self.assertFalse(list(cache.directory.iterdir()))
 
+    def test_invalid_existing_file_is_refetched(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            target = cache.path(SAVED)
+            target.write_bytes(b"<html>Not a JPEG</html>")
+            self.assertIsNone(cache.path(SAVED))
+            cache.get(SAVED, download=lambda _: PHOTO)
+            self.assertEqual(cache.path(SAVED).read_bytes(), PHOTO)
+
+    def test_unchanged_library_repairs_missing_art_on_refresh_and_reconnection(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED, REMOVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            client = SimpleNamespace(session="signed-in", station_images={"ST:1": SAVED, "ST:2": REMOVED},
+                                     stations=lambda: [("ST:1", "A"), ("ST:2", "B")])
+            bridge = PlaybackBridge(client, lambda *_: None, station_art_cache=cache)
+            # Inspect the worker queue before any downloads can consume it.
+            bridge.station_art_worker = Mock()
+            for _ in range(2):
+                bridge.command("refresh-stations", None)
+                _, missing = bridge.station_art_requests.get_nowait()
+                self.assertEqual(missing, [REMOVED])
+            bridge.dispatch("network", 0, False)
+            bridge.dispatch("network", 0, True)
+            _, missing = bridge.station_art_requests.get_nowait()
+            self.assertEqual(missing, [REMOVED])
+            cache.get(REMOVED, download=lambda _: PHOTO)
+            bridge.command("refresh-stations", None)
+            self.assertTrue(bridge.station_art_requests.empty())
+            self.assertEqual(set(bridge.station_art_paths), {SAVED, REMOVED})
+
     def test_signout_drops_queued_download(self):
         with TemporaryDirectory() as tmp:
             cache = StationArtCache(Path(tmp) / "covers")

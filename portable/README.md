@@ -13,7 +13,9 @@ Choose **Check connection** before signing in. The app uses the plugin's unoffic
 
 On Mac, the app tries your saved session at launch. If macOS asks for access, verify the request is from **Micro-Pandora Keychain** for your Pandora sign-in. Choose **Always Allow** to remember that permission. If you cancel, you can retry with **Unlock saved sign-in** in Preferences.
 
-On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit. On iPhone, hold a launch card to move it. Open **Preferences → Manage stations** to rename or confirm removal of one or more stations. Tap the stations icon to search, create or pin a station. Tap the gear for Preferences. In an unfiltered library, drag the six-dot handle to rearrange stations within a pin group. Swipe elsewhere on the row to scroll.
+On Windows, click the system tray icon for the mini player, right-click for the full player, or middle-click to pause or resume. Shift-click opens the menu, including Quit.
+
+On iPhone, open **Stations** to filter **Your stations**, search Pandora with **Add station**, or rename and remove stations with **Manage**. Hold a card to move it. In an unfiltered list, drag the six-dot handle to reorder stations within a pin group. Tap the refresh arrow to retry missing covers. Tap the station name under the album to pin or unpin it. Use the gear for Preferences.
 
 Choose **Random** in the visualizer menu to shuffle through all seven effects. The player changes effects every 30 seconds, and pausing playback pauses the countdown.
 

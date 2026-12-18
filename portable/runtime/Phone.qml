@@ -26,18 +26,21 @@ Window {
     readonly property var service: player
     readonly property color foreground: phone.ink
     readonly property color muted: phone.muted
-    readonly property color surface: phone.base
-    readonly property color selectionAccent: phone.accent
+    readonly property color surface: phone.surface
+    readonly property color selectionAccent: phone.selectionAccent
     readonly property color accentAlt: phone.secondary
     readonly property string displayFamily: phone.family
     readonly property string stationFilter: phone.page === "manage" ? "" : query.text
     readonly property var filteredStations: Api.filterStations(player.orderedStations, stationFilter)
+    readonly property var resumeStation: player.orderedStations.find(s => s.path === phone.recentPaths[0])
+        || player.orderedStations[0]
     property int stationCursor: -1
     function playStation(path) {
       player.activateStation(path)
     }
   }
   property bool discover: false
+  property string manageReturn: "setup"
   property int fullscreenRestoreVisibility: Window.Windowed
   // A desktop preview can be visible alongside other apps without keyboard focus.
   readonly property bool showingPlayer: visible && page === "player"
@@ -46,8 +49,15 @@ Window {
   readonly property color base: paletteColors.background || Commons.Color.background
   readonly property color ink: paletteColors.foreground || Commons.Color.foreground
   readonly property color accent: paletteColors.accent || Commons.Color.accent
-  readonly property color secondary: paletteColors.accentAlt || (player.themeMode === "light" ? "#924476" : "#e4b4d6")
-  readonly property color muted: paletteColors.muted || Commons.Color.muted
+  readonly property color secondary: paletteColors.accentAlt || Qt.tint(accent, Commons.Util.alpha(ink, 0.36))
+  readonly property color selectionAccent: player.useOmarchyTheme ? accent : paletteColors.volumeAccent || secondary
+  readonly property color detailAccent: paletteColors.detailAccent || accent
+  readonly property color muted: paletteColors.muted
+    ? Qt.tint(paletteColors.muted, Commons.Util.alpha(ink, 0.27))
+    : Qt.tint(ink, Commons.Util.alpha(base, 0.23))
+  readonly property color surface: player.useOmarchyTheme ? base : Qt.tint(base, Qt.rgba(0, 0, 0, 0.35))
+  readonly property color controlSurface: player.useOmarchyTheme ? base : "#05070a"
+  readonly property bool compact: width < 375
   readonly property string family: "Adwaita Sans"
   readonly property var service: player
   function summon(id, payload) { openPage(JSON.parse(payload).page || "player") }
@@ -55,7 +65,15 @@ Window {
     Qt.inputMethod.hide()
     mode.close()
     if (name === "player" && !hasTrack) name = "stations"
+    if (name === "manage" && page !== "manage") manageReturn = page
     page = player.connected ? name : player.sessionPending ? "loading" : "setup"
+  }
+  function browseStations(adding) {
+    if (discover !== adding) query.clear()
+    discover = adding
+    player.clearMusicSearch()
+    if (adding) query.forceActiveFocus()
+    else Qt.inputMethod.hide()
   }
   function textEntryFocused() {
     var item = activeFocusItem
@@ -303,41 +321,56 @@ Window {
   }
 
   Player.AlbumBackdrop {
+    id: backdrop
     anchors.fill: parent
     fullWindow: true
     baseColor: phone.base
-    secondaryColor: phone.paletteColors.backgroundAlt || "#261d2f"
+    secondaryColor: phone.paletteColors.backgroundAlt || phone.base
     artSource: player.artUrl
     backdropSource: player.backdropUrl
     showArtwork: !player.useOmarchyTheme && player.connected
   }
   Rectangle {
     anchors.fill: parent
-    color: Commons.Util.alpha(phone.base, phone.page === "player" ? 0.32 : phone.page === "stations" ? 0.57 : 0.82)
-  }
-
-  Player.DeckSurface {
-    visible: phone.page === "stations"
-    x: phoneLibrary.parent.x + phoneLibrary.x - 6
-    y: phoneLibrary.parent.y + phoneLibrary.y - 6
-    width: phoneLibrary.width + 12
-    height: phoneLibrary.height + 12
-    baseColor: phone.base
-    accent: phone.accent
-    secondaryAccent: phone.secondary
-    materialOpacity: 0.72
-    themed: true
-    litEdge: true
-    radius: 16
+    color: Commons.Util.alpha(phone.surface, phone.page === "player" ? 0.16 : phone.page === "stations" ? 0.57 : 0.82)
   }
 
   component Action: Player.TransportButton {
     // Keep the full touch target compact so the visualizer has more room.
-    controlSize: 40
+    controlSize: 44
     glyphSize: 20
     foreground: phone.ink
     accent: phone.accent
     accentAlt: phone.secondary
+  }
+  component HeaderButton: Player.PlayerButton {
+    Layout.preferredHeight: 44
+    fontFamily: phone.family
+    fontSize: 14
+    iconSize: 16
+    horizontalPadding: 9
+    radius: 11
+    foreground: phone.ink
+    accent: phone.secondary
+    color: Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.78),
+                   Commons.Util.alpha(phone.secondary, hot ? 0.18 : active ? 0.12 : 0))
+    borderSpec: Commons.Border.flat(Commons.Util.alpha(active ? phone.secondary : phone.ink, active ? 0.4 : 0.18), 1)
+  }
+  component LibraryTab: Player.PlayerButton {
+    Layout.fillWidth: true
+    Layout.preferredHeight: 42
+    horizontalPadding: 4
+    verticalPadding: 0
+    radius: 8
+    fontFamily: phone.family
+    fontSize: phone.compact ? 13 : 14
+    iconSize: 14
+    foreground: active ? phone.ink : phone.muted
+    accent: phone.secondary
+    color: Commons.Util.alpha(accent, active ? 0.22 : hot ? 0.11 : 0)
+    borderSpec: active ? Commons.Border.flat(Commons.Util.alpha(accent, 0.38), 1) : Commons.Border.none()
+    Accessible.checkable: true
+    Accessible.checked: active
   }
   component Label: Text {
     font.family: phone.family
@@ -355,74 +388,116 @@ Window {
     anchors.rightMargin: SafeArea.margins.right + 12
     anchors.bottomMargin: Math.max(SafeArea.margins.bottom + 8,
       Qt.inputMethod.visible && phone.page !== "player" ? Qt.inputMethod.keyboardRectangle.height : 0)
-    spacing: 5
+    spacing: 9
 
-    Item {
+    RowLayout {
       z: 10
       Layout.fillWidth: true
-      Layout.preferredHeight: 40
+      Layout.preferredHeight: 44
+      spacing: phone.compact ? 4 : 7
 
-      Action {
+      HeaderButton {
         id: pageAction
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        glyphText: phone.page === "player" ? "󰍜" : "󰁍"
-        tooltipText: phone.page === "manage" ? "Back" : phone.page === "player" ? "Stations" : "Now playing"
+        objectName: "phonePageAction"
+        readonly property bool libraryButton: phone.page === "player"
         visible: player.connected && (phone.page !== "stations" || phone.hasTrack)
         enabled: !editor.busy
+        iconText: libraryButton ? "" : "󰁍"
+        horizontalPadding: libraryButton ? 11 : 9
+        leftAlign: true
+        leftPadding: libraryButton ? 32 : horizontalPadding
+        Layout.preferredWidth: libraryButton ? 99 : implicitWidth
+        Rectangle {
+          visible: pageAction.libraryButton
+          anchors.left: parent.left
+          anchors.leftMargin: 10
+          anchors.verticalCenter: parent.verticalCenter
+          width: 16
+          height: 13
+          radius: 2
+          color: "transparent"
+          border.color: phone.secondary
+          Rectangle {
+            x: 2
+            y: 2
+            width: 4
+            height: 9
+            color: Commons.Util.alpha(phone.secondary, 0.52)
+          }
+        }
+        text: libraryButton ? "Stations" : phone.page === "manage" ? "Back"
+              : phone.hasTrack ? "Now playing" : "Stations"
         onClicked: {
           if (phone.page === "manage" && editor.target) editor.cancel()
-          else phone.openPage(phone.page === "manage" ? "setup" : phone.page === "player" ? "stations" : "player")
+          else phone.openPage(phone.page === "manage" ? phone.manageReturn
+                              : libraryButton || !phone.hasTrack ? "stations" : "player")
         }
       }
-
       Label {
-        anchors.centerIn: parent
-        width: parent.width
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        horizontalAlignment: Text.AlignLeft
+        leftPadding: 4
         visible: phone.page !== "player"
-        font.pixelSize: 21
+        font.pixelSize: phone.compact ? 19 : 22
         font.weight: Font.DemiBold
-        text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
+        text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences"
+            : phone.page === "stations" ? "Stations" : ""
       }
-
-      RowLayout {
-        anchors.centerIn: parent
+      Player.ModePicker {
+        id: mode
         visible: phone.page === "player"
-        spacing: 3
-
-        Action {
-          glyphText: "󰎈"
-          foreground: player.lyricsOn ? phone.accent : phone.muted
-          color: Commons.Util.alpha(phone.ink, hot ? 0.14 : 0.07)
-          borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.14), 1)
-          tooltipText: "Synced lyrics"
-          active: player.lyricsOn
-          onClicked: player.lyricsOn = !player.lyricsOn
-        }
-
-        Player.ModePicker {
-          id: mode
-          modes: visualizer.modeNames
-          current: visualizer.modeSlot
-          foreground: phone.ink
-          muted: phone.muted
-          accent: phone.accent
-          controlSurface: phone.base
-          compactStyle: true
-          Layout.preferredWidth: Math.min(142, phone.width * 0.38)
-          Layout.preferredHeight: 40
-          onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
-        }
+        modes: visualizer.modeNames
+        current: visualizer.modeSlot
+        foreground: phone.ink
+        muted: phone.muted
+        accent: phone.accent
+        controlSurface: phone.controlSurface
+        Layout.fillWidth: true
+        Layout.minimumWidth: 108
+        Layout.preferredHeight: 44
+        onChosen: slot => player.visualizerMode = visualizer.modeOrder[slot]
       }
-
-      Action {
-        id: preferencesAction
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
+      HeaderButton {
+        objectName: "lyricsTogglePill"
+        visible: phone.page === "player"
+        Layout.minimumWidth: 44
+        text: phone.compact ? "" : "Lyrics"
+        iconText: "󰎈"
+        foreground: player.lyricsOn ? phone.ink : phone.muted
+        tooltipText: "Synced lyrics"
+        active: player.lyricsOn
+        Accessible.checkable: true
+        Accessible.checked: active
+        onClicked: player.lyricsOn = !player.lyricsOn
+      }
+      Ui.BorderSurface {
+        objectName: "headerActionsPill"
         visible: phone.page === "player" || phone.page === "stations"
-        glyphText: "󰒓"
-        tooltipText: "Preferences"
-        onClicked: phone.openPage("setup")
+        Layout.preferredWidth: toolbar.implicitWidth + 2
+        Layout.preferredHeight: 44
+        radius: 12
+        color: Commons.Util.alpha(phone.controlSurface, 0.78)
+        borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.16), 1)
+        Row {
+          id: toolbar
+          anchors.centerIn: parent
+          Action {
+            id: preferencesAction
+            objectName: "headerPreferencesButton"
+            glyphText: "󰒓"
+            tooltipText: "Preferences"
+            onClicked: phone.openPage("setup")
+          }
+          Action {
+            visible: phone.page === "stations"
+            objectName: "phoneRefreshStations"
+            glyphText: "󰑐"
+            tooltipText: "Refresh stations"
+            enabled: player.connected && !phone.carPlayLoading
+            onClicked: player.refreshLibrary()
+          }
+        }
       }
     }
 
@@ -495,256 +570,502 @@ Window {
       visible: phone.page === "stations"
       Layout.fillHeight: true
       Layout.fillWidth: true
+      spacing: 9
+
       RowLayout {
         Layout.fillWidth: true
+        spacing: 6
         Ui.TextField {
           id: query
+          objectName: "stationSearchField"
           Layout.fillWidth: true
+          Layout.minimumWidth: 1
           Layout.preferredHeight: 46
-          placeholderText: phone.discover ? "Artists, songs, or genres" : "Search stations"
+          placeholderText: phone.discover ? "Artists, songs, or genres" : "Filter your stations by any words…"
+          Accessible.name: phone.discover ? "Search Pandora" : "Search stations"
           foreground: phone.ink
-          accent: phone.accent
+          accent: phone.selectionAccent
           font.family: phone.family
-          font.pixelSize: 17
+          font.pixelSize: 16
+          rightPadding: clearQuery.visible ? 44 : horizontalPadding
           maximumLength: 128
+          background: Ui.BorderSurface {
+            radius: 10
+            color: Qt.tint(phone.surface, Commons.Util.alpha(phone.selectionAccent, 0.065))
+            borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.selectionAccent, query.activeFocus ? 0.6 : 0.28), 1)
+          }
+          Action {
+            id: clearQuery
+            visible: !!query.text.length
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            glyphText: "󰅖"
+            glyphSize: 17
+            foreground: phone.muted
+            tooltipText: "Clear search"
+            onClicked: {
+              query.clear()
+              player.clearMusicSearch()
+              query.forceActiveFocus()
+            }
+          }
           onAccepted: {
             if (phone.discover) player.searchPandoraMusic(text)
-            else if (text.trim() && stationList.rows.length) {
-              library.playStation(stationList.rows[0].path)
-            } else if (text.trim()) {
+            else if (text.trim() && stationList.rows.length) library.playStation(stationList.rows[0].path)
+            else if (text.trim()) {
               phone.discover = true
               player.searchPandoraMusic(text)
             }
             Qt.inputMethod.hide()
           }
         }
-        Action {
-          glyphText: phone.discover ? "󰅖" : "󰐕"
-          tooltipText: phone.discover ? "Your stations" : "Add station"
-          onClicked: {
-            phone.discover = !phone.discover
-            player.clearMusicSearch()
-            if (!phone.discover) query.clear()
-            query.forceActiveFocus()
-          }
+        HeaderButton {
+          visible: phone.discover
+          text: player.musicSearching ? "Searching…" : "Search"
+          enabled: !!query.text.trim() && !player.musicSearching
+          foreground: enabled ? (Api.luma(phone.selectionAccent) > 0.179 ? "#101217" : "white") : phone.muted
+          color: enabled ? phone.selectionAccent : Commons.Util.alpha(phone.selectionAccent, 0.16)
+          onClicked: query.accepted()
         }
       }
-      Player.PlayerButton {
-        visible: phone.discover
-        text: player.musicSearching ? "Searching…" : "Search Pandora"
-        enabled: !!query.text.trim() && !player.musicSearching
-        Layout.fillWidth: true
-        Layout.preferredHeight: 44
-        fontFamily: phone.family
-        fontSize: 17
-        bordered: true
-        foreground: phone.ink
-        onClicked: query.accepted()
-      }
-      Label {
-        visible: !!text
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        text: phone.discover ? player.musicSearchError || player.createStationError || player.musicSearchMessage
-             : player.status.stationsPending ? "Loading stations…"
-             : !player.stations.length ? "Tap + to add a station"
-             : !stationList.rows.length ? "No matches. Press Return to search Pandora." : ""
-      }
-      Player.StationDeck {
-        visible: phone.showCards
-        panel: library
+      Player.DeckSurface {
+        objectName: "stationsDeck"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        touchLayout: true
-      }
-      Player.StationList {
-        visible: !phone.showCards
-        id: stationList
-        Layout.fillHeight: true
-        Layout.fillWidth: true
-        service: player
-        spacing: 4
-        rows: phone.discover ? player.musicSearchResults : Api.filterStations(player.orderedStations, query.text)
-        reorderable: !phone.discover && !query.text.trim() && !player.creatingStation
-        delegate: Item {
-          id: stationRowItem
-          required property int index
-          required property var station
-          readonly property string stationPath: station.path || ""
-          readonly property string stationName: station.name || station.title || ""
-          width: ListView.view.width
-          height: 46
-
+        Layout.minimumHeight: 0
+        baseColor: Qt.tint(phone.surface, Commons.Util.alpha(phone.selectionAccent, 0.08))
+        accent: phone.discover ? phone.accent : phone.secondary
+        secondaryAccent: phone.detailAccent
+        themed: true
+        litEdge: true
+        radius: 16
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 8
+          spacing: 6
           RowLayout {
-            anchors.fill: parent
-            Player.StationHandle {
-              view: stationList
-              rowIndex: stationRowItem.index
-              tone: phone.muted
-            }
-            Player.StationTile {
+            Layout.fillWidth: true
+            spacing: 6
+            Ui.BorderSurface {
               Layout.fillWidth: true
-              Layout.fillHeight: true
-              text: stationName
-              stationRow: true
-              thumbnail: stationRowItem.station.thumbnail || ""
-              cachedThumbnail: !phone.discover ? player.savedStationCover(thumbnail) : ""
-              foreground: phone.ink
-              accent: phone.accent
-              fontSize: 16
-              currentStation: !!stationPath && stationPath === player.stationPath
-              playingStation: currentStation && player.playing
-              enabled: !player.creatingStation
-              onClicked: {
-                if (phone.discover) player.createPandoraStation(stationRowItem.station.musicId, true)
-                else library.playStation(stationPath)
+              Layout.preferredHeight: 48
+              radius: 11
+              color: Commons.Util.alpha(phone.controlSurface, 0.52)
+              borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.14), 1)
+              RowLayout {
+                anchors.fill: parent
+                anchors.margins: 3
+                spacing: 2
+                LibraryTab {
+                  objectName: "yourStationsTab"
+                  text: "Your stations"
+                  iconText: phone.compact ? "" : "󰐹"
+                  active: !phone.discover
+                  onClicked: phone.browseStations(false)
+                }
+                LibraryTab {
+                  objectName: "addStationTabButton"
+                  text: "Add station"
+                  iconText: phone.compact ? "" : "󰐕"
+                  active: phone.discover
+                  accent: phone.accent
+                  onClicked: phone.browseStations(true)
+                }
+                LibraryTab {
+                  objectName: "manageStations"
+                  text: "Manage"
+                  onClicked: phone.openPage("manage")
+                }
               }
             }
-            Action {
-              visible: !phone.discover
-              glyphText: "󰐃"
-              active: player.isPinned(stationPath)
-              tooltipText: active ? "Unpin" : "Pin"
-              foreground: active ? phone.accent : phone.muted
-              onClicked: player.togglePin(stationRowItem.station)
+            Label {
+              visible: !phone.compact
+              Layout.rightMargin: 4
+              text: String(phone.discover ? player.musicSearchResults.length : library.filteredStations.length)
+              font.pixelSize: 13
+              font.family: Commons.Style.font.family
+              color: phone.secondary
+              Accessible.name: text + (phone.discover ? " results" : " stations")
+            }
+          }
+          Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Commons.Util.alpha(phone.ink, 0.10)
+          }
+          Label {
+            visible: !!text
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: phone.discover ? player.musicSearchError || player.createStationError || player.musicSearchMessage
+                   || (!player.musicSearchResults.length ? "Find an artist, song, or genre to start a station." : "")
+                 : player.status.stationsPending ? "Loading stations…"
+                 : !player.stations.length ? "Choose Add station to get started"
+                 : !stationList.rows.length ? "No matches. Press Return to search Pandora." : ""
+          }
+          Player.StationDeck {
+            visible: phone.showCards
+            panel: library
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            touchLayout: true
+          }
+          Player.StationList {
+            visible: !phone.showCards
+            id: stationList
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            service: player
+            spacing: 4
+            rows: phone.discover ? player.musicSearchResults : Api.filterStations(player.orderedStations, query.text)
+            reorderable: !phone.discover && !query.text.trim() && !player.creatingStation
+            delegate: Item {
+              id: stationRowItem
+              required property int index
+              required property var station
+              readonly property string stationPath: station.path || ""
+              readonly property string stationName: station.name || station.title || ""
+              width: ListView.view.width
+              height: 46
+
+              RowLayout {
+                anchors.fill: parent
+                Player.StationHandle {
+                  view: stationList
+                  rowIndex: stationRowItem.index
+                  tone: phone.muted
+                }
+                Player.StationTile {
+                  Layout.fillWidth: true
+                  Layout.fillHeight: true
+                  text: stationName
+                  stationRow: true
+                  thumbnail: stationRowItem.station.thumbnail || ""
+                  cachedThumbnail: !phone.discover ? player.savedStationCover(thumbnail) : ""
+                  foreground: phone.ink
+                  accent: phone.accent
+                  fontSize: 16
+                  currentStation: !!stationPath && stationPath === player.stationPath
+                  playingStation: currentStation && player.playing
+                  enabled: !player.creatingStation
+                  onClicked: {
+                    if (phone.discover) player.createPandoraStation(stationRowItem.station.musicId, true)
+                    else library.playStation(stationPath)
+                  }
+                }
+                Action {
+                  visible: !phone.discover
+                  glyphText: "󰐃"
+                  active: player.isPinned(stationPath)
+                  tooltipText: active ? "Unpin" : "Pin"
+                  foreground: active ? phone.accent : phone.muted
+                  onClicked: player.togglePin(stationRowItem.station)
+                }
+              }
             }
           }
         }
       }
     }
 
-    Item {
+    Ui.BorderSurface {
+      id: stage
+      objectName: "phonePlayerStage"
       visible: phone.page === "player"
       Layout.fillWidth: true
       Layout.fillHeight: true
-      Player.Visualizer {
-        id: visualizer
-        objectName: "playerVisualizer"
+      Layout.minimumHeight: 0
+      radius: 18
+      color: "transparent"
+      borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.26), 1)
+      readonly property bool shortStage: height < 490
+      Player.StageAtmosphere {
         anchors.fill: parent
-        active: phone.showingPlayer
-        rotationVisible: active
-        playing: player.playing
-        streamName: player.nativeAudioStream
-        modeIndex: player.visualizerMode
-        swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
-        backdropColor: phone.base
-        lyricsBelow: words.visible
-        centerHeight: height * (words.visible ? 0.41 : 0.42)
-        protectedWidth: art.width
-        lyricWordIndex: words.current
-        lyricSinging: words.singingNow
+        anchors.margins: 2
+        baseColor: phone.base
+        primary: phone.accent
+        secondary: phone.secondary
+        bounceLight: phone.detailAccent
+        artworkVisible: backdrop.silhouetteReady
+        horizon: 0.69
+        mode: visualizer.displayMode
+        cornerRadius: 16
       }
-      Player.AlbumFrame {
-          id: art
-          anchors.horizontalCenter: parent.horizontalCenter
-          anchors.top: parent.top
-          anchors.topMargin: 2
-          width: Math.max(0, Math.min(parent.width * 0.78, parent.height * 0.52))
-          height: width
-          radius: 14
-          tinted: true
-          glow: cover.hasArtwork
+
+      // Keep the Mac player's title, artist and station together over the album backdrop.
+      Canvas {
+        x: (stage.width - width) / 2
+        y: stageStack.y + trackDetails.y + (trackDetails.height - height) / 2
+        width: trackDetails.width * 1.28
+        height: trackDetails.height * 1.6
+        visible: backdrop.silhouetteReady
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+          if (width <= 0 || height <= 0) return
+          const ctx = getContext("2d")
+          ctx.reset()
+          ctx.scale(width, height)
+          const shade = ctx.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)
+          shade.addColorStop(0, "#b005070a")
+          shade.addColorStop(0.54, "#8205070a")
+          shade.addColorStop(1, "#0005070a")
+          ctx.fillStyle = shade
+          ctx.fillRect(0, 0, 1, 1)
+        }
+      }
+      ColumnLayout {
+        id: stageStack
+        anchors.fill: parent
+        anchors.leftMargin: 9
+        anchors.rightMargin: 9
+        anchors.topMargin: stage.shortStage ? 9 : 18
+        anchors.bottomMargin: 7
+        spacing: stage.shortStage ? 3 : 7
+        Item {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          Layout.minimumHeight: 0
+          Layout.preferredHeight: 280
+          Player.AlbumFrame {
+            id: art
+            anchors.centerIn: parent
+            width: Math.floor(Math.max(0, Math.min(parent.width * 0.85, parent.height)))
+            height: width
+            radius: 14
+            tinted: true
+            glow: cover.hasArtwork && visible
+            foreground: phone.ink
+            accent: phone.accent
+            accentAlt: phone.paletteColors.artAccent || phone.secondary
+            color: phone.base
+            Player.FallbackCover {
+              anchors.fill: parent
+              visible: !cover.hasArtwork
+              baseColor: phone.base
+              accent: phone.accent
+              accentAlt: phone.secondary
+            }
+            Player.CoverTransition {
+              id: cover
+              anchors.fill: parent
+              anchors.margins: 2
+              cornerRadius: 12
+              decodeSize: 800
+              requestedSource: player.artUrl
+            }
+          }
+        }
+
+        Column {
+          id: trackDetails
+          Layout.fillWidth: true
+          Layout.minimumHeight: implicitHeight
+          spacing: stage.shortStage ? 1 : 3
+          Label {
+            objectName: "nowPlayingTitle"
+            width: parent.width
+            text: player.title || player.stationName
+            font.pixelSize: stage.shortStage ? 24 : 31
+            font.weight: Font.Bold
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 19
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            style: backdrop.silhouetteReady ? Text.Raised : Text.Normal
+            styleColor: "#72000000"
+          }
+          Label {
+            width: parent.width
+            visible: !!text
+            text: phone.trackArtist
+            font.pixelSize: stage.shortStage ? 17 : 20
+            font.weight: Font.Medium
+          }
+          Label {
+            width: parent.width
+            visible: !!text
+            text: phone.trackAlbum
+            font.pixelSize: stage.shortStage ? 14 : 16
+            color: phone.muted
+          }
+          Player.PlayerButton {
+            id: stationBadge
+            objectName: "phoneStationBadge"
+            visible: !!player.title && Api.metadataIsDistinct(player.stationName,
+              [player.title, player.artist, player.album])
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width, stationCaption.implicitWidth + 70)
+            height: 40
+            radius: 20
+            enabled: phone.canPinStation
+            active: player.isPinned(player.stationPath)
+            tooltipText: (active ? "Unpin " : "Pin ") + player.stationName
+            Accessible.checkable: true
+            Accessible.checked: active
+            color: Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.72), Commons.Util.alpha(phone.secondary, 0.16))
+            borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.32), 1)
+            onClicked: player.togglePin(player.stations.find(s => s.path === player.stationPath))
+            Player.PlaybackIndicator {
+              anchors.left: parent.left
+              anchors.leftMargin: 12
+              anchors.verticalCenter: parent.verticalCenter
+              width: 14
+              height: 16
+              playing: player.playing
+              active: phone.showingPlayer && visible
+              tone: phone.secondary
+            }
+            Label {
+              id: stationCaption
+              anchors.centerIn: parent
+              width: parent.width - 66
+              text: player.stationName
+              font.pixelSize: 14
+              font.weight: Font.DemiBold
+            }
+            Label {
+              anchors.right: parent.right
+              anchors.rightMargin: 11
+              anchors.verticalCenter: parent.verticalCenter
+              text: stationBadge.active ? "󰐃" : "󰤱"
+              font.family: Commons.Style.font.family
+              color: phone.secondary
+              font.pixelSize: 16
+            }
+          }
+        }
+        Player.Visualizer {
+          id: visualizer
+          objectName: "playerVisualizer"
+          visible: visualizing
+          Layout.fillWidth: true
+          Layout.preferredHeight: Math.min(width * 0.52, stage.height * (words.visible ? 0.19 : 0.28))
+          Layout.minimumHeight: 0
+          active: phone.showingPlayer
+          rotationVisible: active
+          playing: player.playing
+          streamName: player.nativeAudioStream
+          modeIndex: player.visualizerMode
+          swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
+          backdropColor: phone.base
+          lyricsBelow: words.visible
+          centerHeight: height * 0.82
+          protectedWidth: art.width
+          lyricWordIndex: words.current
+          lyricSinging: words.singingNow
+        }
+        Player.LyricsStage {
+          id: words
+          active: visible && phone.showingPlayer
+          visible: player.lyricsOn && player.lyricLines.length > 0
+          Layout.fillWidth: true
+          timedLines: player.lyricLines
+          position: player.lyricPositionSeconds
+          trackDuration: player.lengthSeconds
+          playing: player.playing
+          fontFamily: phone.family
           foreground: phone.ink
+          background: phone.base
           accent: phone.accent
           accentAlt: phone.secondary
-          color: phone.base
-          Player.FallbackCover {
-            anchors.fill: parent
-            visible: !cover.hasArtwork
-            baseColor: phone.base
-            accent: phone.accent
-            accentAlt: phone.secondary
-          }
-          Player.CoverTransition {
-            id: cover
-            anchors.fill: parent
-            anchors.margins: 2
-            cornerRadius: 12
-            decodeSize: 800
-            requestedSource: player.artUrl
-          }
-      }
-    }
-
-    ColumnLayout {
-      visible: phone.page === "player"
-      Layout.fillWidth: true
-      spacing: 1
-      Player.LyricsStage {
-        id: words
-        active: visible && phone.showingPlayer
-        visible: player.lyricsOn && player.lyricLines.length > 0
-        Layout.fillWidth: true
-        timedLines: player.lyricLines
-        position: player.lyricPositionSeconds
-        trackDuration: player.lengthSeconds
-        playing: player.playing
-        fontFamily: phone.family
-        foreground: phone.ink
-        background: phone.base
-        accent: phone.accent
-        accentAlt: phone.secondary
-        syncOffset: player.lyricsOffsetSeconds
-        onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
-        onResetRequested: player.resetLyricsOffset()
-      }
-      Column {
-        id: trackDetails
-        Layout.fillWidth: true
-        spacing: 1
-        Label {
-          width: parent.width
-          text: player.title || player.stationName || "Choose a station"
-          font.pixelSize: 23
-          font.weight: Font.Bold
-        }
-        Label {
-          width: parent.width
-          visible: Api.metadataIsDistinct(player.artist, [player.title || player.stationName])
-          text: player.artist
-          font.pixelSize: 17
-        }
-        Label {
-          width: parent.width
-          visible: Api.metadataIsDistinct(player.album, [player.title, player.artist])
-          text: player.album
-          color: phone.muted
-          font.pixelSize: 14
-        }
-        Label {
-          width: parent.width
-          visible: !!player.title && Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
-          text: player.stationName
-          color: phone.secondary
-          font.pixelSize: 13
+          syncOffset: player.lyricsOffsetSeconds
+          onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
+          onResetRequested: player.resetLyricsOffset()
         }
       }
     }
 
     Player.DeckSurface {
+      id: footer
+      objectName: "phonePlayerFooter"
       visible: player.connected && phone.page !== "manage" && !Qt.inputMethod.visible
       Layout.fillWidth: true
-      Layout.preferredHeight: phone.page === "player" ? 135 : 72
-      baseColor: phone.base
-      accent: phone.accent
-      secondaryAccent: phone.secondary
+      Layout.preferredHeight: !phone.hasTrack ? 76 : phone.page === "player"
+          ? (player.volumeSupported ? 130 : 100) : 126
+      baseColor: phone.surface
+      accent: phone.secondary
+      secondaryAccent: phone.detailAccent
       themed: true
+      litEdge: true
+      radius: 16
       ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 9
+        anchors.margins: 10
         spacing: 2
-        Player.ProgressTrack {
-          visible: phone.page === "player"
+        RowLayout {
+          visible: phone.page !== "player"
           Layout.fillWidth: true
-          Layout.preferredHeight: 22
-          position: player.positionSeconds
-          duration: player.lengthSeconds
-          foreground: phone.ink
-          muted: phone.muted
-          accent: phone.accent
-          accentAlt: phone.secondary
+          spacing: 10
+          Player.AlbumFrame {
+            Layout.preferredWidth: phone.hasTrack ? 42 : 54
+            Layout.preferredHeight: Layout.preferredWidth
+            radius: 8
+            color: phone.surface
+            tinted: true
+            foreground: phone.ink
+            accent: phone.accent
+            accentAlt: phone.secondary
+            Player.FallbackCover {
+              anchors.fill: parent
+              anchors.margins: 2
+              visible: !smallCover.hasArtwork
+              baseColor: phone.base
+              accent: phone.accent
+              accentAlt: phone.secondary
+            }
+            Player.CoverTransition {
+              id: smallCover
+              anchors.fill: parent
+              anchors.margins: 2
+              requestedSource: phone.hasTrack ? player.artUrl : phone.recentPaths.length && library.resumeStation
+                ? player.savedStationCover(library.resumeStation.thumbnail) : ""
+              decodeSize: 160
+            }
+          }
+          Column {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: 2
+            Label {
+              width: parent.width
+              horizontalAlignment: Text.AlignLeft
+              text: phone.hasTrack ? player.title : phone.recentPaths.length && library.resumeStation
+                ? library.resumeStation.name : "Nothing playing"
+              font.pixelSize: 16
+              font.weight: Font.DemiBold
+            }
+            Label {
+              width: parent.width
+              horizontalAlignment: Text.AlignLeft
+              text: phone.hasTrack ? phone.trackArtist || phone.trackAlbum || player.stationName
+                  : phone.recentPaths.length ? "Resume station" : "Choose a station to play"
+              font.pixelSize: 13
+              color: phone.muted
+            }
+          }
+          Action {
+            objectName: "phoneMiniPlayerAction"
+            primary: !phone.hasTrack
+            controlSize: phone.hasTrack ? 44 : 50
+            glyphText: phone.hasTrack ? "" : "󰐊"
+            Label {
+              anchors.centerIn: parent
+              visible: phone.hasTrack
+              text: "›"
+              color: phone.secondary
+              font.pixelSize: 28
+            }
+            tooltipText: phone.hasTrack ? "Now playing" : "Play " + (library.resumeStation?.name || "station")
+            enabled: phone.hasTrack || !!library.resumeStation
+            onClicked: {
+              if (phone.hasTrack) phone.openPage("player")
+              else if (library.resumeStation) library.playStation(library.resumeStation.path)
+            }
+          }
         }
         RowLayout {
+          visible: phone.hasTrack
           Layout.alignment: Qt.AlignHCenter
           spacing: Math.max(4, Math.min(16, (phone.width - 300) / 4))
           Action {
@@ -754,6 +1075,7 @@ Window {
             tooltipText: "Thumbs down"
             enabled: player.canRate
             active: player.thumbedDown
+            foreground: active ? Commons.Color.urgent : phone.ink
             onClicked: player.ban()
           }
           Player.SnoozeButton {
@@ -766,7 +1088,8 @@ Window {
           }
           Action {
             Layout.alignment: Qt.AlignHCenter
-            controlSize: 54
+            objectName: "playerPlayButton"
+            controlSize: phone.compact ? 52 : 58
             primary: true
             glyphText: player.canPause ? "󰏤" : "󰐊"
             tooltipText: player.reconnecting ? "Cancel automatic resume" : player.playing ? "Pause" : "Play"
@@ -786,19 +1109,48 @@ Window {
             tooltipText: "Thumbs up"
             enabled: player.canRate
             active: player.loved
+            foreground: active ? Commons.Color.urgent : phone.ink
             onClicked: player.toggleLove()
           }
         }
-        Player.PlaybackSlider {
+        Player.ProgressTrack {
           visible: phone.page === "player"
           Layout.fillWidth: true
-          Layout.preferredHeight: 32
-          enabled: player.volumeSupported
-          sourceValue: player.volume
-          liveCommit: true
-          fillColor: phone.secondary
-          knobColor: phone.ink
-          onCommitted: value => player.setVolume(value)
+          Layout.preferredHeight: 19
+          position: player.positionSeconds
+          duration: player.lengthSeconds
+          foreground: phone.ink
+          muted: phone.muted
+          accent: phone.accent
+          accentAlt: phone.secondary
+        }
+        RowLayout {
+          visible: phone.page === "player" && player.volumeSupported
+          Layout.fillWidth: true
+          Layout.preferredHeight: 28
+          spacing: 7
+          Label {
+            text: player.volume > 0 ? "󰕾" : "󰝟"
+            font.family: Commons.Style.font.family
+            font.pixelSize: 17
+            color: phone.selectionAccent
+          }
+          Player.PlaybackSlider {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
+            enabled: player.volumeSupported
+            sourceValue: player.volume
+            liveCommit: true
+            fillColor: phone.selectionAccent
+            knobColor: phone.ink
+            onCommitted: value => player.setVolume(value)
+          }
+          Label {
+            Layout.preferredWidth: 38
+            text: Math.round(player.volume * 100) + "%"
+            font.pixelSize: 12
+            color: phone.muted
+          }
         }
       }
     }
