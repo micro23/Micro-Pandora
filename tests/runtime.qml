@@ -404,7 +404,16 @@ ShellRoot {
                    && !sidebarToggle.visible && !service.stationSidebarCollapsed,
                    "launch uses the main list without changing the saved drawer preference")
         panel.chooseTab("nowplaying")
-        root.check(sidebar.visible && sidebarToggle.visible && sidebar.width > 0,
+        panel.toggleSidebar()
+        root.check(panel.currentTab === "stations" && panel.launchStations && !sidebar.visible
+                   && !sidebarToggle.visible, "idle navigation stays on the full station grid")
+        panel.close()
+        service.applyStatus(Object.assign(snapshot(), { stationPath: "ST:0:101" }))
+        panel.open("{}")
+        root.check(panel.currentTab === "stations" && panel.launchStations && !sidebar.visible,
+                   "reopening with a saved station and no track keeps the grid")
+        service.applyStatus(Object.assign(snapshot(), { title: "Paused track", status: "Paused" }))
+        root.check(panel.currentTab === "nowplaying" && sidebar.visible && sidebarToggle.visible && sidebar.width > 0,
                    "the player restores the saved drawer preference")
         var headerSettings = root.findVisualChild(root.findVisualChild(content, "headerActionsPill"), "headerPreferencesButton")
         var sidebarSettings = root.findVisualChild(sidebar, "sidebarPreferencesButton")
@@ -459,7 +468,7 @@ ShellRoot {
         var panelOrbit = root.findVisualChild(content, "orbitVisualizer")
         root.check(Math.abs(panelOrbit.mapToItem(panelVisualizer, panelOrbit.originX, 0).x - playCenterX) < 1,
                    "Orbit keeps its own center aligned with the sidebar open")
-        service.applyStatus(Object.assign(snapshot(), { connected: true, status: "Playing",
+        service.applyStatus(Object.assign(snapshot(), { connected: true, title: "Playing track", status: "Playing",
           audioStream: "Micro-Pandora " + "a".repeat(32) }))
         root.check(service.visualizerMode === 4 && panelVisualizer.modeName === "Starling"
                    && panelVisualizer.visualizing,
@@ -498,6 +507,8 @@ ShellRoot {
         root.check(service.visualizerMode === 0 && panelVisualizer.shouldCapture,
                    "the saved Off ID remains compatible and cycles to Spectrum")
         service.applyStatus(snapshot())
+        root.check(panel.currentTab === "stations" && panel.launchStations && !sidebar.visible,
+                   "clearing the track returns to the grid")
 
         panel.focusSearch()
         service.applyStatus({ connected: true, stations: [
@@ -529,7 +540,7 @@ ShellRoot {
         root.check(panel.currentTab === "stations" && panel.stationMode === "discover",
                    "Add station opens Pandora catalog search mode")
         panel.closeSearch()
-        root.check(panel.currentTab === "nowplaying", "search returns to now playing")
+        root.check(panel.currentTab === "stations" && panel.launchStations && panel.stationMode === "library", "idle search returns to the grid")
         var settings = root.component("PlayerSettings").createObject(null, {
           account: service.account, updater: service.updater, service: service,
           foreground: "#eee", muted: "#ccc", accent: "#8cf", accentAlt: "#fba", background: "#203243"
@@ -911,7 +922,7 @@ ShellRoot {
         root.testedService.applyStatus({ connected: true, artUrl: "" })
         root.check(root.testedBackdrop.silhouetteReady && art.blend === 1,
                    "missing metadata between tracks leaves the backdrop visible")
-        root.testedService.applyStatus({ connected: true, artUrl: originalArtUrl })
+        root.testedService.applyStatus({ connected: true, title: "Next track", artUrl: originalArtUrl })
         root.testedService.useOmarchyTheme = true
         var frontCover = root.findVisualChild(root.testedBackdrop.parent, "nowPlayingCover")
         root.check(!root.testedBackdrop.silhouetteReady && frontCover.requestedSource === originalArtUrl,

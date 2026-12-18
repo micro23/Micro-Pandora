@@ -14,7 +14,12 @@ Window {
   height: 852
   color: base
   property string page: "loading"
-  readonly property bool showCards: page === "stations" && !player.stationPath && !discover && !query.text.trim()
+  readonly property bool hasTrack: !!player.title
+  onHasTrackChanged: {
+    if (!hasTrack && page === "player") openPage("stations")
+    else if (hasTrack && page === "stations" && !discover) openPage("player")
+  }
+  readonly property bool showCards: page === "stations" && !hasTrack && !discover && !query.text.trim()
   QtObject {
     id: library
     readonly property var service: player
@@ -48,6 +53,7 @@ Window {
   function openPage(name) {
     Qt.inputMethod.hide()
     mode.close()
+    if (name === "player" && !hasTrack) name = "stations"
     page = player.connected ? name : player.sessionPending ? "loading" : "setup"
   }
   function textEntryFocused() {
@@ -225,11 +231,11 @@ Window {
       if (!player.connected && !player.sessionPending) phone.openPage("setup")
     })
     onConnectedChanged: {
-      if (connected && !stationPath) {
+      if (connected && !phone.hasTrack) {
         phone.discover = false
         query.clear()
       }
-      phone.openPage(connected ? (stationPath ? "player" : "stations") : "setup")
+      phone.openPage(connected ? (phone.hasTrack ? "player" : "stations") : "setup")
     }
     Component.onCompleted: Qt.callLater(function() { if (phone.page === "loading") phone.openPage("stations") })
     onStationPickPlaying: {
@@ -312,7 +318,7 @@ Window {
         anchors.verticalCenter: parent.verticalCenter
         glyphText: phone.page === "player" ? "󰍜" : "󰁍"
         tooltipText: phone.page === "manage" ? "Back" : phone.page === "player" ? "Stations" : "Now playing"
-        visible: player.connected
+        visible: player.connected && (phone.page !== "stations" || phone.hasTrack)
         enabled: !editor.busy
         onClicked: {
           if (phone.page === "manage" && editor.target) editor.cancel()

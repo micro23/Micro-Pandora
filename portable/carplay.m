@@ -401,8 +401,8 @@ void updateCarPlayState(const char *json) {
     if (![value isKindOfClass:NSDictionary.class]) return;
     NSDictionary *previous = playback;
     playback = value;
-    if (![previous[@"connected"] boolValue] && [playback[@"connected"] boolValue]
-        && ![playback[@"stationPath"] length] && ![playback[@"track"] length])
+    if ([playback[@"connected"] boolValue] && ![playback[@"track"] length]
+        && (![previous[@"connected"] boolValue] || [previous[@"track"] length]))
         showPage(stationsTemplate);
     // The shared player only signals a completed pick when auto-hide is on.
     // A new track, a resume, or attaching CarPlay must leave Stations alone.

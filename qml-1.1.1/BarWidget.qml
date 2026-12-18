@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
@@ -326,6 +327,7 @@ BarWidget {
       ? Qt.tint(artPalette.background, Qt.rgba(0, 0, 0, 0.35))
       : !useOmarchyTheme && lightTheme ? "#15171d" : Commons.Color.background
     readonly property bool connected: !!(root.pandora && root.pandora.connected)
+    readonly property bool picking: connected && !root.pandora.title
     onConnectedChanged: if (connected) console.debug("Micro-Pandora mini player connected")
     readonly property bool sessionPending: !connected && !!(root.pandora && root.pandora.sessionPending)
     readonly property bool playing: !!(root.pandora && root.pandora.playing)
@@ -362,7 +364,10 @@ BarWidget {
       Item { id: shortcutFocus; focus: true }
 
       Keys.onPressed: function(event) {
-        if (popup.connected && Api.handleMediaKey(event, root.pandora, root.toggleMute)) {
+        if (popup.picking && stations.count && event.modifiers === Qt.NoModifier
+            && stations.navigate(event.key, event.isAutoRepeat)) {
+          event.accepted = true
+        } else if (popup.connected && Api.handleMediaKey(event, root.pandora, root.toggleMute)) {
           event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
           root.close()
@@ -540,10 +545,154 @@ BarWidget {
         elide: Text.ElideRight
       }
 
+      Column {
+        width: parent.width
+        visible: popup.picking
+        spacing: Style.space(6)
+
+        RowLayout {
+          width: parent.width
+          Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            text: stations.count ? "Choose a station" : "Your stations"
+            color: popup.foreground
+            font.family: root.displayFamily
+            font.pixelSize: Style.font.body * 1.12
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+          }
+          PlayerButton {
+            focusable: true
+            text: stations.count ? "Browse all" : "Find stations"
+            iconText: "󰍉"
+            foreground: popup.accentAlt
+            accent: popup.accent
+            onClicked: root.openFullPanel("stations")
+          }
+        }
+
+        GridView {
+          id: stations
+          objectName: "miniStations"
+          width: parent.width
+          readonly property int columns: width >= Style.space(365) ? 2 : 1
+          cellWidth: Math.floor((width - Style.space(8)) / columns)
+          cellHeight: Style.space(74)
+          height: Math.min(4, Math.ceil(count / columns)) * cellHeight
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          model: popup.picking && root.popupOpen ? root.pandora.orderedStations || [] : []
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+          function navigate(key, repeat) {
+            if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
+              if (!repeat && currentItem) currentItem.play()
+              return true
+            }
+            const step = key === Qt.Key_Right ? 1 : key === Qt.Key_Left ? -1
+              : key === Qt.Key_Up ? -columns : key === Qt.Key_Down ? columns : 0
+            if (!step) return false
+            currentIndex = Math.max(0, Math.min(count - 1, currentIndex + step))
+            positionViewAtIndex(currentIndex, GridView.Contain)
+            return true
+          }
+
+          delegate: Item {
+            id: tile
+            required property var modelData
+            required property int index
+            objectName: "miniStation_" + index
+            width: stations.cellWidth
+            height: stations.cellHeight
+            readonly property bool highlighted: GridView.isCurrentItem || mouse.containsMouse
+            readonly property bool pinned: index < (root.pandora && root.pandora.pinnedStations
+              ? root.pandora.pinnedStations.length : root.pandora ? root.pandora.pinCount || 0 : 0)
+            function play() {
+              if (root.pandora && modelData.path) root.pandora.activateStation(modelData.path)
+            }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Play " + modelData.name
+            Accessible.onPressAction: play()
+
+            Rectangle {
+              anchors.fill: parent
+              anchors.margins: Style.space(3)
+              radius: Style.space(11)
+              color: Qt.tint(popup.surface, Util.alpha(popup.accentAlt,
+                mouse.pressed ? 0.26 : tile.highlighted ? 0.16 : 0.065))
+              border.color: Util.alpha(popup.accentAlt, tile.highlighted ? 0.65 : 0.16)
+              RowLayout {
+                anchors.fill: parent
+                anchors.margins: Style.space(7)
+                spacing: Style.space(9)
+                StationCover {
+                  Layout.preferredWidth: Style.space(54)
+                  Layout.preferredHeight: Layout.preferredWidth
+                  thumbnail: tile.modelData.thumbnail || ""
+                  cachedThumbnail: root.pandora && root.pandora.savedStationCover
+                    ? root.pandora.savedStationCover(thumbnail) : ""
+                  tone: popup.accentAlt
+                  monogram: label.text.charAt(0).toUpperCase()
+                  radius: Style.space(7)
+                }
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.space(2)
+                  Text {
+                    textFormat: Text.PlainText
+                    visible: tile.pinned
+                    text: "My list"
+                    color: popup.accentAlt
+                    font.family: root.displayFamily
+                    font.pixelSize: Style.font.body * 0.82
+                  }
+                  Text {
+                    id: label
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: tile.modelData.name || "Station"
+                    textFormat: Text.PlainText
+                    color: popup.foreground
+                    font.family: root.displayFamily
+                    font.pixelSize: Style.font.body
+                    font.weight: Font.DemiBold
+                    maximumLineCount: 2
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                  }
+                }
+                Rectangle {
+                  Layout.preferredWidth: Style.space(24)
+                  Layout.preferredHeight: Layout.preferredWidth
+                  radius: width / 2
+                  color: tile.highlighted ? popup.accentAlt : Util.alpha(popup.accentAlt, 0.12)
+                  OpticalGlyph {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: width
+                    text: "󰐊"
+                    fontFamily: Style.font.family
+                    fontSize: Style.space(16)
+                    color: tile.highlighted ? popup.surface : popup.accentAlt
+                  }
+                }
+              }
+              MouseArea {
+                id: mouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: tile.play()
+              }
+            }
+          }
+        }
+      }
+
       DeckSurface {
         width: parent.width
         height: miniDetails.implicitHeight + Style.space(18)
-        visible: popup.connected
+        visible: popup.connected && !popup.picking
         baseColor: Qt.tint(popup.surface, Util.alpha(popup.accentAlt, 0.07))
         accent: popup.accentAlt
         secondaryAccent: popup.artAccent
@@ -698,7 +847,7 @@ BarWidget {
       DeckSurface {
         width: parent.width
         height: miniControls.implicitHeight + Style.space(20)
-        visible: popup.connected
+        visible: popup.connected && !popup.picking
         baseColor: popup.surface
         accent: popup.accentAlt
         secondaryAccent: popup.detailAccent

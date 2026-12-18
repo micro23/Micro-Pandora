@@ -304,7 +304,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   StationGrid grid = new StationGrid(0);
 
   boolean launchGrid() {
-    return side && !full && zone == 2 && p.stationId.isEmpty() && p.track == null;
+    return p.track == null;
   }
 
   void gridButton(int index, float x, float width, String glyph, String title) {
@@ -357,7 +357,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           if (popup==5) {
             editIndex=max(0,min(p.rows.length()-1,editIndex+direction*4));
             removeAction=false;
-          } else if (popup==0 && side && !full && !entries.isEmpty() && (launchGrid()||downX<LIBRARY_EDGE)) {
+          } else if (popup==0 && !entries.isEmpty() && (launchGrid() || (side && !full && downX<LIBRARY_EDGE))) {
             boolean cards=launchGrid();
             zone=2;
             if (cards) sel=direction>0?min(entries.size()-1,(grid.first+grid.visible)*grid.columns):max(0,(grid.first-1)*grid.columns);
@@ -1147,6 +1147,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     lastDraw = SystemClock.uptimeMillis();
     if (layoutFrame == null) meter();
     boolean libraryOnly = launchGrid();
+    if (libraryOnly) {
+      full = false;
+      zone = 2;
+    }
     float left = side && !full ? LIBRARY_EDGE : 8;
     if (libraryOnly || popup == 5) {
       layoutFrame = new Field.Frame();

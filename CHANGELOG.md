@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.23] - 2026-12-18
+
+- Show the full station grid whenever no track is loaded, including after reopening with a remembered station. Paused tracks keep their player controls.
+- Pick a station directly from the desktop mini player. Browse pinned stations first, scroll through artwork, or use the arrow keys and Enter.
+- Update the iPhone app and widgets to build 13 and the TV manifest to version code 1042300.
+
 ## [1.4.22] - 2026-12-17
 
 - Keep saved and pinned station covers across phone cache cleanup and app restarts.

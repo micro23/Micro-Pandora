@@ -30,6 +30,9 @@ ShellRoot {
     property real volume: 0.65
     property bool deferVolume: false
     property string actions: ""
+    property var orderedStations: [{name: "Jazz", path: "ST:1"}, {name: "Soul", path: "ST:2"}]
+    property int pinCount: 1
+    function activateStation(path) { actions += path; title = "Picked track"; playing = true }
     property string title: "Mini fixture"
     property string artist: "Fixture artist"
     property string album: "Fixture album"
@@ -234,6 +237,32 @@ ShellRoot {
         root.widget.settings = {showMiniPlayer: "Off"}
         root.click(root.widget)
         root.check(!root.widget.opened && service.actions === "toggle full full ", "Mini player opt-out")
+        root.widget.settings = {}
+        service.title = ""
+        service.actions = ""
+        root.widget.open()
+        stationTest.start()
+        return
+      } catch (error) {
+        console.error("MICRO_PANDORA_MINI_TRANSPORT_FAILURE", error, error.stack)
+        Qt.quit()
+      }
+    }
+  }
+
+  Timer {
+    id: stationTest
+    interval: 250
+    onTriggered: {
+      try {
+        const panel = Array.from(root.widget.data).find(child => child.owner === root.widget && child.focusTarget)
+        const grid = root.find(panel.focusTarget, item => item.objectName === "miniStations")
+        const play = root.find(panel.focusTarget, item => item.objectName === "miniPlayButton")
+        root.check(grid.visible && grid.count === 2 && !play.visible, "Idle mini shows station choices")
+        root.click(grid.itemAtIndex(1))
+        root.check(service.actions === "ST:2" && play.visible && !grid.visible && root.widget.opened,
+                   "Select a station without leaving the mini player")
+        root.widget.close()
         bar.shell.directAccess = false
         root.widget.settings = {}
         root.widget.open()

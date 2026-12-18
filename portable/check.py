@@ -479,7 +479,11 @@ def verify(app, phone, store=None, unlock=None):
                 js("panel.focusSearch()")
                 expect("!panel.sidebarCollapsed && !panel.launchStations")
                 js('panel.chooseTab("nowplaying")')
-                js("panel.firstOpen = true; service.applyStatus({connected:true, stationPath:'ST:1'}); panel.open('{}')")
+                js("service.applyStatus({connected:true, stationPath:'ST:1'}); panel.open('{}')")
+                expect("panel.currentTab === 'stations' && panel.launchStations && panel.sidebarCollapsed")
+                js('panel.closeSearch(); panel.toggleSidebar()')
+                assert not sidebar.isVisible() and not toggle.isVisible()
+                js("service.applyStatus({connected:true, stationPath:'ST:1', title:'Paused', playing:false})")
                 expect("panel.currentTab === 'nowplaying' && !panel.sidebarCollapsed")
             print("Saved session opened Stations")
             return

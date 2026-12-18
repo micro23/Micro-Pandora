@@ -25,7 +25,6 @@ Item {
   property int stationCursor: 0
   property int pinCursor: -1
   property string browseTarget: "nowplaying"
-  property bool firstOpen: true
   property bool shortcutHelpOpen: false
   property Item shortcutReturnFocus: null
   property point shortcutSelection: Qt.point(-1, -1)
@@ -63,9 +62,14 @@ Item {
     }
   }
   property bool returnAfterNativeSignIn: false
-  // The initial station picker owns the whole workspace, without changing
-  // the user's drawer preference for the player or later searches.
-  property bool launchStations: false
+  // A remembered station can outlive its track. Pausing keeps the title.
+  readonly property bool hasTrack: !!(service && service.title)
+  readonly property bool launchStations: !hasTrack
+  onHasTrackChanged: {
+    if (!opened || currentTab === "setup") return
+    if (!hasTrack && currentTab === "nowplaying") focusSearch()
+    else if (hasTrack && currentTab === "stations" && stationMode === "library") closeSearch()
+  }
   property bool closedAfterStationPick: false
   readonly property bool tv: typeof AppPlatform !== "undefined" && AppPlatform.tv
   property int tvColumn: 2
@@ -144,8 +148,7 @@ Item {
     && service.nativeBackend.snapshot.stationsPending && !playbackError)
   onSessionPendingChanged: {
     if (sessionPending) return
-    if (launchStations && service && service.connected && service.stationPath) chooseTab("nowplaying")
-    else maybeOpenSetup()
+    maybeOpenSetup()
   }
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
@@ -174,10 +177,7 @@ Item {
     preferencesReturnTab = "nowplaying"
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
-    launchStations = firstOpen && (!options || !options.page || options.page === "stations")
-      && !(service && service.stationPath)
-    var showStations = launchStations || !!(options && options.page === "stations" && !firstOpen)
-    firstOpen = false
+    var showStations = !hasTrack || !!(options && options.page === "stations")
     shortcutHelpOpen = false
     opened = true
     browseTarget = sidebarCollapsed ? "player" : "nowplaying"
@@ -478,6 +478,10 @@ Item {
   }
 
   function closeSearch() {
+    if (!hasTrack) {
+      focusSearch()
+      return
+    }
     currentTab = "nowplaying"
     if (sidebarCollapsed) browseTarget = "player"
     keyRoot.forceActiveFocus()
@@ -544,9 +548,12 @@ Item {
   }
   onOpenedChanged: if (service) service.lyricsPanelVisible = opened
   onCurrentTabChanged: {
+    if (!hasTrack && currentTab === "nowplaying") {
+      focusSearch()
+      return
+    }
     tvColumn = 2
     if (currentTab !== "stations") {
-      launchStations = false
       stationSearch.focus = false
     }
     if (currentTab !== "setup") returnAfterNativeSignIn = false
@@ -554,11 +561,10 @@ Item {
   onConnectedChanged: {
     if (!connected) Qt.callLater(maybeOpenSetup)
     else if (currentTab === "setup" && returnAfterNativeSignIn) {
-      if (!opened) firstOpen = !service.stationPath
-      else if (service.stationPath) chooseTab("nowplaying")
+      if (!opened) return
+      if (hasTrack) chooseTab("nowplaying")
       else {
         stationFilter = ""
-        launchStations = true
         focusSearch()
         launchGrid.positionViewAtBeginning()
       }
@@ -1257,10 +1263,10 @@ Item {
               }
 
               PlayerButton {
-                visible: root.currentTab !== "nowplaying"
+                visible: root.currentTab === "setup" || (root.hasTrack && root.currentTab === "stations")
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: Style.space(36)
-                text: "Now playing"
+                text: root.hasTrack ? "Now playing" : "Stations"
                 iconText: "󰁍"
                 foreground: root.foreground
                 accent: root.accentAlt
@@ -2641,7 +2647,7 @@ Item {
 
               MouseArea {
                 anchors.fill: parent
-                enabled: root.currentTab !== "nowplaying"
+                enabled: root.hasTrack && root.currentTab !== "nowplaying"
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: {
                   root.chooseTab("nowplaying")

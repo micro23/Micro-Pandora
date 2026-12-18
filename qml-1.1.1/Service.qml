@@ -86,6 +86,10 @@ Item {
     readonly property alias artist: root.artist
     readonly property alias album: root.album
     readonly property alias stationName: root.stationName
+    readonly property alias orderedStations: root.orderedStations
+    readonly property int pinCount: root.pinnedStations.length
+    function savedStationCover(url) { return root.savedStationCover(url) }
+    function activateStation(path) { root.activateStation(path) }
     readonly property alias backdropUrl: root.backdropUrl
     readonly property alias artUrl: root.artUrl
     readonly property alias artPalette: root.artPalette

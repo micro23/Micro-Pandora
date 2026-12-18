@@ -164,23 +164,23 @@ ShellRoot {
                      "Return from shortcuts")
           root.panel.focusSearch()
         } else if (root.phase === 3) {
-          if (!root.playerControl("stationPin_0") || root.service.currentPins.state === "loading") return
+          if (!root.playerControl("launchPin_0") || root.service.currentPins.state === "loading") return
           root.click("fullscreenButton")
           root.check(!root.playerControl("fullscreenButton").fullscreen, "Leave fullscreen")
           // Fullscreen uses Qt. Exercise the separate Hyprland layout requests.
           root.service.setWindowTiled(true)
-          root.click("stationPin_0")
+          root.click("launchPin_0")
           root.check(root.service.pinnedStations.length === 1, "Pin a station")
         } else if (root.phase === 4) {
           root.check(!root.service.commandError, root.service.commandError)
           if (!root.service.currentPins.pins.length) return
-          root.click("stationPin_0")
+          root.click("launchPin_0")
           root.check(root.service.pinnedStations.length === 0, "Unpin a station")
         } else if (root.phase === 5) {
           root.check(!root.service.commandError, root.service.commandError)
           if (root.service.currentPins.pins.length) return
           root.service.setWindowTiled(false)
-          root.click("stationResult_0")
+          root.click("launchCard_0")
           root.check(root.panel.currentTab === "stations" && !!root.service.pendingStationPick,
                      "Keep the station library open while playback starts")
         } else if (root.phase === 6) {
