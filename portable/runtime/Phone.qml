@@ -15,6 +15,8 @@ Window {
   height: 852
   color: base
   property string page: "loading"
+  property bool expandedVisualizer: false
+  onPageChanged: if (page !== "player") expandedVisualizer = false
   readonly property bool hasTrack: !!player.title
   onHasTrackChanged: {
     if (!hasTrack && page === "player") openPage("stations")
@@ -108,6 +110,8 @@ Window {
     property string history: "[]"
     property bool artworkFrame: true
     property bool liveStation: true
+    property string stationCardSize: "Wide"
+    property bool keepCards: false
   }
   readonly property var recentPaths: {
     try {
@@ -117,6 +121,7 @@ Window {
   }
   // Wait for playback to start so a failed selection never becomes the default.
   readonly property string listeningTo: player.playing ? player.stationPath : ""
+  readonly property string previousStation: recentPaths.find(path => path !== player.stationPath) || ""
   onListeningToChanged: if (listeningTo) {
     drive.history = JSON.stringify([listeningTo, ...recentPaths.filter(p => p !== listeningTo)].slice(0, 6))
   }
@@ -125,15 +130,25 @@ Window {
   readonly property var mediaTheme: ({ background: widgetRGB(base), foreground: widgetRGB(ink), accent: widgetRGB(accent) })
   readonly property string trackArtist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : ""
   readonly property string trackAlbum: Api.metadataIsDistinct(player.album, [player.title, player.artist]) ? player.album : ""
+  readonly property var currentStation: player.stations.find(s => s.path === player.stationPath)
+  // Keep the artwork and palette paired even if the station photo arrives
+  // before the album. Only local files cross into the native renderer.
+  readonly property var playerArt: ({
+    fallback: !player.artUrl && currentStation?.thumbnail ? player.savedStationCover(currentStation.thumbnail) : "",
+    backdrop: player.useOmarchyTheme ? "" : player.backdropUrl,
+    secondary: widgetRGB(secondary),
+    style: player.visualizerMode,
+    display: visualizer.displayMode
+  })
   // One snapshot for the Lock Screen, Control Center and cars without an app
   // scene. MediaPlayer advances its clock between state changes.
   readonly property string phoneMedia: JSON.stringify({
     track: carPlayTrack, title: player.title, artist: trackArtist, album: trackAlbum,
-    stationPath: player.stationPath, station: player.stationName,
+    stationPath: player.stationPath, station: player.stationName, previousStation: previousStation,
     duration: player.lengthSeconds, artUrl: player.artUrl, playing: player.playing,
     reconnecting: player.reconnecting, canSkip: player.canGoNext, canRate: player.canRate,
     loved: player.loved, thumbedDown: player.thumbedDown, canPin: canPinStation,
-    pinned: player.isPinned(player.stationPath), theme: mediaTheme, frame: drive.artworkFrame
+    pinned: player.isPinned(player.stationPath), theme: mediaTheme, frame: drive.artworkFrame, art: playerArt
   })
   onPhoneMediaChanged: Qt.callLater(publishPhoneMedia)
   function publishPhoneMedia() {
@@ -143,9 +158,16 @@ Window {
   }
 
   // Publish only changed rows while a CarPlay scene is attached.
+  // Match StationDeck's resting surface and the selected StationTile wash.
+  readonly property var stationPalette: ({
+    card: widgetRGB(Qt.tint(surface, Commons.Util.alpha(selectionAccent, 0.055))),
+    selected: widgetRGB(Qt.tint(surface, Commons.Util.alpha(selectionAccent, 0.30))),
+    pin: widgetRGB(selectionAccent), text: widgetRGB(ink)
+  })
   readonly property string carPlayStations: !AppPlatform.carPlayConnected ? "" :
     JSON.stringify(player.orderedStations.map(station => ({
       name: station.name || "Station", path: station.path,
+      radio: /.+ Radio$/i.test(station.name || ""),
       thumbnail: station.thumbnail || "", cachedThumbnail: player.savedStationCover(station.thumbnail),
       pinned: player.isPinned(station.path), recent: recentPaths.indexOf(station.path)
     })))
@@ -213,7 +235,14 @@ Window {
     pinned: player.isPinned(player.stationPath),
     canPin: canPinStation,
     theme: mediaTheme,
+    stationPalette: stationPalette,
+    cardSize: drive.stationCardSize,
+    keepCards: drive.keepCards,
+    canEditPins: player.connected && player.currentPins.state === "ok",
     frame: drive.artworkFrame,
+    art: playerArt,
+    styles: visualizer.modeOrder.map(id => ({ id: id, name: visualizer.modeLabels[id] })),
+    stream: player.status.isAd ? "" : player.nativeAudioStream,
     playing: player.playing,
     reconnecting: player.reconnecting,
     canToggle: player.canTogglePlayback,
@@ -250,7 +279,26 @@ Window {
     target: AppPlatform
     function onPlayerRequested(action, value) {
       if (!player.connected) return
+      if (action === "style" && AppPlatform.carPlayConnected) {
+        const id = visualizer.modeOrder.find(i => String(i) === value)
+        if (id !== undefined) player.visualizerMode = id
+        return
+      }
       if (action === "refresh") { player.refreshLibrary(); return }
+      if (action === "cardSize" && AppPlatform.carPlayConnected) {
+        if (["Wide", "Square", "Compact"].includes(value)) drive.stationCardSize = value
+        return
+      }
+      if (action === "keepCards" && AppPlatform.carPlayConnected) {
+        if (value === "yes" || value === "no") drive.keepCards = value === "yes"
+        return
+      }
+      if ((action === "pinStation" || action === "unpinStation") && AppPlatform.carPlayConnected) {
+        const station = player.stations.find(s => s.path === value)
+        if (station && player.currentPins.state === "ok" && player.isPinned(value) === (action === "unpinStation"))
+          player.togglePin(station)
+        return
+      }
       if (action === "play" || action === "pin" || action === "addPin" || action === "removePin") {
         const station = player.stations.find(s => s.path === value)
         if (!station) return
@@ -388,8 +436,8 @@ Window {
   ColumnLayout {
     anchors.fill: parent
     anchors.topMargin: SafeArea.margins.top + 7
-    anchors.leftMargin: SafeArea.margins.left + 12
-    anchors.rightMargin: SafeArea.margins.right + 12
+    anchors.leftMargin: SafeArea.margins.left + (phone.page === "stations" ? 6 : 12)
+    anchors.rightMargin: SafeArea.margins.right + (phone.page === "stations" ? 6 : 12)
     anchors.bottomMargin: Math.max(SafeArea.margins.bottom + 8,
       Qt.inputMethod.visible && phone.page !== "player" ? Qt.inputMethod.keyboardRectangle.height : 0)
     spacing: 9
@@ -542,7 +590,9 @@ Window {
         ? "Find Micro-Pandora in your car’s Customize list. " : "")
         + (AppPlatform.widgetsEnabled
            ? "In Settings → General → CarPlay → your car → Widgets → Add Widgets, choose Micro-Pandora. Try Station Dial to switch stations. " : "")
-        + "Start a station to use Now Playing in the car."
+        + (AppPlatform.carPlayAvailable
+          ? "Tap the waveform in Now Playing for visualizers. Compatible cars also offer video while parked."
+          : "Start a station to use Now Playing in the car.")
       onManageStations: phone.openPage("manage")
       id: settings
       visible: phone.page === "setup"
@@ -645,7 +695,7 @@ Window {
         radius: 16
         ColumnLayout {
           anchors.fill: parent
-          anchors.margins: 8
+          anchors.margins: 5
           spacing: 6
           RowLayout {
             Layout.fillWidth: true
@@ -802,7 +852,7 @@ Window {
         y: stageStack.y + trackDetails.y + (trackDetails.height - height) / 2
         width: trackDetails.width * 1.28
         height: trackDetails.height * 1.6
-        visible: backdrop.silhouetteReady
+        visible: backdrop.silhouetteReady && !phone.expandedVisualizer
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
@@ -827,6 +877,7 @@ Window {
         anchors.bottomMargin: 7
         spacing: stage.shortStage ? 3 : 7
         Item {
+          visible: !phone.expandedVisualizer
           Layout.fillWidth: true
           Layout.fillHeight: true
           Layout.minimumHeight: 0
@@ -863,6 +914,7 @@ Window {
 
         Column {
           id: trackDetails
+          visible: !phone.expandedVisualizer
           Layout.fillWidth: true
           Layout.minimumHeight: implicitHeight
           spacing: stage.shortStage ? 1 : 3
@@ -944,6 +996,7 @@ Window {
           objectName: "playerVisualizer"
           visible: visualizing
           Layout.fillWidth: true
+          Layout.fillHeight: phone.expandedVisualizer
           Layout.preferredHeight: Math.min(width * 0.52, stage.height * (words.visible ? 0.19 : 0.28))
           Layout.minimumHeight: 0
           active: phone.showingPlayer
@@ -954,15 +1007,20 @@ Window {
           swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
           backdropColor: phone.base
           lyricsBelow: words.visible
-          centerHeight: height * 0.82
-          protectedWidth: art.width
+          centerHeight: phone.expandedVisualizer ? Math.min(height * 0.86, width * 0.93) : height * 0.82
+          protectedWidth: phone.expandedVisualizer ? 0 : art.width
+          onVisualizingChanged: if (!visualizing) phone.expandedVisualizer = false
+          Accessible.role: Accessible.Button
+          Accessible.name: phone.expandedVisualizer ? "Show album and song" : "Expand visualizer"
+          Accessible.onPressAction: phone.expandedVisualizer = !phone.expandedVisualizer
+          TapHandler { onTapped: phone.expandedVisualizer = !phone.expandedVisualizer }
           lyricWordIndex: words.current
           lyricSinging: words.singingNow
         }
         Player.LyricsStage {
           id: words
           active: visible && phone.showingPlayer
-          visible: player.lyricsOn && player.lyricLines.length > 0
+          visible: !phone.expandedVisualizer && player.lyricsOn && player.lyricLines.length > 0
           Layout.fillWidth: true
           timedLines: player.lyricLines
           position: player.lyricPositionSeconds

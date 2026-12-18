@@ -78,6 +78,7 @@ class AppleMedia(QObject):
         self.api = ct.CDLL(None if sys.platform == "ios" else str(library))
         self.rate_track = ""
         self.pin_station = ""
+        self.previous_station = ""
         self.handler = ct.CFUNCTYPE(None, ct.c_char_p)(self.command)
         self.api.registerCommands.argtypes = [type(self.handler)]
         self.api.registerCommands.restype = None
@@ -101,6 +102,13 @@ class AppleMedia(QObject):
             self.api.registerWidgetHandler(self.widget_handler)
             host.enable_widgets()
         if sys.platform == "ios" and hasattr(self.api, "registerCarPlayActionHandler"):
+            self.api.prepareCarVideo.argtypes = [ct.c_char_p, ct.c_size_t]
+            self.api.prepareCarVideo.restype = None
+            self.api.carVideoClock.argtypes = [ct.c_double, ct.c_bool, ct.c_double]
+            self.api.carVideoClock.restype = ct.c_double
+            self.api.stopCarVideo.argtypes = []
+            self.api.stopCarVideo.restype = ct.c_double
+            host.audio.video = self.api
             self.carplay_handler = ct.CFUNCTYPE(None, ct.c_char_p, ct.c_char_p)(self.carplay_action)
             self.api.registerCarPlayActionHandler.argtypes = [type(self.carplay_handler)]
             self.api.registerCarPlayActionHandler.restype = None
@@ -113,7 +121,10 @@ class AppleMedia(QObject):
             host.enable_carplay()
 
     def command(self, command):
-        if command in (b"addPin", b"removePin"):
+        if command == b"previousStation":
+            if self.previous_station:
+                self.host.playerRequested.emit("play", self.previous_station)
+        elif command in (b"addPin", b"removePin"):
             if self.pin_station:
                 self.host.playerRequested.emit(command.decode(), self.pin_station)
         elif command in (b"like", b"dislike", b"unrate"):
@@ -127,6 +138,12 @@ class AppleMedia(QObject):
     def carplay_action(self, action, value):
         action = action.decode("utf-8", "replace") if action else ""
         value = value.decode("utf-8", "replace") if value else ""
+        if action == "disconnected":
+            self.host.audio.restore_audio()
+        if action in ("render", "watch", "audioOnly"):
+            if self.host.carPlayConnected:
+                self.host.audio.car_video(action, value)
+            return
         self.host.carplay_action(action, value)
 
     def update_carplay_stations(self, value):
@@ -144,6 +161,7 @@ class AppleMedia(QObject):
         data = json.loads(state)
         self.rate_track = data["track"] if data["canRate"] else ""
         self.pin_station = data["stationPath"] if data["canPin"] else ""
+        self.previous_station = data.get("previousStation", "") if data["track"] else ""
         self.api.updatePhoneNowPlaying(state.encode())
 
     @Slot(object)

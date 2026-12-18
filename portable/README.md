@@ -71,7 +71,7 @@ The Mac check uses the updater’s designated requirement. The TV check verifies
 
 ### Build iPhone with CarPlay and widgets
 
-From the current project checkout on the signing Mac, install full Xcode with the iOS 26.4 SDK or newer. Use the Python environment from **Build locally** above.
+From the current project checkout on the signing Mac, install full Xcode with the iOS 27 SDK or newer. Use the Python environment from **Build locally** above.
 
 ```sh
 python portable/iphone.py --carplay --widgets
@@ -109,20 +109,21 @@ Before installing, run `python portable/iphone.py --verify-widgets /path/to/Micr
 The standard iPhone build sends metadata and media commands to Apple's system Now Playing screen. A launchable **Micro-Pandora** icon requires the CarPlay build and [Apple's CarPlay Audio entitlement](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development), including for a development install.
 
 1. Check **Certificates, Identifiers & Profiles → Identifiers → io.github.micro23.micro-pandora** for **CarPlay Audio App**. If the capability is missing, [request CarPlay Audio](https://developer.apple.com/contact/carplay/) after membership activation. After approval, enable it on that App ID. Create a manual iOS development profile for the existing signing certificate and test iPhone. Download and install the profile in Xcode.
-2. Run `python portable/iphone.py --carplay --widgets --carplay-profile /path/to/CarPlay.mobileprovision` with the iOS 26.4 SDK or newer. Open `build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. **MicroPandora** uses the selected manual profile. **MicroPandoraWidgets** signs separately with the same team. To select the host profile by hand in **Signing & Capabilities**, omit `--carplay-profile`.
+2. Run `python portable/iphone.py --carplay --widgets --carplay-profile /path/to/CarPlay.mobileprovision` with the iOS 27 SDK or newer. The deployment target is iOS 18. Open `build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. **MicroPandora** uses the selected manual profile. **MicroPandoraWidgets** signs separately with the same team. To select the host profile by hand in **Signing & Capabilities**, omit `--carplay-profile`.
 3. Build for the paired iPhone. Run `python portable/iphone.py --verify-carplay /path/to/MicroPandora.app` on the signed build before installing. An exported development IPA works too. This checks multiple scenes, native functions, signatures, profiles and the embedded widgets. To verify the phone and signing continuity, add `--device "iPhone name" --previous-app /path/to/previous/MicroPandora.app`. These options also work with `--verify-widgets`. Use `--carplay-profile` alone with the two options to check a profile before generating a new project. Keep profiles and signed device builds outside Git.
 4. Sign in on iPhone and connect to CarPlay while parked. Open **Micro-Pandora** on the car's Home Screen. If the icon is hidden, check **Settings → General → CarPlay → your car → Customize** on iPhone.
 
 For a bench test on iOS 27, run the app on the connected iPhone, select the phone in Xcode's Device Hub, then choose **Device → CarPlay Simulator**. Check the Dashboard and widget pages even when testing the widgets-only build. See [Apple's CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator).
 
-CarPlay opens **Stations** after sign-in if no station is selected. On cars with fewer tabs, open **Stations** from **Player**. The Stations page has buttons for any missing tabs.
+**Stations** opens after sign-in when nothing is playing. On iOS 26 and later, the [station cards](https://developer.apple.com/documentation/carplay/cplistimagerowitemcardelement) use the iPhone's saved photos, colors, pin badges and order. Tap a card to play. **Pinned** and **Recent** open separate collections. Recent includes up to six stations. On iOS 27, the magnifying glass filters your stations by any words when the car permits the keyboard.
 
-- **Player** lets you resume the last station or pick one of the first stations in your library. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, stop, next, thumbs up/down, snooze and pinning.
-- **Stations** shares the phone's pins and order. Use the refresh arrow to reload the library.
-- **Pinned** shows your favorites. **Recent** shows up to six stations, most recently played first. Each list keeps its place as you browse the other tabs.
-- In **Now Playing**, tap **Stations** to browse, the artist for Player details or the return arrow for the previous station when available. The other buttons control thumbs, snooze and pinning.
+Tap the sliders on **Stations** to open **Manage stations**. From here, refresh your library, resume the last station, or choose **Edit pins** to pin and unpin without interrupting playback. On iOS 27, **Card size** offers **Wide** (default), **Square** and **Compact**. Turn on **Cards during playback** to keep the grid when a song is loaded. The app remembers both settings. The receiver controls the side margins and number of columns, and may require a shorter list. Add, rename, reorder and remove stations on iPhone.
 
-Lyrics and visualizers stay on the iPhone. The CarPlay app only sends playback controls and station selections to the player.
+The phone's **Preferences → Station list** setting controls the return to **Player** after a successful selection. With a track loaded, Stations defaults to compact rows, a current station indicator and, on iOS 26.4 and later, album colors and playback controls. The player uses [adaptive cover art](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) and the iPhone's thumbs down, snooze, play/pause, skip and thumbs up order where all five buttons fit. Earlier systems use tabs and rows. In **Now Playing**, use **Stations** to browse, the artist for Player details, the pin to save the station, and the waveform for effects. The previous-track control returns to the previous station when available.
+
+**Visualizer** follows the iPhone selection. Choose Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, Random or Off. Tap the visualization in the iPhone player to expand or collapse it. Lyrics stay on the phone. A standard CarPlay audio display shows the selected effect as still artwork. Turn off **Preferences → Frame Now Playing artwork** on iPhone to use the original cover. On supported Apple media surfaces, animated artwork uses a short decorative loop and respects Reduce Motion and Low Power Mode.
+
+When [the CarPlay session supports video](https://developer.apple.com/documentation/carplay/cpsessionconfiguration/supportsvideoplayback), park and choose **Player → Prepare visualizer** for the current song. Audio continues during preparation. Choose **Play visualizer** to watch the effect follow the song's audio, or **Audio only** to return to ordinary playback. The temporary movie is for one eligible track up to ten minutes long. Changing tracks or disconnecting discards it. The car and iOS control video availability. A simulator profile name alone does not confirm support.
 
 ## Verify
 
@@ -133,13 +134,14 @@ python portable/check.py --phone
 python portable/check.py --keychain
 python portable/check.py --keychain --deny
 swift test --package-path portable/widgets --scratch-path "$PWD/build/swift-widget-tests"
-python tests/carplay/check.py
+python tests/carplay/check.py --movies
+python portable/check_station_art_restart.py
 python -m unittest discover -s tests
 ```
 
 The first two checks use a temporary profile, simulated Pandora responses, and a muted WAV processed through Qt Multimedia. They cover sign-in, station dragging and search, pins, lyrics, visualizer input and shuffle cycles, ratings, playback, volume, and sign-out. Append `--rotation-test` to either check to time a real 30-second switch. The phone check simulates CarPlay commands, service loss and manual pause during an outage. The desktop check also exercises mini-player sizing and restoring the full window. Use `QT_QPA_PLATFORM=offscreen` for a headless run. The upstream plugin suite includes ImageMagick and Linux FIFO locking tests.
 
-On a Mac with Xcode, `tests/carplay/check.py` checks the Objective-C bridge against the iPhone SDK, then runs its navigation and control logic with local stand-ins for the car display. It exercises 35 stations, short lists, one to four tabs, older controls, Now Playing and recovery when the vehicle rejects a tab bar. Use CarPlay Simulator and a parked car to check rendering and real audio.
+On a Mac with Xcode, `tests/carplay/check.py` checks the Objective-C bridge against the iPhone SDK, then runs navigation with local stand-ins for the car display. It covers 35 stations, short lists, card selection, search, pins, keyboard restrictions, transport controls, previous versions of CarPlay and Now Playing. The optional `--movies` check uses the Mac's local encoder to test all seven effects, Off, a silent artwork loop and synchronized video with audio. Use CarPlay Simulator and a parked car to check rendering and real audio.
 
 ## Platform differences
 

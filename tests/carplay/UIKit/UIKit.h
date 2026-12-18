@@ -1,6 +1,10 @@
 #import <Foundation/Foundation.h>
 #import <CoreMedia/CoreMedia.h>
 typedef NSObject UIResponder;
+typedef NSNumber UIColor;
+@interface UITraitCollection : NSObject
+@property CGFloat displayScale;
+@end
 @interface UIImage : NSObject
 @property(copy) NSString *name;
 @property(copy) NSString *accessibilityLabel;

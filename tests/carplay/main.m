@@ -1,4 +1,12 @@
 #import "carplay.m"
+UIColor *MPCarColor(NSNumber *rgb) { return rgb; }
+UIImage *MPStationArt(NSDictionary *station, NSDictionary *palette, CGSize size, CGFloat scale, BOOL card) {
+    return card ? [UIImage imageNamed:station[@"name"]] : nil;
+}
+UIImage *MPControlIcon(NSString *symbol, NSDictionary *state, CGSize size, CGFloat scale, BOOL primary, BOOL active) {
+    return [UIImage imageNamed:symbol];
+}
+void MPReleaseStationImages(void) {}
 UIImage *microPandoraCover(NSDictionary *state) {
     // Match media.m, which renders a placeholder until album art is ready.
     return [UIImage imageNamed:[NSURL URLWithString:state[@"artUrl"]].path ?: @"fallback"];
@@ -159,6 +167,45 @@ static void test(void) {
     [delegate nowPlayingTemplateUpNextButtonTapped:CPNowPlayingTemplate.sharedTemplate];
     NSCAssert(tabs ? tabs.selectedTemplate == stationsTemplate : controller.topTemplate == stationsTemplate,
               @"system to stations");
+    updateCarPlayState("{\"connected\":true,\"track\":\"T\",\"stream\":\"stream1\",\"playing\":true,"
+                       "\"completedStationPicks\":1,\"stationPath\":\"ST:34\",\"art\":{\"style\":0},"
+                       "\"styles\":[{\"id\":0,\"name\":\"Spectrum\"},{\"id\":7,\"name\":\"Prism\"},{\"id\":3,\"name\":\"Off\"}]}");
+    NSCAssert(!carVideoSource() && !find(playerTemplate,@"Prepare visualizer"), @"video unavailable");
+    NSCAssert(CPNowPlayingTemplate.sharedTemplate.buttons.count == 5, @"five buttons");
+    showPage(CPNowPlayingTemplate.sharedTemplate);
+    tapButton(CPNowPlayingTemplate.sharedTemplate.buttons[4]);
+    NSCAssert(visiblePage() == stylesTemplate, @"style picker");
+    tap(find(stylesTemplate,@"Prism"));
+    NSCAssert([lastAction isEqual:@"style"] && [lastValue isEqual:@"7"], @"style selection");
+    NSCAssert(visiblePage() == CPNowPlayingTemplate.sharedTemplate, @"return to Now Playing");
+    showPage(playerTemplate);
+    tapBar(playerTemplate.trailingNavigationBarButtons.firstObject);
+    NSCAssert([lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:33"], @"previous station shortcut");
+    if (!legacy) {
+        session.supportsVideoPlayback = YES;
+        refreshPlayer();
+        tap(find(playerTemplate,@"Prepare visualizer"));
+        NSCAssert([lastAction isEqual:@"render"] && [lastValue isEqual:@"stream1"], @"render audio");
+        carVideoChanged(MPVideoRendering);
+        carVideoProgress(65);
+        NSCAssert([find(playerTemplate,@"Preparing visualizer…").detail hasPrefix:@"65%"], @"progress");
+        carVideoChanged(MPVideoReady);
+        CPListItem *movie = find(playerTemplate,@"Play visualizer");
+        NSCAssert([movie.playbackConfiguration presentation] == CPPlaybackPresentationVideo, @"parked presentation");
+        tap(movie);
+        NSCAssert([lastAction isEqual:@"watch"], @"handoff");
+        carVideoChanged(MPVideoPlaying);
+        tap(find(playerTemplate,@"Audio only"));
+        NSCAssert([lastAction isEqual:@"audioOnly"], @"restore audio");
+        carVideoChanged(MPVideoIdle);
+        rowLimit = 2;
+        showStyles();
+        tapBar(stylesTemplate.trailingNavigationBarButtons.lastObject);
+        NSCAssert(find(stylesTemplate,@"Off"), @"last style");
+        rowLimit = 12;
+        session.supportsVideoPlayback = NO;
+    }
+    showPage(stationsTemplate);
     openLibrary(recentTemplate);
     tap(find(recentTemplate, @"Station 32"));
     updateCarPlayState("{\"connected\":true,\"track\":\"S\",\"completedStationPicks\":2}");
@@ -202,6 +249,97 @@ static void test(void) {
                   !CPNowPlayingTemplate.sharedTemplate.upNextButtonEnabled,
               @"Teardown");
 }
+static void testPhoneLayout(void) {
+    legacy = NO;
+    rejectTabs = NO;
+    searchSupported = YES;
+    CPMaximumNumberOfGridImages = 4;
+    rowLimit = 4;
+    MicroPandoraCarPlaySceneDelegate *delegate = [MicroPandoraCarPlaySceneDelegate new];
+    CPInterfaceController *controller = [CPInterfaceController new];
+    [delegate templateApplicationScene:nil didConnectInterfaceController:controller];
+    NSCAssert(!tabs && controller.rootTemplate == stationsTemplate, @"phone landing page");
+    updateCarPlayState("{\"connected\":true,\"loading\":false,\"canEditPins\":true,\"track\":\"\","
+                       "\"stationPalette\":{\"card\":7577},\"completedStationPicks\":0}");
+    NSMutableArray *library = [NSMutableArray array];
+    for (int i = 0; i < 35; ++i) [library addObject:@{
+        @"name":i ? [NSString stringWithFormat:@"Channel %d",i] : @"Blue Café Radio",
+        @"path":[NSString stringWithFormat:@"ST:%d",i], @"pinned":@(i == 0), @"radio":@(i == 0),
+        @"recent":@(i == 22 ? 0 : -1)}];
+    NSString *json = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:library options:0 error:NULL]
+                                           encoding:NSUTF8StringEncoding];
+    updateCarPlayStations(json.UTF8String);
+    CPListImageRowItem *first = (id)stationsTemplate.rows.firstObject;
+    CPListImageRowItemCardElement *card = first.elements.firstObject;
+    NSCAssert([card.title isEqual:@"Blue Café"] && [card.subtitle isEqual:@"RADIO"] &&
+              [card.tintColor isEqual:@7577] && [card.accessibilityLabel containsString:@"pinned"], @"phone label and tint");
+    __block int completions = 0;
+    int count = 0;
+    for (int page = 0; page < 10; ++page) {
+        for (CPListImageRowItem *row in stationsTemplate.rows) {
+            if (![row isKindOfClass:CPListImageRowItem.class]) continue;
+            for (int i = 0; i < row.elements.count; ++i) {
+                row.listImageRowHandler(row,i,^{ ++completions; });
+                NSString *path = [NSString stringWithFormat:@"ST:%d",count++];
+                NSCAssert([lastValue isEqual:path] && [lastAction isEqual:@"play"], @"card path");
+            }
+        }
+        CPListItem *more = find(stationsTemplate,@"More stations");
+        if (!more) break;
+        tap(more);
+        updateCarPlayStations(json.UTF8String);
+    }
+    NSCAssert(count == 35 && completions == 35, @"complete card deck");
+    tapBar(stationsTemplate.trailingNavigationBarButtons.lastObject);
+    NSCAssert(visiblePage() == stationOptions, @"manage stations");
+    tap(find(stationOptions,@"Card size"));
+    tap(find(cardSizes,@"Square"));
+    NSCAssert([lastAction isEqual:@"cardSize"] && [lastValue isEqual:@"Square"] &&
+              visiblePage() == stationsTemplate, @"change card shape");
+    tapBar(stationsTemplate.trailingNavigationBarButtons.lastObject);
+    tap(find(stationOptions,@"Cards during playback"));
+    NSCAssert([lastAction isEqual:@"keepCards"] && [lastValue isEqual:@"yes"], @"optional persistent cards");
+    tapBar(stationsTemplate.trailingNavigationBarButtons.lastObject);
+    tap(find(stationOptions,@"Edit pins"));
+    NSCAssert(visiblePage() == pinEditor, @"edit pins");
+    tap(find(pinEditor,@"Blue Café Radio"));
+    NSCAssert([lastAction isEqual:@"unpinStation"] && [lastValue isEqual:@"ST:0"], @"unpin without play");
+    tap(find(pinEditor,@"Channel 1"));
+    NSCAssert([lastAction isEqual:@"pinStation"] && [lastValue isEqual:@"ST:1"], @"pin without play");
+    showPage(stationsTemplate);
+    tapBar(stationsTemplate.trailingNavigationBarButtons.firstObject);
+    NSCAssert(visiblePage() == searchTemplate, @"search");
+    __block CPListItem *result;
+    [delegate searchTemplate:searchTemplate updatedSearchText:@" CAFE   blu " completionHandler:^(NSArray *items) {
+        NSCAssert(items.count == 1, @"match any order");
+        result = items.firstObject;
+        ++completions;
+    }];
+    [delegate searchTemplate:searchTemplate selectedResult:result completionHandler:^{ ++completions; }];
+    NSCAssert(completions == 37 && [lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:0"], @"search selection");
+    updateCarPlayState("{\"connected\":true,\"track\":\"T\",\"playing\":true,\"stationPath\":\"ST:0\","
+                       "\"canToggle\":true,\"canRate\":true,\"canSnooze\":true,\"canSkip\":true,\"completedStationPicks\":1}");
+    NSCAssert(visiblePage() == playerTemplate && stationsTemplate.listHeader.adaptiveBackgroundStyle, @"player and mini player");
+    NSCAssert(playerTemplate.headerGridButtons.count == 5, @"complete transport strip");
+    NSArray *actions = @[@"ban",@"snooze",@"toggle",@"next",@"love"];
+    for (int i = 0; i < 5; ++i) {
+        CPGridButton *button = playerTemplate.headerGridButtons[i];
+        NSCAssert(button.enabled, @"active control");
+        button.handler(button);
+        NSCAssert([lastAction isEqual:actions[i]] && [lastValue isEqual:@"T"], @"iPhone control order");
+    }
+    stripLimit = 4;
+    session.limitedUserInterfaces = CPLimitableUserInterfaceKeyboard | CPLimitableUserInterfaceLists;
+    showPage(searchTemplate);
+    [delegate sessionConfiguration:session limitedUserInterfacesChanged:session.limitedUserInterfaces];
+    NSCAssert(!searchAllowed() && visiblePage() == stationsTemplate && find(stationsTemplate,@"Blue Café Radio").playing,
+              @"keyboard closes and compact rows remain usable");
+    NSCAssert(!playerTemplate.headerGridButtons.count && playerTemplate.listHeader.buttons.count == buttonLimit,
+              @"small car control fallback");
+    [delegate templateApplicationScene:nil didDisconnectInterfaceController:controller];
+    NSCAssert(!searchTemplate && !pinEditor && !stationOptions && !cardSizes && !phoneLayout, @"disconnect");
+}
+
 int main(void) {
     @autoreleasepool {
         for (int generation = 0; generation < 2; generation++) {
@@ -215,6 +353,8 @@ int main(void) {
         buttonLimit = 3;
         test();
         puts("Passed 24 CarPlay control layouts and rejected-tab fallback with 35 stations.");
+        testPhoneLayout();
+        puts("Passed station cards, pagination, pin editing, search, keyboard limits and phone control order.");
     }
     return 0;
 }

@@ -5,7 +5,7 @@ from threading import Event
 from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, QBuffer, QIODevice, Signal, Slot, Qt
+from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
@@ -80,6 +80,9 @@ class AudioEngine(QObject):
         self.devices.audioOutputsChanged.connect(self.follow_default_output)
         self.capture = False
         self.meter = None
+        self.video = None
+        self.video_timer = QTimer(self, interval=150)
+        self.video_timer.timeout.connect(self.update_video)
         self.pending = bytearray()
         self.spectra = None
         self.begin.connect(self.start, Qt.QueuedConnection)
@@ -116,6 +119,9 @@ class AudioEngine(QObject):
             self.output.setVolume(target)
 
     def release(self):
+        if self.video:
+            self.video_timer.stop()
+            self.video.stopCarVideo()
         if self.player:
             player = self.player
             self.track = self.player = None
@@ -131,6 +137,7 @@ class AudioEngine(QObject):
             return
         self.release()
         self.track = track
+        self.progress = progress
         self.player = player = QMediaPlayer(self)
         self.source = QBuffer(player)
         self.source.setData(data)
@@ -143,7 +150,8 @@ class AudioEngine(QObject):
         self.tap = QAudioBufferOutput(fmt, player)
         self.tap.audioBufferReceived.connect(self.on_buffer)
         player.setAudioBufferOutput(self.tap)
-        player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track else None)
+        player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track
+                                       and not self.video_timer.isActive() else None)
         player.mediaStatusChanged.connect(lambda status: self.status(track, status))
         player.errorOccurred.connect(lambda *_: self.finish(track, True))
         player.setSourceDevice(self.source)
@@ -164,10 +172,50 @@ class AudioEngine(QObject):
             return
         if track.cancelled:
             self.release()
+        elif self.video_timer.isActive():
+            self.update_video()
         elif track.paused:
             self.player.pause()
         else:
             self.player.play()
+
+    def car_video(self, action, stream):
+        if not self.video or not self.track or self.track.cancelled or self.track.stream_name != stream:
+            return
+        if action == "render":
+            data = bytes(self.source.data())
+            self.video.prepareCarVideo(data, len(data))
+        elif action == "watch" and not self.video_timer.isActive():
+            # Suspend Qt only once the matching movie is ready. Keep its
+            # original, already buffered source for a network-free return.
+            self.player.pause()
+            self.video_timer.start()
+            self.update_video(self.player.position() / 1000)
+        elif action == "audioOnly":
+            self.restore_audio()
+
+    def restore_audio(self):
+        if not self.video:
+            return
+        seconds = self.video.stopCarVideo()
+        if self.video_timer.isActive():
+            self.video_timer.stop()
+            if seconds >= 0:
+                self.player.setPosition(round(seconds * 1000))
+            self.update(self.track)
+
+    def update_video(self, start=-1.0):
+        if not self.track or self.track.cancelled:
+            return
+        seconds = self.video.carVideoClock(start, self.track.paused, self.volume)
+        if seconds == -2:
+            self.video_timer.stop()
+            self.video.stopCarVideo()
+            self.finish(self.track, False)
+        elif seconds < 0:
+            self.restore_audio()
+        elif not self.track.paused:
+            self.progress(round(seconds * 1000))
 
     def read(self, size):
         chunk = self.pending[:size]

@@ -9,7 +9,7 @@ GridView {
   required property var panel
   property bool touchLayout: false
   readonly property var service: panel.service
-  readonly property int gap: Style.space(12)
+  readonly property int gap: Style.space(touchLayout ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
   // the available rows. Keep a readable minimum width for long libraries.
   readonly property int capacity: Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
@@ -82,7 +82,7 @@ GridView {
   // Keep the desktop card proportions as the phone's safe area and keyboard
   // change the number of rows that fit. Let larger libraries scroll.
   cellHeight: touchLayout && count > columns * 2
-    ? Math.round(cellWidth * 1.37)
+    ? Math.round(cellWidth * 1.32)
     : Math.max(1, Math.min(Math.floor(height / pageRows), Math.round(cellWidth * 1.85)))
   boundsBehavior: Flickable.StopAtBounds
   keyNavigationEnabled: false
@@ -188,9 +188,9 @@ GridView {
         id: art
         cardSurface: grid.touchLayout ? card.color : "transparent"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Style.space(8)
+        y: Style.space(grid.touchLayout ? 5 : 8)
         width: parent.width - 2 * y
-        height: Math.max(1, parent.height - Style.space(80))
+        height: Math.max(1, parent.height - Style.space(grid.touchLayout ? 72 : 80))
         thumbnail: slot.modelData.thumbnail || ""
         cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
         tone: grid.panel.selectionAccent

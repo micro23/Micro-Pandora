@@ -19,13 +19,14 @@ from iphone_signing import (CARPLAY_AUDIO, bundle_identity, check_provisioning, 
 from stage import HERE, ROOT, assemble
 
 MEDIA_SYMBOLS = ("registerCommands", "updatePhoneNowPlaying")
-CARPLAY_SYMBOLS = ("registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState")
+CARPLAY_SYMBOLS = ("registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState",
+                   "prepareCarVideo", "carVideoClock", "stopCarVideo")
 CARPLAY_ROLE = "CPTemplateApplicationSceneSessionRoleApplication"
 CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "18"
+IOS_BUILD = "23"
 
 
 def check_carplay_bundle(app):
@@ -271,14 +272,16 @@ def link_media(project, carplay, widgets, manifest, profile=None):
             add("PBXBuildFile", fileRef=ref, settings={"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]}))
     # Build the Objective-C bridges as ARC translation units. The Qt launcher
     # is Objective-C++ and would otherwise mangle ctypes entry point names.
-    sources = ["media.m"]
+    sources = ["media.m", "visualizer.m", "movie.m"]
     symbols = MEDIA_SYMBOLS
     entitlements = {}
     flags = " -framework MediaPlayer -framework AVFAudio -framework Network -Wl,-export_dynamic"
+    flags += " -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Accelerate"
+    flags += " -framework CoreText -framework CoreGraphics -framework ImageIO"
     if carplay:
-        sources.append("carplay.m")
+        sources.extend(["carplay.m", "carstyle.m", "carvideo.m"])
         symbols += CARPLAY_SYMBOLS
-        flags += " -framework CarPlay -framework CoreMedia"
+        flags += " -framework CarPlay"
         entitlements[CARPLAY_AUDIO] = True
     if widgets:
         symbols += WIDGET_SYMBOLS
