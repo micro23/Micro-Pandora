@@ -6,6 +6,9 @@ UIImage *MPStationArt(NSDictionary *station, NSDictionary *palette, CGSize size,
 UIImage *MPControlIcon(NSString *symbol, NSDictionary *state, CGSize size, CGFloat scale, BOOL primary, BOOL active) {
     return [UIImage imageNamed:symbol];
 }
+UIImage *MPEffectPreview(NSInteger mode, NSDictionary *state, CGSize size, CGFloat scale, BOOL selected) {
+    return [UIImage imageNamed:[@(mode) stringValue]];
+}
 void MPReleaseStationImages(void) {}
 UIImage *microPandoraCover(NSDictionary *state) {
     // Match media.m, which renders a placeholder until album art is ready.
@@ -328,6 +331,40 @@ static void testPhoneLayout(void) {
         button.handler(button);
         NSCAssert([lastAction isEqual:actions[i]] && [lastValue isEqual:@"T"], @"iPhone control order");
     }
+    updateCarPlayState("{\"connected\":true,\"track\":\"T\",\"playing\":true,\"stationPath\":\"ST:0\","
+                       "\"canPin\":true,\"pinned\":true,\"art\":{\"style\":7},\"completedStationPicks\":1,"
+                       "\"styles\":[{\"name\":\"Prism\",\"id\":7},{\"name\":\"Off\",\"id\":3},"
+                       "{\"name\":\"Random\",\"id\":8},{\"name\":\"Echo\",\"id\":5}]}");
+    NSArray *shortcuts = playerTemplate.listHeader.buttons;
+    NSCAssert(shortcuts.count == 3 && !playerTemplate.listHeader.playbackConfiguration, @"secondary actions");
+    NSCAssert(find(playerTemplate,@"Visualizer").playing && playerTemplate.rows.count == 2, @"compact playback indicator");
+    CPListImageRowItem *picker = (id)playerTemplate.rows.lastObject;
+    NSCAssert(picker.elements.count == 3 && [picker.elements[0].accessibilityLabel containsString:@"selected"],
+              @"active effect and previewable styles");
+    picker.listImageRowHandler(picker,2,^{ ++completions; });
+    NSCAssert(completions == 38 && [lastAction isEqual:@"style"] && [lastValue isEqual:@"5"], @"direct style tap");
+    tapButton(shortcuts[1]);
+    NSCAssert([lastAction isEqual:@"removePin"] && [lastValue isEqual:@"ST:0"], @"explicit pin target");
+    tapButton(shortcuts[2]);
+    NSCAssert([lastAction isEqual:@"stop"] && [lastValue isEqual:@"T"], @"stop matching track");
+    tapButton(shortcuts[0]);
+    NSCAssert(visiblePage() == CPNowPlayingTemplate.sharedTemplate, @"large art");
+    showPage(playerTemplate);
+    session.limitedUserInterfaces = CPLimitableUserInterfaceLists;
+    [delegate sessionConfiguration:session limitedUserInterfacesChanged:session.limitedUserInterfaces];
+    NSCAssert(playerTemplate.rows.count == 1 && find(playerTemplate,@"Visualizer"), @"restricted selector");
+    buttonLimit = 2;
+    refreshPlayer();
+    NSCAssert(find(playerTemplate,@"Stop playback") && find(playerTemplate,@"Unpin station"), @"short header fallback");
+    buttonLimit = 3;
+    controller.carTraitCollection = [UITraitCollection new];
+    controller.carTraitCollection.displayScale = 2;
+    refreshPlayer();
+    NSCAssert(!playerTemplate.listHeader.buttons.count && playerTemplate.headerGridButtons.count == 5 &&
+              find(playerTemplate,@"Unpin station"), @"avoid truncation on standard screen");
+    tapBar(playerTemplate.leadingNavigationBarButtons.firstObject);
+    NSCAssert(visiblePage() == CPNowPlayingTemplate.sharedTemplate, @"compact expand");
+    showPage(playerTemplate);
     stripLimit = 4;
     session.limitedUserInterfaces = CPLimitableUserInterfaceKeyboard | CPLimitableUserInterfaceLists;
     showPage(searchTemplate);

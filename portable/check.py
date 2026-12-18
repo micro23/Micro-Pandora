@@ -728,6 +728,17 @@ def verify(app, phone, store=None, unlock=None):
                 assert media_state["canRate"] and media_state["canPin"]
                 assert media_state["previousStation"] == "ST:2"
                 stream = host.audio.track.stream_name.encode()
+                assert media_state["stream"].encode() == stream
+                apple.update_spectrum("stale", bytes(7000), 3)
+                apple.api.updatePhoneSpectrum.assert_not_called()
+                for _ in range(60):
+                    if apple.api.updatePhoneSpectrum.called:
+                        break
+                    wait(100)
+                apple.api.updatePhoneSpectrum.assert_called_once()
+                name, levels, count, elapsed = apple.api.updatePhoneSpectrum.call_args.args
+                assert name == stream and count == len(levels) == 125 * 56 and elapsed > 0
+                assert 0 < max(levels) <= 100 and max(levels) > min(levels)
                 apple.carplay_handler(b"render", b"stale")
                 apple.api.prepareCarVideo.assert_not_called()
                 apple.carplay_handler(b"render", stream)

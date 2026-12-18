@@ -85,7 +85,10 @@ class AppleMedia(QObject):
         self.api.registerCommands(self.handler)
         if sys.platform == "ios":
             self.api.updatePhoneNowPlaying.argtypes = [ct.c_char_p]
-            self.api.updatePhoneNowPlaying.restype = None
+            self.api.updatePhoneNowPlaying.restype = ct.c_bool
+            self.api.updatePhoneSpectrum.argtypes = [ct.c_char_p, ct.c_char_p, ct.c_size_t, ct.c_double]
+            self.api.updatePhoneSpectrum.restype = None
+            host.audio.artworkReady.connect(self.update_spectrum)
             host.phoneMediaChanged.connect(self.update_phone)
         else:
             self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 2
@@ -162,7 +165,13 @@ class AppleMedia(QObject):
         self.rate_track = data["track"] if data["canRate"] else ""
         self.pin_station = data["stationPath"] if data["canPin"] else ""
         self.previous_station = data.get("previousStation", "") if data["track"] else ""
-        self.api.updatePhoneNowPlaying(state.encode())
+        capture = self.api.updatePhoneNowPlaying(state.encode())
+        self.host.audio.artwork_stream = data.get("stream", "") if capture else ""
+
+    @Slot(str, bytes, float)
+    def update_spectrum(self, stream, levels, elapsed):
+        if stream and stream == self.host.audio.artwork_stream:
+            self.api.updatePhoneSpectrum(stream.encode(), levels, len(levels), elapsed)
 
     @Slot(object)
     def update(self, data):

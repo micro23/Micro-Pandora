@@ -144,6 +144,7 @@ Window {
   // scene. MediaPlayer advances its clock between state changes.
   readonly property string phoneMedia: JSON.stringify({
     track: carPlayTrack, title: player.title, artist: trackArtist, album: trackAlbum,
+    stream: player.status.isAd ? "" : player.nativeAudioStream,
     stationPath: player.stationPath, station: player.stationName, previousStation: previousStation,
     duration: player.lengthSeconds, artUrl: player.artUrl, playing: player.playing,
     reconnecting: player.reconnecting, canSkip: player.canGoNext, canRate: player.canRate,

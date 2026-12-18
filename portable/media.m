@@ -177,7 +177,8 @@ static NSArray *coverKey;
 static BOOL videoPresentation;
 static BOOL usingAudioSession;
 static NSDictionary *lastPhoneState;
-static MPMediaItemAnimatedArtwork *animation API_AVAILABLE(ios(26.0));
+static NSData *artworkSpectrum;
+static NSMutableDictionary<NSString *,MPMediaItemAnimatedArtwork *> *animations API_AVAILABLE(ios(26.0));
 
 UIImage *microPandoraCover(NSDictionary *state) {
     NSString *source = state[@"artUrl"] ?: @"";
@@ -186,7 +187,7 @@ UIImage *microPandoraCover(NSDictionary *state) {
     NSArray *key = @[source, theme, art, @(frame)];
     if (coverImage && [key isEqual:coverKey]) return coverImage;
     coverKey = key;
-    if (@available(iOS 26.0, *)) animation = nil;
+    if (@available(iOS 26.0, *)) animations = nil;
     if (!frame) {
         NSURL *url = [NSURL URLWithString:source.length ? source : art[@"fallback"] ?: @""];
         if (url.isFileURL && (coverImage = [UIImage imageWithContentsOfFile:url.path])) return coverImage;
@@ -198,22 +199,51 @@ UIImage *microPandoraCover(NSDictionary *state) {
     return coverImage;
 }
 
-static MPMediaItemAnimatedArtwork *movingCover(UIImage *image, NSDictionary *state) API_AVAILABLE(ios(26.0)) {
-    if (animation) return animation;
+static BOOL wantsArtwork(NSDictionary *state) {
+    if (@available(iOS 26.0, *)) {
+        if (![state[@"stream"] length] || ![state[@"track"] length] || ![state[@"frame"] boolValue]
+            || [state[@"art"][@"style"] intValue] == 3 || NSProcessInfo.processInfo.lowPowerModeEnabled
+            || UIAccessibilityIsReduceMotionEnabled()) return NO;
+        NSArray *keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys;
+        return [keys containsObject:MPNowPlayingInfoProperty1x1AnimatedArtwork] ||
+               [keys containsObject:MPNowPlayingInfoProperty3x4AnimatedArtwork];
+    }
+    return NO;
+}
+
+static MPMediaItemAnimatedArtwork *movingCover(NSString *key, NSDictionary *state) API_AVAILABLE(ios(26.0)) {
+    if (animations[key]) return animations[key];
+    if (!animations) animations = [NSMutableDictionary dictionary];
     static dispatch_queue_t queue;
     if (!queue) queue = dispatch_queue_create("art.loop", DISPATCH_QUEUE_SERIAL);
-    MPVisualMovie *loop = [[MPVisualMovie alloc] initWithState:state];
-    __block BOOL cached = NO;
-    animation = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:NSUUID.UUID.UUIDString
+    NSMutableDictionary *variant = state.mutableCopy;
+    variant[@"portrait"] = @([key isEqual:MPNowPlayingInfoProperty3x4AnimatedArtwork]);
+    variant[@"spectrum"] = artworkSpectrum;
+    __block MPVisualMovie *loop;
+    __block UIImage *preview;
+    animations[key] = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:NSUUID.UUID.UUIDString
         previewImageRequestHandler:^(CGSize size, void (^completion)(UIImage *)) {
-            completion(image);
+            dispatch_async(queue, ^{
+                if (!preview) {
+                    MPStage *stage = [[MPStage alloc] initWithState:variant square:YES];
+                    CGImageRef frame = [stage copyCover];
+                    if (frame) {
+                        preview = [UIImage imageWithCGImage:frame];
+                        CGImageRelease(frame);
+                    }
+                }
+                completion(preview);
+            });
         } videoAssetFileURLRequestHandler:^(CGSize size, void (^completion)(NSURL *)) {
             dispatch_async(queue, ^{
-                if (!cached) cached = [loop encode:nil];
-                completion(cached ? loop.url : nil);
+                if (!loop) {
+                    MPVisualMovie *job = [[MPVisualMovie alloc] initWithState:variant];
+                    if ([job encode:nil]) loop = job;
+                }
+                completion(loop.url);
             });
         }];
-    return animation;
+    return animations[key];
 }
 
 static void publishPhoneState(NSDictionary *state) {
@@ -263,25 +293,44 @@ static void publishPhoneState(NSDictionary *state) {
             return [image imageByPreparingThumbnailOfSize:size] ?: image;
         }];
     if (@available(iOS 26.0, *)) {
-        if (image && !videoPresentation && [state[@"frame"] boolValue] && [state[@"art"][@"style"] intValue] != 3
-            && !NSProcessInfo.processInfo.lowPowerModeEnabled && !UIAccessibilityIsReduceMotionEnabled()
-            && [MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:MPNowPlayingInfoProperty1x1AnimatedArtwork])
-            metadata[MPNowPlayingInfoProperty1x1AnimatedArtwork] = movingCover(image,state);
+        if (image && !videoPresentation && artworkSpectrum && wantsArtwork(state)) {
+            for (NSString *key in @[MPNowPlayingInfoProperty1x1AnimatedArtwork,MPNowPlayingInfoProperty3x4AnimatedArtwork])
+                if ([MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:key])
+                    metadata[key] = movingCover(key,state);
+        }
     }
     center.nowPlayingInfo = metadata;
 }
 
-void updatePhoneNowPlaying(const char *json) {
+bool updatePhoneNowPlaying(const char *json) {
     NSData *data = [NSData dataWithBytes:json length:strlen(json)];
     NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-    if (![state isKindOfClass:NSDictionary.class]) return;
+    if (![state isKindOfClass:NSDictionary.class]) return false;
+    if (![lastPhoneState[@"stream"] isEqual:state[@"stream"]] || ![lastPhoneState[@"track"] isEqual:state[@"track"]]) {
+        artworkSpectrum = nil;
+        if (@available(iOS 26.0, *)) animations = nil;
+    }
     lastPhoneState = state;
     if (![state[@"track"] length]) {
-        if (@available(iOS 26.0, *)) animation = nil;
+        if (@available(iOS 26.0, *)) animations = nil;
         coverKey = nil;
         coverImage = nil;
     }
     publishPhoneState(state);
+    return !artworkSpectrum && wantsArtwork(state);
+}
+
+// Called once per eligible song by the existing Qt audio tap. Never update
+// the dashboard, metadata, or cover image for every decoder buffer.
+void updatePhoneSpectrum(const char *stream, const void *bytes, size_t count, double elapsed) {
+    if (!bytes || !stream || count != MPArtworkFrames*MPBands || artworkSpectrum ||
+        ![lastPhoneState[@"stream"] isEqual:@(stream)]) return;
+    artworkSpectrum = [NSData dataWithBytes:bytes length:count];
+    if (!videoPresentation && wantsArtwork(lastPhoneState)) {
+        NSMutableDictionary *current = lastPhoneState.mutableCopy;
+        current[@"elapsed"] = @(elapsed);
+        publishPhoneState(current);
+    }
 }
 
 void setVideoPresentation(BOOL active, double seconds) {

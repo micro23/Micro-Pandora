@@ -9,7 +9,11 @@ from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
-from spectrum_feed import pcm_spectra, RATE
+from spectrum_feed import BAR_COUNT, pcm_spectra, RATE, WINDOW
+
+# Four seconds of the same 56 bands shown in the phone player. Only the
+# levels cross the bridge, never song samples or a second audio stream.
+ARTWORK_BYTES = 4 * RATE // (WINDOW // 2) * BAR_COUNT
 
 
 class Track(AudioControl):
@@ -69,6 +73,7 @@ class AudioEngine(QObject):
     changed = Signal(object)
     level = Signal(str, float)
     spectrum = Signal(str)
+    artworkReady = Signal(str, bytes, float)
 
     def __init__(self):
         super().__init__()
@@ -79,6 +84,8 @@ class AudioEngine(QObject):
         self.devices = QMediaDevices(self)
         self.devices.audioOutputsChanged.connect(self.follow_default_output)
         self.capture = False
+        self.artwork_stream = ""
+        self.artwork = bytearray()
         self.meter = None
         self.video = None
         self.video_timer = QTimer(self, interval=150)
@@ -129,6 +136,7 @@ class AudioEngine(QObject):
             player.setAudioOutput(None)
             player.deleteLater()
         self.pending.clear()
+        self.artwork.clear()
         self.spectra = None
 
     @Slot(object, object, object)
@@ -223,15 +231,24 @@ class AudioEngine(QObject):
         return chunk
 
     def on_buffer(self, buffer):
-        if not (self.capture or self.meter) or not buffer.isValid() or self.sender() != self.tap:
+        collect = (self.artwork_stream and self.track and self.track.stream_name == self.artwork_stream
+                   and not self.track.cancelled and len(self.artwork) < ARTWORK_BYTES)
+        if not (self.capture or self.meter or collect) or not buffer.isValid() or self.sender() != self.tap:
             return
         samples = bytes(buffer.constData())
         if self.meter:
             self.meter(samples, len(samples))
-        if not self.capture:
+        if not (self.capture or collect):
             return
         self.pending.extend(samples)
         if self.spectra is None:
             self.spectra = pcm_spectra(self)
-        while len(self.pending) >= 4096:
-            self.spectrum.emit(";".join(map(str, next(self.spectra))))
+        while len(self.pending) >= WINDOW // 2 * 4:
+            levels = next(self.spectra)
+            if self.capture:
+                self.spectrum.emit(";".join(map(str, levels)))
+            if collect:
+                self.artwork.extend(levels)
+                if len(self.artwork) == ARTWORK_BYTES:
+                    collect = False
+                    self.artworkReady.emit(self.artwork_stream, bytes(self.artwork), self.player.position() / 1000)

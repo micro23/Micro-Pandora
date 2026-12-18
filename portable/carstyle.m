@@ -1,4 +1,5 @@
 #import "carstyle.h"
+#import "visualizer.h"
 #import <ImageIO/ImageIO.h>
 
 UIColor *MPCarColor(NSNumber *rgb) {
@@ -10,7 +11,8 @@ UIColor *MPCarColor(NSNumber *rgb) {
 // CarPlay and the phone use the same persistent station cache. Decode only
 // to the target display size, then retain a bounded set of finished tiles.
 static NSCache *tiles;
-void MPReleaseStationImages(void) { tiles = nil; }
+static NSCache *effects;
+void MPReleaseStationImages(void) { tiles = nil; effects = nil; }
 
 static UIImage *photo(id value, CGFloat pixels) {
     if (![value isKindOfClass:NSString.class] || ![value length]) return nil;
@@ -133,6 +135,54 @@ UIImage *MPStationArt(NSDictionary *station, NSDictionary *palette, CGSize size,
     }];
     if (source || !url.length) [tiles setObject:result forKey:key cost:CGImageGetBytesPerRow(result.CGImage)*CGImageGetHeight(result.CGImage)];
     return result;
+}
+
+UIImage *MPEffectPreview(NSInteger mode, NSDictionary *state, CGSize size, CGFloat scale, BOOL selected) {
+    if (size.width <= 0 || size.height <= 0) return [UIImage systemImageNamed:@"waveform"];
+    if (!effects) {
+        effects = [NSCache new];
+        effects.countLimit = 16;
+        effects.totalCostLimit = 8*1024*1024;
+    }
+    NSNumber *accent = state[@"theme"][@"accent"] ?: @0x7aa2f7;
+    NSNumber *secondary = state[@"art"][@"secondary"] ?: @0xffacd4;
+    NSArray *key = @[@(mode),accent,secondary,@(size.width),@(size.height),@(scale),@(selected)];
+    UIImage *image = [effects objectForKey:key];
+    if (image) return image;
+    CGFloat w = size.width, h = size.height;
+    image = [canvas(size,scale) imageWithActions:^(UIGraphicsImageRendererContext *renderer) {
+        CGContextRef c = renderer.CGContext;
+        CGRect bounds = {CGPointZero,size};
+        [MPCarColor(@0x090b15) setFill];
+        UIRectFill(bounds);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        UIColor *tone = MPCarColor(accent);
+        CGGradientRef light = CGGradientCreateWithColors(space, (__bridge CFArrayRef)@[
+            (id)[tone colorWithAlphaComponent:.24].CGColor,
+            (id)[MPCarColor(secondary) colorWithAlphaComponent:.04].CGColor], NULL);
+        CGContextDrawLinearGradient(c,light,CGPointZero,CGPointMake(w,h),0);
+        CGGradientRelease(light);
+        CGColorSpaceRelease(space);
+        // The system puts the card label along the bottom of a wide thumbnail.
+        if (mode == 8) {
+            glyph(@"shuffle",CGRectMake(w*.3,h*.16,w*.4,h*.44),tone);
+        } else {
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c,0,h);
+            CGContextScaleCTM(c,1,-1);
+            MPDrawEffect(c,CGRectMake(w*.035,h*.36,w*.93,h*.52),mode,state);
+            CGContextRestoreGState(c);
+        }
+        if (selected) {
+            CGFloat d = h*.22;
+            CGRect badge = CGRectMake(w-d-h*.06,h*.06,d,d);
+            [tone setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:badge] fill];
+            glyph(@"checkmark",CGRectInset(badge,d*.2,d*.2),contrast(tone));
+        }
+    }];
+    [effects setObject:image forKey:key cost:CGImageGetBytesPerRow(image.CGImage)*CGImageGetHeight(image.CGImage)];
+    return image;
 }
 
 UIImage *MPControlIcon(NSString *symbol, NSDictionary *state, CGSize size, CGFloat scale, BOOL primary, BOOL active) {

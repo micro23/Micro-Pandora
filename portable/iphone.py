@@ -18,7 +18,7 @@ from iphone_signing import (CARPLAY_AUDIO, bundle_identity, check_provisioning, 
                             device_udid, read_profile, set_manual_profile)
 from stage import HERE, ROOT, assemble
 
-MEDIA_SYMBOLS = ("registerCommands", "updatePhoneNowPlaying")
+MEDIA_SYMBOLS = ("registerCommands", "updatePhoneNowPlaying", "updatePhoneSpectrum")
 CARPLAY_SYMBOLS = ("registerCarPlayActionHandler", "updateCarPlayStations", "updateCarPlayState",
                    "prepareCarVideo", "carVideoClock", "stopCarVideo")
 CARPLAY_ROLE = "CPTemplateApplicationSceneSessionRoleApplication"
@@ -26,7 +26,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "23"
+IOS_BUILD = "25"
 
 
 def check_carplay_bundle(app):

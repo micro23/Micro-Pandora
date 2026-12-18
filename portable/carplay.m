@@ -73,7 +73,10 @@ static void showPage(CPTemplate *page) {
         }
         finished(success, error);
     };
-    if (controller.topTemplate != controller.rootTemplate)
+    // Keep the custom player immediately behind the large cover.
+    if (phoneLayout && controller.topTemplate == playerTemplate && page == CPNowPlayingTemplate.sharedTemplate)
+        [controller pushTemplate:page animated:YES completion:finished];
+    else if (controller.topTemplate != controller.rootTemplate)
         [controller popToRootTemplateAnimated:YES completion:selectPage];
     else selectPage(YES, nil);
 }
@@ -583,9 +586,46 @@ static BOOL phoneTransport(BOOL pause, BOOL loved, BOOL banned) {
     return NO;
 }
 
+static CPButton *playerAction(NSString *title, NSString *icon, dispatch_block_t action) API_AVAILABLE(ios(26.4)) {
+    CPButton *button = [[CPButton alloc] initWithImage:symbol(icon) handler:^(CPButton *sender) { action(); }];
+    button.title = title;
+    return button;
+}
+
+// Use actual effect artwork as the selector. The navigation button always
+// provides the full list, including Random and Off, on restricted receivers.
+static CPListImageRowItem *effectPicker(void) API_AVAILABLE(ios(27.0)) {
+    if (session.limitedUserInterfaces & CPLimitableUserInterfaceLists || CPMaximumNumberOfGridImages < 2)
+        return nil;
+    NSMutableArray *cards = [NSMutableArray array], *ids = [NSMutableArray array];
+    CGSize size = [CPThumbnailImage maximumImageSizeForAspectRatio:1.72];
+    for (NSDictionary *style in playback[@"styles"]) {
+        NSNumber *number = style[@"id"];
+        if (!number || number.unsignedIntegerValue > 8 || number.integerValue == 3) continue;
+        BOOL selected = [number isEqual:playback[@"art"][@"style"]];
+        UIImage *image = MPEffectPreview(number.integerValue,playback,size,
+            interfaceController.carTraitCollection.displayScale,selected);
+        CPListImageRowItemCardElement *card = [[CPListImageRowItemCardElement alloc]
+            initWithThumbnail:[[CPThumbnailImage alloc] initWithImage:image] title:style[@"name"]
+            subtitle:nil tintColor:MPCarColor(playback[@"stationPalette"][selected ? @"selected" : @"card"] ?: @0x202331)];
+        card.accessibilityLabel = selected ? [style[@"name"] stringByAppendingString:@", selected"] : style[@"name"];
+        [cards addObject:card];
+        [ids addObject:number.stringValue];
+        if (cards.count >= CPMaximumNumberOfGridImages) break;
+    }
+    if (!cards.count) return nil;
+    CPListImageRowItem *row = [[CPListImageRowItem alloc] initWithText:nil cardElements:cards allowsMultipleLines:YES];
+    row.listImageRowHandler = ^(CPListImageRowItem *sender, NSInteger index, dispatch_block_t done) {
+        if (index >= 0 && index < ids.count && ![ids[index] isEqual:[playback[@"art"][@"style"] stringValue]])
+            sendAction(@"style",ids[index]);
+        done();
+    };
+    return row;
+}
+
 static void refreshPlayer(void) {
     if (!playerTemplate) return;
-    NSMutableArray<CPListItem *> *rows = [NSMutableArray array];
+    NSMutableArray *rows = [NSMutableArray array];
     NSString *path = playback[@"stationPath"];
     NSString *station = playback[@"stationName"];
     BOOL hasTrack = [playback[@"track"] length] > 0;
@@ -627,8 +667,33 @@ static void refreshPlayer(void) {
                        banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown", @"ban", @"canRate");
             addControl(buttons, rows, @"Snooze", @"moon.zzz.fill", @"snooze", @"canSnooze");
         }
-        CPListItem *song;
+        CPListItem *song = nil;
+        BOOL shortcuts = NO;
+        NSString *track = playback[@"track"];
+        BOOL pinned = [playback[@"pinned"] boolValue];
+        BOOL canPin = [playback[@"canPin"] boolValue];
         if (@available(iOS 26.4, *)) {
+            // On the 2x standard display, CarPlay puts actions on a line
+            // of their own and clips their titles. Reserve the entire first
+            // screen for the five transport controls on these receivers.
+            CGFloat scale = interfaceController.carTraitCollection.displayScale;
+            BOOL compact = strip && scale > 0 && scale <= 2;
+            shortcuts = strip && !compact && CPListTemplateDetailsHeader.maximumActionButtonCount >= (canPin ? 3 : 2);
+            if (compact) {
+                UIImage *expand = symbol(@"arrow.up.left.and.arrow.down.right");
+                expand.accessibilityLabel = @"Large Art";
+                playerTemplate.leadingNavigationBarButtons = @[[[CPBarButton alloc] initWithImage:expand
+                    handler:^(CPBarButton *button) { showPage(CPNowPlayingTemplate.sharedTemplate); }]];
+            }
+            if (shortcuts) {
+                [buttons addObject:playerAction(@"Large Art",@"arrow.up.left.and.arrow.down.right",^{
+                    showPage(CPNowPlayingTemplate.sharedTemplate);
+                })];
+                if (canPin) [buttons addObject:playerAction(pinned ? @"Unpin" : @"Pin",pinned ? @"pin.slash" : @"pin",^{
+                    sendAction(pinned ? @"removePin" : @"addPin",path);
+                })];
+                [buttons addObject:playerAction(@"Stop",@"stop.fill",^{ sendAction(@"stop",track); })];
+            }
             NSString *context = waiting ? @"Waiting for service…" : album.length && station.length
                 ? [NSString stringWithFormat:@"%@ · %@",album,station] : album.length ? album : station;
             NSArray *body = context.length ? @[[[NSAttributedString alloc] initWithString:context]] : @[];
@@ -636,7 +701,7 @@ static void refreshPlayer(void) {
                 initWithThumbnail:[[CPThumbnailImage alloc] initWithImage:cover]
                 title:title subtitle:artist bodyVariants:body actionButtons:buttons];
             header.adaptiveBackgroundStyle = YES;
-            if (buttons.count) {
+            if (buttons.count && !shortcuts) {
                 header.playbackConfiguration = [[CPPlaybackConfiguration alloc]
                     initWithPreferredPresentation:CPPlaybackPresentationNone
                     playbackAction:pause ? CPPlaybackActionPause : CPPlaybackActionPlay
@@ -644,10 +709,12 @@ static void refreshPlayer(void) {
                     duration:CMTimeMakeWithSeconds([playback[@"duration"] doubleValue], 1000)];
             }
             playerTemplate.listHeader = header;
-            song = actionItem(@"Now Playing", station, @"waveform", ^{
-                showPage(CPNowPlayingTemplate.sharedTemplate);
-            });
-            [rows addObject:song];
+            if (!shortcuts && !compact) {
+                song = actionItem(@"Now Playing", station, @"waveform", ^{
+                    showPage(CPNowPlayingTemplate.sharedTemplate);
+                });
+                [rows addObject:song];
+            }
         } else {
             song = actionItem(title, waiting ? @"Waiting for service…" : artist, nil, ^{
                 showPage(CPNowPlayingTemplate.sharedTemplate);
@@ -655,22 +722,34 @@ static void refreshPlayer(void) {
             [song setImage:[cover imageByPreparingThumbnailOfSize:CPListItem.maximumImageSize]];
             [rows insertObject:song atIndex:0];
         }
-        song.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
-        song.playing = [playback[@"playing"] boolValue];
         CPListItem *video = videoControl();
         playerProgress = videoState == MPVideoRendering ? video : nil;
         if (video) [rows insertObject:video atIndex:0];
-        if ([playback[@"styles"] count])
-            [rows addObject:actionItem(@"Visualizer",styleDetail(),@"waveform.path",^{ showStyles(); })];
-        if ([playback[@"canPin"] boolValue]) {
-            BOOL pinned = [playback[@"pinned"] boolValue];
-            NSString *detail = station;
-            if (@available(iOS 26.4, *)) detail = nil;
-            [rows addObject:actionItem(pinned ? @"Unpin station" : @"Pin station", detail,
-                                       pinned ? @"pin.slash" : @"pin", ^{ sendAction(@"pin", path); })];
+        if (video && strip) song = video;
+        else if ([playback[@"styles"] count]) {
+            CPListItem *choose = actionItem(@"Visualizer",styleDetail(),@"waveform.path",^{ showStyles(); });
+            [rows addObject:choose];
+            if (!song) song = choose;
         }
-        NSString *track = playback[@"track"];
-        [rows addObject:actionItem(@"Stop playback", station, @"stop.fill", ^{ sendAction(@"stop", track); })];
+        // Let CarPlay animate the system's playback indicator on the audio
+        // display. The custom video surface is available only on eligible cars.
+        song.playingIndicatorLocation = CPListItemPlayingIndicatorLocationTrailing;
+        song.playing = [playback[@"playing"] boolValue];
+        if (!shortcuts) {
+            if (canPin) {
+                NSString *detail = station;
+                if (@available(iOS 26.4, *)) detail = nil;
+                [rows addObject:actionItem(pinned ? @"Unpin station" : @"Pin station", detail,
+                                           pinned ? @"pin.slash" : @"pin", ^{ sendAction(@"pin", path); })];
+            }
+            [rows addObject:actionItem(@"Stop playback", station, @"stop.fill", ^{ sendAction(@"stop", track); })];
+        }
+        if (@available(iOS 27.0, *)) {
+            if (strip && rows.count < CPListTemplate.maximumItemCount) {
+                CPListImageRowItem *picker = effectPicker();
+                if (picker) [rows addObject:picker];
+            }
+        }
     } else {
         if (@available(iOS 26.4, *)) {
             playerTemplate.listHeader = nil;
@@ -796,10 +875,6 @@ void updateCarPlayState(const char *json) {
     // A new track, a resume, or attaching CarPlay must leave Stations alone.
     CPTemplate *visible = interfaceController.topTemplate;
     if (tabs && visible == tabs) visible = tabs.selectedTemplate;
-    if ((phoneLayout && !previous.count && [playback[@"track"] length]) ||
-        (previous[@"completedStationPicks"] && changed(previous, @[@"completedStationPicks"])
-        && (visible == stationsTemplate || visible == pinnedTemplate || visible == recentTemplate || visible == searchTemplate)))
-        showPage(playerTemplate);
     BOOL stationChanged = changed(previous, @[@"connected", @"loading", @"track", @"stationPath", @"playing", @"reconnecting"]);
     if (changed(previous, @[@"cardSize", @"keepCards"])) memset(stationOffsets,0,sizeof stationOffsets);
     if (stationChanged || changed(previous, @[@"stationPalette", @"canEditPins", @"cardSize", @"keepCards", @"artUrl", @"art", @"frame",
@@ -813,6 +888,12 @@ void updateCarPlayState(const char *json) {
     if (changed(previous, @[@"track", @"canRate", @"loved", @"thumbedDown", @"canSnooze",
                             @"canPin", @"pinned", @"stationPath", @"styles"]))
         refreshButtons();
+    // When reconnecting mid-song, push a complete header. Some receivers
+    // ignore a grid attached during the page transition.
+    if ((phoneLayout && !previous.count && [playback[@"track"] length]) ||
+        (previous[@"completedStationPicks"] && changed(previous, @[@"completedStationPicks"])
+        && (visible == stationsTemplate || visible == pinnedTemplate || visible == recentTemplate || visible == searchTemplate)))
+        showPage(playerTemplate);
 }
 
 @interface MicroPandoraCarPlaySceneDelegate : UIResponder <CPTemplateApplicationSceneDelegate, CPNowPlayingTemplateObserver, CPSessionConfigurationDelegate, CPSearchTemplateDelegate>

@@ -26,7 +26,7 @@ static NSURL *scratchFile(NSString *ext) {
     return [[scratchFolder() URLByAppendingPathComponent:NSUUID.UUID.UUIDString] URLByAppendingPathExtension:ext];
 }
 
-enum { FFTSize = 2048, FrameRate = 20 };
+enum { FFTSize = 2048, FrameRate = 30 };
 
 // Read only a frame at a time and retain the envelope, never uncompressed
 // songs. Log-spaced bands with a quick attack and a softer decay.
@@ -42,7 +42,7 @@ static NSData *analyze(NSURL *url, MPVisualMovie *job) {
     DSPSplitComplex split = {real,imag};
     int edges[MPBands+1];
     for (int i=0;i<=MPBands;i++)
-        edges[i] = MIN(FFTSize/2-1, MAX(1, round(45*pow(300., i/(double)MPBands)*FFTSize/rate)));
+        edges[i] = MIN(FFTSize/2-1, MAX(1, ceil(30*pow(14000./30, i/(double)MPBands)*FFTSize/rate)));
     NSMutableData *frames = [NSMutableData data];
     MPLevels levels = {0};
     for (int i=0; !job.cancelled; i++) {
@@ -51,12 +51,16 @@ static NSData *analyze(NSURL *url, MPVisualMovie *job) {
         int n = MIN(FFTSize,pcm.frameLength);
         memset(input,0,sizeof input);
         vDSP_hann_window(window,n,vDSP_HANN_NORM);
-        vDSP_vmul(pcm.floatChannelData[0],1,window,1,input,1,n);
-        if (pcm.format.channelCount > 1)
-            for (int j=0;j<n;j++) input[j] = .5f*(input[j]+pcm.floatChannelData[1][j]*window[j]);
-        vDSP_ctoz((DSPComplex *)input,2,&split,1,FFTSize/2);
-        vDSP_fft_zrip(plan,&split,1,11,FFT_FORWARD);
-        vDSP_zvmags(&split,1,power,1,FFTSize/2);
+        // Combine magnitudes, not samples. Opposite-phase stereo material
+        // would otherwise make a loud passage look like silence.
+        for (int channel=0;channel<MIN(2,pcm.format.channelCount);channel++) {
+            vDSP_vmul(pcm.floatChannelData[channel],1,window,1,input,1,n);
+            vDSP_ctoz((DSPComplex *)input,2,&split,1,FFTSize/2);
+            vDSP_fft_zrip(plan,&split,1,11,FFT_FORWARD);
+            float other[FFTSize/2];
+            vDSP_zvmags(&split,1,channel ? other : power,1,FFTSize/2);
+            if (channel) vDSP_vmax(power,1,other,1,power,1,FFTSize/2);
+        }
         for (int j=0;j<MPBands;j++) {
             float peak = 0;
             vDSP_maxv(power+edges[j],1,&peak,MAX(1,edges[j+1]-edges[j]));
@@ -120,7 +124,7 @@ static NSData *analyze(NSURL *url, MPVisualMovie *job) {
     NSInteger count = source ? envelope.length/sizeof(MPLevels) : FrameRate*4;
     if (!stage || !count || self.cancelled) return NO;
     AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:_url fileType:AVFileTypeMPEG4 error:NULL];
-    NSInteger height = source ? MPHeight : MPWidth;
+    NSInteger height = source ? MPHeight : [_state[@"portrait"] boolValue] ? MPPortrait : MPWidth;
     NSDictionary *settings = @{AVVideoCodecKey:AVVideoCodecTypeH264,
         AVVideoWidthKey:@(MPWidth), AVVideoHeightKey:@(height),
         AVVideoCompressionPropertiesKey:@{AVVideoAverageBitRateKey:@1600000,
