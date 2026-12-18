@@ -602,6 +602,7 @@ def verify(app, phone, store=None, unlock=None):
             widget, cover = widget_events[-1]
             assert widget["track"] and widget["title"] == "After the Rain" and widget["playing"]
             assert widget["lastStation"]["path"] == "ST:1" and widget["duration"] == 30
+            assert widget["recentStations"] == [widget["lastStation"]]
             assert widget["elapsed"] > 0 and widget["canPin"] and widget["canSnooze"]
             assert cover.startswith("file:") and not host.carPlayConnected
             assert widget["stations"][0] == {"name": "Blue Hour Radio", "path": "ST:2", "pinned": True}
@@ -757,6 +758,7 @@ def verify(app, phone, store=None, unlock=None):
                 assert js('service.title === "After the Rain"')
                 apple.widget_handler(b"play", b"ST:1")
                 expect('service.stationPath === "ST:1" && service.playing')
+                expect('JSON.parse(widgetState).recentStations.map(s => s.path).join(",") === "ST:1,ST:2"')
                 apple.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             js('openPage("player")')
@@ -872,6 +874,7 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             state, cover = widget_events[-1]
             assert not state["connected"] and not state["stations"] and not state["track"] and not cover
+            assert not state["recentStations"] and not state.get("lastStation")
         print("Passed", "phone" if phone else "desktop", "with", len(frames), "spectrum frames")
     finally:
         host.shutdown()

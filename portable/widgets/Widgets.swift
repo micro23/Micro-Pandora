@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 
 struct PlayerEntry: TimelineEntry {
-    let date = Date()
+    var date = Date()
     let state: Playback
 }
 
@@ -28,17 +28,27 @@ struct PlayerProvider: TimelineProvider {
             .init(path: "ST:\($0.offset + 1)", name: $0.element, pinned: $0.offset < 2)
         }
         sample.lastStation = sample.stations.first
+        sample.recentStations = [sample.stations[0], sample.stations[3], sample.stations[1]]
         sample = sample.page(startingAt: nil)
         return PlayerEntry(state: sample)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PlayerEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : PlayerEntry(state: .load()))
+        completion(context.isPreview ? placeholder(in: context) : PlayerEntry(state: Playback.load().widgetSnapshot(at: Date())))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PlayerEntry>) -> Void) {
-        // The host requests a reload on song, playback, rating or library changes.
-        completion(Timeline(entries: [PlayerEntry(state: .load())], policy: .never))
+        let now = Date()
+        let state = Playback.load().widgetSnapshot(at: now)
+        var entries = [PlayerEntry(date: now, state: state)]
+        if let expiry = state.widgetExpiry {
+            // Use one future entry if the host stops publishing. When iOS
+            // reloads, read the latest song instead of polling on a timer.
+            entries.append(PlayerEntry(date: expiry, state: state.widgetSnapshot(at: expiry)))
+            completion(Timeline(entries: entries, policy: .after(expiry)))
+        } else {
+            completion(Timeline(entries: entries, policy: .never))
+        }
     }
 }
 
@@ -292,6 +302,7 @@ private extension Playback {
 private struct StationsView: View {
     let palette: WidgetPalette
     let state: Playback
+    var recent = false
 
     private func page(_ path: String, next: Bool) -> some View {
         Button(intent: PlayerIntent("page", path)) {
@@ -304,10 +315,14 @@ private struct StationsView: View {
     }
 
     var body: some View {
+        let rows = recent ? state.recents : state.stations
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 3) {
-                if let previous = state.previousPage { page(previous, next: false) }
-                if let total = state.stationCount, total > 3 {
+                if !recent, let previous = state.previousPage { page(previous, next: false) }
+                if recent {
+                    Label("Recent", systemImage: "clock.arrow.circlepath")
+                        .font(.subheadline.bold()).widgetAccentable().padding(.leading, 4)
+                } else if let total = state.stationCount, total > 3 {
                     let start = (state.offset ?? 0) + 1
                     Text("\(start)–\(min(start + 2, total)) / \(total)")
                         .font(.subheadline.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.68)
@@ -317,13 +332,14 @@ private struct StationsView: View {
                     Label("Stations", systemImage: "music.note.list")
                         .font(.subheadline.bold()).widgetAccentable().padding(.leading, 4)
                 }
-                if let next = state.nextPage { page(next, next: true) }
+                if !recent, let next = state.nextPage { page(next, next: true) }
             }
             .foregroundStyle(palette.accent)
-            if state.stations.isEmpty {
-                Text(state.emptyMessage).font(.subheadline).frame(maxHeight: .infinity)
+            if rows.isEmpty {
+                Text(recent && state.connected && !state.loading ? "Play a station to see it here" : state.emptyMessage)
+                    .font(.subheadline).frame(maxHeight: .infinity)
             } else {
-                ForEach(state.stations.prefix(3)) { station in
+                ForEach(rows.prefix(3)) { station in
                     let active = station.path == state.stationPath && state.playing
                     Button(intent: PlayerIntent("station", station.path)) {
                         HStack(spacing: 6) {
@@ -360,6 +376,7 @@ private struct WidgetCard: View {
                                     fullColor: fullColor, dark: colorScheme == .dark)
         Group {
             if kind == Playback.stationsKind { StationsView(palette: palette, state: state) }
+            else if kind == Playback.recentsKind { StationsView(palette: palette, state: state, recent: true) }
             else { PlayerView(palette: palette, state: state, drive: kind == Playback.driveKind) }
         }
         .foregroundStyle(palette.ink)
@@ -390,6 +407,18 @@ private struct StationsWidget: Widget {
         }
         .configurationDisplayName("Stations")
         .description("Page through all your stations and play one with a tap.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct RecentsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: Playback.recentsKind, provider: PlayerProvider()) { entry in
+            WidgetCard(state: entry.state, kind: Playback.recentsKind)
+        }
+        .configurationDisplayName("Recents")
+        .description("Return to one of the last three stations you listened to.")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }
@@ -439,6 +468,7 @@ struct MicroPandoraWidgets: WidgetBundle {
         PlayerWidget()
         StationsWidget()
         DriveWidget()
+        RecentsWidget()
         #if os(iOS)
         LiveStationWidget()
         ListenControl()

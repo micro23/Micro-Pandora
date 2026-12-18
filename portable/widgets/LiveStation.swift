@@ -3,6 +3,31 @@ import Foundation
 // ActivityKit has a separate, small payload budget. No URLs, library, account
 // information or image bytes belong in the Dashboard presentation.
 struct StationCard: Codable, Hashable, Sendable {
+    struct Progress: Codable, Hashable, Sendable {
+        let duration: TimeInterval
+        let started: Date?
+        let fraction: Double?
+
+        init?(_ state: Playback) {
+            guard let length = state.duration, length.isFinite, length > 0 else { return nil }
+            duration = length
+            if let start = state.progressInterval?.lowerBound, !state.reconnecting {
+                // Ignore clock jitter in new metadata for the same song.
+                started = Date(timeIntervalSinceReferenceDate: start.timeIntervalSinceReferenceDate.rounded())
+                fraction = nil
+            } else {
+                started = nil
+                fraction = min(1, max(0, (state.elapsed ?? 0) / length))
+            }
+        }
+
+        var interval: ClosedRange<Date>? {
+            guard let started else { return nil }
+            return started...started.addingTimeInterval(duration)
+        }
+    }
+
+    let progress: Progress?
     let title: String
     let artist: String
     let station: String
@@ -20,6 +45,7 @@ struct StationCard: Codable, Hashable, Sendable {
     init?(_ state: Playback) {
         guard state.liveStation == true, state.connected, !state.track.isEmpty else { return nil }
         let compact = state.page(startingAt: nil).compact()
+        progress = Progress(state)
         title = compact.title
         artist = compact.artist
         station = compact.station
@@ -56,21 +82,35 @@ enum StationActivityController {
     private typealias Session = Activity<StationAttributes>
     private static var activeID: String?
     private static var pending: Playback?
-    private static var updating = false
+    private static var updates: Task<Void, Never>?
 
     // Coalesce rapid station, cover and pin changes. Only one task may
     // transition the activity at a time, including when ending on sign-out.
     static func publish(_ state: Playback) {
         pending = state
-        guard !updating else { return }
-        updating = true
-        Task {
-            defer { updating = false }
+        guard updates == nil else { return }
+        updates = Task {
+            defer { updates = nil }
             while let latest = pending {
                 pending = nil
                 activeID = await update(latest, activeID: activeID, foreground: UIApplication.shared.applicationState == .active)
             }
         }
+    }
+
+    // Stay inside the LiveActivityIntent's perform call until the request
+    // completes. Read the host again after pending stop or sign-out events.
+    static func startFromIntent(_ latest: () -> Playback?) async {
+        while let updates { await updates.value }
+        guard !Task.isCancelled, activeID == nil, Session.activities.isEmpty,
+              let state = latest(), state.playing, !state.loading,
+              let card = StationCard(state) else { return }
+        activeID = request(content(for: card, state: state))
+    }
+
+    private nonisolated static func content(for card: StationCard, state: Playback) -> ActivityContent<StationCard> {
+        let expiry = Date().addingTimeInterval(max(300, (state.duration ?? 0) - (state.elapsed ?? 0) + 120))
+        return ActivityContent(state: card, staleDate: expiry)
     }
 
     private nonisolated static func update(_ state: Playback, activeID: String?, foreground: Bool) async -> String? {
@@ -82,8 +122,7 @@ enum StationActivityController {
             return nil
         }
 
-        let expiry = Date().addingTimeInterval(max(300, (state.duration ?? 0) - (state.elapsed ?? 0) + 120))
-        let content = ActivityContent(state: card, staleDate: expiry)
+        let content = content(for: card, state: state)
         // Resolve ActivityKit's non-Sendable handle per operation. If the user
         // dismissed the card, don't recreate it until playback is stopped.
         if let active = Session.activities.first(where: { activeID == nil || $0.id == activeID }) {
@@ -93,8 +132,12 @@ enum StationActivityController {
             }
             return active.id
         }
-        guard activeID == nil, state.playing, foreground,
-              ActivityAuthorizationInfo().areActivitiesEnabled else { return activeID }
+        guard activeID == nil, state.playing, foreground else { return activeID }
+        return request(content)
+    }
+
+    private nonisolated static func request(_ content: ActivityContent<StationCard>) -> String? {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
         do {
             return try Session.request(attributes: StationAttributes(), content: content).id
         } catch {
@@ -141,19 +184,22 @@ private struct StationActions: View {
 
 private struct LiveStationView: View {
     @Environment(\.activityFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     let card: StationCard
     let stale: Bool
     var body: some View {
         let small = family == .small
         let tint = Color(rgb: card.theme?.accent ?? 0x7aa2f7)
+        let highlight = small ? tint.mix(with: colorScheme == .dark ? .white : .black, by: 0.46) : tint
         let background = Color(rgb: card.theme?.background ?? 0x1a1b26)
         let ink = Color(rgb: card.theme?.foreground ?? 0xc0caf5)
         VStack(alignment: .leading, spacing: small ? 4 : 8) {
             HStack(spacing: 6) {
                 Image(systemName: stale ? "clock" : card.statusIcon)
+                    .foregroundStyle(highlight)
                 Text(card.station.isEmpty ? "Micro-Pandora" : card.station)
                     .lineLimit(1).minimumScaleFactor(0.75)
-                if card.pinned { Image(systemName: "pin.fill").font(.caption) }
+                if card.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(highlight) }
             }
             .font(.subheadline.bold())
             .foregroundStyle(small ? Color.primary : tint)
@@ -162,7 +208,20 @@ private struct LiveStationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !stale {
                 Text(card.reconnecting ? "Waiting for service…" : card.artist)
-                    .font(.subheadline).lineLimit(1).opacity(0.86)
+                    .font(.subheadline).lineLimit(1).minimumScaleFactor(0.78).opacity(0.86)
+                if small, let progress = card.progress {
+                    Group {
+                        if let interval = progress.interval {
+                            ProgressView(timerInterval: interval, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        } else {
+                            ProgressView(value: progress.fraction ?? 0)
+                        }
+                    }
+                    .progressViewStyle(.linear)
+                    .frame(height: 4).padding(.top, 4)
+                    .tint(highlight)
+                    .accessibilityLabel("Song progress")
+                }
                 // CarPlay Live Activities are display-only. Buttons belong on
                 // the phone and in the separate interactive CarPlay widgets.
                 if !small { StationActions(card: card, tint: tint) }

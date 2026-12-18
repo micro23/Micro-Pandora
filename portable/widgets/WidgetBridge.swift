@@ -55,6 +55,7 @@ enum WidgetBridge {
         lastCover = coverURL
         if !value.connected || value.stations != old?.stations { firstStation = nil }
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
+            old?.recentStations != value.recentStations || old?.track != value.track ||
             old?.playing != value.playing || old?.loading != value.loading || old?.connected != value.connected
         enqueue(value, libraryChanged: libraryChanged)
     }
@@ -92,35 +93,50 @@ enum WidgetBridge {
             WidgetCenter.shared.reloadTimelines(ofKind: Playback.driveKind)
             if libraryChanged {
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: Playback.recentsKind)
             }
         } catch {
             log.error("Unable to update widget state: \(error.localizedDescription, privacy: .private)")
         }
     }
 
-    static func perform(_ action: String, target: String) async throws {
+    static func readyPlayer() async throws -> Playback? {
         // A station shortcut can wake the app before Qt has restored the account.
         for _ in 0..<80 {
-            if let handler, let state = current, !state.loading {
-                let command = action == "radio"
-                    ? RadioAction(rawValue: target).flatMap { state.command($0) }
-                    : state.command(action, target: target)
-                if action == "page", state.connected, state.stations.contains(where: { $0.path == target }) {
-                    firstStation = target
-                    enqueue(state, libraryChanged: true)
-                } else if let (name, value) = command {
-                    name.withCString { command in value.withCString { handler(command, $0) } }
-                } else {
-                    WidgetCenter.shared.reloadAllTimelines()
-                }
-                // WidgetKit can request a timeline immediately on return.
-                // Drain already-enqueued writes before handing control back.
-                await withCheckedContinuation { done in writer.async { done.resume() } }
-                return
-            }
+            if handler != nil, let state = current, !state.loading { return state }
             try await Task.sleep(for: .milliseconds(100))
         }
         WidgetCenter.shared.reloadAllTimelines()
+        return nil
+    }
+
+    static func perform(_ action: String, target: String) async throws {
+        guard let state = try await readyPlayer(), let handler else { return }
+        let command = action == "radio"
+            ? RadioAction(rawValue: target).flatMap { state.command($0) }
+            : state.command(action, target: target)
+        if action == "page", state.connected, state.stations.contains(where: { $0.path == target }) {
+            firstStation = target
+            enqueue(state, libraryChanged: true)
+        } else if let (name, value) = command {
+            name.withCString { command in value.withCString { handler(command, $0) } }
+            // The phone publishes asynchronously after the native player
+            // accepts a request. Give a cold station start time to reach audio.
+            for _ in 0..<(name == "play" ? 40 : 5) {
+                guard let latest = current, latest.connected else { break }
+                if name == "play" {
+                    if latest.stationPath == value && latest.playing { break }
+                } else if latest != state { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        } else {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        if command?.0 == "play" || command?.0 == "resume" || (action == "radio" && target == RadioAction.listen.rawValue) {
+            await StationActivityController.startFromIntent { current }
+        }
+        // WidgetKit can request a timeline immediately on return.
+        await withCheckedContinuation { done in writer.async { done.resume() } }
     }
 }
 

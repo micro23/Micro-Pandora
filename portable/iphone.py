@@ -25,7 +25,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "14"
+IOS_BUILD = "15"
 
 
 def check_carplay_bundle(app):
@@ -89,6 +89,17 @@ def check_widget_bundle(app, *, signed=False, carplay=False, device=None, previo
             raise ValueError("Missing App Intent metadata.")
         if bundle == app and not metadata.get("autoShortcuts"):
             raise ValueError("Missing radio shortcuts.")
+        if int(info["CFBundleVersion"].split(".")[0]) >= 15:
+            names = {"PlayerIntent", "RadioIntent"}
+            if bundle == app:
+                names.add("PlayStationIntent")
+                shortcuts = {item["actionIdentifier"] for item in metadata["autoShortcuts"]}
+                if not {"PlayStationIntent", "RadioIntent"}.issubset(shortcuts):
+                    raise ValueError("Missing station selection or radio shortcut.")
+            for name in names:
+                protocols = metadata["actions"].get(name, {}).get("systemProtocols", [])
+                if not {"AudioStarting", "SessionStarting"}.issubset(p.rsplit(".", 1)[-1] for p in protocols):
+                    raise ValueError(f"{name} needs audio and Live Activity support.")
         if signed:
             prior = previous / bundle.relative_to(app) if previous else None
             entitlements = check_profile(bundle, data, carplay=carplay and bundle == app,

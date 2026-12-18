@@ -173,6 +173,7 @@ Window {
     thumbedDown: player.thumbedDown,
     theme: mediaTheme,
     lastStation: widgetStations.find(s => s.path === recentPaths[0]),
+    recentStations: recentPaths.slice(0, 3).map(path => widgetStations.find(s => s.path === path)).filter(Boolean),
     stations: widgetStations
   })
   readonly property string widgetCover: AppPlatform.widgetsEnabled ? player.artUrl : ""
@@ -481,7 +482,7 @@ Window {
       carPlayHint: (AppPlatform.carPlayAvailable
         ? "Find Micro-Pandora in your car’s Customize list. " : "")
         + (AppPlatform.widgetsEnabled
-           ? "Add Player, Stations or Drive in Settings → General → CarPlay → your car → Widgets. " : "")
+           ? "Add Player, Drive, Stations or Recents in Settings → General → CarPlay → your car → Widgets. " : "")
         + "Start a station to use Now Playing in the car."
       onManageStations: phone.openPage("manage")
       id: settings
