@@ -110,7 +110,12 @@ The standard iPhone build sends metadata and media commands to Apple's system No
 
 For a bench test on iOS 27, run the app on the connected iPhone, select the phone in Xcode's Device Hub, then choose **Device → CarPlay Simulator**. Check the Dashboard and widget pages even when testing the widgets-only build. See [Apple's CarPlay Simulator instructions](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator).
 
-CarPlay opens **Stations** after sign-in if no station is selected. **Player** includes shortcuts in your station order. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, stop, next, thumbs up/down, snooze and pinning. **Stations** shares the phone's pins and order. Tap **Pinned** or **Recent** to filter the list, **All** to clear the filter or the refresh arrow to reload it. Now Playing offers thumbs, snooze, station pin and library buttons. Tap the artist for Player details. **Lyrics** follows the current track when lyrics are enabled. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone. On cars with fewer tabs, the remaining pages are accessible from Player.
+CarPlay opens **Stations** after sign-in if no station is selected. On cars with fewer tabs, use Player to reach the other pages.
+
+- **Player** lets you resume the last station or pick one of the first stations in your library. During playback, iOS 26.4 and later use a [native media header](https://developer.apple.com/documentation/carplay/cplisttemplatedetailsheader) with cover art, adaptive album colors and playback controls. Older versions use rows. Controls include play/pause, stop, next, thumbs up/down, snooze and pinning.
+- **Stations** shares the phone's pins and order. Tap **Pinned** or **Recent** to filter the list, **All** to clear the filter or the refresh arrow to reload it.
+- In **Now Playing**, tap **Stations** to browse, the artist for Player details or the return arrow for the previous station when available. The other buttons control thumbs, snooze and pinning.
+- **Lyrics** follows the current track when enabled and pauses while the car restricts lists. **Visualizers** selects the iPhone effect, including Random. The animation stays on iPhone.
 
 ## Verify
 
@@ -121,10 +126,13 @@ python portable/check.py --phone
 python portable/check.py --keychain
 python portable/check.py --keychain --deny
 swift test --package-path portable/widgets --scratch-path "$PWD/build/swift-widget-tests"
+python tests/carplay/check.py
 python -m unittest discover -s tests
 ```
 
 The first two checks use a temporary profile, simulated Pandora responses, and a muted WAV processed through Qt Multimedia. They cover sign-in, station dragging and search, pins, lyrics, visualizer input and shuffle cycles, ratings, playback, volume, and sign-out. Append `--rotation-test` to either check to time a real 30-second switch. The phone check simulates CarPlay commands, service loss and manual pause during an outage. The desktop check also exercises mini-player sizing and restoring the full window. Use `QT_QPA_PLATFORM=offscreen` for a headless run. The upstream plugin suite includes ImageMagick and Linux FIFO locking tests.
+
+On a Mac with Xcode, `tests/carplay/check.py` checks the Objective-C bridge against the iPhone SDK, then runs its navigation and control logic with local stand-ins for the car display. It exercises 35 stations, short lists, one to four tabs, older controls, Now Playing and recovery when the vehicle rejects a tab bar. Use CarPlay Simulator and a parked car to check rendering and real audio.
 
 ## Platform differences
 
