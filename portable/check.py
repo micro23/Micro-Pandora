@@ -548,13 +548,15 @@ def verify(app, phone, store=None, unlock=None):
         else:
             js("panel.closeSearch(); panel.focusSearch()")
             wait()
-            stations = window.findChild(QQuickItem, "stationList")
-            assert stations and stations.property("count") == 2 and stations.isVisible()
-            start = stations.mapToScene(QPoint(16, 23)).toPoint()
+            assert deck.isVisible() and deck.property("count") == 2
+            stride = int(deck.property("cardStride"))
+            start = deck.mapToScene(QPoint(int((deck.width() - stride) / 2), int(deck.property("cellHeight") / 2))).toPoint()
+            end = start + QPoint(stride, 0)
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
-            for y in (9, 20, 33, 43, 52):
-                QTest.mouseMove(window, start + QPoint(0, y), 30)
-            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(0, 52))
+            wait(410)
+            assert deck.property("moving") == 0
+            QTest.mouseMove(window, end, 50)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
         expect('service.orderedStations[0].path === "ST:2"')
         if phone:
             js('query.text = "gláss radio"')
