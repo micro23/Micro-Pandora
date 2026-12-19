@@ -61,6 +61,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   boolean side, lyrics, full, results, autoHideStations;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", notice = "";
+  int searchRevision;
   final String versionLabel;
   long until;
   final ArrayList<String[]> entries = new ArrayList<>();
@@ -1316,6 +1317,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void library() {
+    searchRevision++;
     results = false;
     filter = "";
     rows(p.rows, false);
@@ -1329,6 +1331,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void closeStations() {
+    searchRevision++;
     full = false;
     popup = 0;
     notice = "";
@@ -1366,44 +1369,46 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void search(boolean catalog) {
-    if(catalog && p.personalActive) {p.musicSources();return;}
     EditText edit = new EditText(p);
     edit.setSingleLine();
-    edit.setText(catalog ? "" : filter);
-    edit.setHint(catalog ? "Artist, song or genre" : "Filter your stations");
+    edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+    edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
+    edit.setHint(catalog ? "Artist, song or genre" : "Filter your local music");
     AlertDialog dialog =
         new AlertDialog.Builder(p)
-            .setTitle(catalog ? "Add station" : "Search stations")
+            .setTitle(catalog ? "Search Pandora" : "Filter your music")
             .setView(edit)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton(
-                "Search",
-                (d, k) -> {
-                  String q = edit.getText().toString().trim();
-                  showSide();
-                  if (catalog && !q.isEmpty()) {
-                    say("Searching Pandora…");
-                    p.request(
-                        "search",
-                        q,
-                        "",
-                        0,
-                        j -> {
-                          filter = q;
-                          rows(j.getJSONArray("results"), true);
-                          say(
-                              entries.isEmpty()
-                                  ? "No matches"
-                                  : "Select a result to add and play it.");
-                        });
-                  } else {
-                    filter = q;
-                    rows(p.rows, false);
-                  }
-                })
+            .setPositiveButton("Search", (d, k) -> submitSearch(edit, catalog))
             .create();
+    edit.setOnEditorActionListener((v, action, event) -> {
+      if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+      submitSearch(edit, catalog);
+      dialog.dismiss();
+      return true;
+    });
     dialog.show();
     edit.requestFocus();
+  }
+
+  void submitSearch(EditText edit, boolean catalog) {
+    String q = edit.getText().toString().trim();
+    edit.setText("");
+    if (q.isEmpty()) return;
+    showSide();
+    if (!catalog) {
+      filter = q;
+      rows(p.rows, false);
+      return;
+    }
+    final int revision = ++searchRevision;
+    filter = "";
+    say("Searching Pandora…");
+    p.request("search", q, "", 0, j -> {
+      if (revision != searchRevision || p.deck != this) return;
+      rows(j.getJSONArray("results"), true);
+      say(entries.isEmpty() ? "No matches" : "Select a result to add and play it.");
+    });
   }
 
   void select() {
@@ -1471,11 +1476,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (zone == 2) {
       if (sel == -2) {
-        search(false);
+        search(!p.personalActive);
         return;
       }
       if (sel == -1) {
-        search(true);
+        if (p.personalActive) p.musicSources();
+        else search(true);
         return;
       }
       if (sel >= entries.size()) {

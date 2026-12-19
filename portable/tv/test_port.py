@@ -94,6 +94,16 @@ class Port(unittest.TestCase):
                 call("search", "Artist")["results"], [["SF:mcR10", "Artist", url]]
             )
 
+    def test_catalog_search_looks_beyond_saved_stations(self):
+        with patch.object(engine.DirectPandora, "request", return_value={
+            "genres": [{"name": "Holiday Radio", "musicId": "G17"}],
+            "songs": [{"songTitle": "Holiday Song", "artistName": "Example", "musicId": "S23"}],
+        }) as request:
+            self.assertEqual(call("search", "  holiday music  ")["results"], [
+                ["SF:mcS23", "Holiday Song — Example", ""], ["SF:mcG17", "Holiday Radio", ""],
+            ])
+            request.assert_called_once_with("/v1/search/fullSearch", {"searchText": "holiday music"})
+
     def test_legacy_public_station_image(self):
         path = "/images/public/int/1/cover_130W_130H.jpg"
         url = "https://mediaserver-cont-1.pandora.com" + path

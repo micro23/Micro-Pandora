@@ -455,15 +455,19 @@ Item {
     stationMode = "discover"
     var q = String(initialQuery || "").trim()
     if (q) {
-      discoverQuery = q
+      discoverQuery = ""
+      stationFilter = ""
       if (service) service.searchPandoraMusic(q)
     }
     Qt.callLater(focusStationField)
   }
 
   function submitDiscoverSearch() {
-    if (!service) return
-    service.searchPandoraMusic(discoverQuery)
+    if (!service || !connected) return
+    var submitted = discoverQuery.trim()
+    if (!submitted) return
+    discoverQuery = ""
+    service.searchPandoraMusic(submitted)
   }
 
   function existingStationByName(name, factoryId) {
@@ -874,7 +878,7 @@ Item {
           if (root.currentTab === "stations" && root.stationMode === "discover") {
             root.submitDiscoverSearch()
           } else if (root.currentTab === "stations" && root.stationMode === "library"
-              && root.filteredStations.length === 0 && root.stationFilter.trim() !== "") {
+              && !root.personalStations && root.connected && root.stationFilter.trim() !== "") {
             root.focusAddStation(root.stationFilter.trim())
           } else {
             root.activateCursorStation()
@@ -1602,11 +1606,12 @@ Item {
 
               PlayerButton {
                 visible: root.stationMode === "discover"
+                  || (root.stationMode === "library" && !root.personalStations && !!root.stationFilter.trim())
                 Layout.preferredHeight: Style.space(50)
                 objectName: "discoverSearchButton"
                 text: root.service && root.service.musicSearching ? "Searching…" : "Search"
                 iconText: "󰍉"
-                enabled: root.connected && root.discoverQuery.trim() !== ""
+                enabled: root.connected && (root.stationMode === "discover" ? root.discoverQuery : root.stationFilter).trim() !== ""
                   && !(root.service && root.service.musicSearching)
                 foreground: enabled ? (Api.luma(root.selectionAccent) > 0.179 ? "#101217" : "#ffffff") : root.foreground
                 accent: root.selectionAccent
@@ -1616,7 +1621,10 @@ Item {
                 radius: Style.space(10)
                 bordered: true
                 color: enabled ? (hot ? Qt.tint(root.selectionAccent, Util.alpha(foreground, 0.09)) : root.selectionAccent) : Util.alpha(root.selectionAccent, 0.16)
-                onClicked: root.submitDiscoverSearch()
+                onClicked: {
+                  if (root.stationMode === "discover") root.submitDiscoverSearch()
+                  else root.focusAddStation(root.stationFilter)
+                }
               }
             }
 

@@ -445,13 +445,11 @@ Window {
           font.pixelSize: 17
           maximumLength: 128
           onAccepted: {
-            if (phone.discover) player.searchPandoraMusic(text)
-            else if (text.trim() && stationList.rows.length) {
-              library.playStation(stationList.rows[0].path)
-            } else if (text.trim()) {
-              phone.discover = true
-              player.searchPandoraMusic(text)
-            }
+            const submitted = text.trim()
+            if (!submitted || !player.connected) return
+            phone.discover = true
+            clear()
+            player.searchPandoraMusic(submitted)
             Qt.inputMethod.hide()
           }
         }

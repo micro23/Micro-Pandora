@@ -77,7 +77,7 @@ class Fixture(DirectPandora):
         return {}
 
     def search_factories(self, query):
-        return [("fixture", "Twilight Radio")]
+        return [("fixture", "Holiday Radio" if query.casefold() == "holiday music" else "Twilight Radio")]
 
     def select(self, station, create=False):
         return Item("ST:3" if create else station, 0, "fixture", "After the Rain", "Track",
@@ -238,6 +238,17 @@ def verify(app, phone, store=None, unlock=None):
         point = item.mapToScene(QPoint(int(item.width()/2), int(item.height()/2)))
         QTest.mouseClick(surface, Qt.LeftButton, Qt.NoModifier, point.toPoint())
         wait()
+
+    def check_catalog_search():
+        if phone:
+            js('openPage("stations"); query.text = "  holiday music  "; query.accepted()')
+            expect('discover && query.text === ""')
+        else:
+            js('panel.focusSearch(); panel.stationFilter = "  holiday music  "')
+            click("discoverSearchButton", window)
+            expect('panel.stationMode === "discover" && panel.stationFilter === "" && panel.discoverQuery === ""')
+        expect('service.musicSearchResults.length === 1 && service.musicSearchResults[0].title === "Holiday Radio"')
+        expect('service.musicSearchQuery === "holiday music"')
 
     try:
         js("service.updater.automaticChecks = false")
@@ -557,6 +568,10 @@ def verify(app, phone, store=None, unlock=None):
         assert not password.property("text")
         expect("service.connected && service.stations.length === 2")
         expect('showCards' if phone else 'panel.currentTab === "stations" && panel.launchStations')
+        if "--catalog-search" in sys.argv:
+            check_catalog_search()
+            print("Catalog search returned Holiday Radio and cleared the entry.")
+            return
         wait()
         deck = window.findChild(QQuickItem, "launchDeck")
         assert deck.isVisible() and deck.property("count") == 2
@@ -799,9 +814,7 @@ def verify(app, phone, store=None, unlock=None):
         expect("!service.playing")
         host.media("resume")
         expect("service.playing")
-        js('service.searchPandoraMusic("Twilight")')
-        expect("service.musicSearchResults.length === 1")
-        js('openPage("stations")' if phone else 'panel.focusAddStation("")')
+        check_catalog_search()
         js('service.createPandoraStation("fixture", true)')
         expect('service.stationPath === "ST:3" && service.playing')
         expect('page === "player"' if phone else 'panel.sidebarCollapsed && panel.currentTab === "nowplaying"')
