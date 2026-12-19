@@ -517,21 +517,80 @@ def verify(app, phone, store=None, unlock=None):
             assert deck.property("cardStride") > 300
             js('panel.stationFilter = ""')
             wait()
-            start = deck.mapToScene(QPoint(85, 100)).toPoint()
+            first = locate("launchCard_0", window.contentItem())
+            assert first is not None
+            start = first.mapToScene(QPoint(int(first.width()/2), int(first.height() - 25))).toPoint()
             QTest.mouseMove(window, start, 50)
-            wait()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
+            assert js("!service.playing && !service.pendingStationPick")
+            assert deck.property("moving") == -1
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
-            wait(410)
+            QTest.mouseMove(window, start + QPoint(2, 0), 20)
+            assert deck.property("moving") == -1
+            stride = round(deck.property("cardStride"))
+            QTest.mouseMove(window, start + QPoint(stride // 2, 0), 20)
             assert deck.property("moving") == 0
-            for x in range(10, 185, 10):
-                QTest.mouseMove(window, start + QPoint(x, 0), 20)
-            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(180, 0))
-            expect('service.orderedStations[0].path === "ST:2"')
+            QTest.mouseMove(window, start + QPoint(stride, 0), 20)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(stride, 0))
+            expect('service.orderedStations[0].path === "ST:2" && !service.playing')
+
+            first = locate("launchCard_0", window.contentItem())
+            QTest.mouseMove(window, first.mapToScene(QPoint(35, 35)).toPoint(), 50)
+            wait()
+            click("launchPin_0")
+            expect('service.isPinned("ST:2") && !service.playing')
+            click("launchOptions_0")
+            assert js('service.stationCategory.length === 21 && !service.playing')
+            click("removeStationFromCategory")
+            expect('panel.filteredStations.length === 20 && service.hiddenStationCategory[0].path === "ST:2"')
+            assert js('service.stations.length === 21 && service.isPinned("ST:2") && !service.playing')
+            click("hiddenStationCategoryButton")
+            click("restoreHiddenStation_ST:2")
+            expect('panel.filteredStations.length === 21 && service.hiddenStationCategory.length === 0')
+            assert js('service.orderedStations[0].path === "ST:2" && service.isPinned("ST:2")')
+            first = locate("launchCard_0", window.contentItem())
+            QTest.mouseMove(window, first.mapToScene(QPoint(35, 35)).toPoint(), 50)
+            wait()
+            click("launchPin_0")
+            expect('!service.isPinned("ST:2")')
+
             deck.setProperty("contentY", deck.property("contentHeight") - deck.height())
             wait()
             # The third of five cards on the short final row is centered.
-            center = deck.mapToScene(QPoint(int(deck.width()/2), int(deck.height()*0.75))).toPoint()
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+            play = locate("launchPlay_18", window.contentItem())
+            assert play is not None
+            assert abs(play.mapToScene(QPoint(round(play.width()/2), 0)).x()
+                       - deck.mapToScene(QPoint(round(deck.width()/2), 0)).x()) < 4
+            click("launchPlay_18")
+            expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
+
+            # While playing, the compact station rows use the same local
+            # category, separate Play action, and drag from the row body.
+            js("panel.focusSearch()")
+            wait()
+            row = locate("stationRowBody_0", window.contentItem())
+            next_row = locate("stationRowBody_1", window.contentItem())
+            assert row is not None and next_row is not None
+            start = row.mapToScene(QPoint(int(row.width()/2), int(row.height()/2))).toPoint()
+            end = next_row.mapToScene(QPoint(int(next_row.width()/2), int(next_row.height()/2))).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
+            assert js('service.stationPath === "ST:19"')
+            original_order = js("JSON.stringify(service.stationCategory.map(s => s.path))")
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            QTest.mouseMove(window, end, 30)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
+            expect('service.stationCategory[0].path === "ST:1" && service.stationPath === "ST:19"')
+            click("stationOptions_0")
+            click("removeStationFromCategory")
+            expect('service.hiddenStationCategory[0].path === "ST:1" && service.stations.length === 21')
+            click("hiddenStationCategoryButton")
+            click("restoreHiddenStation_ST:1")
+            expect("!service.hiddenStationCategory.length")
+            js("service.setStationCategoryOrder(" + original_order + ")")
+            wait()
+            click("stationPlay_0")
+            expect('service.stationPath === "ST:2" && service.playing')
+            js('panel.playStation("ST:19")')
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
 
             # Exercise both kinds of drawer rows after the first launch pick.
@@ -773,10 +832,12 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             assert deck.isVisible() and deck.property("count") == 2
             stride = int(deck.property("cardStride"))
-            start = deck.mapToScene(QPoint(int((deck.width() - stride) / 2), int(deck.property("cellHeight") / 2))).toPoint()
+            first = locate("launchCard_0", window.contentItem())
+            assert first is not None
+            start = first.mapToScene(QPoint(int(first.width()/2), int(first.height() - 25))).toPoint()
             end = start + QPoint(stride, 0)
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
-            wait(410)
+            QTest.mouseMove(window, start + QPoint(stride // 2, 0), 20)
             assert deck.property("moving") == 0
             QTest.mouseMove(window, end, 50)
             QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)

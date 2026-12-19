@@ -8,6 +8,11 @@ GridView {
   id: grid
   required property var panel
   property bool touchLayout: false
+  readonly property bool desktopCards: !touchLayout && !panel.tv
+  readonly property bool categoryControls: desktopCards && !!panel.desktopStationCategory
+  readonly property int visiblePins: categoryControls
+    ? panel.filteredStations.filter(station => service.isPinned(station.path)).length
+    : service ? service.pinnedStations.length : 0
   readonly property var service: panel.service
   readonly property int gap: Style.space(touchLayout ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
@@ -98,7 +103,7 @@ GridView {
     const y = contentY - originY - topInset + Math.max(0, Math.min(height - 1, point.y))
     const row = Math.max(0, Math.min(Math.ceil(count / columns) - 1, Math.floor(y / cellHeight)))
     const col = Math.max(0, Math.min(columns - 1, Math.floor((point.x - rowInset(row)) / cardStride)))
-    const pins = service.pinnedStations.length
+    const pins = visiblePins
     destination = Math.min(moving < pins ? pins - 1 : count - 1,
                            Math.max(moving < pins ? 0 : pins, row * columns + col))
   }
@@ -109,7 +114,8 @@ GridView {
     const order = panel.filteredStations.map(item => item.path)
     order.splice(to, 0, order.splice(from, 1)[0])
     panel.stationCursor = to
-    service.setStationOrder(order)
+    if (categoryControls) service.setStationCategoryOrder(order)
+    else service.setStationOrder(order)
   }
   onModelChanged: moving = destination = -1
   Timer {
@@ -150,36 +156,59 @@ GridView {
                                slot.highlighted ? 0.94 : 0.16)
       border.width: slot.highlighted ? 2 : 1
       opacity: grid.moving === slot.index ? 0.55 : 1
-      scale: play.pressed ? 0.97 : hover.hovered ? 1.025 : 1
+      scale: (grid.desktopCards ? playButton.pressed : cardBody.pressed) ? 0.97
+        : hover.hovered && grid.moving < 0 ? 1.025 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
-      Accessible.role: Accessible.Button
-      Accessible.name: "Play " + slot.name
-      Accessible.onPressAction: grid.panel.playStation(slot.modelData.path)
-      HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+      Accessible.role: grid.desktopCards ? Accessible.ListItem : Accessible.Button
+      Accessible.name: grid.desktopCards ? slot.name : "Play " + slot.name
+      Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.modelData.path)
+      HoverHandler { id: hover }
       MouseArea {
-        id: play
+        id: cardBody
+        objectName: "launchCardBody_" + slot.index
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         property bool held: false
+        property point pressPoint
+        property bool leftPressed: false
         pressAndHoldInterval: 320
-        preventStealing: held
-        cursorShape: held ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-        onPressed: held = false
-        onPressAndHold: mouse => {
-          if (!grid.reorderable || mouse.button !== Qt.LeftButton) return
+        // Wheel and scrollbar still scroll on desktop. Touch keeps native
+        // flicking unless the original press-and-hold gesture starts a drag.
+        preventStealing: (held && pressed) || (grid.desktopCards && grid.reorderable)
+        cursorShape: held && pressed ? Qt.ClosedHandCursor : grid.desktopCards
+          ? (grid.reorderable ? Qt.OpenHandCursor : Qt.ArrowCursor) : Qt.PointingHandCursor
+        function beginDrag(mouse) {
           held = true
           grid.cancelFlick()
           grid.moving = grid.destination = slot.index
           grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
         }
+        onPressed: mouse => {
+          held = false
+          leftPressed = mouse.button === Qt.LeftButton
+          pressPoint = mapToItem(null, mouse.x, mouse.y)
+        }
+        onPressAndHold: mouse => {
+          if (!grid.desktopCards && grid.reorderable && mouse.button === Qt.LeftButton)
+            beginDrag(mouse)
+        }
         onPositionChanged: mouse => {
+          if (!held && pressed && leftPressed && grid.desktopCards && grid.reorderable) {
+            const point = mapToItem(null, mouse.x, mouse.y)
+            const dx = point.x - pressPoint.x, dy = point.y - pressPoint.y
+            if (dx * dx + dy * dy >= cardBody.drag.threshold * cardBody.drag.threshold) beginDrag(mouse)
+          }
           if (held && grid.moving >= 0) grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
         }
         onReleased: if (held) grid.drop()
-        onCanceled: if (held) grid.moving = grid.destination = -1
+        onCanceled: {
+          if (held) grid.moving = grid.destination = -1
+          held = false
+        }
         onClicked: mouse => {
           if (held) return
           if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.modelData)
+          else if (grid.desktopCards) grid.panel.stationCursor = slot.index
           else grid.panel.playStation(slot.modelData.path)
         }
       }
@@ -197,8 +226,27 @@ GridView {
         decodeSize: width > 230 ? 960 : 500
         monogram: slot.name.charAt(0).toUpperCase()
         radius: Style.space(10)
+        TransportButton {
+          id: playButton
+          objectName: "launchPlay_" + slot.index
+          anchors.centerIn: parent
+          visible: grid.desktopCards
+          enabled: grid.moving < 0
+          controlSize: Style.space(44)
+          glyphSize: Style.space(26)
+          radius: width / 2
+          glyphText: "󰐊"
+          focusable: true
+          background: "#dd10121d"
+          foreground: "white"
+          accent: grid.panel.selectionAccent
+          opacity: hover.hovered || activeFocus ? 1 : 0.68
+          tooltipText: "Play " + slot.name
+          onClicked: grid.panel.playStation(slot.modelData.path)
+        }
         Rectangle {
           anchors.centerIn: parent
+          visible: !grid.desktopCards
           width: 44; height: 44; radius: 22
           color: "#dd10121d"
           opacity: hover.hovered && grid.moving < 0 ? 1 : 0
@@ -269,13 +317,25 @@ GridView {
         visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
         onClicked: grid.service.togglePin(slot.modelData)
       }
+      StationOptionsButton {
+        id: optionsButton
+        objectName: "launchOptions_" + slot.index
+        anchors.left: art.left
+        anchors.top: art.top
+        anchors.margins: 5
+        stationName: slot.name
+        accent: grid.panel.selectionAccent
+        visible: grid.categoryControls
+        enabled: grid.moving < 0
+        onClicked: grid.panel.openStationCategoryMenu(optionsButton, slot.modelData.path)
+      }
       Rectangle {
         anchors.left: art.left
         anchors.top: art.top
         anchors.margins: 5
         width: 28; height: 30; radius: 8
         color: "#ba10121d"
-        visible: grid.reorderable && (hover.hovered || drag.active)
+        visible: !grid.desktopCards && grid.reorderable && (hover.hovered || drag.active)
         Grid {
           anchors.centerIn: parent
           columns: 2; spacing: 3

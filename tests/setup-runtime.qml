@@ -182,7 +182,7 @@ ShellRoot {
           root.check(!root.service.commandError, root.service.commandError)
           if (root.service.currentPins.pins.length) return
           root.service.setWindowTiled(false)
-          root.click("launchCard_0")
+          root.click("launchPlay_0")
           root.check(root.panel.currentTab === "stations" && !!root.service.pendingStationPick,
                      "Keep the station library open while playback starts")
         } else if (root.phase === 6) {

@@ -150,6 +150,7 @@ Item {
     property bool useOmarchyTheme: false
     property string lyricsOffsetsJson: "{}"
     property string stationOrderJson: "[]"
+    property string hiddenStationCategoryJson: "[]"
   }
 
   property string preferredScreenName: ""
@@ -489,6 +490,37 @@ Item {
     return sortStations(out)
   }
   readonly property var orderedStations: pinnedStations.concat(unpinnedStations)
+  // This is only a desktop view preference. Keep the library, pins, other
+  // views and launch shortcuts backed by the unmodified station collection.
+  readonly property var hiddenStationCategoryPaths: {
+    try {
+      const paths = JSON.parse(viewPreferences.hiddenStationCategoryJson || "[]")
+      return new Set(Array.isArray(paths) ? paths.map(String) : [])
+    } catch (e) { return new Set() }
+  }
+  readonly property var stationCategory: orderedStations.filter(station =>
+    !hiddenStationCategoryPaths.has(station.path))
+  readonly property var hiddenStationCategory: orderedStations.filter(station =>
+    hiddenStationCategoryPaths.has(station.path))
+
+  function setStationCategoryHidden(path, hidden) {
+    if (!connected || !orderedStations.some(station => station.path === path)) return
+    const next = new Set(hiddenStationCategoryPaths)
+    if (hidden) next.add(path)
+    else next.delete(path)
+    viewPreferences.hiddenStationCategoryJson = JSON.stringify(Array.from(next))
+  }
+
+  function setStationCategoryOrder(paths) {
+    if (!Array.isArray(paths) || paths.length !== stationCategory.length) return
+    const current = new Set(stationCategory.map(station => station.path))
+    if (new Set(paths).size !== current.size || paths.some(path => !current.has(path))) return
+    // Reorder the visible slots; a hidden station retains its saved slot.
+    let i = 0
+    setStationOrder(orderedStations.map(station =>
+      current.has(station.path) ? paths[i++] : station.path))
+  }
+
 
   function setting(key, fallback) {
     if (settings && settings[key] !== undefined && settings[key] !== null)
