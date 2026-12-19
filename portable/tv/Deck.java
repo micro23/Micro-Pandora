@@ -699,10 +699,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     label(val("artist"), 64, 514, 11, muted, 255);
     float[] xs = {408, 442, 480, 518, 552};
     for (int k = 0; k < 5; k++) {
-      boolean enabled =
-          p.track != null
-              && (k == 2
-                  || p.track.optBoolean(k == 3 ? "can_skip" : k == 1 ? "can_snooze" : "can_rate"));
+      boolean enabled = p.controlEnabled(PlaybackControls.values()[k]);
       int color = enabled ? ink : alpha(ink, 88);
       if ((k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP")))
         color = 0xffff6657;
@@ -1660,11 +1657,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.skip();
       return;
     }
-    if (!p.track.optBoolean(col == 1 ? "can_snooze" : "can_rate")) {
+    PlaybackControls button = PlaybackControls.values()[col];
+    if (!p.controlEnabled(button)) {
       say(p.personalActive?"This action isn’t available for personal tracks.":"Pandora hasn’t enabled this action for this track.");
       return;
     }
-    PlaybackControls button = PlaybackControls.values()[col];
     p.act(button.command, button.rating);
   }
 

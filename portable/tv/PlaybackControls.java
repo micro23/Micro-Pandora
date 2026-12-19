@@ -3,9 +3,9 @@ package org.micro23.micropandora.tv32;
 /** Playback row in display order. Stations is one step left of the first button. */
 enum PlaybackControls {
   DOWN("Thumbs down", "rate", "DOWN"),
-  TIRED("Tired of this song", "snooze", ""),
+  TIRED("Snooze", "snooze", ""),
   PLAY("", "", ""),
-  SKIP("Skip", "", ""),
+  SKIP("Skip forward", "", ""),
   UP("Thumbs up", "rate", "UP"),
   FULL_SCREEN("Select for full-screen visualizers", "", "");
 
@@ -15,6 +15,15 @@ enum PlaybackControls {
     this.label = label;
     this.command = command;
     this.rating = rating;
+  }
+
+  boolean enabled(boolean active, boolean canRate, boolean canSnooze, boolean canSkip) {
+    if (this == FULL_SCREEN) return true;
+    if (!active) return false;
+    if (this == PLAY) return true;
+    if (this == SKIP) return canSkip;
+    if (this == TIRED) return canSnooze;
+    return canRate;
   }
 
   static PlaybackControls move(int column, int direction) {

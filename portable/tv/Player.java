@@ -191,13 +191,16 @@ public class Player extends Activity {
           }
 
           @Override
-          public void onSkipToPrevious() {
-            toggleStations();
-          }
-
-          @Override
-          public void onRewind() {
-            toggleStations();
+          public void onCustomAction(String action, Bundle extras) {
+            if (closed || !foreground || changing || !ready || personalActive || track == null
+                || extras == null || extras.getInt("track", -1) != index
+                || extras.getInt("source", -1) != sourceEpoch) return;
+            for (PlaybackControls control : STATION_FEEDBACK) {
+              if (feedbackAction(control).equals(action) && controlEnabled(control)) {
+                act(control.command, control.rating);
+                return;
+              }
+            }
           }
 
           @Override
@@ -1214,23 +1217,47 @@ public class Player extends Activity {
     return String.format(Locale.US, "%d:%02d", s / 60, s % 60);
   }
 
+  private static final PlaybackControls[] STATION_FEEDBACK = {
+      PlaybackControls.DOWN, PlaybackControls.TIRED, PlaybackControls.UP
+  };
+
+  private String feedbackAction(PlaybackControls control) {
+    return getPackageName() + ".feedback." + control.name();
+  }
+
+  boolean controlEnabled(PlaybackControls control) {
+    return control.enabled(track != null, track != null && track.optBoolean("can_rate"),
+        track != null && track.optBoolean("can_snooze"), track != null && track.optBoolean("can_skip"));
+  }
+
   void syncTransport() {
     if (!foreground || !ready || player == null || track == null || closed) return;
     boolean playing = player.isPlaying();
     if (deck != null) deck.transportChanged(playing);
     long actions =
         PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
-    actions |= PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
-    if (track.optBoolean("can_skip"))
+    // Previous/Rewind opens Stations on the physical remote, not a prior song.
+    // Do not advertise a previous-song control to Android's Now Playing host.
+    if (controlEnabled(PlaybackControls.SKIP))
       actions |= PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_FAST_FORWARD;
-    transport.setPlaybackState(
-        new PlaybackState.Builder()
-            .setActions(actions)
-            .setState(
-                playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                player.getCurrentPosition(),
-                playing ? 1f : 0f)
-            .build());
+    PlaybackState.Builder state = new PlaybackState.Builder().setActions(actions)
+        .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+            player.getCurrentPosition(), playing ? 1f : 0f);
+    if (!personalActive) {
+      Bundle snapshot = new Bundle();
+      snapshot.putInt("track", index);
+      snapshot.putInt("source", sourceEpoch);
+      for (PlaybackControls control : STATION_FEEDBACK) {
+        String icon = control == PlaybackControls.DOWN ? "feedback_down"
+            : control == PlaybackControls.UP ? "feedback_up" : "feedback_snooze";
+        int iconId = getResources().getIdentifier(icon, "drawable", getPackageName());
+        if (iconId != 0 && controlEnabled(control)) {
+          state.addCustomAction(new PlaybackState.CustomAction.Builder(feedbackAction(control),
+              control.label, iconId).setExtras(snapshot).build());
+        }
+      }
+    }
+    transport.setPlaybackState(state.build());
     transport.setActive(true);
   }
 

@@ -85,6 +85,8 @@ with z.ZipFile(a / "app.imy", "w", 8) as f:
 )
 put(s / "helpers/micro-pandora.png", out / "res/drawable-nodpi/icon.png")
 put(s / "portable/firetv-banner.png", out / "res/drawable-nodpi/banner.png")
+for feedback_icon in P("feedback-icons").glob("*.xml"):
+    put(feedback_icon, out / "res/drawable" / feedback_icon.name)
 put(s / "LICENSE", out / "assets/LICENSE.txt")
 import re
 

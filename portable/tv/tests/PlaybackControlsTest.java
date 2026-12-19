@@ -15,6 +15,14 @@ public final class PlaybackControlsTest {
     check(button == PlaybackControls.SKIP);
     button = PlaybackControls.move(button.ordinal(), 1);
     check(button == PlaybackControls.UP && button.command.equals("rate") && button.rating.equals("UP"));
+    check(!PlaybackControls.DOWN.enabled(false, true, true, true));
+    check(PlaybackControls.DOWN.enabled(true, true, false, false));
+    check(!PlaybackControls.TIRED.enabled(true, true, false, false));
+    check(PlaybackControls.TIRED.enabled(true, false, true, false));
+    check(!PlaybackControls.UP.enabled(true, false, true, false));
+    check(PlaybackControls.PLAY.enabled(true, false, false, false));
+    check(!PlaybackControls.SKIP.enabled(true, true, true, false));
+    check(PlaybackControls.SKIP.enabled(true, false, false, true));
     check(PlaybackControls.move(5, 1) == PlaybackControls.FULL_SCREEN);
   }
 }
