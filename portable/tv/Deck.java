@@ -61,6 +61,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   boolean side, lyrics, full, results, autoHideStations;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", notice = "";
+  final String versionLabel;
   long until;
   final ArrayList<String[]> entries = new ArrayList<>();
   final Set<String> pins;
@@ -78,6 +79,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   Deck(Player owner, ImageView bg, Field f) {
     super(owner);
     p = owner;
+    String installed = "";
+    try { installed = p.getPackageManager().getPackageInfo(p.getPackageName(),0).versionName; }
+    catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+    versionLabel = "Micro-Pandora " + installed + "   /   Fire TV";
     field = f;
     background = bg;
     prefs = p.getSharedPreferences("stage", 0);
@@ -1104,7 +1109,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Check and download while the app is open. You approve installation.",
       p.personalActive ? "Return to your Pandora stations and personal settings." : "Your saved session is encrypted on this TV.",
       "Play from Pandora, audio files, or a trusted HTTPS source.",
-      "Micro-Pandora 1.4.20   /   Fire TV"
+      versionLabel
     };
     for (int j = 0; j < names.length; j++) {
       float y = 86 + j * 37;
