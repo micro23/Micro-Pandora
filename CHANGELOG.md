@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.25] - 2026-12-18
+
+- Add Station on desktop asks before opening Pandora’s official website. iPhone and Fire TV explain how to add stations on the website without opening a browser automatically. Filtering saved stations stays separate.
+- Fire TV Music Sources keeps Pandora, Browse & Copy, and HTTPS audio or M3U. Existing copied audio, favorites, and sign-in are preserved.
+- Fire TV displays its actual installed version on sign-in.
+
 ## [1.4.24] - 2026-12-18
 
 - Rebuilt Orbit with 500 independently reactive bars, smooth orbiting and a slow ring tilt. Fullscreen Orbit sits lower on TV.
