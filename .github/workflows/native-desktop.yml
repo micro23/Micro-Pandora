@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/micropandora-native-1424
+      - codex/pandora-website-stations
 
 permissions:
   contents: read
@@ -49,6 +50,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/check.py --cards
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/check.py --add-station-help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -84,6 +87,7 @@ jobs:
         run: |
           xvfb-run -a dist/Micro-Pandora/Micro-Pandora --smoke-test
           xvfb-run -a python portable/check.py --cards
+          xvfb-run -a python portable/check.py --add-station-help
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64
