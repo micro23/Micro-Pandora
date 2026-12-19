@@ -2,6 +2,7 @@
 """Convert a PipeWire playback monitor to the player's 56 spectrum levels."""
 
 from contextlib import ExitStack, contextmanager
+from functools import lru_cache
 import cmath
 import math
 import re
@@ -60,10 +61,9 @@ def levels(frame):
     return peaks
 
 
-def pcm_spectra(audio):
-    """Analyze raw stereo audio with a radix-2 FFT when FFmpeg is unavailable."""
-    # Pack both channels into one complex transform. Measuring both frequency
-    # directions keeps anti-phase stereo audible without a second transform.
+@lru_cache(maxsize=1)
+def fft_plan():
+    """Reuse the immutable analysis tables across songs and output changes."""
     bits = WINDOW.bit_length() - 1
     order = [int(f"{i:0{bits}b}"[::-1], 2) for i in range(WINDOW)]
     hann = [0.5 - 0.5 * math.cos(math.tau * i / WINDOW) for i in range(WINDOW)]
@@ -74,7 +74,14 @@ def pcm_spectra(audio):
         twiddles = [cmath.exp(-1j * math.pi * i / half) for i in range(half)]
         for base in range(0, WINDOW, 2 * half):
             butterflies.extend((i, i + half, rotation) for i, rotation in enumerate(twiddles, base))
+    return tuple(order), tuple(hann), tuple(butterflies)
 
+
+def pcm_spectra(audio):
+    """Analyze raw stereo audio with a radix-2 FFT when FFmpeg is unavailable."""
+    # Pack both channels into one complex transform. Measuring both frequency
+    # directions keeps anti-phase stereo audible without a second transform.
+    order, hann, butterflies = fft_plan()
     # Half-window hops limit the Python fallback to about 31 frames/sec.
     hop = WINDOW // 2
     samples = [0j] * WINDOW

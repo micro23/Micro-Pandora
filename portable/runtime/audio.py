@@ -7,11 +7,11 @@ from contextlib import suppress
 from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, QBuffer, QIODevice, Signal, Slot, Qt, QUrl
+from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt, QUrl
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
-from spectrum_feed import pcm_spectra, RATE
+from spectrum_feed import pcm_spectra, RATE, WINDOW
 from personal_music import network_music, local_audio
 
 
@@ -21,6 +21,12 @@ class Track(AudioControl):
         self.engine = engine
         self.done = Event()
         self.failed = False
+
+    def local_transport(self, action):
+        if self.cancelled or self.done.is_set():
+            return
+        if action in ("pause", "stop") or (action == "resume" and self.paused):
+            self.engine.transport.emit(self, action != "resume")
 
     def set_paused(self, paused):
         self.paused = paused
@@ -72,6 +78,7 @@ class AudioEngine(QObject):
     changed = Signal(object)
     level = Signal(str, float)
     spectrum = Signal(str)
+    transport = Signal(object, bool)
 
     def __init__(self):
         super().__init__()
@@ -85,6 +92,10 @@ class AudioEngine(QObject):
         self.meter = None
         self.pending = bytearray()
         self.spectra = None
+        self.analysis = QTimer(self)
+        self.analysis.setSingleShot(True)
+        self.analysis.timeout.connect(self.analyze)
+        self.transport.connect(self.apply_transport)
         self.begin.connect(self.start, Qt.QueuedConnection)
         self.changed.connect(self.update, Qt.QueuedConnection)
         self.level.connect(self.set_level, Qt.QueuedConnection)
@@ -133,6 +144,10 @@ class AudioEngine(QObject):
             player.stop()
             player.setAudioOutput(None)
             player.deleteLater()
+        self.reset_analysis()
+
+    def reset_analysis(self):
+        self.analysis.stop()
         self.pending.clear()
         self.spectra = None
 
@@ -220,9 +235,17 @@ class AudioEngine(QObject):
             return
         if track.cancelled:
             self.release()
-        elif track.paused:
-            self.player.pause()
         else:
+            self.apply_transport(track, track.paused)
+
+    @Slot(object, bool)
+    def apply_transport(self, track, paused):
+        if track is not self.track or track.done.is_set() or track.cancelled:
+            return
+        if paused:
+            self.reset_analysis()
+            self.player.pause()
+        elif self.player.playbackState() != QMediaPlayer.PlayingState:
             self.player.play()
 
     def read(self, size):
@@ -239,7 +262,23 @@ class AudioEngine(QObject):
         if not self.capture:
             return
         self.pending.extend(samples)
+        # Keep only the latest analysis window after a UI stall. The output
+        # device receives the complete, unmodified audio stream independently.
+        if len(self.pending) > 4 * WINDOW:
+            del self.pending[:-4 * WINDOW]
+            self.spectra = None
+        if len(self.pending) >= 2 * WINDOW and not self.analysis.isActive():
+            self.analysis.start(0)
+
+    @Slot()
+    def analyze(self):
+        if not self.capture or not self.player or self.player.playbackState() != QMediaPlayer.PlayingState:
+            self.reset_analysis()
+            return
         if self.spectra is None:
             self.spectra = pcm_spectra(self)
-        while len(self.pending) >= 4096:
-            self.spectrum.emit(";".join(map(str, next(self.spectra))))
+        latest = None
+        while len(self.pending) >= 2 * WINDOW:
+            latest = next(self.spectra)
+        if latest is not None:
+            self.spectrum.emit(";".join(map(str, latest)))

@@ -96,6 +96,10 @@ Open the app once on iPhone, sign in and start a station. On iOS 26 or later, wh
 
 In StandBy, use the small widget and authenticate before tapping the controls. [Apple requires unlocking for widget interactions](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities). System Now Playing stays available on the Lock Screen and for headphones. If a widget still shows the previous song, Play and Pause control the current session. Skip and ratings require a matching track.
 
+Apple Watch uses the iPhone’s [Now Playing session](https://developer.apple.com/documentation/mediaplayer/mpnowplayinginfocenter). It supplies cover art, track progress and media commands. When a track has no distinct artist, the station name can fill the second line. watchOS chooses which fields and controls to show. The app does not start a second Live Activity in the Smart Stack.
+
+In the full CarPlay app, use the visualizer list to change the effect on the iPhone. Select Random again to advance to another effect. The dashboard uses native list controls and keeps animation on the phone.
+
 [CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) work on touchscreen displays. Other vehicles can display the widgets. The system controls the widget background and refresh timing. Widgets work independently of the CarPlay Home Screen app.
 
 To include the widgets and the full CarPlay app together, run `python portable/iphone.py --carplay --widgets`. Open `build/iphone-carplay-widgets/deployment/ios_arm64/MicroPandora.xcodeproj` and use the CarPlay signing steps below.

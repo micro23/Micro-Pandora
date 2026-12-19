@@ -741,7 +741,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void meter() {
-    running = p.ready && p.player != null && p.player.isPlaying();
+    meter(p.ready && p.player != null && p.player.isPlaying());
+  }
+
+  private void meter(boolean playing) {
+    running = playing;
     pos = p.ready ? max(0, p.player.getCurrentPosition()) : 0;
 
     if (lastTrack != p.index) {
@@ -1222,6 +1226,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (viz == 5 || viz == 6) a.coarse = env.coarse.clone();
     field.submit(a);
+  }
+
+  void transportChanged(boolean playing) {
+    if (running == playing) return;
+    // A remote key can restart playback while the idle frame is still 150 ms
+    // away. Refresh the icon and visualizer together on the next draw. That
+    // draw will schedule one fresh callback at the new playback cadence.
+    if (scheduled) {
+      Choreographer.getInstance().removeFrameCallback(this);
+      scheduled = false;
+    }
+    meter(playing);
+    invalidate();
   }
 
   void schedule() {

@@ -689,6 +689,10 @@ def verify(app, phone, store=None, unlock=None):
                                        "album": " RE\u0302VE  SANS FIN "}) == ["Rêve sans fin", "PLÜM", ""]
             assert now_playing_fields({"title": "Song", "artist": "song",
                                        "album": "Record"}) == ["Song", "", "Record"]
+            assert now_playing_fields({"title": "Flight", "artist": "", "album": "",
+                                       "stationName": "Night Radio"}) == ["Flight", "Night Radio", ""]
+            assert now_playing_fields({"title": "Flight", "artist": "", "album": "",
+                                       "stationName": " flight "}) == ["Flight", "", ""]
             states, collections = [], []
             host.carPlayStateChanged.connect(lambda data: states.append(json.loads(data)))
             host.carPlayStationsChanged.connect(lambda data: collections.append(json.loads(data)))
@@ -705,7 +709,7 @@ def verify(app, phone, store=None, unlock=None):
             assert state["canSkip"] and state["canToggle"]
             track = state["track"]
             decoder = host.audio.player
-            host.carplay_action("toggle", track)
+            host.carplay_action("pause", track)
             expect("!service.playing")
             host.carplay_action("play", "ST:1")
             expect("service.playing")
@@ -729,14 +733,19 @@ def verify(app, phone, store=None, unlock=None):
             expect('!service.isPinned("ST:1")')
             host.carplay_action("love", track)
             expect("service.loved")
-            host.carplay_action("love", track)
+            host.carplay_action("love", track)  # delayed duplicate must not undo a rating
+            wait()
+            assert js("service.loved")
+            host.carplay_action("unlove", track)
             expect("!service.loved")
             host.carplay_action("ban", track)
             expect("service.thumbedDown")
+            host.carplay_action("unban", track)
+            expect("!service.thumbedDown")
             host.carplay_action("play", "ST:2")
             expect('service.stationPath === "ST:2" && service.playing && service.canRate')
             host.carplay_action("next", track)
-            host.carplay_action("toggle", track)
+            host.carplay_action("pause", track)
             host.carplay_action("love", track)
             host.carplay_action("pin", "ST:1")
             wait()
@@ -761,6 +770,10 @@ def verify(app, phone, store=None, unlock=None):
             expect('service.visualizerMode === 8 && mode.currentLabel === "Random"')
             wait()
             assert states[-1]["mode"] == "Random" and states[-1]["effect"] not in ("Random", "Off")
+            prior = states[-1]["effect"]
+            host.carplay_action("visualizer", "Random")
+            wait()
+            assert states[-1]["effect"] not in ("Random", "Off", prior)
             track = states[-1]["track"]
             decoder = host.audio.player
             # A transient path change (for example, at screen lock) must
@@ -789,7 +802,7 @@ def verify(app, phone, store=None, unlock=None):
             host.network_online = False
             host.bridge.inbox.put(("network", 0, False))
             expect("service.reconnecting")
-            host.carplay_action("toggle", track)
+            host.carplay_action("pause", track)
             expect("!service.reconnecting && !service.playing")
             host.media("network-ready")
             wait()
@@ -797,7 +810,7 @@ def verify(app, phone, store=None, unlock=None):
             host.media("resume")
             expect("service.playing")
             host.carplay_action("disconnected")
-            host.carplay_action("toggle", track)
+            host.carplay_action("pause", track)
             wait()
             assert js("service.playing && !carPlayState && !carPlayStations")
             with patch("media.ct.CDLL"), patch("media.sys") as system:
