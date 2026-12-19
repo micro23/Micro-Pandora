@@ -128,6 +128,34 @@ class StationPlaybackTests(TestCase):
         self.assertEqual(self.paths().count("/api/v1/playback/source"), 1)
         self.assertNotIn("/api/v1/action/skip", self.paths())
 
+    def test_audio_session_can_resume_only_its_own_interruption(self):
+        self.play(response({}), response({}), response({}))
+        control = self.bridge.audio
+        self.bridge.dispatch("audio-session", control, "interrupted")
+        self.assertTrue(control.paused)
+        self.bridge.dispatch("audio-session", control, "resume-allowed")
+        self.assertFalse(control.paused)
+        self.bridge.dispatch("audio-session", control, "interrupted")
+        self.bridge.command("pause", None)
+        self.bridge.dispatch("audio-session", control, "resume-allowed")
+        self.assertTrue(control.paused)
+        self.assertEqual(self.paths().count("/api/v1/event/started"), 2)
+
+    def test_disconnected_headphones_cancel_resume_and_stale_events(self):
+        self.play(response({}))
+        control = self.bridge.audio
+        self.bridge.dispatch("audio-session", control, "interrupted")
+        self.bridge.dispatch("audio-session", control, "disconnected")
+        self.bridge.dispatch("audio-session", control, "resume-allowed")
+        self.assertTrue(control.paused)
+        self.bridge._start(self.bridge.item)
+        self.bridge.dispatch("audio-session", control, "disconnected")
+        self.bridge.dispatch("audio-session", control, "reset")
+        self.assertIsNotNone(self.bridge.audio)
+        self.assertFalse(self.bridge.audio.paused)
+        self.bridge.dispatch("audio-session", self.bridge.audio, "reset")
+        self.assertIsNone(self.bridge.item)
+
     def test_retry_download_backs_off_and_cannot_restart_after_stop(self):
         self.enterContext(patch("native_pandora_bridge.Timer", side_effect=lambda *args: Mock(args=args)))
         self.play()

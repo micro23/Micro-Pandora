@@ -140,6 +140,10 @@ class AudioControl:
                     self._signal(signal.SIGCONT)
                 self._signal(signal.SIGTERM)
 
+    def retire_for_next_track(self):
+        """Platforms with a continuous audio session can keep it open here."""
+        self.stop()
+
 
 def buffered_audio(stream):
     """Read ahead up to 256 KiB of the current song, even when FFmpeg is busy."""

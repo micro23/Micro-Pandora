@@ -613,7 +613,7 @@ def verify(app, phone, store=None, unlock=None):
                 else:
                     windows.assert_called_with(host.update_cache, offer, install=True)
                 assert js("service.updater.message") == "Test stopped install"
-        js('discover = true; query.text = "old search"' if phone else 'panel.stationFilter = "old search"')
+        js('query.text = "old search"' if phone else 'panel.stationFilter = "old search"')
         email.setProperty("text", "player@example.invalid")
         password = window.findChild(QQuickItem, "nativePasswordField")
         password.setProperty("text", "fixture")
@@ -763,7 +763,18 @@ def verify(app, phone, store=None, unlock=None):
             assert states[-1]["mode"] == "Random" and states[-1]["effect"] not in ("Random", "Off")
             track = states[-1]["track"]
             decoder = host.audio.player
+            # A transient path change (for example, at screen lock) must
+            # leave buffered playback and its decoder untouched.
+            before = decoder.position()
             host.media("network-lost")
+            wait(350)
+            assert decoder.position() > before and js("service.playing && !service.reconnecting")
+            host.media("network-ready")
+            wait()
+            assert host.audio.player is decoder and states[-1]["track"] == track
+            # An explicit offline hold still honors manual pause.
+            host.network_online = False
+            host.bridge.inbox.put(("network", 0, False))
             expect("service.reconnecting && !service.playing && !service.canGoNext")
             wait()
             assert states[-1]["reconnecting"] and not states[-1]["playing"] and not states[-1]["canSkip"]
@@ -775,7 +786,8 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             assert host.audio.player is decoder and decoder.position() > held
             assert states[-1]["track"] == track
-            host.media("network-lost")
+            host.network_online = False
+            host.bridge.inbox.put(("network", 0, False))
             expect("service.reconnecting")
             host.carplay_action("toggle", track)
             expect("!service.reconnecting && !service.playing")
@@ -791,11 +803,20 @@ def verify(app, phone, store=None, unlock=None):
             with patch("media.ct.CDLL"), patch("media.sys") as system:
                 system.platform = "ios"
                 apple = AppleMedia(host)
-                apple.widget_handler(b"toggle", track.encode())
+                assert apple.widget_handler(b"pause", track.encode())
                 expect("!service.playing")
                 wait()
                 outgoing = apple.api.updateWidgetState.call_args.args
                 assert not json.loads(outgoing[0])["playing"] and outgoing[1].startswith(b"file:")
+                assert apple.widget_handler(b"pause", track.encode())
+                wait()
+                assert js("!service.playing")
+                assert apple.widget_handler(b"resume", track.encode())
+                expect("service.playing")
+                assert apple.widget_handler(b"love", track.encode())
+                expect("service.loved")
+                assert apple.widget_handler(b"unlove", track.encode())
+                expect("!service.loved")
                 js('openPage("stations")')
                 apple.widget_handler(b"play", b"ST:2")
                 expect('page === "player"')

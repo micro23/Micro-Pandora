@@ -18,7 +18,11 @@ On Windows, click the system tray icon for the mini player, right-click for the 
 
 Choose **Random** in the visualizer menu to shuffle through all seven effects. The player changes effects every 30 seconds, and pausing playback pauses the countdown.
 
-When iPhone loses service during playback, the player holds the buffered song and resumes when connectivity returns. Tap Pause to cancel automatic resume. The player retries temporary download and playback failures with increasing delays up to 30 seconds. Stop, sign-out and changing stations cancel the old request.
+On iPhone, a network route change leaves buffered music playing. When a download or required playback request fails, the player retries with increasing delays up to 30 seconds. Tap Pause to cancel automatic resume. Stop, sign-out and changing stations cancel the old request.
+
+On iPhone, AVAudioPlayer prepares each validated track in memory. The playback session uses the system's long-form music route, including stereo Bluetooth when available. Headphone disconnection pauses the player. A call can resume only the interrupted track and only if iOS recommends resuming and the listener hasn't pressed Pause. A finite UIKit background task covers the end event and next download. Pandora still determines the next song or ad. Extended outages can outlast the time iOS grants.
+
+On a Mac with FFmpeg, run `python portable/stage.py` and `python portable/check_iphone_audio.py` to test the native player, spectrum analysis, track changes and widget pause during a delayed server response with the Qt event loop stopped. Run `swift test --package-path portable/widgets` for widget routing and artwork checks. On a provisioned phone, listen through dimming, locking, several complete tracks and waking. Test Next and Pause from the Lock Screen and disconnect and reconnect headphones. Check resumption after a call both with and without pressing Pause.
 
 ## Build locally
 
@@ -83,12 +87,14 @@ For phone-only development without CarPlay or widgets, run `python portable/ipho
 
 ### iPhone and CarPlay widgets
 
-Run `python portable/iphone.py --widgets` and open `build/iphone-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. Use the same development team for **MicroPandora** and **MicroPandoraWidgets**. This build embeds two small WidgetKit widgets. The app writes a compact snapshot of playback, cover art and the first three stations to a dedicated device-only Keychain group. Account credentials stay in the app's private group. Sign-out removes the snapshot.
+Run `python portable/iphone.py --widgets` and open `build/iphone-widgets/deployment/ios_arm64/MicroPandora.xcodeproj`. Use the same development team for **MicroPandora** and **MicroPandoraWidgets**. The app writes a compact snapshot of playback, cover art and the first three stations to a dedicated device-only Keychain group. Account credentials stay in the app's private group. Sign-out removes the snapshot.
 
 Open the app once on iPhone, sign in and start a station. On iOS 26 or later, while parked, open **Settings → General → CarPlay → your car → Widgets → Add Widgets** and choose **Micro-Pandora**. You can also test both widgets from the iPhone Home Screen.
 
-- **Player** shows artwork, song and artist. Use the buttons for play/pause, next or thumbs up/down. When idle it offers station shortcuts.
+- **Player** shows artwork, song and artist in small and medium sizes. Use the controls for play/pause, next or thumbs up/down. When idle it offers station shortcuts.
 - **Stations** shows the first three entries in your iPhone station order, with pins first. Pin or reorder stations in the app to change the shortcuts.
+
+In StandBy, use the small widget and authenticate before tapping the controls. [Apple requires unlocking for widget interactions](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities). System Now Playing stays available on the Lock Screen and for headphones. If a widget still shows the previous song, Play and Pause control the current session. Skip and ratings require a matching track.
 
 [CarPlay widget buttons](https://developer.apple.com/documentation/widgetkit/adding-standby-and-carplay-support-to-your-widget) work on touchscreen displays. Other vehicles can display the widgets. The system controls the widget background and refresh timing. Widgets work independently of the CarPlay Home Screen app.
 

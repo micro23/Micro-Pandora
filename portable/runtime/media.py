@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unicodedata
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Slot
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Slot, Qt
 
 
 class MacStatus(QObject):
@@ -85,15 +85,19 @@ class AppleMedia(QObject):
         if sys.platform == "ios":
             self.api.updateFeedback.argtypes = [ct.c_bool] * 3
             self.api.updateFeedback.restype = None
-        host.metadata.connect(self.update)
+        # On iPhone both native entry points copy their arguments and enqueue
+        # MediaPlayer updates themselves, even while Qt is suspended.
+        host.metadata.connect(self.update, Qt.DirectConnection if sys.platform == "ios" else Qt.AutoConnection)
         if sys.platform == "ios" and hasattr(self.api, "registerWidgetHandler"):
-            self.widget_handler = ct.CFUNCTYPE(None, ct.c_char_p, ct.c_char_p)(
-                lambda action, value: host.playerRequested.emit(action.decode(), value.decode()))
+            self.widget_handler = ct.CFUNCTYPE(ct.c_int32, ct.c_char_p, ct.c_char_p)(
+                lambda action, value: int(host.widget_action(action.decode(), value.decode())))
             self.api.registerWidgetHandler.argtypes = [type(self.widget_handler)]
             self.api.registerWidgetHandler.restype = None
             self.api.updateWidgetState.argtypes = [ct.c_char_p, ct.c_char_p]
             self.api.updateWidgetState.restype = None
-            host.widgetStateChanged.connect(self.update_widget)
+            # The C entry point copies both strings and schedules its own main
+            # queue work. A locked phone may not service queued Qt connections.
+            host.widgetStateChanged.connect(self.update_widget, Qt.DirectConnection)
             self.api.registerWidgetHandler(self.widget_handler)
             host.enable_widgets()
         if sys.platform == "ios" and hasattr(self.api, "registerCarPlayActionHandler"):
