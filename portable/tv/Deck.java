@@ -1308,7 +1308,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
                 ? "Settings"
                 : popup == 5 ? "Manage stations" : popup != 0
                     ? "Dialog"
-                    : p.track == null
+                    : side && !full && results
+                        ? "Pandora search results: " + entries.size()
+                        : p.track == null
                         ? "Micro-Pandora station library"
                         : running ? "Playing with " + visualizerName() : "Paused";
     if (!description.equals(getContentDescription())) setContentDescription(description);
