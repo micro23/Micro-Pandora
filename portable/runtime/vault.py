@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import ctypes as ct
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -183,4 +184,6 @@ def vault(directory: Path):
         return MacStore(directory)
     if sys.platform in ("darwin", "ios"):
         return AppleStore(directory)
+    if sys.platform == "linux" and shutil.which("secret-tool"):
+        return KeyringSessionStore("standalone-linux")
     return None

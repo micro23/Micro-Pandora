@@ -93,8 +93,12 @@ for p in (s / "portable/fonts").iterdir():
 for p in qml.glob("*.png"):
     put(p, out / "assets" / p.name)
 put(P("contours.frag"), out / "assets/contours.frag")
+for name in ("saturn-disc.vert", "saturn-disc.frag", "saturn-globe.frag", "saturn-albedo.jpg"):
+    put(P(name), out / "assets" / name)
+put(P("nebula-tv.frag"),out / "assets/nebula.frag")
+put(P("nebula-density.jpg"),out / "assets/nebula-density.jpg")
 for p in qml.glob("*.frag"):
-    if p.stem not in {"orbit", "nebula", "prism-beam"}:
+    if p.stem not in {"orbit", "prism-beam"}:
         continue
 
     code = p.read_text().replace(
@@ -112,11 +116,25 @@ for p in qml.glob("*.frag"):
             "void main() {",
             """uniform sampler2D plate;
 uniform bool drawPlate;
+uniform sampler2D paletteStrip;
+uniform float colorBand;
 void main() {
     if (drawPlate) {
         fragColor = texture(plate, qt_TexCoord0);
         return;
     }""",
+        )
+        code = code.replace(
+            "vec3 light = mix(pigment.rgb",
+            """vec3 material = pigment.rgb;
+    if (colorBand >= 0.0) {
+        // Allocate each ray one eighth of the palette; divide the ray's
+        // width at any fractional color boundary so small accents survive.
+        float crossRay = (colorBand + clamp(d * 0.42 + 0.5, 0.0, 1.0)) / 8.0;
+        float stripe = 1.0 - abs(2.0 * crossRay - 1.0);
+        material = texture(paletteStrip, vec2(stripe, 0.125)).rgb;
+    }
+    vec3 light = mix(material""",
         )
     if p.stem == "orbit":
         # Only fragments near the planet need cloud, atmosphere and shadow sampling.
@@ -170,17 +188,13 @@ void main() {
                 "moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow; }",
             )
         )
-    if p.stem == "nebula":
-        a, b = code.index("float noise("), code.index("float fbm(")
-        code = (
-            code[:a]
-            + """uniform sampler2D noiseMap;
-float noise(vec2 p) {
-    vec2 f = fract(p);
-    vec2 uv = floor(p) + f*f*(3.0-2.0*f) + 0.5;
-    return texture(noiseMap, uv / 256.0).a;
-}
-"""
-            + code[b:]
+    if p.stem == "orbit":
+        # Existing base, ink and shine rows now share the atlas with a new
+        # smoothed fourth row. Sample each existing row at its new center.
+        rows = {"1.0 / 6.0": "0.125", "0.5": "0.375", "5.0 / 6.0": "0.625"}
+        code = re.sub(
+            r"(texture\(paletteStrip, vec2\()clamp\(t, 0.0, 1.0\), (1.0 / 6.0|0.5|5.0 / 6.0)",
+            lambda m: m[1] + "1.0 - abs(2.0 * clamp(t, 0.0, 1.0) - 1.0), " + rows[m[2]],
+            code,
         )
     (out / "assets" / p.name).write_text(code)

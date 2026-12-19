@@ -11,8 +11,9 @@ final class Flight {
   final Rect src = new Rect();
   final RectF dst = new RectF();
   final Paint paint = new Paint(7);
-  final ColorFilter[] tint = new ColorFilter[32];
-  int[] colors;
+  final ColorFilter[] tint = new ColorFilter[TINT_SAMPLES];
+  AlbumPalette colors;
+  private static final int TINT_SAMPLES=64;
   long seed = 37103;
 
   double rand() {
@@ -56,30 +57,32 @@ final class Flight {
   }
 
   void draw(
-      Canvas c, Bitmap atlas, float left, float top, float w, float h, Envelope e, int[] palette) {
+      Canvas c, Bitmap atlas, float left, float top, float w, float h, Envelope e, AlbumPalette palette) {
     if (atlas == null) return;
     if (colors != palette) {
       colors = palette;
-      for (int i = 0; i < 32; i++) {
-        float f = i * 4 / 31f;
-        int j = min(3, (int) f);
-        tint[i] =
-            new PorterDuffColorFilter(
-                Deck.mix(palette[j], palette[j + 1], f - j), PorterDuff.Mode.SRC_IN);
+      // Mirrored space-based colors keep the flock cohesive in both directions.
+      java.util.Map<Integer,ColorFilter> filters=new java.util.HashMap<>();
+      for (int i=0;i<tint.length;i++) {
+        int argb=palette.balanced((i+.5f)/tint.length);
+        if(!filters.containsKey(argb)) filters.put(argb,new PorterDuffColorFilter(argb,PorterDuff.Mode.SRC_IN));
+        tint[i]=filters.get(argb);
       }
     }
     c.save();
     c.clipRect(left, top, left + w, top + h);
     double t = e.time, bend = e.mid, scale = min(h * .045, min(w * .012, 9.5));
+    double liftSin=sin(t*.43), liftCos=cos(t*.43);
     for (Bird b : birds) {
       double speed = .76 + .23 * b.depth,
           u = (b.lane + e.flight * speed) % 1,
           du = speed * (.08 + .04 * e.bass);
       double curl = 2 * TAU * u - .16 * t + .5 + b.offset * .26, rate = 2 * TAU * du - .16;
-      double reach = (.078 + .08 * bend + .012 * sin(t * .43)) * (b.leader ? .61 : 1);
+      double curlSin=sin(curl), curlCos=cos(curl);
+      double reach = (.078 + .08 * bend + .012 * liftSin) * (b.leader ? .61 : 1);
       double edge = min(1, 10 * min(u, 1 - u)), gate = edge * edge * (3 - 2 * edge);
       double gateRate = 60 * edge * (1 - edge) * (u < .5 ? du : -du);
-      double fx = -.085 + 1.17 * (u + gate * reach * sin(curl)), sweep = TAU * u - t * .34 - .80;
+      double fx = -.085 + 1.17 * (u + gate * reach * curlSin), sweep = TAU * u - t * .34 - .80;
       double twist = sin(sweep + 1.1), turn = .097 + .155 * bend;
       double spread = max(front(fx, e.age, e.wave), .65 * front(fx, e.oldAge, e.oldWave));
       double crossing = (u - .49) / .15,
@@ -87,7 +90,7 @@ final class Flight {
       double y =
           .51
               + .132 * sin(sweep)
-              - turn * cos(curl)
+              - turn * curlCos
               + b.bank * (.05 * twist + .036 * e.bass + .21 * spread)
               + (b.slot == 1 ? .28 : b.slot == 3 ? -.115 : 0)
               - lift
@@ -102,11 +105,11 @@ final class Flight {
       double dx =
           1.17
               * (du
-                  + gate * reach * cos(curl) * rate
-                  + (reach * gateRate + gate * .00516 * cos(t * .43)) * sin(curl));
+                  + gate * reach * curlCos * rate
+                  + (reach * gateRate + gate * .00516 * liftCos) * curlSin);
       double dy =
           (.132 * cos(sweep) + b.bank * .05 * cos(sweep + 1.1)) * (TAU * du - .34)
-              + turn * sin(curl) * rate
+              + turn * curlSin * rate
               + 2 * crossing * lift * du / .15;
       double angle =
           atan2(h * dy * (b.leader ? .29 : 1), w * (dx - shear * dy)) + b.bank * .65 * spread;
@@ -128,7 +131,7 @@ final class Flight {
       c.translate(left + (float) x * w, top + (float) y * h);
       c.rotate((float) toDegrees(angle));
       dst.set(-radius, -radius, radius, radius);
-      paint.setColorFilter(tint[(int) round(x * 31)]);
+      paint.setColorFilter(tint[Math.min(tint.length-1,(int)(x*tint.length))]);
       if (b.leader || size > 7) {
         src.set(frame * 96, (b.pose + 4) * 96, (frame + 1) * 96, (b.pose + 5) * 96);
         paint.setAlpha(alpha / 2);

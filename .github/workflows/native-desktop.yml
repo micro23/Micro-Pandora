@@ -1,0 +1,85 @@
+name: Build native desktop packages
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/micropandora-native-1424
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: portable/requirements.txt
+      - name: Build native Windows distributions
+        shell: pwsh
+        run: |
+          python -m pip install -r portable/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify extracted Windows runtime starts
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $root = "build/windows/Micro-Pandora"
+          & "$root/runtime/python.exe" "$root/app/main.py" --smoke-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/check.py --cards
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            dist/Micro-Pandora-Windows-x64.exe
+            dist/Micro-Pandora-Windows-x64.zip
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: portable/requirements.txt
+      - name: Install native Linux display and media dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libpulse0 libsecret-tools xvfb xauth
+      - name: Build the Linux desktop archive
+        run: |
+          python -m pip install -r portable/requirements.txt
+          python portable/linux.py
+      - name: Verify the packaged native application and deck
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          QSG_RHI_BACKEND: opengl
+        run: |
+          xvfb-run -a dist/Micro-Pandora/Micro-Pandora --smoke-test
+          xvfb-run -a python portable/check.py --cards
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/Micro-Pandora-Linux-x64.tar.gz
+          if-no-files-found: error

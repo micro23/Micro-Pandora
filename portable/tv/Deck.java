@@ -22,6 +22,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Bitmap birds;
   final Paint brush = new Paint(7);
   int[] palette;
+  AlbumPalette visualColors=AlbumPalette.DEFAULT;
+  private Bitmap paletteCover;
+  private int paletteTheme=-1;
   int ink, muted, panel, shell, accent;
   final String[] modes = {
     "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
@@ -30,7 +33,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final String[] tools = {"󰒓", "󰋗"};
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
   final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
+  final String[] vizOptions = {
+    "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
+  };
   int theme, viz;
+
+  int visualizerChoice() {
+    return selected();
+  }
+  String visualizerName() {return vizOptions[visualizerChoice()];}
+  void chooseVisualizer(int i) {
+    setMode(i);
+  }
+  void nextVisualizer() {
+    chooseVisualizer((visualizerChoice()+1)%vizOptions.length);
+  }
   final Shuffle rotation = new Shuffle();
 
   int selected() {
@@ -64,7 +81,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     field = f;
     background = bg;
     prefs = p.getSharedPreferences("stage", 0);
-    pins = new HashSet<>(prefs.getStringSet("pins", Collections.emptySet()));
+    pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
     setMode(prefs.getInt("mode", 0));
     theme = prefs.getInt("theme", 0);
     side = prefs.getBoolean("side", true);
@@ -100,6 +117,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void setArt(Bitmap b) {
     cover = b;
+    if (paletteTheme==theme && paletteCover==b) return;
+    paletteCover=b;
+    paletteTheme=theme;
+    visualColors=b!=null && theme==0 ? p.artColors : AlbumPalette.DEFAULT;
     boolean light = theme == 2;
     ink = light ? 0xff18172c : WHITE;
     muted = light ? 0xff464158 : 0xffcfcadd;
@@ -112,6 +133,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true);
       int[] pix = new int[2304];
       tiny.getPixels(pix, 0, 48, 0, 0, 48, 48);
+      if (tiny!=b) tiny.recycle();
       int[] sw = new int[5];
       float[] hsv = new float[3];
       int[] bins = new int[24], tones = new int[24];
@@ -174,6 +196,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
     invalidate();
   }
 
+  android.content.SharedPreferences sourcePreferences() {
+    return p.personalActive ? p.personal.prefs : prefs;
+  }
+
+  void sourceChanged() {
+    pins.clear();
+    pins.addAll(sourcePreferences().getStringSet("pins",Collections.emptySet()));
+    savingStation=false;
+    popup=0; full=false; filter="";
+    setArt(null);
+  }
+
   void save() {
     prefs
         .edit()
@@ -182,8 +216,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .putBoolean("side", side)
         .putBoolean("autoHideStations", autoHideStations)
         .putBoolean("lyrics", lyrics)
-        .putStringSet("pins", new HashSet<>(pins))
         .apply();
+    sourcePreferences().edit().putStringSet("pins",new HashSet<>(pins)).apply();
   }
 
   void say(String s) {
@@ -208,12 +242,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
             if (!name.toLowerCase(Locale.ROOT).contains(word)) match = false;
         if (match) entries.add(new String[] {id, name, row.optString(2, "")});
       }
+    measureStationDrawer();
     grid = new StationGrid(entries.size());
     sel = 0;
     start = 0;
     for (int i = 0; i < entries.size(); i++)
       if (entries.get(i)[0].equals(
-          p.stationId.isEmpty() ? prefs.getString("last", "") : p.stationId)) sel = i;
+          p.stationId.isEmpty() ? sourcePreferences().getString("last", "") : p.stationId)) sel = i;
     if (entries.isEmpty()) sel = -2;
     if (search || p.track == null) {
       zone = 2;
@@ -293,8 +328,34 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return popup == 0 && zone == z && (z == 2 ? sel : col) == n;
   }
 
-  static final int LIBRARY_EDGE = 302;
+  static final int DRAWER_MIN = 224, DRAWER_MAX = 336;
+  static final int STATION_NAME_PADDING = 120;
+  static final float STATION_NAME_SIZE = 16;
   static final int VISIBLE_ROWS = 7;
+  final Paint stationNameMeasure = new Paint(7);
+  int stationDrawerWidth = DRAWER_MIN;
+  float nowPlayingWidth = 88, pausedWidth = 49;
+
+  void measureStationDrawer() {
+    // Reserve equal space for artwork and pins: a title stays centered even
+    // when its row isn't pinned. Use the boldest state so focus never resizes it.
+    stationNameMeasure.setTypeface(sans);
+    stationNameMeasure.setTextSize(STATION_NAME_SIZE);
+    stationNameMeasure.setFakeBoldText(true);
+    float widest = 0;
+    for (String[] row : entries) {
+      widest = max(widest, stationNameMeasure.measureText(row[1]));
+      if (widest + STATION_NAME_PADDING + 6 >= DRAWER_MAX) break;
+    }
+    stationDrawerWidth = max(DRAWER_MIN, min(DRAWER_MAX, (int) ceil(widest) + STATION_NAME_PADDING + 6));
+    stationNameMeasure.setTextSize(10.5f);
+    nowPlayingWidth = stationNameMeasure.measureText("NOW PLAYING") + 2;
+    pausedWidth = stationNameMeasure.measureText("PAUSED") + 2;
+  }
+
+  float stationDrawerEdge() {
+    return stationDrawerWidth + 16;
+  }
   LinearGradient stationWash;
   int stationFocus, stationText;
   final StationArt stationArt = new StationArt(this);
@@ -357,7 +418,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           if (popup==5) {
             editIndex=max(0,min(p.rows.length()-1,editIndex+direction*4));
             removeAction=false;
-          } else if (popup==0 && !entries.isEmpty() && (launchGrid() || (side && !full && downX<LIBRARY_EDGE))) {
+          } else if (popup==0 && !entries.isEmpty() && (launchGrid() || (side && !full && downX<stationDrawerEdge()))) {
             boolean cards=launchGrid();
             zone=2;
             if (cards) sel=direction>0?min(entries.size()-1,(grid.first+grid.visible)*grid.columns):max(0,(grid.first-1)*grid.columns);
@@ -394,15 +455,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(8, 8, 944, 524, 16, WHITE);
     brush.setShader(null);
     outline(8, 8, 944, 524, 16, false);
-    text(results ? "Add station" : "Your stations", 28, 37, 22, ink, 172, false, true, false);
+    text(p.personalActive ? "Personal music" : results ? "Add station" : "Your stations", 28, 37, 22, ink, 172, false, true, false);
     label(sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count),
         205, 37, 13, muted, 94);
     gridButton(-2, 374, 290, "󰍉", filter.isEmpty() ? "Search stations" : filter);
-    gridButton(-1, 674, 138, "󰐕", "Add station");
+    gridButton(-1, 674, 138, "󰐕", p.personalActive ? "Add music" : "Add station");
     gridButton(count, 822, 110, "󰒓", "Settings");
     if (count == 0) {
       center(results || !filter.isEmpty() ? "No matches. Press Back to clear." :
-          "Choose Add station to find your first station.", 480, 265, 19, ink, 800);
+          p.personalActive ? "Choose Add music to pick files or a folder." : "Choose Add station to find your first station.", 480, 265, 19, ink, 800);
       return;
     }
 
@@ -454,51 +515,75 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void stationList(float width) {
-    target(2,-2,15,51,226,42); target(2,-1,242,51,48,42); target(2,entries.size(),15,428,110,40);
-    float extra = width - 286;
-    float mid = 8 + width / 2;
+    float extra = width - 286, right = width + 8, mid = 8 + width / 2;
     int count = entries.size();
-    boolean searching = results || !filter.isEmpty();
-    int contrast = stationText;
-    brush.setShader(stationWash);
-    round(8, 8, width, 462, 13, WHITE);
-    brush.setShader(null);
-    outline(8, 8, width, 462, 13, false);
-    text(results ? "Add station" : "Stations", 24, 33, 21, ink, 184, false, true, false);
-    String position = sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count);
-    center(position, 245 + extra, 34, 12, muted, 66);
+    boolean searching = results || !filter.isEmpty(), light = theme == 2;
+    int key = light ? accent : stationFocus;
+    int quiet = light ? mix(muted, accent, .14f) : mix(muted, ink, .12f);
+    int control = light ? 0xfff7f4fc : mix(0xff232438, key, .06f);
+    int addFill = mix(control, key, light ? .10f : .19f);
+    int picked = light ? mix(0xfffaf6ff, key, .13f) : mix(0xff2b173c, key, .14f);
+    int onPicked = light ? 0xff201238 : 0xfffcf7ff;
+    int divider = alpha(ink, light ? 29 : 45);
 
-    boolean search = focus(2, -2), add = focus(2, -1);
-    round(19, 55, 220 + extra, 34, 9, search ? stationFocus : alpha(ink, 22));
-    icon("󰍉", 36, 72, 16, search ? contrast : muted);
-    label(
-        filter.isEmpty() ? "Search stations" : filter, 52, 72, 13, search ? contrast : muted, 177 + extra);
-    round(246 + extra, 55, 36, 34, 9, add ? stationFocus : alpha(accent, 44));
-    icon("󰐕", 264 + extra, 72, 19, add ? contrast : accent);
-    if (count == 0) {
-      icon("󰍉", mid, 216, 30, accent);
-      text(searching ? "No matches" : "No stations yet", mid, 251, 16, ink, 245, true, true, false);
-      center(
-          searching ? "Press Back to clear search" : "Choose + to add your first station",
-          mid,
-          277,
-          12,
-          muted,
-          248);
+    brush.setShader(stationWash);
+    round(8, 8, width, 462, 15, WHITE);
+    brush.setShader(null);
+    outline(8, 8, width, 462, 15, false);
+
+    text(results ? "Add station" : "Stations", 25, 29, 24, ink, 200 + extra, false, true, false);
+    label(results ? "Find a new station" : "Your library", 26, 49, 12.5f, quiet, 193 + extra);
+    round(right - 50, 19, 33, 33, 16, alpha(key, light ? 25 : 34));
+    for (int j = 0; j < 4; j++) {
+      float h = j == 1 ? 15 : j == 2 ? 11 : j == 3 ? 7 : 8;
+      round(right - 40.5f + j * 4, 35 - h / 2, 2, h, 1, key);
     }
-    start = Math.max(0, min(count - VISIBLE_ROWS, sel - VISIBLE_ROWS / 2));
+
+    float searchW = width - 103, addX = 26 + searchW;
+    boolean search = focus(2, -2), add = focus(2, -1);
+    target(2, -2, 19, 62, searchW, 39);
+    target(2, -1, addX, 62, 65, 39);
+    round(19, 64, searchW, 34, 8, search ? key : divider);
+    round(20, 65, searchW - 2, 32, 7, search ? picked : control);
+    icon("󰍉", 36, 81, 16, search ? onPicked : key);
+    label(filter.isEmpty() ? "Search" : filter, 51, 81, 13.5f,
+        search ? onPicked : ink, searchW - 42);
+    round(addX, 64, 65, 34, 8, add ? key : divider);
+    round(addX + 1, 65, 63, 32, 7, add ? picked : addFill);
+    icon("󰐕", addX + 16, 81, 16, add ? onPicked : key);
+    text("Add", addX + 27, 81, 13.5f, add ? onPicked : ink, 33, false, add, false);
+
+    String section = results ? "SEARCH RESULTS" : searching ? "MATCHING STATIONS" : "YOUR STATIONS";
+    text(section, 25, 113, 11.5f, quiet, 181 + extra, false, true, false);
+    String position = sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count);
+    center(position, right - 41, 113, 12, quiet, 62);
+
+    if (count == 0) {
+      round(mid - 23, 193, 46, 46, 14, alpha(key, light ? 25 : 32));
+      icon(searching ? "󰍉" : "󰐹", mid, 216, 24, key);
+      text(searching ? "No matches" : "No stations yet", mid, 254, 19, ink,
+          width - 27, true, true, false);
+      center(searching ? "Press Back to clear search" : "Choose Add to find a station",
+          mid, 280, 13.5f, quiet, width - 26);
+    }
+
+    start = max(0, min(count - VISIBLE_ROWS, sel - VISIBLE_ROWS / 2));
     for (int i = start; i < min(count, start + VISIBLE_ROWS); i++) {
       String[] row = entries.get(i);
-      boolean selected = focus(2, i),
-          active = row[0].equals(p.stationId),
+      boolean selected = focus(2, i), active = row[0].equals(p.stationId),
           pinned = pins.contains(row[0]);
-      float y = 120 + (i - start) * 46;
-      target(2,i,16,y-22,266,44);
-      int fg = selected ? contrast : ink;
-      int detail = selected ? contrast : accent;
-      if (selected || active)
-        round(18, y - 21, 262 + extra, 42, 9, selected ? stationFocus : alpha(accent, 42));
-      sleeveBounds.set(24, y - 16, 56, y + 16);
+      float y = 142 + (i - start) * 42;
+      target(2, i, 16, y - 21, width - 22, 42);
+      int fg = selected ? onPicked : ink;
+      int detail = selected ? (light ? accent : mix(key, WHITE, .20f)) : key;
+      if (selected) {
+        round(17, y - 20, width - 25, 40, 9, key);
+        round(18.3f, y - 18.7f, width - 27.6f, 37.4f, 8, picked);
+        round(20.6f, y - 8, 2.7f, 16, 1.35f, key);
+      } else if (active) {
+        round(18, y - 20, width - 27, 40, 8, alpha(key, 8));
+      }
+      sleeveBounds.set(28, y - 15, 58, y + 15);
       sleeveClip.rewind();
       sleeveClip.addRoundRect(sleeveBounds, 5, 5, Path.Direction.CW);
       c.save();
@@ -507,49 +592,47 @@ final class Deck extends View implements Choreographer.FrameCallback {
       Bitmap photo = stationArt.get(row[2], !results);
       if (photo != null) c.drawBitmap(photo, null, sleeveBounds, brush);
       else {
-        round(24, y - 16, 32, 32, 5, alpha(fg, 24));
-        icon("󰐹", 40, y, 18, fg);
+        round(28, y - 15, 30, 30, 5, alpha(key, 35));
+        icon("󰐹", 43, y, 16, detail);
       }
       c.restore();
-      text(
-          row[1],
-          66,
-          active ? y - 7 : y,
-          14.5f,
-          fg,
-          (pinned ? 182 : 205) + extra,
-          false,
-          selected || active,
-          false);
+      text(row[1], mid, active ? y - 6.5f : y, STATION_NAME_SIZE, fg,
+          width - STATION_NAME_PADDING, true, selected || active, false);
       if (active) {
+        String status = running ? "NOW PLAYING" : "PAUSED";
+        float statusWidth = running ? nowPlayingWidth : pausedWidth;
+        float meterX = mid - (statusWidth + 16) / 2;
         for (int j = 0; j < 4; j++) {
           float h = running ? 3 + 7 * levels[3 + j * 6] : 5;
-          round(67 + j * 3, y + 10 - h / 2, 2, h, 1, detail);
+          round(meterX + j * 3, y + 10 - h / 2, 1.8f, h, .9f, detail);
         }
-        label(running ? "Now playing" : "Paused", 84, y + 10, 10.5f, detail, 151);
+        text(status, mid + 8, y + 10, 10.5f, detail, statusWidth, true, true, false);
       }
-      if (pinned) icon("󰐃", 263 + extra, y, 14, detail);
+      if (pinned) icon("󰐃", right - 31, y, 14, selected || active ? detail : quiet);
     }
     if (count > VISIBLE_ROWS) {
-      float h = max(18, 318f * VISIBLE_ROWS / count);
-      round(285 + extra, 99, 2, 318, 1, alpha(ink, 26));
-      round(285 + extra, 99 + (318 - h) * start / (count - VISIBLE_ROWS), 2, h, 1, alpha(ink, 155));
+      float rail = 293, h = max(18, rail * VISIBLE_ROWS / count);
+      round(right - 9, 125, 1.5f, rail, 1, alpha(ink, 17));
+      round(right - 9, 125 + (rail - h) * start / (count - VISIBLE_ROWS), 1.5f, h, 1,
+          alpha(key, light ? 106 : 105));
     }
 
-    round(22, 425, 258 + extra, 1, 0, alpha(ink, 29));
+    round(22, 424, width - 28, 1, 0, divider);
     boolean settings = focus(2, count);
-    if (settings) round(18, 431, 102, 33, 8, stationFocus);
-    icon("󰒓", 35, 447, 15, settings ? contrast : muted);
-    label("Settings", 51, 447, 13, settings ? contrast : ink, 67);
-    String hint =
-        sel == -1
-            ? "Add station"
-            : searching
-                ? "Back to clear search"
-                : sel >= 0 && sel < count
-                    ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
-                    : "Rewind to close";
-    center(hint, 203 + extra, 447, 11.5f, muted, 149);
+    target(2, count, 17, 428, 107, 39);
+    if (settings) {
+      round(17, 432, 106, 29, 8, key);
+      round(18, 433, 104, 27, 7, picked);
+    }
+    icon("󰒓", 34, 446, 15, settings ? onPicked : key);
+    text("Settings", 49, 446, 14, settings ? onPicked : ink, 69, false, settings, false);
+    String hint = sel == -1 ? "Browse catalog"
+        : searching && count > 0 ? "Back to clear"
+        : sel >= 0 && sel < count
+            ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
+            : "Rewind to close";
+    float hintRight = right - 15, hintWidth = min(139, hintRight - 130);
+    center(hint, hintRight - hintWidth / 2, 446, 12.5f, quiet, hintWidth);
   }
 
   void indicator(float x, float y) {
@@ -568,7 +651,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     float tx = 885;
     tile(tx - 144, 9, 80, 24, focus(1, 1), shell);
     icon(marks[selected()], tx - 132, 21, 11, accent);
-    center(modes[selected()], tx - 102, 21, 10, ink, 46);
+    center(visualizerName(), tx - 102, 21, 10, ink, 46);
     icon("󰅀", tx - 73, 21, 10, muted);
     tile(tx - 59, 9, 54, 24, focus(1, 2), shell);
     icon("󰎈", tx - 48, 21, 11, lyrics ? accent : muted);
@@ -665,11 +748,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (running && viz != 7) env.step(p.bands, pos, viz);
   }
 
+  private static final float[] STAGE_SIZES={215,215,187,179,118,212,165,227};
+
   void stage(float left) {
     float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
     boolean singing = lyrics && p.lrc.length() > 0;
     float bottom = singing ? 401 : 467;
-    float size = new float[] {215, 215, 187, 179, 118, 212, 165, 227}[viz];
+    float size = STAGE_SIZES[viz];
     if (singing) size -= viz == 4 ? 19 : 52;
     if (p.track == null) size = 155;
     float title = min(37, 20 + size * .077f), y = 54 + size;
@@ -699,7 +784,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.space = a.bottom - 34;
       a.safe = 0;
       if (viz == 6) prism(480, a.bottom - a.space / 2, 466, a.space);
-      if (viz == 3) flight.draw(c, birds, 14, 34, 932, a.space, env, palette);
+      if (viz == 3) flight.draw(c, birds, 14, 34, 932, a.space, env, visualColors);
       immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
@@ -711,7 +796,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     float span = min(cx - a.left, a.right - cx);
     if (p.track != null) {
       if (viz == 6) prism(cx, bottom - space * .5f, span, space);
-      if (viz == 3) flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, palette);
+      if (viz == 3) flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, visualColors);
     }
     if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
     image(cover, cx - size / 2, 54, size);
@@ -740,8 +825,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
     icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
     if (singing) {
-      int i = 0;
-      while (i < p.lrc.length() && p.lrc.optJSONArray(i).optInt(0) <= pos + 100) i++;
+      int i = FullScreen.current(p.lrc,pos+100)+1;
       String cur = i > 0 ? p.lrc.optJSONArray(i - 1).optString(1) : "";
       String next = i < p.lrc.length() ? p.lrc.optJSONArray(i).optString(1) : "";
       brush.setTypeface(sans);
@@ -833,17 +917,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   String[] options() {
-    if (popup == 1) return modes;
+    if (popup == 1) return vizOptions;
     if (popup == 2)
       return new String[] {
         "Player theme     ·     " + themeNames[theme],
         "Synced lyrics     ·     " + (lyrics ? "On" : "Off"),
-        "Visualizer     ·     " + modes[selected()],
+        "Visualizer     ·     " + visualizerName(),
         "Manage stations",
         "Auto-hide Stations",
         "Updates",
         "Automatic updates",
-        "Sign out",
+        p.personalActive ? "Switch to Pandora" : "Sign out",
+        "Music sources",
         "Back to player"
       };
     if (popup == 4) return new String[] {"Cancel", "Sign out of Pandora"};
@@ -862,7 +947,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void menu(int which) {
     popup = which;
-    choice = which == 1 ? selected() : 0;
+    choice = which == 1 ? visualizerChoice() : 0;
     invalidate();
   }
 
@@ -904,6 +989,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     JSONArray row = p.rows.optJSONArray(editIndex);
     if (row == null || savingStation) return;
     String key = row.optString(0), name = row.optString(1);
+    if(p.personalActive && !p.personal.custom(key)) {
+      say("This built-in library can’t be renamed or removed.");
+      return;
+    }
     boolean remove = removeAction;
     if (remove && key.equals(p.stationId)) {
       say("Play another station before removing this one.");
@@ -912,8 +1001,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     AlertDialog.Builder dialog = new AlertDialog.Builder(p).setNegativeButton("Cancel", null);
     if (remove) {
       dialog.setTitle("Remove “" + name + "”?")
-          .setMessage("This removes the station from your Pandora library on every device.")
-          .setPositiveButton("Remove from Pandora", (d, k) -> saveStation(key, true, ""));
+          .setMessage(p.personalActive ? "This removes the source. For a picked folder, it also revokes access and forgets favorites from that folder. Your audio files are not deleted."
+              : "This removes the station from your Pandora library on every device.")
+          .setPositiveButton(p.personalActive ? "Remove source" : "Remove from Pandora", (d, k) -> saveStation(key, true, ""));
     } else {
       EditText input = new EditText(p);
       input.setSingleLine(true);
@@ -931,6 +1021,20 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void saveStation(String key, boolean remove, String title) {
     if (savingStation || p.deck != this) return;
+    if(p.personalActive) {
+      if(!remove && title.isEmpty()) {say("Enter a name.");return;}
+      p.personal.edit(key,title,remove);
+      if(remove) {
+        pins.remove(key);
+        if(key.equals(sourcePreferences().getString("last",""))) sourcePreferences().edit().remove("last").apply();
+        save();
+      } else if(key.equals(p.stationId)) p.station=title;
+      p.rows=p.personal.rows();
+      removeAction=false;
+      library();
+      say(remove?"Music source removed":"Music source renamed");
+      return;
+    }
     savingStation = true;
     invalidate();
     p.request(remove ? "remove" : "rename", key, title, 0, response -> {
@@ -938,7 +1042,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.rows = response.getJSONArray("rows");
       if (remove) {
         pins.remove(key);
-        if (key.equals(prefs.getString("last", ""))) prefs.edit().remove("last").apply();
+        if (key.equals(sourcePreferences().getString("last", ""))) sourcePreferences().edit().remove("last").apply();
         save();
       } else if (key.equals(p.stationId)) p.station = title;
       removeAction = false;
@@ -963,7 +1067,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void preferences() {
-    float left = side && !full ? LIBRARY_EDGE : 8, x = left + 45, w = 952 - left - 90;
+    float left = side && !full ? stationDrawerEdge() : 8, x = left + 45, w = 952 - left - 90;
     round(left, 40, 952 - left, 430, 11, mix(panel, shell, .43f));
     text("Settings", x, 74, 21, ink, w, false, true, false);
     String[] names = {
@@ -974,39 +1078,42 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Auto-hide Stations",
       "App updates",
       "Automatic updates",
-      "Pandora account",
+      p.personalActive ? "Pandora radio" : "Pandora account",
+      "Music Sources",
       "Now playing"
     };
     String[] captions = {
       themeNames[theme],
       lyrics ? "On" : "Off",
-      modes[selected()],
+      visualizerName(),
       "Manage stations",
       autoHideStations ? "On" : "Off",
       p.updates.status,
       p.updates.enabled() ? "On" : "Off",
-      "Sign out",
+      p.personalActive ? "Switch" : "Sign out",
+      p.personalActive ? "Personal library" : "Pandora",
       "Return"
     };
     String[] notes = {
       "Choose album colors, dark mode or light mode.",
-      "Use song details to find timed lyrics on LRCLIB.",
+      p.personalActive ? "Timed lyrics are not fetched for personal music." : "Use song details to find timed lyrics on LRCLIB.",
       "Choose how the player responds to music.",
-      "Rename or remove stations from Pandora.",
+      p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove stations from Pandora.",
       "Hide the list when your chosen station starts playing.",
       "Check GitHub for a signed Fire TV update.",
       "Check and download while the app is open. You approve installation.",
-      "Your saved session is encrypted on this TV.",
+      p.personalActive ? "Return to your Pandora stations and personal settings." : "Your saved session is encrypted on this TV.",
+      "Play from Pandora, audio files, or a trusted HTTPS source.",
       "Micro-Pandora 1.4.20   /   Fire TV"
     };
     for (int j = 0; j < names.length; j++) {
-      float y = 86 + j * 42;
-      target(4,j,x,y,w,40);
-      tile(x, y, w, 40, choice == j, alpha(ink, 18));
-      text(names[j], x + 14, y + 13, 14, ink, w - 162, false, true, false);
-      label(notes[j], x + 14, y + 30, 11, muted, w - 165);
-      round(x + w - 138, y + 7, 124, 29, j == 3 ? 15 : 6, j == 3 ? alpha(accent, 64) : alpha(ink, 26));
-      center(captions[j], x + w - 76, y + 21, 12, ink, 116);
+      float y = 86 + j * 37;
+      target(4,j,x,y,w,35);
+      tile(x, y, w, 35, choice == j, alpha(ink, 18));
+      text(names[j], x + 14, y + 12, 14, ink, w - 162, false, true, false);
+      label(notes[j], x + 14, y + 26, 10.5f, muted, w - 165);
+      round(x + w - 138, y + 5, 124, 25, j == 8 ? 13 : 6, j == 8 ? alpha(accent, 64) : alpha(ink, 26));
+      center(captions[j], x + w - 76, y + 18, 12, ink, 116);
     }
   }
 
@@ -1041,10 +1148,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (choice == k) tile(x + 9, yy - 17, w - 18, 34, true, shell);
       if (popup == 1) {
         icon(marks[k], x + 25, yy, 12, accent);
-        if (k == selected()) icon("󰄬", x + w - 24, yy, 12, accent);
+        if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 12, accent);
       }
       label(
-          popup == 1 && k == 8 ? "Random   ·   30s" : list[k],
+          popup == 1 && k == 9 ? "Random   ·   30s" : list[k],
           x + (popup == 1 ? 42 : 19),
           yy,
           15,
@@ -1074,7 +1181,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.center = l.center;
     a.safe = l.safe;
     a.voice = l.voice;
-    a.phase = env.phase;
+    a.phase = viz == 5 ? env.time : env.phase;
     a.bass = env.bass;
     a.mid = env.mid;
     a.high = env.high;
@@ -1085,19 +1192,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.air = env.air;
     a.energy = env.energy;
     a.vocal = env.vocal;
-    a.palette = palette;
+    a.visualColors = visualColors;
 
     if (viz == 0 || viz == 4) a.values = levels.clone();
     if (viz == 0) a.peaks = env.caps.clone();
-    if (viz == 1 || viz == 2 || viz == 4) {
+    if (viz == 1 || viz == 2) a.latest = env.trail[0].clone();
+    if (viz == 4) {
       a.history = env.trail.clone();
       a.history[0] = env.trail[0].clone();
+    }
+    if (viz == 2) {
+      a.orbitAttack = new float[56];
+      for (int i = 0; i < 56; i++) {
+        float fast = env.previous[i];
+        float held = env.level[i];
+        a.orbitAttack[i] = Math.min(1, Math.max(.70f * fast + .30f * held, .62f * held));
+      }
     }
     if (viz == 6) {
       a.front = env.rayAge.clone();
       a.impulse = env.rayPower.clone();
     }
-    a.coarse = env.coarse.clone();
+    if (viz == 5 || viz == 6) a.coarse = env.coarse.clone();
     field.submit(a);
   }
 
@@ -1114,7 +1230,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     scheduled = false;
     if (!p.foreground || !isAttachedToWindow() || launchGrid()) return;
     // Orbit in the panel, Starling and Prism have smaller GPU workloads.
-    boolean light = viz == 3 || viz == 6 || (viz == 2 && !full);
+    boolean light = viz == 2 || viz == 3 || viz == 6;
     if (ns - lastTick >= (light ? 15000000L : 31000000L)) {
       lastTick = ns;
       int old = viz;
@@ -1151,7 +1267,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       full = false;
       zone = 2;
     }
-    float left = side && !full ? LIBRARY_EDGE : 8;
+    float left = side && !full ? stationDrawerEdge() : 8;
     if (libraryOnly || popup == 5) {
       layoutFrame = new Field.Frame();
       layoutFrame.mode = 7;
@@ -1161,7 +1277,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (!full && popup != 5) {
       if (libraryOnly) stationCards();
       else {
-        if (side) stationList(286);
+        if (side) stationList(stationDrawerWidth);
         header(left);
         footer();
       }
@@ -1188,7 +1304,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
                     ? "Dialog"
                     : p.track == null
                         ? "Micro-Pandora station library"
-                        : running ? "Playing with " + modes[selected()] : "Paused";
+                        : running ? "Playing with " + visualizerName() : "Paused";
     if (!description.equals(getContentDescription())) setContentDescription(description);
     publish();
     schedule();
@@ -1245,6 +1361,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void search(boolean catalog) {
+    if(catalog && p.personalActive) {p.musicSources();return;}
     EditText edit = new EditText(p);
     edit.setSingleLine();
     edit.setText(catalog ? "" : filter);
@@ -1289,10 +1406,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       int which = popup;
       popup = 0;
       if (which == 1) {
-        setMode(choice);
+        chooseVisualizer(choice);
         if (viz == 7) full = false;
         save();
-        if (p.track == null) say(modes[selected()] + " selected. Choose a station to listen.");
+        if (p.track == null) say(visualizerName() + " selected. Choose a station to listen.");
       }
       if (which == 2)
         switch (choice) {
@@ -1328,12 +1445,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
             p.updates.toggle();
             break;
           case 7:
-            menu(4);
+            if(p.personalActive) p.enterPandora();
+            else menu(4);
+            break;
+          case 8:
+            p.musicSources();
             break;
         }
-      if (which == 4 && choice == 1) {
+      if (which == 4 && choice == 1 && !p.personalActive) {
         pins.clear();
-        prefs.edit().remove("last").apply();
+        sourcePreferences().edit().remove("last").apply();
         save();
         p.logout();
       }
@@ -1397,7 +1518,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       return;
     }
     if (!p.track.optBoolean(col == 1 ? "can_snooze" : "can_rate")) {
-      say("Pandora hasn’t enabled this action for this track.");
+      say(p.personalActive?"This action isn’t available for personal tracks.":"Pandora hasn’t enabled this action for this track.");
       return;
     }
     PlaybackControls button = PlaybackControls.values()[col];
@@ -1423,9 +1544,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
         notice = "";
       } else if (key == KEYCODE_DPAD_RIGHT) {
         if (repeat % 5 == 0) {
-          setMode(rotation.nextSelection());
+          nextVisualizer();
           save();
-          say(rotation.random ? "Random   ·   30s" : modes[selected()]);
+          say(rotation.random ? "Random   ·   30s" : visualizerName());
         }
       } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
         if (repeat == 0) p.toggle();
@@ -1461,9 +1582,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
         grid.reveal(sel);
         notice = "";
       } else if (zone == 2) {
-        if (right && sel == -2) sel = -1;
-        else if (left && sel == -1) sel = -2;
-        else if (right) {
+        int move = StationDrawerNav.UNHANDLED;
+        if (right || left) {
+          if (repeat != 0) return true;
+          boolean playing = side && p.ready && p.player != null && p.player.isPlaying();
+          move = StationDrawerNav.horizontal(sel, right, playing);
+        }
+        if (move == StationDrawerNav.CLOSE) {
+          closeStations();
+          return true;
+        }
+        if (move == StationDrawerNav.SEARCH || move == StationDrawerNav.ADD) sel = move;
+        else if (move == StationDrawerNav.PLAYER) {
           zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
           col = 0;
         } else if (left && !results && sel >= 0 && sel < entries.size() && repeat == 0)
@@ -1518,16 +1648,25 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return true;
   }
 
+  void firstTrack() {
+    // The launch grid isn't an open drawer. Only show it again on explicit request.
+    if (side) closeStations();
+    else {
+      zone = 0;
+      col = PlaybackControls.PLAY.ordinal();
+    }
+  }
+
   void playing() {
     if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))
-      prefs.edit().putString("last", p.stationId).apply();
+      sourcePreferences().edit().putString("last", p.stationId).apply();
     setArt(p.art);
     invalidate();
   }
 
   void stationSelected() {
     if (autoHideStations && side) closeStations();
-    if (results) {
+    if (results && !p.personalActive) {
       filter = "";
       results = false;
       rows(p.rows, false);

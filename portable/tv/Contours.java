@@ -23,6 +23,7 @@ final class Contours {
       ByteBuffer.allocateDirect(32000 * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
   final float[] vertices = new float[buffer.capacity()];
   final float[] y = new float[193], slope = new float[193];
+  final float[] leftLevels=new float[193], rightLevels=new float[193];
   final int[] vbo = new int[1];
   int n;
   boolean start;
@@ -30,12 +31,10 @@ final class Contours {
   float w, h, red, green, blue;
 
   void color(float u) {
-    float x = min(.99999f, max(0, u)) * 4;
-    int k = (int) x, a = f.palette[k], b = f.palette[k + 1];
-    float t = x - k;
-    red = ((a >> 16 & 255) * (1 - t) + (b >> 16 & 255) * t) / 255;
-    green = ((a >> 8 & 255) * (1 - t) + (b >> 8 & 255) * t) / 255;
-    blue = ((a & 255) * (1 - t) + (b & 255) * t) / 255;
+    int argb=f.visualColors.balanced(u);
+    red=(argb>>16&255)*(1f/255f);
+    green=(argb>>8&255)*(1f/255f);
+    blue=(argb&255)*(1f/255f);
   }
 
   void point(float x, float y, float opacity, float light) {
@@ -200,10 +199,15 @@ final class Contours {
 
   void mirror() {
     float axis = h - f.space * .48f;
+    for(int i=0;i<=192;i++) {
+      float u=i/192f;
+      leftLevels[i]=sample(f.latest,u);
+      rightLevels[i]=sample(f.latest,1-u);
+    }
     for (int layer = 0; layer < 3; layer++) {
       for (int i = 0; i <= 192; i++) {
         float u = i / 192f, x = w * u;
-        float level = sample(f.history[0], u), opposite = sample(f.history[0], 1 - u);
+        float level=leftLevels[i], opposite=rightLevels[i];
         float dist = (x - f.center + f.left) / w;
         float power;
         if (layer == 0)

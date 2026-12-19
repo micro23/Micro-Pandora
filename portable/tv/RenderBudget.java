@@ -3,7 +3,7 @@ package org.micro23.micropandora.tv32;
 /** Per-effect render budget. Never reduce the Android UI or album art resolution. */
 final class RenderBudget {
   private final int[] widths = {
-    1920, 1920, 1920, 0, 1920, 1280, 1920, 0,
+    1920, 1920, 1280, 0, 1920, 1280, 1920, 0,
     1920, 1920, 1280, 0, 1920, 1024, 1920, 0
   };
   private int active = -1, swaps;

@@ -1,6 +1,12 @@
 package org.micro23.micropandora.tv32;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -54,6 +60,17 @@ public class Player extends Activity {
   JSONArray rows = new JSONArray(), lrc = new JSONArray();
   JSONObject track;
   Bitmap art;
+  AlbumPalette artColors=AlbumPalette.DEFAULT;
+  PersonalMusic personal;
+  boolean personalActive;
+  int sourceEpoch, localGeneration, localIndex = 1000000000;
+  PersonalMusic.Song personalSong;
+  List<PersonalMusic.Song> personalQueue=Collections.emptyList();
+  int personalPosition=-1;
+  static final int PICK_FOLDER=101,PICK_SONGS=102,READ_DEVICE_AUDIO=103,IMPORT_SONGS=104;
+  private static final Map<String,String> HTTPS_MEDIA_HEADERS=
+      Collections.singletonMap("android-allow-cross-domain-redirect","0");
+
 
   interface Result {
     void accept(JSONObject x) throws Exception;
@@ -224,6 +241,8 @@ public class Player extends Activity {
     stack = new FrameLayout(this);
     stack.addView(root);
     setContentView(stack);
+    personal=new PersonalMusic(this);
+    if(personal.prefs.getBoolean("active",false)) enterPersonal();
     api.execute(
         () -> {
           try {
@@ -231,19 +250,15 @@ public class Player extends Activity {
               if (f.getName().startsWith("track-")) f.delete();
             if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
             engine = Python.getInstance().getModule("engine");
-            ui(
-                () ->
-                    request(
-                        "boot",
-                        new Vault(this),
-                        getFilesDir().getAbsolutePath(),
-                        0,
-                        j -> {
-                          bootResult(j);
-                        }));
+            ui(() -> {if(!personalActive) bootPandora();});
           } catch (Throwable e) {
             android.util.Log.e("MicroTV", "Runtime startup", e);
-            ui(() -> status("Could not start the player. Close and reopen Micro-Pandora."));
+            ui(() -> {
+              if(!personalActive) {
+                login();
+                status("Pandora could not start. Music sources are still available.");
+              }
+            });
           }
         });
   }
@@ -256,6 +271,7 @@ public class Player extends Activity {
   }
 
   void request(String cmd, Object x, String y, int ms, Result callback) {
+    final int epoch=sourceEpoch;
     Deck editing = cmd.equals("rename") || cmd.equals("remove") ? deck : null;
     api.execute(
         () -> {
@@ -264,6 +280,7 @@ public class Player extends Activity {
                 new JSONObject(engine.callAttr("dispatch", cmd, x, y, ms).toString());
             ui(
                 () -> {
+                  if (epoch!=sourceEpoch || personalActive) return;
                   if (editing != null) editing.savingStation = false;
                   signed = result.optBoolean("signed");
                   if (result.optBoolean("snoozed") && track != null && result.optInt("index") == index) {
@@ -289,6 +306,7 @@ public class Player extends Activity {
           } catch (Throwable e) {
             ui(
                 () -> {
+                  if (epoch!=sourceEpoch || personalActive) return;
                   changing = false;
                   if (editing != null) editing.savingStation = false;
                   status("Unable to process the request. Please try again.");
@@ -298,6 +316,7 @@ public class Player extends Activity {
   }
 
   void bootResult(JSONObject j) {
+    changing=false;
     timer.removeCallbacks(checkUpdates);
     timer.postDelayed(checkUpdates, 2000);
     if (signed) {
@@ -313,6 +332,8 @@ public class Player extends Activity {
       }).requestFocus();
       gap(form, 9);
       button(form, "Sign in manually", this::login);
+      gap(form, 9);
+      button(form, "Music sources", this::musicSources);
       status("Your saved sign-in hasn't been removed.");
     } else {
       login();
@@ -332,6 +353,8 @@ public class Player extends Activity {
       request("stations", "", "", 0, this::library);
     }).requestFocus();
     gap(form, 9);
+    button(form, "Music sources", this::musicSources);
+    gap(form, 9);
     button(form, "Sign out", this::logout);
   }
 
@@ -349,6 +372,7 @@ public class Player extends Activity {
     index = -1;
     pendingStationIndex = -1;
     art = null;
+    artColors=AlbumPalette.DEFAULT;
     rows = new JSONArray();
     LinearLayout intro = add(body, box(true), 0, -2, 1);
     label(intro, "PANDORA RADIO", 13, LILAC);
@@ -402,6 +426,8 @@ public class Player extends Activity {
     button(form, "Check connection", this::check);
     email.requestFocus();
     gap(form, 9);
+    button(form, "Music sources", this::musicSources);
+    gap(form, 9);
     button(form, "App updates", () -> updates.check(true));
     status("Use Select to open the keyboard.");
   }
@@ -452,6 +478,10 @@ public class Player extends Activity {
 
   void choose(String id, String name) {
     if (changing) return;
+    if (personalActive) {
+      choosePersonal(id,name);
+      return;
+    }
     if (id.equals(stationId) && track != null) {
       now();
       pendingStationIndex = index;
@@ -492,13 +522,412 @@ public class Player extends Activity {
       status(result.optString("message"));
       return;
     }
+    boolean firstTrack = track == null;
     release();
     track = result.getJSONObject("track");
     index = track.getInt("index");
     art = null;
+    artColors=AlbumPalette.DEFAULT;
     lrc = new JSONArray();
+    if (firstTrack && deck != null) deck.firstTrack();
     now();
     load();
+  }
+
+  // Open the personal source without signing in to Pandora or uploading local audio.
+  void enterPersonal() {
+    if(!personalActive) {
+      changeSource();
+      personalActive=true;
+      personal.prefs.edit().putBoolean("active",true).apply();
+      if(deck!=null) deck.sourceChanged();
+    }
+    rows=personal.rows();
+    stations(rows,false);
+  }
+
+  void enterPandora() {
+    if(personalActive) {
+      changeSource();
+      personalActive=false;
+      personal.prefs.edit().putBoolean("active",false).apply();
+      if(deck!=null) {
+        deck.sourceChanged();
+        deck.rows(rows,false);
+      }
+    }
+    if(engine==null) {
+      login();
+      status("Pandora is starting…");
+    } else bootPandora();
+  }
+
+  void bootPandora() {
+    changing=true;
+    status("Opening Pandora…");
+    request("boot",new Vault(this),getFilesDir().getAbsolutePath(),0,this::bootResult);
+  }
+
+  void changeSource() {
+    sourceEpoch++; localGeneration++;
+    release();
+    personalSong=null;
+    personalPosition=-1;
+    personalQueue=Collections.emptyList();
+    track=null; index=-1; pendingStationIndex=-1;
+    station=""; stationId=""; rows=new JSONArray(); lrc=new JSONArray();
+    art=null; artColors=AlbumPalette.DEFAULT;
+    retry=false; changing=false;
+  }
+
+  void musicSources() {
+    String[] list={
+        (personalActive?"":"✓  ")+"Pandora",
+        (personalActive?"✓  ":"")+"Personal library",
+        "Add an audio folder / USB",
+        "Pick individual audio files",
+        "Scan the device’s audio library",
+        "Add an HTTPS audio file or M3U playlist",
+        "Manage copied audio",
+        "Forget individually picked files"
+    };
+    new AlertDialog.Builder(this).setTitle("Music Sources")
+        .setItems(list,(d,i)->{
+          if(i==0) {if(personalActive) enterPandora(); else if(mode!=4) login();}
+          if(i==1) enterPersonal();
+          if(i==2) pickAudio(true);
+          if(i==3) pickAudio(false);
+          if(i==4) addDeviceMusic();
+          if(i==5) networkMusic();
+          if(i==6) manageCopies();
+          if(i==7) forgetLinks();
+        }).setNegativeButton("Close",null).show();
+  }
+
+  void pickAudio(boolean folder) {
+    Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
+    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+    if(!folder) {
+      i.addCategory(Intent.CATEGORY_OPENABLE);
+      i.setType("audio/*");
+      i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+    }
+    try {startActivityForResult(i,folder?PICK_FOLDER:PICK_SONGS);}
+    catch(ActivityNotFoundException|SecurityException e) {
+      new AlertDialog.Builder(this).setTitle("No file picker on this TV")
+          .setMessage("Try indexed device audio, or use a file browser to copy only the songs you choose into this app. The original files are left alone.")
+          .setPositiveButton("Scan device audio",(d,k)->addDeviceMusic())
+          .setNeutralButton("Browse & copy",(d,k)->pickImport())
+          .setNegativeButton("Cancel",null).show();
+    }
+  }
+
+  void pickImport() {
+    Intent i=new Intent(Intent.ACTION_GET_CONTENT);
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    i.setType("audio/*");
+    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try {startActivityForResult(i,IMPORT_SONGS);}
+    catch(ActivityNotFoundException|SecurityException e) {
+      status("No audio browser was found. Try scanning the device’s audio library.");
+    }
+  }
+
+  void manageCopies() {
+    int n=personal.importedCount();
+    AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Copied audio")
+        .setMessage(n==0?"No audio copies are stored in this app."
+            :n+" tracks, up to 512 MB total. Removing app copies leaves all source files untouched.")
+        .setNegativeButton("Close",null);
+    if(n>0) d.setPositiveButton("Remove app copies",(a,k)->{
+      if(personalActive && personalSong!=null && personal.importedFile(personalSong.uri)!=null) changeSource();
+      io.execute(()->{
+        personal.clearImports();
+        ui(()->{
+          if(personalActive) enterPersonal();
+          status(personal.importedCount()==0?"App copies removed.":"Some app copies could not be removed.");
+        });
+      });
+    });
+    d.show();
+  }
+
+  void forgetLinks() {
+    int count=personal.pickedLinkCount();
+    AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Forget picked files")
+        .setMessage(count==0?"No individually picked file links are saved."
+            :"This revokes access to "+count+" individually picked files and removes them from Music Favorites. It doesn’t delete the files or remove imported copies.")
+        .setNegativeButton("Close",null);
+    if(count>0) d.setPositiveButton("Forget links",(a,k)->{
+      if(personalActive && (PersonalMusic.LOOSE.equals(stationId) || PersonalMusic.FAVORITES.equals(stationId))) changeSource();
+      io.execute(()->{
+        personal.clearPickedLinks();
+        ui(()->{
+          if(personalActive) enterPersonal();
+          status("Picked file links forgotten.");
+        });
+      });
+    });
+    d.show();
+  }
+
+  static String audioPermission() {
+    return Build.VERSION.SDK_INT>=33 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
+  }
+
+  void addDeviceMusic() {
+    if(checkSelfPermission(audioPermission())!=PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[]{audioPermission()},READ_DEVICE_AUDIO);
+      return;
+    }
+    personal.saveDevice();
+    enterPersonal();
+    status("On this device added. Pick it to play indexed audio.");
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+    super.onRequestPermissionsResult(code,permissions,grants);
+    if(code!=READ_DEVICE_AUDIO) return;
+    if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED) addDeviceMusic();
+    else status("Device audio permission wasn’t granted. You can still pick individual files.");
+  }
+
+  @Override
+  protected void onActivityResult(int code,int result,Intent data) {
+    super.onActivityResult(code,result,data);
+    if((code!=PICK_FOLDER && code!=PICK_SONGS && code!=IMPORT_SONGS) || result!=RESULT_OK || data==null) return;
+    List<Uri> picked=new ArrayList<>();
+    ClipData batch=data.getClipData();
+    if(batch!=null) for(int i=0;i<batch.getItemCount();i++) picked.add(batch.getItemAt(i).getUri());
+    else picked.add(data.getData());
+    status(code==IMPORT_SONGS?"Copying selected audio…":"Adding selected audio…");
+    io.execute(()->{
+      int added=0, failed=0;
+      for(Uri uri:picked) {
+        if(uri==null || !"content".equals(uri.getScheme())) continue;
+        try {
+          if(code==PICK_FOLDER && !DocumentsContract.isTreeUri(uri)) continue;
+          if((data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION)==0) continue;
+          if(code==IMPORT_SONGS) {
+            personal.copyImport(uri,personal.display(uri,"Audio track"));
+            added++;
+            continue;
+          }
+          getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          Uri doc=code==PICK_FOLDER
+              ? DocumentsContract.buildDocumentUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri))
+              : uri;
+          String name=personal.display(doc,code==PICK_FOLDER?"Music folder":"Audio track");
+          if(code==PICK_FOLDER) personal.saveTree(uri,name);
+          else personal.saveLoose(uri,name);
+          added++;
+        } catch(Exception ignored) {failed++;}
+      }
+      final int count=added, rejected=failed;
+      ui(()->{
+        if(count>0) enterPersonal();
+        if(code==IMPORT_SONGS) status(count>0
+            ? "Copied "+count+" audio file"+(count==1?"":"s")+(rejected==0?".":"; "+rejected+" could not be copied.")
+            : "No eligible audio copied. Check file access and available storage.");
+        else status(count>0?(code==PICK_FOLDER?"Music folder added.":"Added "+count+" audio file"+(count==1?"":"s")+".")
+            :"The picker didn’t grant lasting access. Try another location or scan device audio.");
+      });
+    });
+  }
+
+  void networkMusic() {
+    EditText e=new EditText(this);
+    e.setSingleLine(true);
+    e.setHint("https://computer.example/music/playlist.m3u");
+    e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+    e.setSaveEnabled(false);
+    new AlertDialog.Builder(this).setTitle("HTTPS Music")
+        .setMessage("Use a direct audio file or standard M3U playlist from a server you trust. Server logins, HLS and plain HTTP aren’t supported here.")
+        .setView(e).setNegativeButton("Cancel",null).setPositiveButton("Add",(d,k)->{
+          String address=e.getText().toString().trim();
+          if(!MusicCatalog.safeHttps(address)) {status("Enter a valid HTTPS address.");return;}
+          final int epoch=sourceEpoch;
+          status("Checking music source…");
+          io.execute(()->{
+            try {
+              if(MusicCatalog.audio("",java.net.URI.create(address).getPath()))
+                PersonalMusic.probeDirectAudio(address);
+              List<PersonalMusic.Song> items=personal.songs(PersonalMusic.WEB+address);
+              if(items.isEmpty()) throw new IOException();
+              ui(()->{
+                if(sourceEpoch!=epoch) return;
+                personal.saveWeb(address,MusicCatalog.title(PersonalMusic.webName(address)));
+                enterPersonal();
+                status("HTTPS music source added.");
+              });
+            } catch(Exception ignored) {
+              ui(()->{if(sourceEpoch==epoch) status("Couldn’t read a direct audio file or HTTPS M3U playlist at that address.");});
+            }
+          });
+        }).show();
+    e.requestFocus();
+  }
+
+  void choosePersonal(String id,String name) {
+    if(personalSong!=null && id.equals(stationId)) {
+      pendingStationIndex=index;
+      if(retry) load();
+      else if(ready && player.isPlaying()) finishStationPick();
+      else if(ready) play();
+      return;
+    }
+    int gen=++localGeneration;
+    changing=true;
+    status("Opening " + name + "…");
+    io.execute(()->{
+      try {
+        List<PersonalMusic.Song> songs=personal.songs(id);
+        ui(()->{
+          if(!personalActive || gen!=localGeneration) return;
+          changing=false;
+          if(songs.isEmpty()) {status("No supported audio found. Check the drive or source and try again."); return;}
+          stationId=id; station=name; personalQueue=songs;personalPosition=0;
+          openPersonalSong(true);
+        });
+      } catch(Exception ignored) {
+        ui(()->{
+          if(!personalActive || gen!=localGeneration) return;
+          changing=false; status("Can’t access this music source. Reconnect the drive or add it again.");
+        });
+      }
+    });
+  }
+
+  void nextPersonal() {
+    if(personalPosition+1>=personalQueue.size()) {
+      getWindow().clearFlags(128);
+      syncTransport();
+      if(deck!=null) deck.invalidate();
+      status("End of this music source.");
+      return;
+    }
+    personalPosition++;
+    openPersonalSong(false);
+  }
+
+  void openPersonalSong(boolean picked) {
+    personalSong=personalQueue.get(personalPosition);
+    int id=++localIndex;
+    JSONObject song=new JSONObject();
+    try {
+      song.put("index",id).put("name",personalSong.title()).put("artist","").put("album","")
+          .put("source",stationId).put("can_skip",personalPosition+1<personalQueue.size())
+          .put("can_rate",true).put("can_snooze",false)
+          .put("rating",personal.favorite(personalSong)?"UP":"");
+      pendingStationIndex=picked?id:-1;
+      accept(new JSONObject().put("track",song));
+    } catch(JSONException e) {status("Couldn’t open this song.");}
+    catch(Exception e) {failed(id);}
+  }
+
+  void loadPersonal(PersonalMusic.Song song) {
+    final int id=index;
+    status("Opening audio…");
+    io.execute(()->{
+      MediaPlayer m=new MediaPlayer();
+      Uri uri=Uri.parse(song.uri);
+      try {
+        m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+        File copy=personal.importedFile(song.uri);
+        if(song.remote()) m.setDataSource(this,uri,HTTPS_MEDIA_HEADERS);
+        else if(copy!=null) {
+          try(FileInputStream in=new FileInputStream(copy)) {m.setDataSource(in.getFD());}
+        } else m.setDataSource(this,uri);
+      } catch(Exception e) {
+        m.release();
+        ui(()->{if(personalActive) failed(id);});
+        return;
+      }
+      runOnUiThread(()->{
+        if(closed || !personalActive || index!=id) {m.release();return;}
+        player=m;
+        m.setOnPreparedListener(x->{
+          if(player!=x) return;
+          ready=true;
+          status("");
+          if(foreground) play();
+          if(deck!=null) deck.invalidate();
+        });
+        m.setOnErrorListener((x,w,e)->{
+          if(player==x && personalActive) failed(id);
+          return true;
+        });
+        m.setOnCompletionListener(x->{
+          if(player==x && personalActive && !changing) nextPersonal();
+        });
+        try {m.prepareAsync();} catch(IllegalStateException e) {failed(id);return;}
+        Bands reader=new Bands();
+        bands=reader;
+        io.execute(()->{
+          MediaExtractor ex=new MediaExtractor();
+          try {
+            File copy=personal.importedFile(song.uri);
+            if(song.remote()) ex.setDataSource(song.uri,HTTPS_MEDIA_HEADERS);
+            else if(copy!=null) {
+              try(FileInputStream in=new FileInputStream(copy)) {ex.setDataSource(in.getFD());}
+            } else ex.setDataSource(this,uri,null);
+          } catch(Exception e) {ex.release();return;}
+          reader.decode(ex);
+        });
+      });
+      if(!song.remote()) loadPersonalMetadata(id,uri);
+    });
+  }
+
+  void loadPersonalMetadata(int id,Uri uri) {
+    MediaMetadataRetriever r=new MediaMetadataRetriever();
+    try {
+      File copy=personal.importedFile(uri.toString());
+      if(copy!=null) {
+        try(FileInputStream in=new FileInputStream(copy)) {r.setDataSource(in.getFD());}
+      } else r.setDataSource(this,uri);
+      String title=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+      String artist=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+      String album=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+      byte[] cover=r.getEmbeddedPicture();
+      Bitmap b=null;
+      if(cover!=null && cover.length<=6000000) {
+        BitmapFactory.Options bounds=new BitmapFactory.Options();
+        bounds.inJustDecodeBounds=true;
+        BitmapFactory.decodeByteArray(cover,0,cover.length,bounds);
+        bounds.inSampleSize=1;
+        while(Math.max(bounds.outWidth,bounds.outHeight)/bounds.inSampleSize>1024) bounds.inSampleSize*=2;
+        bounds.inJustDecodeBounds=false;
+        b=BitmapFactory.decodeByteArray(cover,0,cover.length,bounds);
+      }
+      final Bitmap image=b;
+      AlbumPalette palette=AlbumPalette.DEFAULT;
+      if(image!=null) {
+        Bitmap tiny=Bitmap.createScaledBitmap(image,48,48,false);
+        int[] samples=new int[48*48];
+        tiny.getPixels(samples,0,48,0,0,48,48);
+        if(tiny!=image) tiny.recycle();
+        palette=AlbumPalette.sample(samples);
+      }
+      final AlbumPalette colors=palette;
+      ui(()->{
+        if(!personalActive || index!=id || track==null) {
+          if(image!=null) image.recycle();
+          return;
+        }
+        try {
+          if(title!=null && !title.trim().isEmpty()) track.put("name",title);
+          track.put("artist",artist==null?"":artist);
+          track.put("album",album==null?"":album);
+        } catch(JSONException ignored) {}
+        art=image;artColors=colors;
+        now();
+      });
+    } catch(Exception ignored) {}
+    finally {try {r.release();} catch(Exception ignored) {}}
   }
 
   void now() {
@@ -508,7 +937,7 @@ public class Player extends Activity {
   int fetchingLyrics = -1;
 
   void fetchLyrics() {
-    if (!ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
+    if (personalActive || !ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
       return;
     final int id = index, seconds = player.getDuration() / 1000;
     fetchingLyrics = id;
@@ -535,6 +964,21 @@ public class Player extends Activity {
 
   void act(String cmd, String opt) {
     if (changing || !ready) return;
+    if(personalActive) {
+      if(cmd.equals("skip") || cmd.equals("ended")) nextPersonal();
+      else if(cmd.equals("rate") && personalSong!=null) {
+        boolean favorite=opt.equals("UP");
+        personal.favorite(personalSong,favorite);
+        try {track.put("rating",favorite?"UP":"");} catch(JSONException ignored) {}
+        rows=personal.rows();
+        if(deck!=null && !deck.results) {
+          deck.rows(rows,false);
+          deck.say(favorite?"Added to Music Favorites":"Removed from Music Favorites");
+        }
+        return;
+      }
+      return;
+    }
     changing = true;
     int id = index;
     request(
@@ -550,6 +994,10 @@ public class Player extends Activity {
 
   void load() {
     retry = false;
+    if(personalActive) {
+      if(personalSong!=null) loadPersonal(personalSong);
+      return;
+    }
     final int id = index;
     status("Buffering audio…");
     io.execute(
@@ -561,7 +1009,7 @@ public class Player extends Activity {
             runOnUiThread(
                 () -> {
                   try (FileInputStream f = new FileInputStream(temp)) {
-                    if (closed || index != id) return;
+                    if (closed || personalActive || index != id) return;
                     MediaPlayer m = player = new MediaPlayer();
                     m.setAudioAttributes(
                         new AudioAttributes.Builder()
@@ -620,15 +1068,22 @@ public class Player extends Activity {
               o.inSampleSize = Math.max(1, o.inSampleSize) * 2;
             o.inJustDecodeBounds = false;
             Bitmap image = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-            if (image != null) image.prepareToDraw();
-            if (image != null)
+            if (image != null) {
+              image.prepareToDraw();
+              Bitmap tiny=Bitmap.createScaledBitmap(image,48,48,false);
+              int[] samples=new int[48*48];
+              tiny.getPixels(samples,0,48,0,0,48,48);
+              if(tiny!=image) tiny.recycle();
+              AlbumPalette coverColors=AlbumPalette.sample(samples);
               ui(
                   () -> {
-                    if (id == index) {
+                    if (!personalActive && id == index) {
                       art = image;
+                      artColors=coverColors;
                       if (deck != null) deck.setArt(art);
                     }
                   });
+            }
           } catch (Exception ignored) {
           }
         });
@@ -658,7 +1113,7 @@ public class Player extends Activity {
     finishStationPick();
     syncTransport();
     getWindow().addFlags(128);
-    request("started", "" + index, "", player.getCurrentPosition(), j -> {});
+    if(!personalActive) request("started", "" + index, "", player.getCurrentPosition(), j -> {});
   }
 
   void pause() {
@@ -666,7 +1121,7 @@ public class Player extends Activity {
     player.pause();
     syncTransport();
     getWindow().clearFlags(128);
-    request("paused", "" + index, "", player.getCurrentPosition(), j -> {});
+    if(!personalActive) request("paused", "" + index, "", player.getCurrentPosition(), j -> {});
   }
 
   void toggle() {
@@ -725,7 +1180,7 @@ public class Player extends Activity {
   void skip() {
     if (closed || !foreground || changing || !ready || track == null) return;
     if (!track.optBoolean("can_skip")) {
-      status("Pandora hasn’t enabled skipping for this track.");
+      status(personalActive?"No more songs in this music source.":"Pandora hasn’t enabled skipping for this track.");
       return;
     }
     act("skip", "");
@@ -788,7 +1243,7 @@ public class Player extends Activity {
     syncTransport();
     if (deck != null) deck.invalidate();
     timer.removeCallbacks(checkUpdates);
-    if (engine != null) timer.postDelayed(checkUpdates, 2000);
+    if (engine != null || personalActive) timer.postDelayed(checkUpdates, 2000);
   }
 
   @Override

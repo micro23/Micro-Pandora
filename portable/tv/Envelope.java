@@ -71,8 +71,8 @@ final class Envelope {
     }
     float dt = min(.09f, max(.001f, elapsed * .001f));
     last = ms;
-    float up = approach(dt, mode == 5 ? .56f : mode == 6 ? .16f : .075f);
-    float down = approach(dt, mode == 5 ? .90f : mode == 6 ? .36f : .23f);
+    float up = approach(dt, mode == 5 ? .086f : mode == 6 ? .16f : .075f);
+    float down = approach(dt, mode == 5 ? .255f : mode == 6 ? .36f : .23f);
     float decay = 1 - approach(dt, .070f), attack = approach(dt, .035f);
     for (int i = 0; i < 56; i++) {
       float target = max(previous[i], held[i]);

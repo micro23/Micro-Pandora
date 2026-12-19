@@ -29,8 +29,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
 
-    int[] palette;
+    AlbumPalette visualColors;
     float[][] history;
+    float[] latest;
+    float[] orbitAttack;
   }
 
   Field(Player p) {
@@ -71,10 +73,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     float sx, sy;
     volatile int width = 1920;
     final Contours contours = new Contours();
+    SaturnRenderer saturn;
+    boolean saturnBad;
     final RenderBudget budget = new RenderBudget();
-    final int[] programs = new int[8], textures = new int[6];
+    final int[] programs = new int[8], textures = new int[7];
     final Map<String, Integer> locs = new HashMap<>();
-    int[] last;
+    AlbumPalette last;
+    final java.nio.ByteBuffer palettePixels=java.nio.ByteBuffer.allocateDirect(AlbumPalette.SIZE*4*4);
 
     Renderer(SurfaceTexture s) {
       surface = s;
@@ -150,11 +155,49 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       b.recycle();
     }
 
+    void bindCover(AlbumPalette palette) {
+      if (last==palette) return;
+      boolean first=last==null;
+      last=palette;
+      palettePixels.clear();
+      for(int row=0;row<4;row++) for(int i=0;i<AlbumPalette.SIZE;i++) {
+        int c=row==3?palette.atmosphere(i):palette.texel(i);
+        if(row==1 || row==2) c=Deck.mix(c,-1,row==1?.08f:.43f);
+        palettePixels.put((byte)(c>>16)).put((byte)(c>>8)).put((byte)c).put((byte)255);
+      }
+      palettePixels.flip();
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D,textures[0]);
+      if(first) {
+        SaturnRenderer.filter(false);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,AlbumPalette.SIZE,4,0,GL_RGBA,GL_UNSIGNED_BYTE,palettePixels);
+      } else {
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,AlbumPalette.SIZE,4,GL_RGBA,GL_UNSIGNED_BYTE,palettePixels);
+      }
+    }
+
     void paint(Frame a) throws Exception {
       glClearColor(0, 0, 0, 0);
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
       if (m == 3 || m == 7) return;
+      if (!Contours.handles(m)) bindCover(a.visualColors);
+      if (m == 2 && !saturnBad) {
+        try {
+          if (saturn == null) {
+            saturn = new SaturnRenderer();
+            saturn.init(getContext().getAssets());
+            Log.i("MicroField", "Saturn disc ready");
+          }
+          saturn.draw(a,sx,sy);
+          program = 0; // Saturn has independent programs.
+          return;
+        } catch (RuntimeException | IOException e) {
+          saturnBad = true;
+          program = 0;
+          Log.e("MicroField", "Saturn renderer failed; using legacy Orbit", e);
+        }
+      }
       if (Contours.handles(m)) m = 0;
       if (programs[m] == 0) {
         try {
@@ -178,19 +221,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (m == 6) {
         prism(a);
         return;
-      }
-      if (last != a.palette) {
-        last = a.palette;
-        Bitmap b = Bitmap.createBitmap(128, 3, Bitmap.Config.ARGB_8888);
-        for (int x = 0; x < 128; x++) {
-          float t = x / 127f * 4;
-          int j = Math.min(3, (int) t);
-          int col = Deck.mix(last[j], last[j + 1], t - j);
-          b.setPixel(x, 0, col);
-          b.setPixel(x, 1, Deck.mix(col, -1, .08f));
-          b.setPixel(x, 2, Deck.mix(col, -1, .43f));
-        }
-        texture(0, b);
       }
       glUniform1i(u("paletteStrip"), 0);
       glUniform1i(u("noiseMap"), 1);
@@ -225,17 +255,16 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (m == 5) {
         vec("motion", phase, b, mid, hi);
         glUniform1f(u("playing"), play);
+        glUniform1f(u("immersive"), a.full ? 1 : 0);
+        glUniform1i(u("cloudMap"),6);
+        vec("nebulaAttacks", Math.min(1, .91f*a.flash + .32f*a.beat), a.vocal, a.air, a.age);
         glUniform4fv(u("lowerBands"), 1, a.coarse, 0);
         glUniform4fv(u("upperBands"), 1, a.coarse, 4);
       } else {
-        for (int k = 0; k < 4; k++) glUniform4fv(u("b" + k), 1, a.history[0], 4 * k);
+        for (int k = 0; k < 4; k++) glUniform4fv(u("b" + k), 1, a.latest, 4 * k);
       }
       glDrawArrays(GL_TRIANGLES, 0, 3);
     }
-
-    final int[] colors = {
-      0xffff5138, 0xffff8f3a, 0xffffd342, 0xffa2ef4a, 0xff61f6cd, 0xff62cafa, 0xff6370ff, 0xffb269ff
-    };
 
     void beam(
         float x,
@@ -260,6 +289,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
 
     void prism(Frame a) {
+      glUniform1i(u("paletteStrip"),0);
+      glUniform1f(u("colorBand"),-1);
       glViewport(0, 0, Math.round(960 * sx), Math.round(540 * sy));
       glEnable(GL_BLEND);
       glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -297,13 +328,14 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             Math.min(1, f < .5f ? a.bass * 1.30f + .26f * a.flash : a.high * 1.30f + .24f * a.air);
         float radius = h * Math.min(.49f, .14f + .32f * spread + .28f * open);
         float end = x + (cx + span * .98f - x) * (reach + .32f * open * (1 - reach));
-        beam(cx, ey, x, y, colors[i], drive * .52f, false, true, 1, 0);
+        glUniform1f(u("colorBand"),i);
+        beam(cx, ey, x, y, 0xffffffff, drive * .52f, false, true, 1, 0);
         beam(
             x,
             y,
             end,
             cy + (1 - 2 * f) * radius,
-            colors[i],
+            0xffffffff,
             .09f + .91f * drive,
             false,
             false,
@@ -366,8 +398,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           try (InputStream in = getContext().getAssets().open(name + ".png")) {
             texture(k++, BitmapFactory.decodeStream(in));
           }
+        try (InputStream in = getContext().getAssets().open("nebula-density.jpg")) {
+          texture(6, BitmapFactory.decodeStream(in));
+        }
         Frame prior = null;
-        int settling = 0;
+        int settling = 0, vizFrames = 0;
+        long vizStart = 0;
+        String vizView = "";
         while (!done) {
           Frame current;
           synchronized (Field.this) {
@@ -384,12 +421,40 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                           || prior.playing
                           || current.bottom != prior.bottom
                           || current.left != prior.left
-                          || current.palette != prior.palette
+                          || current.visualColors != prior.visualColors
                           || current.space != prior.space));
           prior = current;
           if (redraw) {
             paint(current);
             if (!eglSwapBuffers(d, surf)) break;
+            if (current.mode == 2 || current.mode == 5) {
+              String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
+                  : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
+              view = (current.mode == 2 ? "Orbit " : "Nebula ") + view;
+              if (current.mode == 2 && saturnBad) view += " (fallback)";
+              if (!vizView.equals(view)) {
+                vizView = view;
+                Log.i("MicroField", "Visualizer layout " + view);
+                vizFrames = 0;
+                vizStart = 0;
+              }
+            } else {
+              vizView = "";
+            }
+            if ((current.mode == 2 || current.mode == 5) && current.playing) {
+              long ms = android.os.SystemClock.elapsedRealtime();
+              if (vizStart == 0) vizStart = ms;
+              vizFrames++;
+              if (ms - vizStart >= 3000) {
+                Log.i("MicroField", String.format(Locale.US, "Visualizer render %.1f FPS, %dx%d, %s",
+                    1000f * (vizFrames - 1) / (ms - vizStart), info[0], info[1], vizView));
+                vizFrames = 0;
+                vizStart = 0;
+              }
+            } else {
+              vizFrames = 0;
+              vizStart = 0;
+            }
             int next =
                 budget.width(
                     current.mode,
