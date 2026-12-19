@@ -239,6 +239,21 @@ class DirectTests(unittest.TestCase):
         paths = [call.args[1].split("/")[-1] for call in self.http.request.call_args_list]
         self.assertEqual(paths[-5:], ["trackStarted", "playbackPaused", "playbackResumed", "addFeedback", "deleteFeedback"])
 
+    def test_live_catalog_save_once_without_playing(self):
+        self.player({"items": [
+            {"type": "artist", "musicId": "R54849", "name": "Fleetwood Mac"},
+            {"type": "track", "musicId": "S22306", "name": "Dreams", "artistName": "Fleetwood Mac"},
+        ]}, {"stationId": "456", "name": "Fleetwood Mac Radio"})
+        client = self.client
+        previous = client.current
+        results = client.search_factories(" Fleetwood Mac ")
+        self.assertEqual(json.loads(self.http.request.call_args.kwargs["body"]), {"query": "Fleetwood Mac"})
+        self.assertEqual([key for key, _ in results], ["SF:mcR54849", "SF:mcS22306"])
+        self.assertEqual(client.create_station("SF:mcR54849"), ("ST:456", "Fleetwood Mac Radio"))
+        self.assertIs(client.current, previous)
+        with self.assertRaises(PandoraError):
+            client.create_station("SF:mcR54849")
+
     def test_only_create_from_current_search(self):
         self.player({"artists": [{"musicId": "R1234", "name": "Example"}]},
                     {"name": "Example Radio", "stationId": "456"}, NO_SOURCE, {"tracks": [TRACK]})

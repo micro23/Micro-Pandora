@@ -561,7 +561,7 @@ ShellRoot {
         for (let i = 0; i < 20 && !panel.pandoraStationHelpOpen; ++i) events.wait(10)
         root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations"
                    && panel.stationMode === "library" && panel.stationFilter === "jazz",
-                   "Add station opens website confirmation without replacing the library filter")
+                   "Add station opens catalog search without replacing the library filter")
         panel.windowsBack()
         panel.closeSearch()
         root.check(panel.currentTab === "stations" && panel.launchStations && panel.stationMode === "library", "idle search returns to the grid")
@@ -830,9 +830,16 @@ ShellRoot {
     click(search.children.find(item => item.tooltipText === "Clear search"))
     check(panel.stationFilter === "" && search.activeFocus, "Clear search resets the filter and preserves focus")
     click(control("addStationTabButton"))
-    check(panel.pandoraStationHelpOpen && panel.stationMode === "library", "Add station opens website confirmation")
+    check(panel.pandoraStationHelpOpen && panel.stationMode === "library", "Add station opens catalog search")
+    events.wait(60)
+    const catalog = content.Window.window.activeFocusItem
+    check(catalog && catalog.objectName === "pandoraStationQuery", "Add station focuses the catalog field")
+    key(Qt.Key_S)
+    key(Qt.Key_V)
+    check(catalog.text === "sv" && panel.stationFilter === "" && panel.sidebarCollapsed
+          && visualizer.modeName === "Spectrum", "Catalog typing is independent of library and player shortcuts")
     key(Qt.Key_Escape)
-    check(!panel.pandoraStationHelpOpen && panel.currentTab === "stations", "Escape dismisses just the confirmation")
+    check(!panel.pandoraStationHelpOpen && panel.currentTab === "stations", "Escape dismisses just the catalog")
     key(Qt.Key_Escape)
     check(panel.currentTab === "nowplaying" && !search.activeFocus, "Escape leaves library search")
   }

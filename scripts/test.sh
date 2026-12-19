@@ -153,9 +153,9 @@ class Fixture(DirectPandora):
                 return {}
             if endpoint == "/v1/playback/current":
                 return {"item": {"index": 17, "trackToken": "fixture", "feedbackValue": "DOWN"}}
-            if endpoint == "/v1/search/fullSearch" and payload["searchText"] == "Indie":
-                return {"artists": [{"name": "Indie radio", "musicId": "R123"}]}
-            if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcR123":
+            if endpoint == "/v1/search/fullSearch" and payload["query"] == "Indie":
+                return {"items": [{"type": "genre", "name": "Indie", "musicId": "G123"}]}
+            if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcG123":
                 self.created = {"stationId": "789", "name": "Indie radio"}
                 return self.created
             if endpoint == "/v1/playback/source" and payload["sourceId"] == "ST:0:789":

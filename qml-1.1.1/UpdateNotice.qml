@@ -1,6 +1,6 @@
 import QtQuick
 
-// Keep manual results visible even when the preferences card has scrolled away.
+// Keep results visible when a dialog closes or the preferences card scrolls away.
 Rectangle {
   id: notice
   objectName: "updateNotice"
@@ -37,12 +37,14 @@ Rectangle {
 
   Timer { id: lifetime; interval: 4500 }
 
+  function showMessage(result) {
+    label.text = result
+    lifetime.restart()
+  }
+
   Connections {
     target: notice.updater
     ignoreUnknownSignals: true
-    function onManualResult(result) {
-      label.text = result
-      lifetime.restart()
-    }
+    function onManualResult(result) { notice.showMessage(result) }
   }
 }

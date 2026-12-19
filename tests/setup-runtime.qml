@@ -10,6 +10,7 @@ ShellRoot {
   property int phase: 0
   property int loginStep: 0
   property int mediaStep: 0
+  property bool addSubmitted: false
   TestEvent { id: pointer }
   TestResult { id: events }
   QtObject {
@@ -21,7 +22,8 @@ ShellRoot {
   }
   function playerControl(name) {
     const win = Array.from(panel.data).find(item => item.title === "Micro-Pandora" && item.contentItem)
-    return find(win.contentItem, name)
+    // Popup overlays sit above Quickshell's window content.
+    return find(win.contentItem.Window.window.contentItem, name)
   }
   function clickSetting(name) {
     const settings = playerControl("playerSettings")
@@ -308,25 +310,37 @@ ShellRoot {
           root.click("addStationSidebarButton")
         } else if (root.phase === 26) {
           root.check(root.panel.pandoraStationHelpOpen && root.panel.currentTab === "nowplaying",
-                     "The drawer opens website confirmation without replacing playback")
+                     "The drawer opens station discovery without replacing playback")
           root.panel.windowsBack()
           root.service.autoHideStations = false
           root.panel.focusSearch()
         } else if (root.phase === 27) {
-          root.check(!root.panel.pandoraStationHelpOpen && root.panel.stationMode === "library",
-                     "Cancel restores the saved-station library")
-          // Direct service fixture still tests the underlying bridge independently of the UI.
-          root.service.searchPandoraMusic("Indie")
+          if (!root.panel.pandoraStationHelpOpen) {
+            root.check(root.panel.stationMode === "library" && root.service.playing,
+                       "Cancel keeps playback and the saved-station library")
+            root.click("addStationTabButton")
+            return
+          }
+          const query = root.playerControl("pandoraStationQuery")
+          root.check(query && query.visible, "Add station opens an in-app catalog search")
+          query.text = "Indie"
+          root.click("pandoraStationSearch")
         } else if (root.phase === 28) {
           root.check(!root.service.musicSearchError, root.service.musicSearchError)
-          if (!root.service.musicSearchResults.length) return
-          if (!root.service.creatingStation && root.service.title !== "Indie song") {
-            root.service.createPandoraStation(root.service.musicSearchResults[0].musicId, true)
+          if (!root.addSubmitted) {
+            if (!root.service.musicSearchResults.length || !root.playerControl("pandoraStationResult0")) return
+            root.check(root.service.title === "Fixture song" && root.service.playing,
+                       "Catalog search does not change playback")
+            root.click("pandoraStationResult0")
+            root.click("pandoraStationCreate")
+            root.addSubmitted = true
             return
           }
           root.check(!root.service.createStationError, root.service.createStationError)
           if (root.service.creatingStation || !root.service.playing || root.service.title !== "Indie song") return
-          root.check(root.service.stationName === "Indie radio", "Play the bridge fixture station")
+          root.check(!root.panel.pandoraStationHelpOpen && root.service.stationName === "Indie radio"
+                     && root.service.stations.some(s => s.name === "Indie radio"),
+                     "Confirm the new station in the library and play it")
           root.check(root.panel.currentTab === "stations" && !root.panel.sidebarCollapsed,
                      "Keep stations open during playback when automatic dismissal is off")
           root.click("headerPreferencesButton")

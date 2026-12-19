@@ -119,8 +119,12 @@ def run(action, x="", y="", pos=0):
         return dict(rows=client.edit_station(x, action, y))
     if action == "search":
         return dict(results=client.search_factories(x))
+    if action == "create":
+        image = client.search_images.get(x, "")
+        key, name = client.create_station(x)
+        return dict(created=[key, name, client.station_images.get(key) or image])
     if action == "play":
-        item = client.select(x, create=x.startswith("SF:"))
+        item = client.select(x)
     elif current is None or current.index != int(x):
         return {}
     elif action == "rate":

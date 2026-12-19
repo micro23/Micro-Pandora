@@ -411,7 +411,8 @@ class PlaybackBridge:
         self.factories = dict(self.client.search_factories(query))
         results = []
         for key, name in self.factories.items():
-            result = {"musicId": key, "title": name, "subtitle": "", "type": "station"}
+            kind, title, subtitle = getattr(self.client, "search_details", {}).get(key, ("station", name, ""))
+            result = {"musicId": key, "title": title, "subtitle": subtitle, "type": kind}
             image = getattr(self.client, "search_images", {}).get(key)
             if isinstance(image, str) and image:
                 result["thumbnail"] = public_thumbnail(image)
@@ -435,17 +436,29 @@ class PlaybackBridge:
         factory = value.get("factory")
         if not isinstance(factory, str) or factory not in self.factories:
             raise PandoraError("Choose a station from the current search results.")
-        for station, origin in self.station_origins.items():
-            if factory == origin and station in self.stations:
-                self._play_station(station)
-                return {"station": self.station_row(station, self.stations[station])}
-
-        item = self.client.select(factory, create=True)
-        name = self.stations.setdefault(item.source, self.factories[factory])
-        self.station_origins[item.source] = factory
-        self.library_changed = True
-        self._start(item, refresh_collection=True)
-        return {"station": self.station_row(item.source, name)}
+        play = value.get("playAfter", True)
+        if not isinstance(play, bool):
+            raise PandoraError("Choose Add or Add and play.")
+        key = next((s for s, origin in self.station_origins.items()
+                    if origin == factory and s in self.stations), None)
+        if not key:
+            key, name = self.client.create_station(factory)
+            self.stations[key] = name
+            self.station_origins[key] = factory
+            self.library_changed = True
+            self.snapshot()
+        result = {"station": self.station_row(key, self.stations[key]), "playAfter": play}
+        # A successful library change must survive a separate playback failure.
+        # Retrying playback must never submit a second station creation.
+        if play:
+            try:
+                if self.item is not None and self.item.source == key:
+                    self._transport("resume")
+                else:
+                    self._start(self.client.select(key), refresh_collection=True)
+            except (PandoraError, OSError, ValueError, HTTPException):
+                result["playbackError"] = "Station saved. Choose it in Stations to retry playback."
+        return result
 
     def _station_command(self, name, value):
         request = value.get("request") if isinstance(value, dict) else None

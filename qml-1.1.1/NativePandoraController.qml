@@ -125,7 +125,9 @@ Item {
   }
   function stop() { return send("stop") }
   function search(request, query) { return send("search", { request: request, query: query }) }
-  function createStation(request, factory) { return send("create", { request: request, factory: factory }) }
+  function createStation(request, factory, playAfter) {
+    return send("create", { request: request, factory: factory, playAfter: playAfter !== false })
+  }
 
   Timer {
     id: volumeUpdate

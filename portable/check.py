@@ -25,7 +25,7 @@ from stage import STAGE
 sys.path.insert(0, str(STAGE))
 from main import create
 from media import AppleMedia, now_playing_fields
-from native_pandora import Item
+from native_pandora import Item, PandoraError
 from native_pandora_rest import DirectPandora
 from native_pandora_session import KeyringAccessDenied
 from vault import AppleStore, MacStore
@@ -54,7 +54,7 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards", "--add-station-help"}.intersection(sys.argv):
+        if {"--restore", "--cards"}.intersection(sys.argv):
             self.session = "fixture"
             return True
         return False
@@ -90,6 +90,10 @@ class Fixture(DirectPandora):
     def search_factories(self, query):
         return [("fixture", "Twilight Radio")]
 
+    def create_station(self, factory):
+        assert factory == "fixture"
+        return "ST:3", "Twilight Radio"
+
     def select(self, station, create=False):
         return Item("ST:3" if create else station, 0, "fixture", "After the Rain", "Track",
                     "fixture", "Violet Skies", 30000, True, True, "", "Nightfall",
@@ -107,6 +111,48 @@ class Fixture(DirectPandora):
     def event(self, action, item, position):
         if action == "skip":
             return replace(item, index=item.index + 1, name="Second song")
+
+
+class StationFixture(DirectPandora):
+    """Exercise real search, creation and playback code against a local Pandora catalog."""
+
+    def restore(self):
+        self.session = "fixture"
+        self.library = {"1": "Glasshouse Radio", "2": "Blue Hour Radio"}
+        self.creations = []
+        return True
+
+    def request(self, endpoint, payload):
+        if endpoint == "/v1/station/getStations":
+            return {"stations": [{"stationId": key, "name": name} for key, name in self.library.items()]}
+        if endpoint == "/v1/search/fullSearch":
+            if payload["query"] == "Offline":
+                raise PandoraError("Catalog unavailable.")
+            if payload["query"] == "Sunrise":
+                return {"items": [{"type": "artist", "name": "Sunrise", "musicId": "R321"}]}
+            if payload["query"] == "Twilight":
+                return {"items": [{"type": "artist", "name": "Twilight", "musicId": "R123"},
+                                  {"type": "track", "name": "Twilight", "artistName": "Nightfall", "musicId": "S456"}]}
+            return {"items": []}
+        if endpoint == "/v1/station/createStation":
+            self.creations.append(payload["stationCode"])
+            if payload["stationCode"] == "mcR321":
+                assert payload["searchQuery"] == "Sunrise"
+                self.library["4"] = "Sunrise Radio"
+                return {"stationId": "4", "name": self.library["4"]}
+            assert payload["searchQuery"] == "Twilight"
+            if payload["stationCode"] == "mcR123":
+                raise PandoraError("Station unavailable.")
+            assert payload["stationCode"] == "mcS456"
+            self.library["3"] = "Twilight Radio"
+            return {"stationId": "3", "name": self.library["3"]}
+        if endpoint == "/v1/playback/source":
+            assert payload["sourceId"] in ("ST:0:2", "ST:0:3")
+            return {"item": {"type": "Track", "songName": "After the Rain", "trackToken": "fixture",
+                             "index": 0, "duration": 30, "audioUrl": "https://audio.pandora.com/fixture"}}
+        if endpoint in ("/v1/event/started", "/v1/action/pause"):
+            return {}
+        raise AssertionError(endpoint)
 
 
 def tone():
@@ -210,7 +256,9 @@ def check_phone_sign_in(app, directory):
         assert calls == ["lookup"] * 4 and item
 
 def verify(app, phone, store=None, unlock=None):
-    engine, host = create(app, phone, Fixture(session_store=store))
+    fixture = StationFixture if "--add-station-help" in sys.argv else Fixture
+    client = fixture(session_store=store)
+    engine, host = create(app, phone, client)
     if phone and "--cards" in sys.argv:
         images = StationImages()
         engine.addUrlInterceptor(images)
@@ -288,12 +336,33 @@ def verify(app, phone, store=None, unlock=None):
             probe = BrowserProbe()
             QDesktopServices.setUrlHandler("https", probe, "open")
             try:
+                opened = "pandoraStationHelpOpen" if phone else "panel.pandoraStationHelpOpen"
+                add = "phoneAddStationButton" if phone else "addStationTabButton"
+
+                def search(term, keyboard=False):
+                    field = locate("pandoraStationQuery", window.contentItem())
+                    assert field and field.isEnabled()
+                    field.forceActiveFocus()
+                    field.setProperty("text", term)
+                    if keyboard:
+                        QTest.keyClick(window, Qt.Key_Return)
+                    else:
+                        click("pandoraStationSearch")
+                    expect(f'service.musicSearchQuery === "{term}" && !service.musicSearching')
+                    wait(60)
+
+                click(add)
+                expect(opened)
+                search("Offline", keyboard=True)
+                expect('service.musicSearchError === "Catalog unavailable."')
+                assert "Catalog unavailable." in locate("pandoraStationStatus", window.contentItem()).property("text")
+                assert not probe.urls and not client.creations
+                click("pandoraStationFallback")
+                label = locate("pandoraStationHelpMessage", window.contentItem())
+                assert label and ("www.pandora.com" if phone else "using the same account") in label.property("text")
                 if phone:
-                    click("phoneAddStationButton")
-                    expect("pandoraStationHelpOpen")
-                    label = locate("pandoraStationHelpMessage", window.contentItem())
-                    assert label and "www.pandora.com" in label.property("text")
                     assert locate("pandoraStationOpenBrowser", window.contentItem()) is None
+                    click("pandoraStationBack")
                     click("pandoraStationDismiss")
                     expect('!pandoraStationHelpOpen && page === "stations"')
                     query = window.findChild(QQuickItem, "phoneStationFilter")
@@ -301,36 +370,72 @@ def verify(app, phone, store=None, unlock=None):
                     QTest.keyClick(window, Qt.Key_Z)
                     QTest.keyClick(window, Qt.Key_Return)
                     expect('pandoraStationHelpOpen && query.text.toLowerCase() === "z"')
+                    assert locate("pandoraStationQuery", window.contentItem()).property("text").lower() == "z"
                     QTest.keyClick(window, Qt.Key_Escape)
                     expect('!pandoraStationHelpOpen && query.activeFocus')
                     assert not probe.urls
                     query.setProperty("text", "Blue Hour")
                     QTest.keyClick(window, Qt.Key_Return)
                     expect('page === "player" && service.stationPath === "ST:2" && service.playing')
+                    js('openPage("stations"); query.clear()')
                 else:
-                    expect('panel.currentTab === "stations"')
-                    click("addStationTabButton")
-                    expect('panel.pandoraStationHelpOpen && panel.stationMode === "library"')
-                    label = locate("pandoraStationHelpMessage", window.contentItem())
-                    assert label and "using the same account" in label.property("text")
                     assert not probe.urls
-                    QTest.keyClick(window, Qt.Key_Return)
-                    expect("!panel.pandoraStationHelpOpen")
-                    assert not probe.urls
-                    js('panel.stationFilter = "Nothing matches"')
-                    click("addStationEmptyButton")
-                    expect('panel.pandoraStationHelpOpen && panel.stationFilter === "Nothing matches"')
                     click("pandoraStationOpenBrowser")
                     expect("!panel.pandoraStationHelpOpen")
                     assert probe.urls == ["https://www.pandora.com/"]
+                    js('panel.stationFilter = "Nothing matches"')
+                    click("addStationEmptyButton")
+                    expect('panel.pandoraStationHelpOpen && panel.stationFilter === "Nothing matches"')
+                    assert locate("pandoraStationQuery", window.contentItem()).property("text") == "Nothing matches"
+                    click("pandoraStationDismiss")
                     js("panel.focusSearch()")
                     wait()
                     QTest.keyClick(window, Qt.Key_Return)
                     expect("panel.pandoraStationHelpOpen")
                     QTest.keyClick(window, Qt.Key_Escape)
                     expect('!panel.pandoraStationHelpOpen && panel.stationFilter === "Nothing matches"')
-                    assert probe.urls == ["https://www.pandora.com/"]
-                print("Add Station help passed on", "phone" if phone else "desktop")
+                    js('panel.stationFilter = ""')
+
+                click(add)
+                expect(opened)
+                search("Missing")
+                assert not js("service.musicSearchResults.length || service.musicSearchError")
+                assert not locate("pandoraStationCreate", window.contentItem()).isEnabled()
+                search("Twilight", keyboard=True)
+                expect("service.musicSearchResults.length === 2")
+                QTest.keyClick(window, Qt.Key_X)
+                expect("!service.musicSearchResults.length")
+                assert not locate("pandoraStationCreate", window.contentItem()).isEnabled()
+                assert not locate("pandoraStationSave", window.contentItem()).isEnabled()
+                search("Twilight")
+                assert not client.creations
+                click("pandoraStationCreate")
+                expect('service.createStationError === "Station unavailable."')
+                assert js(opened + " && service.stations.length === 2")
+                assert client.creations == ["mcR123"]
+                if phone:
+                    assert js('service.stationPath === "ST:2" && service.playing')
+                click("pandoraStationResult1")
+                assert client.creations == ["mcR123"]
+                click("pandoraStationCreate")
+                expect("!" + opened + ' && service.stationPath === "ST:3" && service.playing')
+                expect('service.stations.some(s => s.path === "ST:3" && s.name === "Twilight Radio")')
+                assert client.creations == ["mcR123", "mcS456"]
+                js('openPage("stations")' if phone else 'panel.focusSearch()')
+                click(add)
+                expect(opened)
+                search("Sunrise")
+                expect("service.musicSearchResults.length === 1")
+                click("pandoraStationSave")
+                expect("!" + opened + ' && service.stations.some(s => s.path === "ST:4" && s.name === "Sunrise Radio")')
+                assert js('service.stationPath === "ST:3" && service.playing')
+                assert js('page === "stations"' if phone else 'panel.currentTab === "stations"')
+                notice = locate("updateNotice", window.contentItem())
+                assert notice and "Sunrise Radio" in notice.property("message")
+                assert client.creations == ["mcR123", "mcS456", "mcR321"]
+                assert probe.urls == ([] if phone else ["https://www.pandora.com/"])
+                print("Add Station search, error recovery, website fallback, Add & play and Save passed on",
+                      "phone" if phone else "desktop")
             finally:
                 QDesktopServices.unsetUrlHandler("https")
             return

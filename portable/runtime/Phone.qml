@@ -43,6 +43,8 @@ Window {
   }
   Player.PandoraStationHelp {
     id: stationHelp
+    onStationAdded: message => notice.showMessage(message)
+    service: player
     ink: phone.ink
     surface: phone.base
     accent: phone.accent
@@ -50,8 +52,7 @@ Window {
   }
   readonly property bool pandoraStationHelpOpen: stationHelp.visible
   function showPandoraStationHelp() {
-    Qt.inputMethod.hide()
-    stationHelp.present(activeFocusItem)
+    stationHelp.present(activeFocusItem, library.filteredStations.length ? "" : query.text)
   }
 
   property string manageReturn: "setup"
@@ -360,6 +361,7 @@ Window {
   }
 
   Player.UpdateNotice {
+    id: notice
     updater: player.updater
     surface: phone.base
     ink: phone.ink
@@ -660,8 +662,10 @@ Window {
           onAccepted: {
             if (text.trim() && stationList.rows.length)
               library.playStation(stationList.rows[0].path)
-            else if (text.trim() && !player.status.stationsPending)
+            else if (text.trim() && !player.status.stationsPending) {
               phone.showPandoraStationHelp()
+              return
+            }
             Qt.inputMethod.hide()
           }
         }

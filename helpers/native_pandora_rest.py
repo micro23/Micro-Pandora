@@ -234,6 +234,7 @@ class DirectPandora(RestSession):
         self.locked_stations = set()
         self.station_images = {}
         self.search_images = {}
+        self.search_details = {}
         self.seeds = {}
         self.queue = deque()
         self.index = 0
@@ -247,6 +248,7 @@ class DirectPandora(RestSession):
         self.locked_stations.clear()
         self.station_images.clear()
         self.search_images.clear()
+        self.search_details.clear()
         self.seeds.clear()
         self.queue.clear()
         self.current = {}
@@ -309,32 +311,67 @@ class DirectPandora(RestSession):
     def search_factories(self, text):
         self.seeds.clear()
         self.search_images.clear()
+        self.search_details.clear()
         query = text.strip()[:128]
         if not query:
             return []
-        result = self.request("/v1/search/fullSearch", {"searchText": query})
+        result = self.request("/v1/search/fullSearch", {"query": query})
+        # The live catalog returns one ranked list. Older servers used buckets.
+        items = result.get("items")
+        if items is None:
+            items = [dict(row, type=kind)
+                     for group, kind in (("artists", "artist"), ("songs", "track"),
+                                         ("genres", "genre"), ("stations", "station"))
+                     if isinstance(result.get(group), list)
+                     for row in result[group][:50] if isinstance(row, dict)]
+        if not isinstance(items, list):
+            raise PandoraError("Pandora did not return catalog results.")
         names = {}
-        for category in ("artists", "songs", "genres", "stations"):
-            rows = result.get(category)
-            if not isinstance(rows, list):
+        for row in items[:150]:
+            if not isinstance(row, dict):
                 continue
-            for row in rows[:30]:
-                if not isinstance(row, dict):
-                    continue
-                code = _text(row.get("stationCode"), 100)
-                music_id = _text(row.get("musicId"), 64)
-                if not code and re.fullmatch(r"[RSG][0-9]+", music_id):
-                    code = "mc" + music_id
-                title = _text(row.get("name") or row.get("songTitle") or row.get("artistName"), 200)
-                if not title or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code):
-                    continue
-                if category == "songs" and _text(row.get("artistName")):
-                    title += " — " + _text(row["artistName"], 100)
-                key = "SF:" + code
-                self.seeds[key] = (code, query)
-                names[key] = title
-                self.search_images[key] = thumbnail(row)
-        return list(names.items())[:50]
+            kind = _text(row.get("type")).lower()
+            if kind not in ("artist", "track", "song", "genre", "station"):
+                continue
+            code = _text(row.get("stationCode"), 100)
+            music_id = _text(row.get("musicId"), 100)
+            if not code and re.fullmatch(r"[RSG][0-9]{1,32}", music_id):
+                code = "mc" + music_id
+            if kind == "track":
+                kind = "song"
+            title = _text(row.get("name") or row.get("songTitle") or row.get("songName"), 200)
+            if kind == "artist" and not title:
+                title = _text(row.get("artistName"), 200)
+            if not title or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code):
+                continue
+            key = "SF:" + code
+            if key in names:
+                continue
+            subtitle = _text(row.get("artistName"), 100) if kind == "song" else ""
+            names[key] = title + (" — " + subtitle if subtitle else "")
+            self.seeds[key] = (code, query)
+            self.search_details[key] = (kind, title, subtitle)
+            self.search_images[key] = thumbnail(row)
+            if len(names) == 50:
+                break
+        return list(names.items())
+
+    def create_station(self, factory):
+        """Save the selected result without touching the listener's active queue."""
+        if not isinstance(factory, str) or factory not in self.seeds:
+            raise PandoraError("Choose a station from the current results.")
+        code, query = self.seeds[factory]
+        result = self.request("/v1/station/createStation", {
+            "stationCode": code, "stationName": "", "searchQuery": query, "pandoraId": None,
+        })
+        created = _station(result)
+        if not created or result.get("success") is False:
+            raise PandoraError("Pandora did not confirm the station. Refresh your stations before retrying.")
+        station, number, name = created
+        self.station_ids[station] = number
+        self.station_images[station] = thumbnail(result) or self.search_images.get(factory, "")
+        self.seeds.pop(factory)
+        return station, name
 
     def _station_audio(self, endpoint, payload):
         # Restored sessions have no login flags. Request the preferred format
@@ -427,17 +464,7 @@ class DirectPandora(RestSession):
 
     def select(self, station, *, create=False):
         if create:
-            if station not in self.seeds:
-                raise PandoraError("Choose a station from the current results.")
-            code, query = self.seeds[station]
-            result = self.request("/v1/station/createStation", {
-                "stationCode": code, "stationName": "", "searchQuery": query, "pandoraId": None,
-            })
-            created = _station(result)
-            if not created:
-                raise PandoraError("Pandora did not confirm the new station.")
-            station, number, _ = created
-            self.station_ids[station] = number
+            station, _ = self.create_station(station)
         if station not in self.station_ids:
             raise PandoraError("Choose a station from your Pandora library.")
         # The collection may have only a numeric station ID. Playback uses

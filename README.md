@@ -27,7 +27,7 @@ Download **Micro-Pandora-macOS-arm64.zip** or **Micro-Pandora-Windows-x64.exe** 
 ## First listen
 
 1. Right-click the music note on the bar. Enter your Pandora email and password. Leave **Keep me signed in** checked (on by default) to save them in your desktop keyring for automatic sign-in. Select **Sign in with Pandora**.
-2. Choose a station, or select **Add station** to search Pandora and start a new one.
+2. Choose a station, or select **Add station** to search Pandora. Choose **Add** to save it and keep listening, or **Add & play** to switch immediately.
 3. Press **Esc** from Now Playing to hide the player and keep listening. Left-click the music note for the mini player.
 
 You can restart the Omarchy shell while listening. The player keeps the stream open for up to 90 seconds while the bar reconnects. Paused music stays paused. [How shell restarts work](docs/troubleshooting.md#restarting-the-shell-while-listening)

@@ -581,6 +581,7 @@ Item {
 
   function clearMusicSearch() {
     nativeSearchRevision++
+    if (!creatingStation) createStationError = ""
     musicSearchQuery = ""
     musicSearchResults = []
     musicSearchError = ""
@@ -589,7 +590,8 @@ Item {
   }
 
   function searchPandoraMusic(query) {
-    if (!connected) return
+    if (!connected || creatingStation) return
+    createStationError = ""
     var needle = String(query || "").trim()
     if (!needle) {
       clearMusicSearch()
@@ -621,14 +623,12 @@ Item {
     creatingMusicId = token
     createStationError = ""
     musicSearchMessage = ""
-    if (!playAfter) {
-      finishStationCreation(null, "Pandora adds a station when you start playing it.")
-    } else if (!player.createStation(++nativeCreationRevision, token)) {
+    if (!player.createStation(++nativeCreationRevision, token, playAfter)) {
       finishStationCreation(null, "Pandora is not connected.")
     }
   }
 
-  function finishStationCreation(station, error) {
+  function finishStationCreation(station, error, playAfter, playbackError) {
     creatingStation = false
     creatingMusicId = ""
     if (error) {
@@ -645,8 +645,13 @@ Item {
     var path = String(station.path || "")
     musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
     stationCreated(path, name)
-    pendingStationPick = path
-    finishStationPickIfPlaying()
+    if (playbackError) {
+      commandError = playbackError
+      errorTimeout.restart()
+    } else if (playAfter !== false) {
+      pendingStationPick = path
+      finishStationPickIfPlaying()
+    }
   }
 
   function isPinned(path) {
@@ -894,7 +899,8 @@ Item {
         root.musicSearchError = String(message.error || "")
         root.musicSearchResults = Array.isArray(message.results) ? message.results : []
       } else if (message.type === "create" && root.creatingStation && message.request === root.nativeCreationRevision) {
-        root.finishStationCreation(message.station, String(message.error || ""))
+        root.finishStationCreation(message.station, String(message.error || ""),
+                                   message.playAfter, String(message.playbackError || ""))
       }
     }
   }

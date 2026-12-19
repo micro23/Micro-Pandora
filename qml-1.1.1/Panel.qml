@@ -449,7 +449,8 @@ Item {
       return
     }
     const hostWindow = keyRoot.Window.window
-    stationHelp.present(hostWindow ? hostWindow.activeFocusItem : null)
+    stationHelp.present(hostWindow ? hostWindow.activeFocusItem : null,
+      currentTab === "stations" && !filteredStations.length ? stationFilter : "")
   }
 
   function closeSearch() {
@@ -607,6 +608,8 @@ Item {
 
       PandoraStationHelp {
         id: stationHelp
+        onStationAdded: message => notice.showMessage(message)
+        service: root.service
         allowBrowser: !root.tv
         ink: root.foreground
         surface: root.controlSurface
@@ -615,6 +618,7 @@ Item {
       }
 
       UpdateNotice {
+        id: notice
         updater: root.updater
         surface: root.surface
         ink: root.foreground

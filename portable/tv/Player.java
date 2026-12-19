@@ -23,6 +23,7 @@ import com.chaquo.python.android.AndroidPlatform;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import org.json.*;
 
 public class Player extends Activity {
@@ -274,6 +275,11 @@ public class Player extends Activity {
   }
 
   void request(String cmd, Object x, String y, int ms, Result callback) {
+    request(cmd, x, y, ms, callback, null);
+  }
+
+  // A catalog error belongs to its dialog. It must not clear a pending track change.
+  void request(String cmd, Object x, String y, int ms, Result callback, Consumer<String> failure) {
     final int epoch=sourceEpoch;
     Deck editing = cmd.equals("rename") || cmd.equals("remove") ? deck : null;
     api.execute(
@@ -291,6 +297,10 @@ public class Player extends Activity {
                     deck.invalidate();
                   }
                   if (result.has("error")) {
+                    if (signed && failure != null) {
+                      failure.accept(result.optString("error"));
+                      return;
+                    }
                     changing = false;
                     if (!signed && mode != 1) {
                       release();
@@ -302,6 +312,10 @@ public class Player extends Activity {
                   try {
                     callback.accept(result);
                   } catch (Exception e) {
+                    if (failure != null) {
+                      failure.accept("Pandora returned an incomplete response.");
+                      return;
+                    }
                     changing = false;
                     status("Unable to show this response.");
                   }
@@ -310,6 +324,10 @@ public class Player extends Activity {
             ui(
                 () -> {
                   if (epoch!=sourceEpoch || personalActive) return;
+                  if (failure != null) {
+                    failure.accept("Unable to complete the request. Please try again.");
+                    return;
+                  }
                   changing = false;
                   if (editing != null) editing.savingStation = false;
                   status("Unable to process the request. Please try again.");

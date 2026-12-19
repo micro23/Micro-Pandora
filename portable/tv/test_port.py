@@ -94,6 +94,32 @@ class Port(unittest.TestCase):
                 call("search", "Artist")["results"], [["SF:mcR10", "Artist", url]]
             )
 
+    def test_add_is_explicit_and_does_not_interrupt_playback(self):
+        previous = engine.current = _track("ST:1", 7, dict(
+            trackType="Track", trackToken="fixture", audioURL="https://audio.pandora.com/audio"))
+        engine.client.session = "fixture"
+        url = "https://cont-1.p-cdn.com/artist.jpg"
+        artists = [dict(musicId="R10", artistName="Artist", art=[dict(size=90, url=url)])]
+        with patch.object(engine.client, "request", return_value=dict(artists=artists)) as request:
+            factory = call("search", "Artist")["results"][0][0]
+            self.assertIn("error", call("play", factory))
+            self.assertEqual(request.call_count, 1)
+        with patch.object(engine.client, "create_station", create=True,
+                          return_value=("ST:2", "Artist Radio")) as save:
+            created = call("create", factory)["created"]
+            self.assertEqual(created, ["ST:2", "Artist Radio", url])
+            self.assertIs(engine.current, previous)
+            engine.client.station_ids["ST:2"] = "2"
+            song = dict(type="Track", index=9, trackToken="new", pandoraId="TR:1",
+                        audioUrl="https://audio.pandora.com/test", interactions=["SKIP", "THUMB"])
+            with patch.object(engine.client, "request", side_effect=[
+                engine.PandoraError("Playback unavailable"), {"item": song},
+            ]):
+                self.assertIn("error", call("play", created[0]))
+                self.assertIs(engine.current, previous)
+                self.assertEqual(call("play", created[0])["track"]["source"], "ST:2")
+            save.assert_called_once_with(factory)
+
     def test_legacy_public_station_image(self):
         path = "/images/public/int/1/cover_130W_130H.jpg"
         url = "https://mediaserver-cont-1.pandora.com" + path
