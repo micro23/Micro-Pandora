@@ -68,8 +68,18 @@ fn run() !void {
     const entry = try fs.path.join(a, &.{ root, "app", "main.py" });
     var env = try std.process.getEnvMap(a);
     try env.put("MICRO_PANDORA_LAUNCHER", exe);
-    var child = std.process.Child.init(&.{ python, entry }, a);
+    const smoke = args.len == 2 and std.mem.eql(u8, args[1], "--smoke-test");
+    const run_args: []const []const u8 = if (smoke)
+        &.{ python, entry, "--smoke-test" }
+    else
+        &.{ python, entry };
+    var child = std.process.Child.init(run_args, a);
     child.cwd = root;
     child.env_map = &env;
-    try child.spawn();
+    if (smoke) {
+        switch (try child.spawnAndWait()) {
+            .Exited => |code| if (code != 0) return error.SmokeTestFailed,
+            else => return error.SmokeTestFailed,
+        }
+    } else try child.spawn();
 }

@@ -35,11 +35,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/windows.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify extracted Windows runtime starts
+      - name: Verify the Windows EXE and extracted runtime
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:PYTHONUTF8 = "1"
+          $selfContained = Start-Process -FilePath (Resolve-Path "dist/Micro-Pandora-Windows-x64.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($selfContained.ExitCode -ne 0) { exit $selfContained.ExitCode }
           $root = "build/windows/Micro-Pandora"
           & "$root/runtime/python.exe" "$root/app/main.py" --smoke-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
