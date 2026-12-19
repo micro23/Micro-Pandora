@@ -994,6 +994,25 @@ Window {
           Accessible.name: phone.expandedVisualizer ? "Show album and song" : "Expand visualizer"
           Accessible.onPressAction: phone.expandedVisualizer = !phone.expandedVisualizer
           TapHandler { onTapped: phone.expandedVisualizer = !phone.expandedVisualizer }
+          DragHandler {
+            enabled: visualizer.visible && phone.showingPlayer
+            target: null
+            yAxis.enabled: false
+            property point start
+            onGrabChanged: (transition, point) => {
+              if (transition === PointerDevice.GrabPassive) start = point.scenePosition
+              if (transition !== PointerDevice.UngrabExclusive) return
+              const dx = point.scenePosition.x - start.x
+              const dy = point.scenePosition.y - start.y
+              if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+              // Off removes this surface, so keep Off in the picker rather
+              // than trapping the user at either end of the swipe cycle.
+              const modes = visualizer.modeOrder.filter(id => id !== 3)
+              const current = modes.indexOf(player.visualizerMode)
+              const step = dx < 0 ? 1 : -1
+              player.visualizerMode = modes[(current + step + modes.length) % modes.length]
+            }
+          }
           lyricWordIndex: words.current
           lyricSinging: words.singingNow
         }
