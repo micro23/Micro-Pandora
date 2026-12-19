@@ -115,6 +115,10 @@ func previousRun(_ action: String) throws {
     #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == artwork)
     #expect(try state.widgetRecord(coverURL: "https://example.invalid/cover").cover == nil)
     #expect(try state.widgetRecord(coverURL: "").cover == nil)
+    state.track = ""
+    state.watchPlayer = true
+    state.lastStation = state.stations.first
+    #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == artwork)
     state.connected = false
     #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == nil)
 }
@@ -145,4 +149,237 @@ func previousRun(_ action: String) throws {
     #expect(try JSONEncoder().encode(compact).count <= 3840)
     s.track = String(repeating: "x", count: 5000)
     #expect(WatchSnapshot(s) == nil)
+}
+
+@Test func watchPlayerTakesPriorityOverStationActivity() throws {
+    var s = try playing()
+    #expect(StationCard(s) == nil)
+    s.liveStation = true
+    #expect(StationCard(s) != nil)
+    s.playing = false
+    s.starting = true
+    #expect(StationCard(s)?.playing == true)
+    s.watchPlayer = true
+    #expect(StationCard(s) == nil)
+    #expect(WatchSnapshot(s) != nil)
+}
+
+@Test func libraryPaging() throws {
+    var s = try playing()
+    s.stations = (0..<35).map { .init(path: "ST:\($0)", name: "Radio \($0)", pinned: $0 < 3) }
+    s.lastStation = s.stations.last
+    var page = s.page(startingAt: nil)
+    #expect(page.previousPage == nil)
+    #expect(page.resumeStation?.path == "ST:34")
+    var visited = page.stations
+    while let next = page.nextPage, visited.count < 40 {
+        page = s.page(startingAt: next)
+        visited += page.stations
+    }
+    #expect(visited == s.stations)
+    #expect(page.stations.count == 2)
+    #expect(page.previousPage == "ST:30")
+    #expect(s.page(startingAt: "deleted").offset == 0)
+    #expect(s.command("station", target: "ST:34")?.0 == "play")
+    s.loading = true
+    #expect(s.command("station", target: "ST:34") == nil)
+}
+
+@Test func extendedControls() throws {
+    var s = try playing()
+    #expect(s.command("snooze", target: s.trackToken) == nil)
+    #expect(s.command("pin", target: s.trackToken) == nil)
+    s.canPin = true
+    s.pinned = false
+    s.canSnooze = true
+    #expect(s.command("pin", target: s.trackToken)?.0 == "addPin")
+    #expect(s.command("unpin", target: s.trackToken) == nil)
+    s.pinned = true
+    #expect(s.command("pin", target: s.trackToken) == nil)
+    #expect(s.command("unpin", target: s.trackToken)?.1 == s.stationPath)
+    #expect(s.command("snooze", target: s.trackToken)?.1 == s.track)
+    #expect(s.command("stop", target: s.trackToken)?.0 == "stop")
+    for action in ["pin", "unpin", "snooze", "stop"] {
+        #expect(s.command(action, target: "other:track") == nil)
+    }
+}
+
+@Test func stationDialUsesTheLibraryNotTheCurrentPage() throws {
+    var s = try playing()
+    s.stations = (1...8).map { .init(path: "ST:\($0)", name: "Station \($0)", pinned: $0 < 3) }
+    s.stationPath = "ST:8"
+    let page = s.page(startingAt: "ST:4").compact()
+    #expect(page.dialPrevious == "ST:7")
+    #expect(page.dialNext == "ST:1")
+    #expect(page.stations.first?.path == "ST:4")
+    s.stations.removeFirst()
+    #expect(s.command("station", target: try #require(page.dialNext)) == nil)
+    s.track = ""
+    let idle = s.page(startingAt: "ST:5").compact()
+    #expect(idle.resumeStation?.path == "ST:2")
+    #expect(idle.dialPrevious == "ST:8")
+    #expect(idle.dialNext == "ST:3")
+    s.lastStation = s.stations[2]
+    let returning = s.page(startingAt: nil)
+    #expect(returning.resumeStation?.path == "ST:4")
+    #expect(returning.dialPrevious == "ST:3")
+    #expect(returning.dialNext == "ST:5")
+    s.stations = [try #require(s.lastStation)]
+    let single = s.page(startingAt: nil)
+    #expect(single.dialNext == nil && single.dialPrevious == nil)
+    #expect(Playback().page(startingAt: nil).resumeStation == nil)
+}
+
+@Test func progressAndStorage() throws {
+    var s = try playing()
+    s.captured = Date(timeIntervalSinceReferenceDate: 100)
+    s.duration = 240
+    s.elapsed = 18
+    #expect(s.progressInterval?.lowerBound.timeIntervalSinceReferenceDate == 82)
+    #expect(s.progressInterval?.upperBound.timeIntervalSinceReferenceDate == 322)
+    s.playing = false
+    #expect(s.progressInterval == nil)
+    let text = String(repeating: "🎶京都", count: 1000)
+    s.stations = (0..<500).map { .init(path: "ST:\($0)", name: text, pinned: false) }
+    s.lastStation = s.stations.last
+    s.album = text
+    s.recentStations = Array(s.stations.suffix(3))
+    s.artist = text
+    s.title = text
+    s.station = text
+    let compact = s.page(startingAt: "ST:30").compact()
+    #expect(compact.lastStation?.path == "ST:499")
+    #expect(compact.recents.first?.path == "ST:497")
+    #expect(compact.stations.map(\.path) == ["ST:30", "ST:31", "ST:32"])
+    #expect(try PropertyListEncoder().encode(compact).count < 4096)
+}
+
+@Test func expiredPlayback() throws {
+    var state = try playing()
+    let now = Date(timeIntervalSinceReferenceDate: 1000)
+    state.captured = now
+    state.elapsed = 50
+    state.duration = 200
+    state.artwork = Data([1, 2])
+    state.lastStation = state.stations.first
+    state.recentStations = state.stations
+    state.nextPage = "ST:4"
+    let expiry = try #require(state.widgetExpiry)
+    #expect(expiry == now.addingTimeInterval(240))
+    #expect(state.widgetSnapshot(at: expiry.addingTimeInterval(-1)) == state)
+    let idle = state.widgetSnapshot(at: expiry)
+    #expect(idle.track.isEmpty && !idle.playing && idle.artwork == nil)
+    #expect(idle.widgetExpiry == nil)
+    #expect(idle.command("next", target: state.trackToken) == nil)
+    #expect(idle.command(.listen)?.1 == "ST:1")
+    #expect(idle.recents == state.recents && idle.nextPage == "ST:4")
+    state.playing = false
+    #expect(state.widgetSnapshot(at: expiry) == state)
+    #expect(state.widgetSnapshot(at: now.addingTimeInterval(7200)).track.isEmpty)
+    state.reconnecting = true
+    #expect(state.widgetExpiry == now.addingTimeInterval(900))
+    state.reconnecting = false
+    state.playing = true
+    state.duration = nil
+    #expect(state.widgetExpiry == now.addingTimeInterval(1800))
+}
+
+@Test func spokenStations() throws {
+    var state = try playing()
+    state.stations = [
+        .init(path: "a", name: "PLÜM Radio", pinned: false),
+        .init(path: "b", name: "L'été à Paris", pinned: true),
+        .init(path: "c", name: "Blue Hour Radio", pinned: false),
+        .init(path: "d", name: "Blue Hour", pinned: false),
+        .init(path: "e", name: "Café", pinned: false),
+        .init(path: "f", name: "Cafe", pinned: false)
+    ]
+    #expect(state.matchingStations(named: "  plum! ").map(\.path) == ["a"])
+    #expect(state.matchingStations(named: "L’été  a paris RADIO").map(\.path) == ["b"])
+    #expect(state.matchingStations(named: "blue hour").map(\.path) == ["d"])
+    #expect(state.matchingStations(named: "Blue Hour Radio").map(\.path) == ["c"])
+    #expect(state.matchingStations(named: "cafe").count == 2)
+    #expect(state.matchingStations(named: "blue").isEmpty)
+    #expect(state.matchingStations(named: "!").isEmpty)
+    state.loading = true
+    #expect(state.matchingStations(named: "plum").isEmpty)
+    state.loading = false
+    state.connected = false
+    #expect(state.matchingStations(named: "plum").isEmpty)
+}
+
+@Test func returningToStation() throws {
+    var state = try playing()
+    state.stations.append(.init(path: "ST:2", name: "PLÜM Radio", pinned: false))
+    state.lastStation = state.stations.last
+    #expect(state.recents.map(\.path) == ["ST:2"])
+    #expect(state.command(.previousStation) == nil)
+    state.recentStations = Array(state.stations.reversed())
+    #expect(state.command(.previousStation)?.1 == "ST:1")
+    state.stations.removeFirst()
+    #expect(state.command(.previousStation) == nil)
+}
+
+@Test func handsFreeCommands() throws {
+    var s = try playing()
+    s.stations.append(.init(path: "ST:2", name: "Night Drive", pinned: false))
+    s.lastStation = s.stations.last
+    #expect(s.command(.nextStation)?.1 == "ST:1")
+    #expect(s.command(.firstPin)?.1 == "ST:1")
+    #expect(s.command(.thumbsUp)?.1 == s.track)
+    #expect(s.command(.pause)?.0 == "pause")
+    #expect(s.command(.next)?.0 == "next")
+    s.loved = true
+    #expect(s.command(.thumbsUp) == nil)
+    s.playing = false
+    #expect(s.command(.listen)?.0 == "resume")
+    s.track = ""
+    #expect(s.command(.listen)?.1 == "ST:2")
+    s.stations.removeLast()
+    #expect(s.command(.listen) == nil)
+    s.connected = false
+    #expect(s.command(.firstPin) == nil)
+    #expect(s.command(.nextStation) == nil)
+}
+
+@Test func dashboardCard() throws {
+    var s = try playing()
+    #expect(StationCard(s) == nil)
+    s.liveStation = true
+    s.artwork = Data(repeating: 1, count: 4096)
+    let card = try #require(StationCard(s))
+    #expect(card.progress == nil)
+    #expect(card.token == s.trackToken)
+    #expect(card.playing && card.title == "Rêve sans fin")
+    let data = try JSONEncoder().encode(card)
+    #expect(data.count < 4096)
+    #expect(!String(decoding: data, as: UTF8.self).contains("Avicii Radio"))
+    s.connected = false
+    #expect(StationCard(s) == nil)
+    s.connected = true
+    s.track = ""
+    #expect(StationCard(s) == nil)
+}
+
+@Test func dashboardClock() throws {
+    var s = try playing()
+    s.liveStation = true
+    s.duration = 220
+    s.elapsed = 55
+    s.captured = Date(timeIntervalSinceReferenceDate: 100.1)
+    let card = try #require(StationCard(s))
+    #expect(card.progress?.interval?.lowerBound.timeIntervalSinceReferenceDate == 45)
+    #expect(card.progress?.interval?.upperBound.timeIntervalSinceReferenceDate == 265)
+    s.elapsed = 58
+    s.captured = Date(timeIntervalSinceReferenceDate: 103.2)
+    #expect(StationCard(s) == card)
+    s.playing = false
+    s.elapsed = 55
+    let paused = try #require(StationCard(s))
+    #expect(paused.progress?.fraction == 0.25 && paused.progress?.interval == nil)
+    s.reconnecting = true
+    s.elapsed = 400
+    #expect(StationCard(s)?.progress?.fraction == 1)
+    s.duration = 0
+    #expect(StationCard(s)?.progress == nil)
 }

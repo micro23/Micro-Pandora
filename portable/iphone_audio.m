@@ -3,6 +3,9 @@
 #import <AVFAudio/AVFAudio.h>
 #import <TargetConditionals.h>
 #import "iphone_spectrum.h"
+#if MICROPANDORA_CARPLAY
+#import "carvideo.h"
+#endif
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
 #endif
@@ -18,6 +21,9 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
 @property(nonatomic) AVAudioPlayer *player;
 @property(nonatomic) RadioSpectrum *visualizer;
 @property(nonatomic) dispatch_source_t clock;
+#if MICROPANDORA_CARPLAY
+@property(nonatomic) BOOL watching;
+#endif
 #if TARGET_OS_IOS
 @property(nonatomic) UIBackgroundTaskIdentifier handoff;
 @property(nonatomic) BOOL requested;
@@ -123,10 +129,51 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
     self.clock = nil;
 }
 
+#if MICROPANDORA_CARPLAY
+// Keep the buffered AVAudioPlayer for a network-free, same-position return.
+// Only one transport ever plays. Both follow this player's native clock and
+// interruption handling even when the phone's Qt scene is suspended.
+- (void)restoreAudio {
+    double seconds = stopCarVideo();
+    if (!self.watching) return;
+    self.watching = NO;
+    if (seconds >= 0) self.player.currentTime = seconds;
+    if (!self.paused) [self play];
+}
+
+- (void)carVideo:(NSString *)action {
+    if (!self.player) return;
+    if ([action isEqual:@"render"]) {
+        NSData *data = self.player.data;
+        prepareCarVideo(data.bytes, data.length);
+    } else if ([action isEqual:@"watch"] && !self.watching) {
+        [self.player pause];
+        self.watching = YES;
+        if (carVideoClock(self.player.currentTime, self.paused, self.level) < 0) [self restoreAudio];
+    } else if ([action isEqual:@"audioOnly"]) {
+        [self restoreAudio];
+    }
+}
+#endif
+
 - (void)tick {
     AVAudioPlayer *player = self.player;
-    if (!player.isPlaying || self.paused) return;
+    if (!player || self.paused) return;
     NSTimeInterval seconds = player.currentTime;
+#if MICROPANDORA_CARPLAY
+    if (self.watching) {
+        seconds = carVideoClock(-1, NO, self.level);
+        if (seconds == -2) {
+            [self audioPlayerDidFinishPlaying:player successfully:YES];
+            return;
+        }
+        if (seconds < 0) {
+            [self restoreAudio];
+            return;
+        }
+    } else
+#endif
+    if (!player.isPlaying) return;
     if (player.duration - seconds <= 2.0) {
         [self beginHandoff];
     } else if (seconds > 0) {
@@ -150,6 +197,10 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
 
 - (void)discardPlayer {
     [self endClock];
+#if MICROPANDORA_CARPLAY
+    self.watching = NO;
+    stopCarVideo();
+#endif
     self.player.delegate = nil;
     [self.player stop];
     self.player = nil;
@@ -183,6 +234,9 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
     if (self.paused) return;
     self.paused = YES;
     [self.player pause];
+#if MICROPANDORA_CARPLAY
+    if (self.watching && carVideoClock(-1, YES, self.level) == -1) [self restoreAudio];
+#endif
     [self endClock];
     [self endHandoff];
 #if TARGET_OS_IOS
@@ -206,6 +260,13 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
             return;
         }
         self.active = YES;
+    }
+#endif
+#if MICROPANDORA_CARPLAY
+    if (self.watching) {
+        [self startClock];
+        [self tick];
+        return;
     }
 #endif
     // Avoid an abrupt jump from digital silence on the first decoded frame.
@@ -279,6 +340,13 @@ void radioVolume(uint64_t token, float volume) {
         [radio.player setVolume:volume fadeDuration:0.025];
     });
 }
+
+#if MICROPANDORA_CARPLAY
+// CarPlay actions arrive on the main queue with the selected song's token.
+void radioCarVideo(uint64_t token, const char *action) {
+    if (token == radio.token && action) [radio carVideo:@(action)];
+}
+#endif
 
 // These two queries are made by Qt on the main thread only.
 bool radioSpectrum(uint8_t *bars) {

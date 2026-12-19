@@ -347,8 +347,37 @@ def verify(app, phone, store=None, unlock=None):
             js('query.text = "Library 1 Radio"')
             expect("!showCards && " + ready.replace("SIZE", "256"))
             js('query.text = ""')
-            js('openPage("setup")')
+            click("phoneAddStationButton")
+            expect("pandoraStationHelpOpen")
+            click("pandoraStationDismiss")
+            click("yourStationsTab")
+            expect("!pandoraStationHelpOpen && showCards")
+            click("manageStations")
+            expect('page === "manage" && manageReturn === "stations"')
+            click("phonePageAction")
+            expect('page === "stations" && showCards')
+            click("phoneRefreshStations")
+            expect('service.stations.length === 21')
+            click("headerPreferencesButton")
+            expect('page === "setup"')
             wait()
+            host.enable_widgets()
+            expect('settings.carPlayStatus === "CarPlay widgets"')
+            assert len(json.loads(js("widgetState"))["stations"]) == 21
+            for mode in ("dark", "light", "album"):
+                click("themeOption" + mode)
+                expect(f'service.themeMode === "{mode}"')
+            click("nowPlayingFrame")
+            expect("!JSON.parse(phoneMedia).frame")
+            click("nowPlayingFrame")
+            expect("JSON.parse(phoneMedia).frame")
+            expect("!JSON.parse(widgetState).liveStation")
+            click("stationLiveActivity")
+            expect("JSON.parse(widgetState).liveStation")
+            click("stationLiveActivity")
+            expect("!JSON.parse(widgetState).liveStation")
+            host.enable_carplay()
+            expect('settings.carPlayStatus === "CarPlay app"')
             button = window.findChild(QQuickItem, "settingsManageStations")
             assert button.isVisible()
             button.clicked.emit()
@@ -667,6 +696,15 @@ def verify(app, phone, store=None, unlock=None):
         expect("service.lyricsPanelVisible")
         expect('service.lyricState === "ready"')
         if phone:
+            expect('stationBadge.visible && stationBadge.enabled && !stationBadge.active && art.width > 90')
+            click("phoneStationBadge")
+            expect('stationBadge.active && service.isPinned("ST:1")')
+            click("phoneStationBadge")
+            expect('!stationBadge.active && !service.isPinned("ST:1")')
+            click("phonePageAction")
+            expect('page === "stations"')
+            click("phoneMiniPlayerAction")
+            expect('page === "player"')
             widget_events = []
             host.widgetStateChanged.connect(lambda data, cover: widget_events.append((json.loads(data), cover)))
             assert not js("widgetState")
@@ -674,6 +712,9 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             widget, cover = widget_events[-1]
             assert widget["track"] and widget["title"] == "After the Rain" and widget["playing"]
+            assert widget["lastStation"]["path"] == "ST:1" and widget["duration"] == 30
+            assert widget["recentStations"] == [widget["lastStation"]]
+            assert widget["elapsed"] > 0 and widget["canPin"] and widget["canSnooze"]
             assert cover.startswith("file:") and not host.carPlayConnected
             assert widget["stations"][0] == {"name": "Blue Hour Radio", "path": "ST:2", "pinned": True}
             assert not {"artUrl", "lines", "session", "stream", "password", "email"} & widget.keys()
@@ -703,12 +744,25 @@ def verify(app, phone, store=None, unlock=None):
             host.carPlayStationsChanged.connect(lambda data: collections.append(json.loads(data)))
             host.carplay_action("connected")
             js('openPage("stations")')
-            expect('!showingPlayer && service.lyricsPanelVisible && carPlayLyrics.length > 0')
+            expect('!showingPlayer && !service.lyricsPanelVisible')
             wait()
             state = states[-1]
-            assert state["lines"] and collections[-1][0]["path"] == "ST:2"
+            assert not {"mode", "modes", "effect", "lyricsEnabled", "lyricState", "lines"}.intersection(state)
+            assert collections[-1][0]["path"] == "ST:2"
+            assert collections[-1][1]["recent"] == 0 and state["theme"] == widget["theme"]
             assert collections[-1][0]["thumbnail"] == "fixture://art/2"
             assert collections[-1][0]["pinned"] and not state["pinned"] and state["canPin"]
+            assert collections[-1][0]["radio"] and state["canEditPins"]
+            assert state["stationPalette"]["pin"] == js("widgetRGB(selectionAccent)")
+            assert state["stationPalette"]["card"] == js("widgetRGB(Qt.tint(surface, Commons.Util.alpha(selectionAccent, 0.055)))")
+            assert state["cardSize"] == "Wide" and not state["keepCards"]
+            host.carplay_action("cardSize", "Square")
+            host.carplay_action("cardSize", "bad")
+            host.carplay_action("keepCards", "yes")
+            wait()
+            assert states[-1]["cardSize"] == "Square" and states[-1]["keepCards"]
+            host.carplay_action("cardSize", "Wide")
+            host.carplay_action("keepCards", "no")
             assert state["stationName"] == "Glasshouse Radio" and state["album"] == "Nightfall"
             assert state["artUrl"].startswith("file:") and state["duration"] == 30 and state["elapsed"] > 0
             assert state["canSkip"] and state["canToggle"]
@@ -716,6 +770,15 @@ def verify(app, phone, store=None, unlock=None):
             decoder = host.audio.player
             host.carplay_action("pause", track)
             expect("!service.playing")
+            host.carplay_action("unpinStation", "ST:2")
+            expect('!service.isPinned("ST:2")')
+            host.carplay_action("unpinStation", "ST:2")
+            host.carplay_action("pinStation", "missing")
+            host.carplay_action("pinStation", "ST:2")
+            expect('service.isPinned("ST:2")')
+            host.carplay_action("pinStation", "ST:2")
+            wait()
+            assert js('service.isPinned("ST:2") && !service.playing && service.stationPath === "ST:1"')
             host.carplay_action("play", "ST:1")
             expect("service.playing")
             expect('page === "player"')
@@ -764,21 +827,95 @@ def verify(app, phone, store=None, unlock=None):
             with patch("media.ct.CDLL"), patch("media.sys") as system:
                 system.platform = "ios"
                 apple = AppleMedia(host)
-                apple.rate_track = js("carPlayTrack")
+                js("publishPhoneMedia()")
+                media_state = json.loads(apple.api.updatePhoneNowPlaying.call_args.args[0])
+                assert media_state["track"] == js("carPlayTrack") and media_state["frame"]
+                assert media_state["canRate"] and media_state["canPin"]
+                assert media_state["previousStation"] == "ST:2"
+                stream = host.audio.track.stream_name.encode()
+                assert media_state["stream"].encode() == stream
+                apple.update_spectrum("stale", bytes(7000), 3)
+                apple.api.updatePhoneSpectrum.assert_not_called()
+                for _ in range(60):
+                    if apple.api.updatePhoneSpectrum.called:
+                        break
+                    wait(100)
+                apple.api.updatePhoneSpectrum.assert_called_once()
+                name, levels, count, elapsed = apple.api.updatePhoneSpectrum.call_args.args
+                assert name == stream and count == len(levels) == 125 * 56 and elapsed > 0
+                assert 0 < max(levels) <= 100 and max(levels) > min(levels)
+                apple.carplay_handler(b"render", b"stale")
+                apple.api.prepareCarVideo.assert_not_called()
+                apple.carplay_handler(b"render", stream)
+                assert apple.api.prepareCarVideo.call_args.args[1] > 0
+                decoder = host.audio.player
+                apple.api.carVideoClock.return_value = 1.5
+                apple.carplay_handler(b"watch", stream)
+                assert host.audio.video_timer.isActive() and not decoder.isPlaying()
+                apple.api.stopCarVideo.return_value = 1.75
+                apple.carplay_handler(b"audioOnly", stream)
+                assert decoder is host.audio.player and decoder.isPlaying()
+                assert decoder.position() >= 1700
+                apple.api.carVideoClock.return_value = -1
+                apple.carplay_handler(b"watch", stream)
+                assert not host.audio.video_timer.isActive() and decoder.isPlaying()
+                apple.handler(b"addPin")
+                expect('service.isPinned("ST:1")')
+                apple.handler(b"addPin")
+                wait()
+                assert js('service.isPinned("ST:1")')
+                apple.handler(b"removePin")
+                expect('!service.isPinned("ST:1")')
+                apple.handler(b"interrupt")
+                expect("!service.playing")
+                apple.handler(b"interrupt-resume")
+                expect("service.playing")
+                apple.handler(b"interrupt")
+                expect("!service.playing")
+                apple.handler(b"pause")
+                apple.handler(b"interrupt-resume")
+                wait()
+                assert not js("service.playing")
+                apple.handler(b"resume")
+                expect("service.playing")
                 apple.handler(b"like")
                 expect("service.loved")
                 apple.handler(b"unrate")
                 expect("!service.loved")
+                # The CarPlay grid presents toggles, unlike the explicit
+                # actions used by interactive widgets.
+                target = js("carPlayTrack").encode()
+                for button, flag in ((b"toggle", "!service.playing"), (b"love", "service.loved"),
+                                     (b"ban", "service.thumbedDown")):
+                    apple.carplay_handler(button, target)
+                    expect(flag)
+                    apple.carplay_handler(button, target)
+                    expect(f"!({flag})")
                 apple.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-            host.carplay_action("visualizer", "Random")
-            expect('service.visualizerMode === 8 && mode.currentLabel === "Random"')
+            phone_mode = js("service.visualizerMode")
+            assert {item["id"] for item in states[-1]["styles"]} == set(range(9))
+            assert states[-1]["art"] == js("JSON.parse(phoneMedia).art").toVariant()
+            assert states[-1]["stream"] == host.audio.track.stream_name
+            host.carplay_action("style", "7")
+            expect("service.visualizerMode === 7")
+            host.carplay_action("style", "99")
             wait()
-            assert states[-1]["mode"] == "Random" and states[-1]["effect"] not in ("Random", "Off")
-            prior = states[-1]["effect"]
+            assert js("service.visualizerMode === 7") and states[-1]["art"]["display"] == 7
+            js('openPage("player"); expandedVisualizer = true')
+            expect('expandedVisualizer')
+            host.carplay_action("style", "3")
+            expect('!expandedVisualizer')
+            host.carplay_action("style", "8")
+            wait()
+            prior = states[-1]["art"]["display"]
+            assert prior not in (3, 8)
             host.carplay_action("visualizer", "Random")
             wait()
-            assert states[-1]["effect"] not in ("Random", "Off", prior)
+            assert states[-1]["art"]["display"] not in (3, 8, prior)
+            host.carplay_action("style", str(phone_mode))
+            wait()
+            assert js("service.visualizerMode") == phone_mode
             track = states[-1]["track"]
             decoder = host.audio.player
             # A transient path change (for example, at screen lock) must
@@ -831,6 +968,10 @@ def verify(app, phone, store=None, unlock=None):
                 assert js("!service.playing")
                 assert apple.widget_handler(b"resume", track.encode())
                 expect("service.playing")
+                assert apple.widget_handler(b"addPin", b"ST:1")
+                expect('service.isPinned("ST:1")')
+                assert apple.widget_handler(b"removePin", b"ST:1")
+                expect('!service.isPinned("ST:1")')
                 assert apple.widget_handler(b"love", track.encode())
                 expect("service.loved")
                 assert apple.widget_handler(b"unlove", track.encode())
@@ -842,8 +983,11 @@ def verify(app, phone, store=None, unlock=None):
                 apple.widget_handler(b"next", track.encode())
                 wait()
                 assert js('service.title === "After the Rain"')
+                assert apple.widget_handler(b"stop", js("carPlayTrack").encode())
+                expect('!service.playing && !carPlayTrack && page === "stations"')
                 apple.widget_handler(b"play", b"ST:1")
                 expect('service.stationPath === "ST:1" && service.playing')
+                expect('JSON.parse(widgetState).recentStations.map(s => s.path).join(",") === "ST:1,ST:2"')
                 apple.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             js('openPage("player")')
@@ -959,6 +1103,7 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             state, cover = widget_events[-1]
             assert not state["connected"] and not state["stations"] and not state["track"] and not cover
+            assert not state["recentStations"] and not state.get("lastStation")
         print("Passed", "phone" if phone else "desktop", "with", len(frames), "spectrum frames")
     finally:
         host.shutdown()

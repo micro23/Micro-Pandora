@@ -8,6 +8,10 @@ Rectangle {
   required property color tone
   property string thumbnail: ""
   property string cachedThumbnail: ""
+  // A solid card can round the corners without a separate GPU render target
+  // per image. On iPhone a masked layer could stay blank even at Image.Ready.
+  property color cardSurface: "transparent"
+  readonly property bool directPhoto: cardSurface.a === 1
   property bool cachedFailed: false
   onCachedThumbnailChanged: cachedFailed = false
   property int decodeSize: 256
@@ -47,7 +51,7 @@ Rectangle {
     asynchronous: true
     sourceSize.width: root.decodeSize
     sourceSize.height: root.decodeSize
-    layer.enabled: root.decodeSize > 256 && GraphicsInfo.api !== GraphicsInfo.Software
+    layer.enabled: !root.directPhoto && root.decodeSize > 256 && GraphicsInfo.api !== GraphicsInfo.Software
     layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true
@@ -58,5 +62,21 @@ Rectangle {
       ? root.thumbnail : ""
     onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)
       root.cachedFailed = true
+  }
+  // Only the inside edge of this border overlaps the photo. Its center is
+  // clear, so the original Image draws directly into the scrolling grid.
+  Item {
+    anchors.fill: parent
+    clip: true
+    visible: root.directPhoto && root.radius > 0
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: -border.width
+      radius: root.radius + border.width
+      color: "transparent"
+      border.color: root.cardSurface
+      border.width: Math.ceil(root.radius)
+      antialiasing: true
+    }
   }
 }

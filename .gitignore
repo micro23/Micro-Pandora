@@ -9,6 +9,8 @@ build/
 *.jks
 *.keystore
 *.p12
+*.mobileprovision
+*.provisionprofile
 *.pass
 MacReleaseSigning/
 TVReleaseSigning/

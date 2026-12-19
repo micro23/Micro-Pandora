@@ -2,9 +2,10 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <TargetConditionals.h>
 #if TARGET_OS_IOS
-#import <AVFAudio/AVFAudio.h>
 #import <Network/Network.h>
 #import <UIKit/UIKit.h>
+#import "visualizer.h"
+#import <string.h>
 static nw_path_monitor_t monitor;
 #elif TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -35,19 +36,13 @@ static void connectRating(MPFeedbackCommand *command, NSString *title, const cha
         MPFeedbackCommandEvent *feedback = (MPFeedbackCommandEvent *)event;
         if (feedback.isNegative && ![(MPFeedbackCommand *)event.command isActive])
             return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
-        handler(feedback.isNegative ? "unrate" : rating);
+        if (event.command == MPRemoteCommandCenter.sharedCommandCenter.bookmarkCommand)
+            handler(feedback.isNegative ? "removePin" : "addPin");
+        else handler(feedback.isNegative ? "unrate" : rating);
         return MPRemoteCommandHandlerStatusSuccess;
     }];
 }
 
-void updateFeedback(bool canRate, bool loved, bool banned) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
-        center.likeCommand.enabled = center.dislikeCommand.enabled = canRate;
-        center.likeCommand.active = loved;
-        center.dislikeCommand.active = banned;
-    });
-}
 #endif
 
 void registerCommands(CommandHandler handler) {
@@ -59,8 +54,10 @@ void registerCommands(CommandHandler handler) {
     connectCommand(center.stopCommand, "stop", handler);
     center.previousTrackCommand.enabled = NO;
 #if TARGET_OS_IOS
+    connectCommand(center.previousTrackCommand, "previousStation", handler);
     connectRating(center.likeCommand, @"Thumbs up", "like", handler);
     connectRating(center.dislikeCommand, @"Thumbs down", "dislike", handler);
+    connectRating(center.bookmarkCommand, @"Pin station", "addPin", handler);
     monitor = nw_path_monitor_create();
     nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
@@ -71,53 +68,7 @@ void registerCommands(CommandHandler handler) {
 #endif
 }
 
-#if TARGET_OS_IOS
-// Called on the native main queue, independent of Qt's foreground event loop.
-static void publishPhoneTrack(NSMutableDictionary *metadata, NSString *source, BOOL canSkip) {
-    static NSMutableDictionary *latest;
-    static NSString *coverSource;
-    static MPMediaItemArtwork *artwork;
-    MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand.enabled = canSkip;
-    latest = metadata;
-    BOOL changed = ![source isEqualToString:coverSource];
-    if (changed) {
-        coverSource = source;
-        artwork = nil;
-    }
-    if (artwork) metadata[MPMediaItemPropertyArtwork] = artwork;
-    MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = metadata;
-    if (!changed || !source.length) return;
-
-    // The lock screen can ask for the cover again on every wake. Prepare it
-    // once away from the player, then cache the requested display sizes.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSURL *url = [NSURL URLWithString:source];
-        if (!url.isFileURL) return;
-        UIImage *image = [UIImage imageWithContentsOfFile:url.path];
-        UIImage *prepared = [image imageByPreparingForDisplay] ?: image;
-        if (!prepared) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (coverSource != source || !latest) return;
-            NSCache *sizes = [NSCache new];
-            sizes.countLimit = 3;
-            artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:prepared.size
-                requestHandler:^UIImage *(CGSize size) {
-                    if (size.width <= 0 || size.height <= 0) return prepared;
-                    NSValue *key = [NSValue valueWithCGSize:size];
-                    UIImage *thumbnail = [sizes objectForKey:key];
-                    if (!thumbnail) {
-                        thumbnail = [prepared imageByPreparingThumbnailOfSize:size] ?: prepared;
-                        [sizes setObject:thumbnail forKey:key];
-                    }
-                    return thumbnail;
-                }];
-            // A pause or resume may have arrived while we were decoding.
-            latest[MPMediaItemPropertyArtwork] = artwork;
-            MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = latest;
-        });
-    });
-}
-#else
+#if TARGET_OS_OSX
 static MPMediaItemArtwork *coverForURL(NSString *source) {
     static NSString *lastSource;
     static MPMediaItemArtwork *artwork;
@@ -159,44 +110,247 @@ void setIslandVisible(BOOL visible, BOOL active) {
     if (!active) currentTrack = nil;
     publishMacTrack();
 }
-#endif
 
 void updateNowPlaying(const char *title, const char *artist, const char *album, const char *artURL,
                       double duration, double elapsed, bool playing, bool canSkip) {
-#if TARGET_OS_OSX
     MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand.enabled = canSkip;
-#endif
     if (!title[0]) {
-#if TARGET_OS_OSX
         coverForURL(@"");
         currentTrack = nil;
         publishMacTrack();
-#else
-        dispatch_async(dispatch_get_main_queue(), ^{ publishPhoneTrack(nil, @"", NO); });
-#endif
         return;
     }
+    NSMutableDictionary *metadata = [@{
+        MPMediaItemPropertyTitle: [NSString stringWithUTF8String:title],
+        MPMediaItemPropertyPlaybackDuration: @(duration),
+        MPNowPlayingInfoPropertyElapsedPlaybackTime: @(elapsed),
+        MPNowPlayingInfoPropertyPlaybackRate: @(playing ? 1.0 : 0.0)
+    } mutableCopy];
+    if (artist[0]) metadata[MPMediaItemPropertyArtist] = [NSString stringWithUTF8String:artist];
+    if (album[0]) metadata[MPMediaItemPropertyAlbumTitle] = [NSString stringWithUTF8String:album];
+    MPMediaItemArtwork *art = coverForURL([NSString stringWithUTF8String:artURL]);
+    if (art) metadata[MPMediaItemPropertyArtwork] = art;
+    currentTrack = metadata;
+    currentPlaying = playing;
+    publishMacTrack();
+}
+#elif TARGET_OS_IOS
+
+// Never update metadata on a display or audio tick. MediaPlayer requests
+// a loop only for surfaces that can animate it. Every other surface uses
+// the exact first frame and the shared player clock.
+static MPMediaItemArtwork *phoneCover;
+static NSArray *coverKey;
+static BOOL videoPresentation;
+static NSDictionary *lastPhoneState;
+static NSData *artworkSpectrum;
+static NSMutableDictionary<NSString *,MPMediaItemAnimatedArtwork *> *animations API_AVAILABLE(ios(26.0));
+
+static NSArray *keyForCover(NSDictionary *state) {
+    return @[state[@"artUrl"] ?: @"", state[@"theme"] ?: @{}, state[@"art"] ?: @{}, @([state[@"frame"] boolValue])];
+}
+
+// CarPlay may request the same cover as the Lock Screen. Keep a small,
+// thread-safe cache shared by the main queue and the artwork worker.
+UIImage *microPandoraCover(NSDictionary *state) {
+    static NSCache *images;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        images = [NSCache new];
+        images.countLimit = 3;
+    });
+    NSArray *key = keyForCover(state);
+    UIImage *image = [images objectForKey:key];
+    if (image) return image;
+    if (![state[@"frame"] boolValue]) {
+        NSString *source = state[@"artUrl"];
+        NSURL *url = [NSURL URLWithString:source.length ? source : state[@"art"][@"fallback"] ?: @""];
+        if (url.isFileURL) image = [UIImage imageWithContentsOfFile:url.path];
+    }
+    if (!image) {
+        MPStage *stage = [[MPStage alloc] initWithState:state square:YES];
+        CGImageRef bitmap = [stage copyCover];
+        image = bitmap ? [UIImage imageWithCGImage:bitmap] : [UIImage systemImageNamed:@"waveform.circle.fill"];
+        if (bitmap) CGImageRelease(bitmap);
+    }
+    image = [image imageByPreparingForDisplay] ?: image;
+    if (image) [images setObject:image forKey:key];
+    return image;
+}
+
+static void publishPhoneState(NSDictionary *state);
+
+static void preparePhoneCover(NSDictionary *state) {
+    NSArray *key = keyForCover(state);
+    if ([coverKey isEqual:key]) return;
+    coverKey = key;
+    phoneCover = nil;
+    if (@available(iOS 26.0, *)) animations = nil;
+    if (![state[@"frame"] boolValue] && ![state[@"artUrl"] length] && ![state[@"art"][@"fallback"] length]) return;
+    // Decode and frame off the transport queue. Cache thumbnail requests on
+    // repeated wakes, and never let a late cover overwrite a skip or pause.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        UIImage *image = microPandoraCover(state);
+        if (!image) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (coverKey != key || !lastPhoneState) return;
+            NSCache *sizes = [NSCache new];
+            sizes.countLimit = 3;
+            phoneCover = [[MPMediaItemArtwork alloc] initWithBoundsSize:image.size
+                requestHandler:^UIImage *(CGSize size) {
+                    if (size.width <= 0 || size.height <= 0) return image;
+                    NSValue *bounds = [NSValue valueWithCGSize:size];
+                    UIImage *thumbnail = [sizes objectForKey:bounds];
+                    if (!thumbnail) {
+                        thumbnail = [image imageByPreparingThumbnailOfSize:size] ?: image;
+                        [sizes setObject:thumbnail forKey:bounds];
+                    }
+                    return thumbnail;
+                }];
+            publishPhoneState(lastPhoneState);
+        });
+    });
+}
+
+static BOOL wantsArtwork(NSDictionary *state) {
+    if (@available(iOS 26.0, *)) {
+        if (![state[@"stream"] length] || ![state[@"track"] length] || ![state[@"frame"] boolValue]
+            || [state[@"art"][@"style"] intValue] == 3 || NSProcessInfo.processInfo.lowPowerModeEnabled
+            || UIAccessibilityIsReduceMotionEnabled()) return NO;
+        NSArray *keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys;
+        return [keys containsObject:MPNowPlayingInfoProperty1x1AnimatedArtwork] ||
+               [keys containsObject:MPNowPlayingInfoProperty3x4AnimatedArtwork];
+    }
+    return NO;
+}
+
+static MPMediaItemAnimatedArtwork *movingCover(NSString *key, NSDictionary *state) API_AVAILABLE(ios(26.0)) {
+    if (animations[key]) return animations[key];
+    if (!animations) animations = [NSMutableDictionary dictionary];
+    static dispatch_queue_t queue;
+    if (!queue) queue = dispatch_queue_create("art.loop", DISPATCH_QUEUE_SERIAL);
+    NSMutableDictionary *variant = state.mutableCopy;
+    variant[@"portrait"] = @([key isEqual:MPNowPlayingInfoProperty3x4AnimatedArtwork]);
+    variant[@"spectrum"] = artworkSpectrum;
+    __block MPVisualMovie *loop;
+    __block UIImage *preview;
+    animations[key] = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:NSUUID.UUID.UUIDString
+        previewImageRequestHandler:^(CGSize size, void (^completion)(UIImage *)) {
+            dispatch_async(queue, ^{
+                if (!preview) {
+                    MPStage *stage = [[MPStage alloc] initWithState:variant square:YES];
+                    CGImageRef frame = [stage copyCover];
+                    if (frame) {
+                        preview = [UIImage imageWithCGImage:frame];
+                        CGImageRelease(frame);
+                    }
+                }
+                completion(preview);
+            });
+        } videoAssetFileURLRequestHandler:^(CGSize size, void (^completion)(NSURL *)) {
+            dispatch_async(queue, ^{
+                if (!loop) {
+                    MPVisualMovie *job = [[MPVisualMovie alloc] initWithState:variant];
+                    if ([job encode:nil]) loop = job;
+                }
+                completion(loop.url);
+            });
+        }];
+    return animations[key];
+}
+
+static void publishPhoneState(NSDictionary *state) {
+    MPRemoteCommandCenter *commands = MPRemoteCommandCenter.sharedCommandCenter;
+    BOOL active = [state[@"track"] length] && [state[@"title"] length];
+    // RadioPlayer alone owns the long-form playback session, including
+    // route changes, interruptions and silent gaps between Pandora items.
+    lastPhoneState = state;
+    commands.previousTrackCommand.enabled = active && [state[@"previousStation"] length] > 0;
+    commands.nextTrackCommand.enabled = active && [state[@"canSkip"] boolValue];
+    commands.likeCommand.enabled = commands.dislikeCommand.enabled = active && [state[@"canRate"] boolValue];
+    commands.likeCommand.active = active && [state[@"loved"] boolValue];
+    commands.dislikeCommand.active = active && [state[@"thumbedDown"] boolValue];
+    commands.bookmarkCommand.enabled = active && [state[@"canPin"] boolValue];
+    commands.bookmarkCommand.active = active && [state[@"pinned"] boolValue];
+    MPNowPlayingInfoCenter *center = MPNowPlayingInfoCenter.defaultCenter;
+    if (!active) {
+        coverKey = nil;
+        phoneCover = nil;
+        if (@available(iOS 26.0, *)) animations = nil;
+        center.nowPlayingInfo = nil;
+        return;
+    }
+
+    double duration = MAX(0, [state[@"duration"] doubleValue]);
+    double elapsed = MAX(0, [state[@"elapsed"] doubleValue]);
+    NSMutableDictionary *metadata = [@{
+        MPMediaItemPropertyTitle: state[@"title"],
+        MPNowPlayingInfoPropertyIsLiveStream: @NO,
+        MPNowPlayingInfoPropertyMediaType: @(videoPresentation ? MPNowPlayingInfoMediaTypeVideo : MPNowPlayingInfoMediaTypeAudio),
+        MPNowPlayingInfoPropertyDefaultPlaybackRate: @1.0,
+        MPNowPlayingInfoPropertyElapsedPlaybackTime: @(duration ? MIN(elapsed, duration) : elapsed),
+        MPNowPlayingInfoPropertyPlaybackRate: @([state[@"playing"] boolValue] ? 1.0 : 0.0)
+    } mutableCopy];
+    if (duration) metadata[MPMediaItemPropertyPlaybackDuration] = @(duration);
+    if ([state[@"artist"] length]) metadata[MPMediaItemPropertyArtist] = state[@"artist"];
+    if ([state[@"album"] length]) metadata[MPMediaItemPropertyAlbumTitle] = state[@"album"];
+    else if ([state[@"station"] length]) metadata[MPMediaItemPropertyAlbumTitle] = state[@"station"];
+    if ([state[@"stationPath"] length]) metadata[MPNowPlayingInfoCollectionIdentifier] = state[@"stationPath"];
+    preparePhoneCover(state);
+    if (phoneCover) metadata[MPMediaItemPropertyArtwork] = phoneCover;
+    if (@available(iOS 26.0, *)) {
+        if (phoneCover && !videoPresentation && artworkSpectrum && wantsArtwork(state)) {
+            for (NSString *key in @[MPNowPlayingInfoProperty1x1AnimatedArtwork,MPNowPlayingInfoProperty3x4AnimatedArtwork])
+                if ([MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:key])
+                    metadata[key] = movingCover(key,state);
+        }
+    }
+    center.nowPlayingInfo = metadata;
+}
+
+static BOOL sameItem(NSDictionary *state) {
+    return [lastPhoneState[@"stream"] isEqual:state[@"stream"]] &&
+           [lastPhoneState[@"track"] isEqual:state[@"track"]];
+}
+
+bool updatePhoneNowPlaying(const char *json) {
+    // Worker snapshots and QML appearance changes enter the same FIFO.
+    // No Qt event is needed to update Now Playing while the phone is locked.
     @autoreleasepool {
-        NSMutableDictionary *metadata = [@{
-            MPMediaItemPropertyTitle: [NSString stringWithUTF8String:title],
-            MPMediaItemPropertyPlaybackDuration: @(duration),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: @(elapsed),
-            MPNowPlayingInfoPropertyPlaybackRate: @(playing ? 1.0 : 0.0)
-        } mutableCopy];
-        if (artist[0]) metadata[MPMediaItemPropertyArtist] = [NSString stringWithUTF8String:artist];
-        if (album[0]) metadata[MPMediaItemPropertyAlbumTitle] = [NSString stringWithUTF8String:album];
-#if TARGET_OS_OSX
-        MPMediaItemArtwork *art = coverForURL([NSString stringWithUTF8String:artURL]);
-        if (art) metadata[MPMediaItemPropertyArtwork] = art;
-        currentTrack = metadata;
-        currentPlaying = playing;
-        publishMacTrack();
-#else
-        metadata[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeAudio);
-        metadata[MPNowPlayingInfoPropertyIsLiveStream] = @NO;
-        metadata[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @1.0;
-        NSString *source = [NSString stringWithUTF8String:artURL];
-        dispatch_async(dispatch_get_main_queue(), ^{ publishPhoneTrack(metadata, source, canSkip); });
-#endif
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        if (![state isKindOfClass:NSDictionary.class]) return false;
+        BOOL capture = NSThread.isMainThread && (!sameItem(state) || !artworkSpectrum) && wantsArtwork(state);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!sameItem(state)) {
+                artworkSpectrum = nil;
+                if (@available(iOS 26.0, *)) animations = nil;
+            }
+            publishPhoneState(state);
+        });
+        return capture;
     }
 }
+
+// One four-second sample of the native spectrum per eligible song. The
+// audio render path is independent of these optional display updates.
+void updatePhoneSpectrum(const char *stream, const void *bytes, size_t count, double elapsed) {
+    if (!bytes || !stream || count != MPArtworkFrames*MPBands || artworkSpectrum ||
+        ![lastPhoneState[@"stream"] isEqual:@(stream)]) return;
+    artworkSpectrum = [NSData dataWithBytes:bytes length:count];
+    if (!videoPresentation && wantsArtwork(lastPhoneState)) {
+        NSMutableDictionary *current = lastPhoneState.mutableCopy;
+        current[@"elapsed"] = @(elapsed);
+        publishPhoneState(current);
+    }
+}
+
+void setVideoPresentation(BOOL active, double seconds) {
+    if (videoPresentation == active) return;
+    videoPresentation = active;
+    if (!lastPhoneState) return;
+    NSMutableDictionary *current = lastPhoneState.mutableCopy;
+    current[@"elapsed"] = @(seconds);
+    publishPhoneState(current);
+}
+#endif
