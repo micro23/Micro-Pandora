@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.24] - 2026-12-18
+
+- Rebuilt Orbit with 500 independently reactive bars, smooth orbiting and a slow ring tilt. Fullscreen Orbit sits lower on TV.
+- Rebuilt Nebula as one larger cloud that lifts and brightens to the music. Album art contributes up to seven area-weighted colors, including black, with outside-in placement and smooth blending where appropriate.
+- Centered station names and sized the drawer to their widths. Search and Add stay reachable during music. TV retains its dedicated right-to-close shortcut from station rows.
+- Added Personal Music Sources for device files and folders, supported USB storage, and direct HTTPS audio or M3U playlists. Personal favorites stay separate from Pandora.
+- Added a standalone Linux x86-64 download alongside the existing Omarchy plugin, native Windows bundles, signed Apple-silicon Mac app and three signed Fire TV packages. This release does not include an iPhone installer.
+
 ## [1.4.23] - 2026-12-18
 
 - Show the full station grid whenever no track is loaded, including after reopening with a remembered station. Paused tracks keep their player controls.

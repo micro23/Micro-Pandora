@@ -77,7 +77,7 @@ Item {
     return true
   }
 
-  readonly property bool canSignIn: ready && !pairing && !restoring && !signingOut && !checkingConnection && !snapshot.connected
+  readonly property bool canSignIn: snapshot.musicSource !== "personal" && ready && !pairing && !restoring && !signingOut && !checkingConnection && !snapshot.connected
 
   function checkConnection() {
     if (canSignIn) checkingConnection = send("check-connection")
@@ -90,7 +90,7 @@ Item {
   }
 
   function signOut() {
-    if (!ready || pairing || restoring || signingOut) return false
+    if (snapshot.musicSource === "personal" || !ready || pairing || restoring || signingOut) return false
     updateResumeAllowed(false)
     signingOut = send("sign-out")
     return signingOut

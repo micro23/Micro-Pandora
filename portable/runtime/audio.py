@@ -2,14 +2,17 @@
 from http.client import HTTPException
 from ssl import SSLCertVerificationError
 from threading import Event
+from pathlib import Path
+from contextlib import suppress
 from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, QBuffer, QIODevice, Signal, Slot, Qt
-from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer
+from PySide6.QtCore import QObject, QBuffer, QIODevice, Signal, Slot, Qt, QUrl
+from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
 from spectrum_feed import pcm_spectra, RATE
+from personal_music import network_music, local_audio
 
 
 class Track(AudioControl):
@@ -93,10 +96,18 @@ class AudioEngine(QObject):
             self.output.setDevice(device)
 
     def render(self, url, progress, *, control):
-        data = download(url, control)
+        if getattr(control, "personal", False):
+            if url.startswith("https://"):
+                data = network_music(url, control)
+            else:
+                data = Path(url)
+                if not local_audio(data):
+                    raise PandoraError("Personal audio is no longer available at this location.")
+        else:
+            data = download(url, control)
         if control.cancelled:
             return
-        control.source_bytes = len(data)
+        control.source_bytes = data.stat().st_size if isinstance(data,Path) else len(data)
         self.begin.emit(control, data, progress)
         del data
         control.done.wait()
@@ -132,9 +143,11 @@ class AudioEngine(QObject):
         self.release()
         self.track = track
         self.player = player = QMediaPlayer(self)
-        self.source = QBuffer(player)
-        self.source.setData(data)
-        self.source.open(QIODevice.ReadOnly)
+        self.source = None
+        if not isinstance(data,Path):
+            self.source = QBuffer(player)
+            self.source.setData(data)
+            self.source.open(QIODevice.ReadOnly)
         player.setAudioOutput(self.output)
         fmt = QAudioFormat()
         fmt.setChannelCount(2)
@@ -146,8 +159,51 @@ class AudioEngine(QObject):
         player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track else None)
         player.mediaStatusChanged.connect(lambda status: self.status(track, status))
         player.errorOccurred.connect(lambda *_: self.finish(track, True))
-        player.setSourceDevice(self.source)
+        if getattr(track,"personal",False):
+            track.reported_tags = {}
+            track.cover_sent = False
+            player.metaDataChanged.connect(lambda: self.personal_metadata(track))
+            player.durationChanged.connect(lambda _: self.personal_metadata(track))
+        if isinstance(data,Path):
+            player.setSource(QUrl.fromLocalFile(str(data)))
+        else:
+            player.setSourceDevice(self.source)
         self.update(track)
+
+    def personal_metadata(self, track):
+        if track is not self.track or self.player is None:
+            return
+        tags = self.player.metaData()
+        def label(key):
+            value = tags.value(key)
+            if isinstance(value, (tuple,list)):
+                value = ", ".join(map(str,value))
+            return value[:400] if isinstance(value,str) else ""
+        def integer(value):
+            try:
+                return max(0,int(value))
+            except (TypeError,ValueError):
+                return 0
+        meta = {
+            "name":label(QMediaMetaData.Title),
+            "artist": label(QMediaMetaData.ContributingArtist) or label(QMediaMetaData.AlbumArtist),
+            "album":label(QMediaMetaData.AlbumTitle),
+            "duration":integer(self.player.duration()),
+            "bitrate":integer(tags.value(QMediaMetaData.AudioBitRate))//1000,
+        }
+        image = None
+        if not track.cover_sent:
+            for key in (QMediaMetaData.CoverArtImage,QMediaMetaData.ThumbnailImage):
+                art = tags.value(key)
+                if hasattr(art,"isNull") and not art.isNull():
+                    if max(art.width(),art.height())>960:
+                        art=art.scaled(960,960,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+                    image = art.toImage().copy() if hasattr(art,"toImage") else art.copy()
+                    track.cover_sent = True
+                    break
+        if image is not None or meta != track.reported_tags:
+            track.reported_tags = meta
+            track.metadata((meta,image))
 
     def finish(self, track, failed):
         if self.track is track and not track.done.is_set():

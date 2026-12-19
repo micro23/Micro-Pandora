@@ -168,6 +168,7 @@ Flickable {
 
     DeckSurface {
       objectName: "nativePandoraAccount"
+      visible: !root.service || !root.service.personalActive
       Layout.row: layout.accountRow
       Layout.columnSpan: root.macDesktop && !layout.splitSignIn ? layout.columns : 1
       Layout.rowSpan: layout.splitSignIn ? layout.lyricsRow + 1 : 1
@@ -505,7 +506,8 @@ Flickable {
           Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "Lyrics use the artist, title, album and duration sent to lrclib.net over HTTPS. "
+          text: root.service && root.service.personalActive ? "Personal music is not sent to a lyrics service."
+            : "Lyrics use the artist, title, album and duration sent to lrclib.net over HTTPS. "
             + (Qt.platform.os === "ios" ? "Lookups continue while CarPlay is connected. Turn lyrics off to cancel them."
               : "Turn off lyrics or close the player to stop lookups.")
           color: root.muted
@@ -601,6 +603,28 @@ Flickable {
           }
           HoverHandler { cursorShape: Qt.PointingHandCursor }
           onClicked: root.manageStations()
+        }
+        Text {
+          Layout.row: 6
+          Layout.columnSpan: 2
+          Layout.fillWidth: true
+          Layout.topMargin: Style.space(10)
+          visible: !!(root.service && root.service.musicSourcesAvailable)
+          text: root.service && root.service.personalActive ? "Source: Personal Library" : "Source: Pandora"
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+        }
+        SettingsAction {
+          objectName: "settingsMusicSources"
+          Layout.row: 7
+          Layout.columnSpan: 2
+          Layout.fillWidth: true
+          visible: !!(root.service && root.service.musicSourcesAvailable)
+          text: "Music Sources"
+          Accessible.description: "Switch between Pandora and your own music"
+          accent: root.accent
+          onClicked: root.service.openMusicSources()
         }
       }
     }

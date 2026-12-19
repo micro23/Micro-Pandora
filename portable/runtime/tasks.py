@@ -12,7 +12,7 @@ from queue import Full
 from threading import Event, Thread
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QUrl, Signal, Slot, Qt
+from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QTimer, QUrl, Signal, Slot, Qt
 from PySide6.QtGui import QDesktopServices, QImage, QPainter
 from PySide6.QtMultimedia import QMediaDevices
 
@@ -22,6 +22,8 @@ from audio import AudioEngine, Track
 from cover_art import cover_decoder, palette_from_rgba, prune_cache
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_bridge import PlaybackBridge
+from music_bridge import MusicPlaybackBridge
+from personal_music import PersonalLibrary
 from station_art_cache import StationArtCache
 from native_pandora_rest import DirectPandora
 from pins_store import set_pin
@@ -103,6 +105,25 @@ def artwork(cache, url):
         return {}
 
 
+def embedded_artwork(cache, image):
+    try:
+        sample=image.scaled(96,96,Qt.KeepAspectRatio).convertToFormat(QImage.Format_RGBA8888)
+        rgba=bytes(sample.constBits())
+        key=sha256(b"personal-cover-v1:"+rgba).hexdigest()
+        cache.mkdir(parents=True,exist_ok=True)
+        cover=cache/(key+".cover.png")
+        backdrop=cache/(key+".backdrop.png")
+        if not cover.exists():
+            save_image(image,cover)
+            prune_cache(cache,".cover.png",23,cover)
+        if not backdrop.exists():
+            save_image(smooth_backdrop(image),backdrop)
+            prune_cache(cache,".backdrop.png",23,backdrop)
+        return {"artUrl":cover.as_uri(),"backdropUrl":backdrop.as_uri(),"artPalette":palette_from_rgba(rgba)}
+    except (OSError,ValueError):
+        return {}
+
+
 class Platform(QObject):
     quitRequested = Signal()
 
@@ -149,10 +170,14 @@ class Platform(QObject):
             (state if mobile else cache) / "station-art")
         if station_cache is not None and mobile:
             station_cache.adopt(cache / "station-art")
-        self.bridge = PlaybackBridge(self.client, self.emit_message, render=self.audio.render,
-                                     artwork=lambda url: artwork(cache, url),
-                                     volume=self.audio.adjust_volume, audio_control=lambda: Track(self.audio),
-                                     station_art_cache=station_cache)
+        options=dict(render=self.audio.render, artwork=lambda url: artwork(cache,url),
+                     volume=self.audio.adjust_volume,audio_control=lambda: Track(self.audio),
+                     station_art_cache=station_cache)
+        self.bridge = (PlaybackBridge(self.client,self.emit_message,**options) if mobile or tv else
+                       MusicPlaybackBridge(self.client,self.emit_message,
+                           personal=PersonalLibrary(state/"personal-music.json"),
+                           embedded_art=lambda image:embedded_artwork(cache/"personal-art",image),
+                           **options))
         self.worker = Thread(target=self.serve, daemon=True)
 
     @Slot(QObject)
@@ -175,6 +200,70 @@ class Platform(QObject):
     @Property(bool, constant=True)
     def mobile(self):
         return self.is_mobile
+
+    @Property(bool, constant=True)
+    def musicSourcesSupported(self):
+        return not self.is_mobile and not self.is_tv
+
+    @Slot(bool)
+    def openMusicSources(self, restore_pandora):
+        if self.musicSourcesSupported and not self.stopping.is_set():
+            # Return from the QML handler before entering any modal native picker.
+            QTimer.singleShot(0, lambda: self.show_music_sources(restore_pandora))
+
+    def queue_music_source(self, action, value):
+        if self.backend and not self.stopping.is_set():
+            self.backend.write(json.dumps({"action":action,"value":value},ensure_ascii=False))
+
+    def show_music_sources(self, restore_pandora):
+        from PySide6.QtWidgets import (QApplication,QDialog,QDialogButtonBox,QFileDialog,
+                                       QInputDialog,QLabel,QPushButton,QVBoxLayout)
+        from personal_music import MAX_INPUTS
+        if self.stopping.is_set():
+            return
+        parent=QApplication.focusWindow()
+        dialog=QDialog()
+        dialog.setWindowTitle("Music Sources")
+        dialog.setWindowModality(Qt.ApplicationModal)
+        dialog.setMinimumWidth(395)
+        if parent:
+            dialog.winId()
+            dialog.windowHandle().setTransientParent(parent)
+        choices=QVBoxLayout(dialog)
+        current="Personal Library" if self.bridge.in_personal else "Pandora"
+        note=QLabel("Now using "+current+". Pick another source or add music.")
+        note.setWordWrap(True)
+        choices.addWidget(note)
+        for index,title in enumerate(("Pandora","Personal Library","Add a folder or USB drive…",
+                                      "Pick audio files…","Add an HTTPS file or M3U playlist…"),1):
+            button=QPushButton(title,dialog)
+            choices.addWidget(button)
+            button.clicked.connect(lambda _=False, choice=index: dialog.done(choice))
+        actions=QDialogButtonBox(QDialogButtonBox.Close,dialog)
+        actions.rejected.connect(dialog.reject)
+        choices.addWidget(actions)
+        picked=dialog.exec()
+        if picked in (1,2):
+            self.queue_music_source("music-source",{"source":"pandora" if picked==1 else "personal",
+                                                    "restore":bool(restore_pandora)})
+        if picked==3:
+            path=QFileDialog.getExistingDirectory(None,"Choose a music folder")
+            if path:
+                self.queue_music_source("music-add",{"kind":"folder",
+                    "locations":[QUrl.fromLocalFile(path).toString(QUrl.FullyEncoded)]})
+        if picked==4:
+            paths,_=QFileDialog.getOpenFileNames(None,"Choose audio files","",
+                "Audio files (*.aac *.aif *.aiff *.alac *.amr *.flac *.m4a *.mp3 *.oga *.ogg *.opus *.wav *.wma)")
+            if len(paths)>MAX_INPUTS:
+                self.notify("Music Sources",f"Pick at most {MAX_INPUTS:,} files at a time.")
+                return
+            if paths:
+                self.queue_music_source("music-add",{"kind":"files",
+                    "locations":[QUrl.fromLocalFile(path).toString(QUrl.FullyEncoded) for path in paths]})
+        if picked==5:
+            url,ok=QInputDialog.getText(None,"Add a network source","HTTPS audio file or M3U playlist:")
+            if ok and url.strip():
+                self.queue_music_source("music-add",{"kind":"https","locations":[url.strip()]})
 
     @Property(bool, constant=True)
     def tv(self):
@@ -291,7 +380,8 @@ class Platform(QObject):
                 # Preserve the order of pause and network commands. Reconcile
                 # a path change dropped by a full inbox once the backlog clears.
                 online = self.network_online
-                if online is not None and self.bridge.offline == online and self.bridge.inbox.empty():
+                if (online is not None and not getattr(self.bridge,"in_personal",False)
+                        and self.bridge.offline == online and self.bridge.inbox.empty()):
                     self.bridge.dispatch("network", 0, online)
                 del entry
         finally:

@@ -161,6 +161,12 @@ Item {
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property bool connected: !!status.connected
+  readonly property bool musicSourcesAvailable: !!(typeof AppPlatform !== "undefined"
+    && AppPlatform.musicSourcesSupported && player.ready)
+  readonly property bool personalActive: status.musicSource === "personal"
+  function openMusicSources() {
+    if (musicSourcesAvailable) AppPlatform.openMusicSources(player.resumeAllowed)
+  }
   readonly property bool sessionPending: !connected && player.resumeAllowed && !player.shuttingDown
     && !player.error && (player.initialRestorePending || !player.ready || player.restoring || player.snapshot.connected === undefined)
   readonly property bool playing: status.status === "Playing"
@@ -214,7 +220,7 @@ Item {
   property string lyricsFetchedKey: ""
   property bool lyricsPanelVisible: false
   readonly property string legacyLyricsKey: title !== "" ? artist + "\u0001" + title : ""
-  readonly property string lyricsKey: title !== "" && !status.isAd
+  readonly property string lyricsKey: !personalActive && title !== "" && !status.isAd
     ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
   // Offsets belong to the recording. A lookup belongs to one playback instance.
   readonly property string lyricsRequestKey: connected && lyricsKey
@@ -506,7 +512,9 @@ Item {
 
   function applyStatus(parsed) {
     const nextStations = parsed.connected === false ? [] : parsed.stations
-    if (connected && parsed.connected === false) {
+    const sourceChanged = (status.musicSource || "pandora") !== (parsed.musicSource || "pandora")
+    if (sourceChanged) pendingStationPick = ""
+    if (sourceChanged || (connected && parsed.connected === false)) {
       clearMusicSearch()
       nativeSearchInFlight = 0
       ++editRevision
