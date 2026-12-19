@@ -933,7 +933,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Manage stations",
         "Auto-hide Stations",
         "Updates",
-        "Automatic updates",
+        "Update preferences",
         p.personalActive ? "Switch to Pandora" : "Sign out",
         "Music sources",
         "Back to player"
@@ -1084,7 +1084,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Stations",
       "Auto-hide Stations",
       "App updates",
-      "Automatic updates",
+      "Update preferences",
       p.personalActive ? "Pandora radio" : "Pandora account",
       "Music Sources",
       "Now playing"
@@ -1096,7 +1096,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Manage stations",
       autoHideStations ? "On" : "Off",
       p.updates.status,
-      p.updates.enabled() ? "On" : "Off",
+      p.updates.autoInstall() ? "Install when idle" : p.updates.enabled() ? "Checks on" : "Off",
       p.personalActive ? "Switch" : "Sign out",
       p.personalActive ? "Personal library" : "Pandora",
       "Return"
@@ -1107,8 +1107,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Choose how the player responds to music.",
       p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove stations from Pandora.",
       "Hide the list when your chosen station starts playing.",
-      "Check GitHub for a signed Fire TV update.",
-      "Check and download while the app is open. You approve installation.",
+      "Check GitHub for a signed Android app update.",
+      "Change automatic checks or opt in to installing when the player is idle.",
       p.personalActive ? "Return to your Pandora stations and personal settings." : "Your saved session is encrypted on this TV.",
       "Play from Pandora, audio files, or a trusted HTTPS source.",
       versionLabel
@@ -1427,7 +1427,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
             break;
           case 6:
             popup = 2;
-            p.updates.toggle();
+            p.updates.configure();
             break;
           case 7:
             if(p.personalActive) p.enterPandora();

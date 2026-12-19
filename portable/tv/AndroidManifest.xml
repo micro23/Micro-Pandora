@@ -4,9 +4,12 @@
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
 <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
 <uses-feature android:name="android.software.leanback" android:required="true"/>
+<queries><intent><action android:name="android.content.pm.action.CONFIRM_INSTALL"/></intent></queries>
 <application android:icon="@drawable/icon" android:banner="@drawable/banner" android:label="Micro-Pandora" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+<receiver android:name=".UpdateInstallResult" android:exported="false"/>
 <provider android:name=".ApkProvider" android:authorities="org.micro23.micropandora.tv32.updates" android:exported="false" android:grantUriPermissions="true"/>
 <activity android:name=".Player" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|uiMode">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
