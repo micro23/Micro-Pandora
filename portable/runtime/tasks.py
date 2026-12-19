@@ -160,7 +160,13 @@ class Platform(QObject):
         self.media_track = ""
         self.network_online = None
         self._theme_mode = "album"
-        self.audio = AudioEngine()
+        if sys.platform == "ios":
+            from iphone_audio import IPhoneAudioEngine
+            self.audio = IPhoneAudioEngine(self.audio_session)
+            audio_control = self.audio.new_track
+        else:
+            self.audio = AudioEngine()
+            audio_control = lambda: Track(self.audio)
         self.backend = None
         self.stopping = Event()
         self.client = client or DirectPandora(session_store=None if "--smoke-test" in sys.argv else vault(state))
@@ -171,7 +177,7 @@ class Platform(QObject):
         if station_cache is not None and mobile:
             station_cache.adopt(cache / "station-art")
         options=dict(render=self.audio.render, artwork=lambda url: artwork(cache,url),
-                     volume=self.audio.adjust_volume,audio_control=lambda: Track(self.audio),
+                     volume=self.audio.adjust_volume, audio_control=audio_control,
                      station_art_cache=station_cache)
         self.bridge = (PlaybackBridge(self.client,self.emit_message,**options) if mobile or tv else
                        MusicPlaybackBridge(self.client,self.emit_message,
@@ -305,6 +311,13 @@ class Platform(QObject):
         file = QSaveFile(str(self.files[Path(name).name]))
         data = text.encode()
         return file.open(QIODevice.WriteOnly) and file.write(data) == len(data) and file.commit()
+
+    def audio_session(self, track, event):
+        try:
+            self.bridge.inbox.put_nowait(("audio-session", track, event))
+        except Full:
+            # The native player has already paused on interruption/disconnect.
+            Thread(target=self.bridge.inbox.put, args=(("audio-session", track, event),), daemon=True).start()
 
     def media(self, command, value=None):
         try:
@@ -455,8 +468,11 @@ class PortableTask(QObject):
             ok = QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
             self.complete(self.serial, int(not ok), "", "")
         elif self.action == "native_pandora_pulse.py":
-            fmt = QMediaDevices.defaultAudioOutput().preferredFormat()
-            quality = f"{fmt.sampleRate() / 1000:g} kHz · {fmt.channelCount()} channels" if fmt.isValid() else ""
+            if sys.platform == "ios":
+                quality = host.audio.output_description()
+            else:
+                fmt = QMediaDevices.defaultAudioOutput().preferredFormat()
+                quality = f"{fmt.sampleRate() / 1000:g} kHz · {fmt.channelCount()} channels" if fmt.isValid() else ""
             self.complete(self.serial, 0, quality, "")
         else:
             self.background(options)

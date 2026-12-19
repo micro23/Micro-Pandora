@@ -20,6 +20,10 @@ Choose **Random** in the visualizer menu to shuffle through all seven effects. T
 
 When iPhone loses service during playback, the player holds the buffered song and resumes when connectivity returns. Tap Pause to cancel automatic resume. The player retries temporary download and playback failures with increasing delays up to 30 seconds. Stop, sign-out and changing stations cancel the old request.
 
+On iPhone, AVAudioPlayer prepares each validated track in memory. The playback session uses the system's long-form music route, including stereo Bluetooth when available. Headphone disconnection pauses the player. A call can resume only the interrupted track and only if iOS recommends resuming and the listener hasn't pressed Pause. A finite UIKit background task covers the end event and next download. Pandora still determines the next song or ad. Extended outages can outlast the time iOS grants.
+
+On a Mac with FFmpeg, run `python portable/stage.py` and `python portable/check_iphone_audio.py` to test the native player, spectrum analysis and automatic track changes with the Qt event loop stopped. On a provisioned phone, lock the screen through several entire tracks, test Next and Pause from the lock screen, and disconnect and reconnect headphones. Check resumption after a call both with and without pressing Pause.
+
 ## Build locally
 
 Run these commands from the repository root on a Mac with Python 3.12 and the Apple command line tools. The preview and Mac build use `build/app`. The Windows and iOS scripts stage the app separately and cache target runtimes locally.

@@ -613,7 +613,7 @@ def verify(app, phone, store=None, unlock=None):
                 else:
                     windows.assert_called_with(host.update_cache, offer, install=True)
                 assert js("service.updater.message") == "Test stopped install"
-        js('discover = true; query.text = "old search"' if phone else 'panel.stationFilter = "old search"')
+        js('query.text = "old search"' if phone else 'panel.stationFilter = "old search"')
         email.setProperty("text", "player@example.invalid")
         password = window.findChild(QQuickItem, "nativePasswordField")
         password.setProperty("text", "fixture")

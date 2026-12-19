@@ -60,7 +60,6 @@ void registerCommands(CommandHandler handler) {
 #if TARGET_OS_IOS
     connectRating(center.likeCommand, @"Thumbs up", "like", handler);
     connectRating(center.dislikeCommand, @"Thumbs down", "dislike", handler);
-    [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
     monitor = nw_path_monitor_create();
     nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {

@@ -54,6 +54,7 @@ class PlaybackBridge:
         self.position = 0
         self.started = False
         self.paused = False
+        self.resume_after_interruption = False
         # User pause and a temporary network hold have different resume rules.
         self.offline = False
         self.retry = ""
@@ -302,17 +303,21 @@ class PlaybackBridge:
         else:
             self.snapshot()
 
-    def close(self, *, stopped_station=""):
+    def close(self, *, stopped_station="", replacing=False):
         self._cancel_retry_timer()
         self.retry = ""
         self.retry_delay = 1
         self.retrying_download = False
         if self.audio is not None:
-            self.audio.stop()
+            if replacing:
+                self.audio.retire_for_next_track()
+            else:
+                self.audio.stop()
         self.generation += 1
         self.item = self.audio = None
         self.stopped_station = stopped_station
         self.started = self.paused = False
+        self.resume_after_interruption = False
         self.position = 0
         self.refresh_collection = False
         self.track_volume = None
@@ -328,7 +333,7 @@ class PlaybackBridge:
                args=(self.item, self.audio, self.generation)).start()
 
     def _start(self, item, *, refresh_collection=False):
-        self.close()
+        self.close(replacing=item is not None)
         if item is not None:
             self.item = item
             self.audio = self.audio_control()
@@ -467,6 +472,8 @@ class PlaybackBridge:
         self.emit(name, {"request": request, **result})
 
     def _transport(self, action):
+        # An explicit Pause during a call must win even if already paused.
+        self.resume_after_interruption = False
         if self.retry or (self.offline and self.item):
             self.paused = not self.paused if action == "toggle" else action == "pause"
             if self.paused or self.offline:
@@ -491,6 +498,19 @@ class PlaybackBridge:
             except ConnectionUnavailable:
                 if not paused:
                     self._hold("started")
+
+    def _audio_session(self, control, event):
+        if control is not self.audio or self.item is None:
+            return
+        if event == "interrupted" and not self.paused:
+            self._transport("pause")
+            self.resume_after_interruption = True
+        elif event == "resume-allowed" and self.resume_after_interruption:
+            self._transport("resume")
+        elif event == "disconnected":
+            self._transport("pause")
+        elif event == "reset":
+            self.command("stop", None)
 
     def _rate(self, value):
         if not isinstance(value, dict):
@@ -655,6 +675,8 @@ class PlaybackBridge:
                     self.snapshot()
             elif kind == "network":
                 self._network_changed(value)
+            elif kind == "audio-session":
+                self._audio_session(generation, value)
             elif kind == "retry":
                 if generation == self.generation and value is self.retry_timer and value is not None:
                     self._recover()
