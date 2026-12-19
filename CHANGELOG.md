@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.32] - 2026-12-19
+
+- On Omarchy, Update app installs the exact stable release on a clean, user-owned official checkout and reloads the plugin without a terminal review.
+- Standalone Linux x64 can update and relaunch in-place from a writable, user-owned bundled install. The updater verifies the release and keeps the previous version if the new app cannot start.
+- This desktop update does not replace iPhone or TV packages.
+
 ## [1.4.31] - 2026-12-19
 
 - Station cards now land at the visible drop target, including when the initial stations grid has scrolled. Removed the category menu; use the pin to pin or unpin. Previously hidden cards show again without changing stations in Pandora.
