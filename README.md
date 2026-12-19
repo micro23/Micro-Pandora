@@ -12,13 +12,9 @@ Find macOS (Apple silicon), Windows x64, Fire TV and Android TV downloads on [Gi
 
 ## Install
 
-**[Copy the install command](https://micro23.github.io/Micro-Pandora/#install)** or paste it into an Omarchy terminal from here. The player runs on stock Omarchy with **no additional packages**. Sign-in and streaming are built in.
+**[Copy the stable install command](https://micro23.github.io/Micro-Pandora/#install)** into your Omarchy Terminal. Use it to install, update, or reopen the player. It leaves settings and sign-in alone and runs on stock Omarchy with **no additional packages**.
 
-```bash
-omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
-```
-
-Review the source when Omarchy prompts you. You need internet access and a Pandora account where the service is available. The [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) shows which commit it has reviewed. See the [installation guide](docs/install.md) for upgrades.
+Review the stable release when prompted. You need internet access and a Pandora account where the service is available. The [Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) shows which commit it has reviewed. See the [installation guide](docs/install.md) for upgrades.
 
 ## macOS and Windows
 

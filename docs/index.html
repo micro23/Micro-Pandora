@@ -34,7 +34,13 @@
       </a>
       <div class="install-panel" id="install">
         <p>Runs on stock Omarchy with no extra packages. Paste this command into your terminal, then sign in with your Pandora account.</p>
-        <pre tabindex="0" aria-label="Install command"><code id="install-command">omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable</code></pre>
+        <pre tabindex="0" aria-label="Install command"><code id="install-command">(
+  set -e
+  installer=$(mktemp)
+  trap &#x27;rm -f -- &quot;$installer&quot;&#x27; EXIT
+  curl -qfsS --proto &#x27;=https&#x27; https://raw.githubusercontent.com/micro23/Micro-Pandora/main/helpers/release-update -o &quot;$installer&quot;
+  python3 &quot;$installer&quot; ensure-omarchy
+)</code></pre>
         <div class="actions">
           <button class="button primary" id="copy-install" type="button" hidden>Copy install command</button>
           <a class="button" href="https://github.com/micro23/Micro-Pandora/blob/main/docs/install.md">Install guide</a>

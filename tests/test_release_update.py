@@ -5,6 +5,7 @@ import io
 import sys
 import tarfile
 import plistlib
+import shutil
 import tempfile
 from pathlib import Path
 import subprocess
@@ -159,6 +160,94 @@ class ReleaseUpdateTests(unittest.TestCase):
                 self.assertIn("omarchy shell shell reloadPlugins", relaunch[0][2])
                 self.assertIn('omarchy shell shell summon "$1"', relaunch[0][2])
                 self.assertEqual(relaunch[0][-1], updater.PLUGIN_ID)
+
+    def test_console_installer_adds_updates_and_reopens_without_replacing_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            remote = home / "fixture-source"
+            remote.mkdir()
+            plugins = home / ".config/omarchy/plugins"
+            target = plugins / updater.PLUGIN_ID
+            preferences = home / ".config/omarchy/player-settings.json"
+            preferences.parent.mkdir(parents=True)
+            preferences.write_text('{"timezone":"saved preference", "account":"fixture"}')
+            saved = preferences.read_bytes()
+            execute = subprocess.run
+
+            def git(path, *args):
+                return execute(["git", "-C", str(path), *args], check=True,
+                               capture_output=True, text=True).stdout.strip()
+
+            git(remote, "init", "--quiet")
+            git(remote, "config", "user.email", "test@example.invalid")
+            git(remote, "config", "user.name", "Offline fixture")
+            commits = {}
+            for version in ("1.4.31", "1.4.32", "1.4.33"):
+                (remote / "manifest.json").write_text(json.dumps({"id":updater.PLUGIN_ID, "version":version}))
+                git(remote, "add", "manifest.json")
+                git(remote, "commit", "-qm", version)
+                commits[version] = git(remote, "rev-parse", "HEAD")
+                git(remote, "tag", "v" + version)
+            latest = {"version": "1.4.31"}
+            commands = []
+
+            def metadata(path):
+                if path == "/releases/latest":
+                    return {"tag_name": "v" + latest["version"], "draft": False, "prerelease": False}
+                tag = path.rsplit("/", 1)[-1]
+                return {"ref":"refs/tags/" + tag, "object":{"sha":commits[tag[1:]]}}
+
+            def run(argv, *args, **kwargs):
+                if argv[0] == "omarchy":
+                    commands.append(argv[1:])
+                    if argv[1:4] == ["plugin", "list", "--json"]:
+                        return subprocess.CompletedProcess(argv, 0, json.dumps([{"id":updater.PLUGIN_ID}]))
+                    return subprocess.CompletedProcess(argv, 0)
+                if argv[0] == "git" and "fetch" in argv:
+                    argv = [str(remote) if item == updater.OMARCHY_ORIGIN else item for item in argv]
+                if argv[0] == "mv" and sys.platform != "linux":
+                    # The macOS development host does not have GNU mv. The
+                    # same fixture exercises the original flags on Linux.
+                    self.assertEqual(argv[1:4], ["-T", "--no-clobber", "--"])
+                    source, destination = map(Path, argv[4:])
+                    if not destination.exists():
+                        source.rename(destination)
+                    return subprocess.CompletedProcess(argv, 0)
+                return execute(argv, *args, **kwargs)
+
+            with patch.object(updater.Path, "home", return_value=home), \
+                    patch.object(updater.platform, "system", return_value="Linux"), \
+                    patch.object(updater.os, "geteuid", return_value=home.stat().st_uid or 123), \
+                    patch.object(updater.shutil, "which", return_value="/usr/bin/omarchy"), \
+                    patch.object(updater, "owner_writable", wraps=updater.owner_writable) as writable, \
+                    patch.object(updater, "get_metadata", side_effect=metadata), \
+                    patch.object(updater.subprocess, "run", side_effect=run), \
+                    patch.object(updater, "reopen_omarchy", return_value="reopened") as reopen:
+                if home.stat().st_uid == 0:
+                    writable.side_effect = lambda p: not p.is_symlink()
+                with patch.object(sys, "argv", ["release-update", "ensure-omarchy", "--yes"]), \
+                        patch("builtins.print") as output:
+                    updater.main()
+                    output.assert_called_once_with("reopened", flush=True)
+                self.assertEqual(git(target, "rev-parse", "HEAD"), commits["1.4.31"])
+                latest["version"] = "1.4.32"
+                self.assertEqual(updater.ensure_omarchy(True), "reopened")
+                self.assertEqual(git(target, "rev-parse", "HEAD"), commits["1.4.32"])
+                self.assertEqual(updater.ensure_omarchy(True), "reopened")
+                reopen.assert_called_with("1.4.32", changed=False)
+                self.assertEqual(git(target, "rev-parse", "HEAD"), commits["1.4.32"])
+                self.assertEqual(preferences.read_bytes(), saved)
+                self.assertEqual(commands.count(["plugin", "enable", updater.PLUGIN_ID]), 1)
+                (target/"keep-this.txt").write_text("do not remove")
+                with self.assertRaisesRegex(ValueError, "Local plugin changes"):
+                    updater.ensure_omarchy(True)
+                self.assertEqual((target/"keep-this.txt").read_text(),"do not remove")
+                duplicate=plugins/"other-player"
+                duplicate.mkdir()
+                shutil.copyfile(target/"manifest.json", duplicate/"manifest.json")
+                with self.assertRaisesRegex(ValueError, "Another Micro-Pandora"):
+                    updater.ensure_omarchy(True)
+                self.assertEqual(preferences.read_bytes(), saved)
 
     def test_linux_tar_layout_and_version(self):
         with tempfile.TemporaryDirectory() as folder:
