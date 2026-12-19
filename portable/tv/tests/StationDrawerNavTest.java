@@ -9,6 +9,8 @@ public final class StationDrawerNavTest {
       check(horizontal(SEARCH,true,playing)==ADD);
       check(horizontal(ADD,false,playing)==SEARCH);
     }
+    check(horizontal(SEARCH,true,true,false)==CLOSE);
+    check(horizontal(SEARCH,true,false,false)==PLAYER);
     check(horizontal(0,true,true)==CLOSE);
     check(horizontal(99,true,true)==CLOSE);
     check(horizontal(0,true,false)==PLAYER);

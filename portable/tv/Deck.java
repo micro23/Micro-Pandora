@@ -248,7 +248,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (match) entries.add(new String[] {id, name, row.optString(2, "")});
       }
     measureStationDrawer();
-    grid = new StationGrid(entries.size());
+    grid = new StationGrid(entries.size(), p.personalActive);
     sel = 0;
     start = 0;
     for (int i = 0; i < entries.size(); i++)
@@ -464,11 +464,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     label(sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count),
         205, 37, 13, muted, 94);
     gridButton(-2, 374, 290, "󰍉", filter.isEmpty() ? (p.personalActive ? "Filter audio" : "Filter saved stations") : filter);
-    gridButton(-1, 674, 138, "󰐕", p.personalActive ? "Add music" : "Add station");
+    if (p.personalActive) gridButton(-1, 674, 138, "󰐕", "Add music");
     gridButton(count, 822, 110, "󰒓", "Settings");
     if (count == 0) {
       center(results || !filter.isEmpty() ? "No matches. Press Back to clear." :
-          p.personalActive ? "Choose Add music to pick files or a folder." : "Choose Add station to find your first station.", 480, 265, 19, ink, 800);
+          p.personalActive ? "Choose Add music to pick files or a folder." : "Add a station at pandora.com using the same account.", 480, 265, 19, ink, 800);
       return;
     }
 
@@ -544,19 +544,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
       round(right - 40.5f + j * 4, 35 - h / 2, 2, h, 1, key);
     }
 
-    float searchW = width - 103, addX = 26 + searchW;
+    float searchW = width - (p.personalActive ? 103 : 30), addX = 26 + searchW;
     boolean search = focus(2, -2), add = focus(2, -1);
     target(2, -2, 19, 62, searchW, 39);
-    target(2, -1, addX, 62, 65, 39);
     round(19, 64, searchW, 34, 8, search ? key : divider);
     round(20, 65, searchW - 2, 32, 7, search ? picked : control);
     icon("󰍉", 36, 81, 16, search ? onPicked : key);
     label(filter.isEmpty() ? "Filter" : filter, 51, 81, 13.5f,
         search ? onPicked : ink, searchW - 42);
-    round(addX, 64, 65, 34, 8, add ? key : divider);
-    round(addX + 1, 65, 63, 32, 7, add ? picked : addFill);
-    icon("󰐕", addX + 16, 81, 16, add ? onPicked : key);
-    text("Add", addX + 27, 81, 13.5f, add ? onPicked : ink, 33, false, add, false);
+    if (p.personalActive) {
+      target(2, -1, addX, 62, 65, 39);
+      round(addX, 64, 65, 34, 8, add ? key : divider);
+      round(addX + 1, 65, 63, 32, 7, add ? picked : addFill);
+      icon("󰐕", addX + 16, 81, 16, add ? onPicked : key);
+      text("Add", addX + 27, 81, 13.5f, add ? onPicked : ink, 33, false, add, false);
+    }
 
     String section = results ? "SEARCH RESULTS" : searching ? "MATCHING STATIONS" : "YOUR STATIONS";
     text(section, 25, 113, 11.5f, quiet, 181 + extra, false, true, false);
@@ -568,7 +570,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       icon(searching ? "󰍉" : "󰐹", mid, 216, 24, key);
       text(searching ? "No matches" : "No stations yet", mid, 254, 19, ink,
           width - 27, true, true, false);
-      center(searching ? "Press Back to clear search" : "Choose Add to find a station",
+      center(searching ? "Press Back to clear search" : p.personalActive ? "Choose Add music" : "Add at pandora.com",
           mid, 280, 13.5f, quiet, width - 26);
     }
 
@@ -631,7 +633,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     icon("󰒓", 34, 446, 15, settings ? onPicked : key);
     text("Settings", 49, 446, 14, settings ? onPicked : ink, 69, false, settings, false);
-    String hint = sel == -1 ? "Browse catalog"
+    String hint = sel == -1 && p.personalActive ? "Open Music Sources"
         : searching && count > 0 ? "Back to clear"
         : sel >= 0 && sel < count
             ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
@@ -1365,18 +1367,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     say(add ? "Pinned to My list" : "Removed from My list");
   }
 
-  void addStation() {
-    if (p.personalActive) {
-      p.musicSources();
-      return;
-    }
-    new AlertDialog.Builder(p)
-        .setTitle("Add stations on Pandora")
-        .setMessage("On your phone or computer, go to pandora.com and add a station using the same account. Then fully close and reopen Micro-Pandora to reload your stations.")
-        .setPositiveButton("OK", null)
-        .show();
-  }
-
   void filterSavedStations() {
     EditText edit = new EditText(p);
     edit.setSingleLine();
@@ -1465,7 +1455,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         return;
       }
       if (sel == -1) {
-        addStation();
+        if (p.personalActive) p.musicSources();
         return;
       }
       if (sel >= entries.size()) {
@@ -1581,7 +1571,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (right || left) {
           if (repeat != 0) return true;
           boolean playing = side && p.ready && p.player != null && p.player.isPlaying();
-          move = StationDrawerNav.horizontal(sel, right, playing);
+          move = StationDrawerNav.horizontal(sel, right, playing, p.personalActive);
         }
         if (move == StationDrawerNav.CLOSE) {
           closeStations();

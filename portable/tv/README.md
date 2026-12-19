@@ -12,7 +12,7 @@ Tap a station to play, hold a station to pin or unpin it, and swipe vertically t
 
 ## Using the remote
 
-When signed in, launch into a centered grid of up to 16 station covers. Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to search, add stations or open Settings.
+When signed in, launch into a centered grid of up to 16 station covers. Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations or open Settings.
 
 During playback, press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. In full screen, the track, artist and album appear along the bottom. Press Left to show or hide synced lyrics. The current line appears above the upcoming line, with word highlights when timing is available. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
 
@@ -20,7 +20,7 @@ From Play, press Left once for **Tired of this song**, again for **Thumbs down**
 
 Stations closes when your selected station starts playing. Turn off **Settings → Auto-hide Stations** to keep the list open. From a station row, press Right for the rating controls or Back for Play. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume.
 
-The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Filter applies only to saved stations. **Add station** explains how to add a station at pandora.com using the same account, then fully close and reopen the TV app to reload the library. It does not open a browser on Fire TV.
+The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Filter applies only to saved stations. To add a station, visit pandora.com using the same account, then fully close and reopen the TV app to reload the library. The Pandora view has no Add Station button. Personal audio still has Add Music.
 
 In Settings, choose **Manage stations** to open the full-screen editor. Use Up and Down to browse, Left or Right to choose Rename or Remove, and Select to open the dialog. Removal affects your Pandora account on all devices. Back returns to Settings.
 

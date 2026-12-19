@@ -31,6 +31,23 @@ public final class StationGridTest {
       }
       check(visited.size() == n + 3);
     }
+    for (int n = 0; n <= 500; n++) {
+      StationGrid saved = new StationGrid(n, false);
+      Set<Integer> visited = new HashSet<>();
+      Queue<Integer> queue = new ArrayDeque<>();
+      queue.add(-2);
+      while (!queue.isEmpty()) {
+        int i = queue.remove();
+        if (!visited.add(i)) continue;
+        check(i != -1 && i >= -2 && i <= n);
+        saved.reveal(i);
+        queue.add(saved.move(i, 0, -1));
+        queue.add(saved.move(i, 0, 1));
+        queue.add(saved.move(i, -1, 0));
+        queue.add(saved.move(i, 1, 0));
+      }
+      check(visited.size() == n + 2);
+    }
     StationGrid g = new StationGrid(21);
     check(g.move(8, 0, 1) == 16 && g.move(15, 0, 1) == 20);
     check(g.move(18, 0, -1) == 12);
