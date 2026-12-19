@@ -158,18 +158,10 @@ Item {
   readonly property string playbackError: service && service.reconnecting
     ? "Waiting for service… Playback will resume automatically." : service ? service.lastError || "" : ""
   // Fold only the local filter. Pandora gets the original spelling for catalog searches.
-  readonly property bool desktopStationCategory: !tv && !!service
-    && typeof service.setStationCategoryHidden === "function"
-  readonly property var hiddenStationCategory: desktopStationCategory ? service.hiddenStationCategory : []
+  readonly property bool desktopStationControls: !tv && !!service
   readonly property var filteredStations: Api.filterStations(
-    service ? (desktopStationCategory ? service.stationCategory : service.orderedStations || service.stations || []) : [],
-    stationFilter)
+    service ? service.orderedStations || service.stations || [] : [], stationFilter)
 
-  function openStationCategoryMenu(anchor, path) {
-    if (!desktopStationCategory) return
-    stationCategoryMenu.stationPath = path
-    stationCategoryMenu.popup(anchor, 0, anchor.height)
-  }
   readonly property var pinnedStations: copyStations(service ? service.pinnedStations : null)
   readonly property var unpinnedStations: copyStations(service ? service.unpinnedStations : null)
   readonly property var keyboardStations: currentTab === "stations" ? filteredStations : unpinnedStations
@@ -2036,39 +2028,6 @@ Item {
                       elide: Text.ElideRight
                     }
 
-                    PlayerButton {
-                      id: hiddenStationButton
-                      objectName: "hiddenStationCategoryButton"
-                      visible: root.stationMode === "library" && root.hiddenStationCategory.length > 0
-                      text: "Hidden (" + root.hiddenStationCategory.length + ")"
-                      tooltipText: "Restore stations hidden from this category"
-                      foreground: root.foreground
-                      accent: root.accentAlt
-                      onClicked: hiddenStationMenu.popup(hiddenStationButton, 0, hiddenStationButton.height)
-                      Menu {
-                        id: hiddenStationMenu
-                        popupType: Popup.Item
-                        objectName: "hiddenStationCategoryMenu"
-                        Instantiator {
-                          model: root.hiddenStationCategory
-                          delegate: MenuItem {
-                            required property var modelData
-                            objectName: "restoreHiddenStation_" + modelData.path
-                            text: "Restore " + (modelData.name || "station")
-                            onTriggered: {
-                              const path = modelData.path
-                              hiddenStationMenu.close()
-                              Qt.callLater(function() {
-                                if (root.desktopStationCategory) root.service.setStationCategoryHidden(path, false)
-                              })
-                            }
-                          }
-                          onObjectAdded: (index, item) => hiddenStationMenu.insertItem(index, item)
-                          onObjectRemoved: (index, item) => hiddenStationMenu.removeItem(item)
-                        }
-                      }
-                    }
-
                     Text {
                       visible: root.connected
                       textFormat: Text.PlainText
@@ -2093,25 +2052,6 @@ Item {
                     visible: root.stationMode === "manage" && root.currentTab === "stations"
                   }
 
-                  Menu {
-                    id: stationCategoryMenu
-                    objectName: "stationCategoryMenu"
-                    popupType: Popup.Item
-                    property string stationPath: ""
-                    MenuItem {
-                      objectName: "removeStationFromCategory"
-                      text: "Remove from category"
-                      onTriggered: {
-                        const path = stationCategoryMenu.stationPath
-                        stationCategoryMenu.close()
-                        // Remove the delegate only after the menu has closed.
-                        Qt.callLater(function() {
-                          if (root.desktopStationCategory) root.service.setStationCategoryHidden(path, true)
-                        })
-                      }
-                    }
-                  }
-
                   // ── Mode 1: Library filter ──────────────────
                   Item {
                     Layout.fillWidth: true
@@ -2129,7 +2069,6 @@ Item {
                       id: searchFlick
                       visible: !root.launchStations
                       service: root.service
-                      categoryOrder: root.desktopStationCategory
                       reorderable: !!root.service && typeof root.service.setStationOrder === "function"
                         && !root.stationFilter.trim() && !root.service.creatingStation
                       onReordered: index => root.stationCursor = index
@@ -2183,19 +2122,10 @@ Item {
                           anchors.rightMargin: Style.space(5)
                           spacing: Style.space(6)
                           StationHandle {
-                            visible: !root.desktopStationCategory && searchFlick.reorderable && searchFlick.count > 1
+                            visible: !root.desktopStationControls && searchFlick.reorderable && searchFlick.count > 1
                             view: searchFlick
                             rowIndex: searchResult.index
                             tone: root.muted
-                          }
-                          StationOptionsButton {
-                            id: rowOptions
-                            objectName: "stationOptions_" + searchResult.index
-                            visible: root.desktopStationCategory
-                            Layout.alignment: Qt.AlignVCenter
-                            stationName: searchResult.station.name || "Station"
-                            accent: root.selectionAccent
-                            onClicked: root.openStationCategoryMenu(rowOptions, searchResult.station.path)
                           }
                           Item {
                             Layout.fillWidth: true
@@ -2213,14 +2143,14 @@ Item {
                               borderSpec: Border.none()
                               currentStation: searchResult.currentStation
                               playingStation: currentStation && !!(root.service && root.service.playing)
-                              Accessible.ignored: root.desktopStationCategory
-                              onClicked: if (!root.desktopStationCategory) root.playStation(searchResult.station.path)
+                              Accessible.ignored: root.desktopStationControls
+                              onClicked: if (!root.desktopStationControls) root.playStation(searchResult.station.path)
                             }
                             MouseArea {
                               id: rowBody
                               objectName: "stationRowBody_" + searchResult.index
                               anchors.fill: parent
-                              visible: root.desktopStationCategory
+                              visible: root.desktopStationControls
                               preventStealing: searchFlick.reorderable
                               cursorShape: held && pressed ? Qt.ClosedHandCursor
                                 : searchFlick.reorderable ? Qt.OpenHandCursor : Qt.ArrowCursor
@@ -2250,7 +2180,7 @@ Item {
                           }
                           TransportButton {
                             objectName: "stationPlay_" + searchResult.index
-                            visible: root.desktopStationCategory
+                            visible: root.desktopStationControls
                             Layout.alignment: Qt.AlignVCenter
                             controlSize: Style.space(38)
                             glyphText: "󰐊"
@@ -2329,7 +2259,6 @@ Item {
                       text: root.loadingStations ? "Loading stations…"
                         : !root.connected ? "Sign in through Preferences to load your stations."
                         : root.stationFilter.trim() ? "No visible stations match “" + root.stationFilter.trim() + "”."
-                        : root.hiddenStationCategory.length ? "No stations in this category. Choose Hidden to restore a station."
                         : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter
                       wrapMode: Text.WordWrap

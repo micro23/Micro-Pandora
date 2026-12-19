@@ -9,11 +9,8 @@ GridView {
   required property var panel
   property bool touchLayout: false
   readonly property bool desktopCards: !touchLayout && !panel.tv
-  readonly property bool categoryControls: desktopCards && !!panel.desktopStationCategory
-  readonly property int visiblePins: categoryControls
-    ? panel.filteredStations.filter(station => service.isPinned(station.path)).length
-    : service ? service.pinnedStations.length : 0
   readonly property var service: panel.service
+  readonly property int visiblePins: service ? service.pinnedStations.length : 0
   readonly property int gap: Style.space(touchLayout ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
   // the available rows. Keep a readable minimum width for long libraries.
@@ -42,7 +39,9 @@ GridView {
   property point pointer
   // Keep adjacent rows warm without allocating artwork for the whole library.
   cacheBuffer: Math.ceil(height / 2)
-  currentIndex: moving
+  // Setting a GridView's currentIndex can scroll to the delegate as the mouse
+  // first crosses its drag threshold. Keep the desktop viewport independent.
+  currentIndex: desktopCards ? -1 : moving
   Rectangle {
     parent: grid
     z: 10
@@ -98,8 +97,37 @@ GridView {
     const items = Math.min(columns, count - row * columns)
     return Math.round((width - items * cardStride) / 2)
   }
+  function desktopTargetAt(point) {
+    if (point.x < 0 || point.y < 0 || point.x >= width || point.y >= height) return -1
+    // Card rectangles can be centered inside their slots, shifted horizontally
+    // on short rows, and positioned by Qt after a scroll/layout. Hit-test the
+    // actual visible geometry, not reconstructed row/column coordinates.
+    let nearest = -1, best = Infinity
+    for (const slot of contentItem.children) {
+      if (slot.objectName !== "stationGridSlot" || !slot.visible || slot.index < 0 || slot.index >= count) continue
+      const card = slot.cardItem
+      const a = card.mapToItem(grid, 0, 0)
+      const b = card.mapToItem(grid, card.width, card.height)
+      if (b.x <= 0 || b.y <= 0 || a.x >= width || a.y >= height) continue
+      const dx = Math.max(a.x - point.x, 0, point.x - b.x)
+      const dy = Math.max(a.y - point.y, 0, point.y - b.y)
+      const distance = dx * dx + dy * dy
+      if (distance < best) {
+        best = distance
+        nearest = slot.index
+      }
+    }
+    // A drop on another pin group is a no-op rather than moving somewhere
+    // other than the indicated target or implicitly changing a station's pin.
+    return nearest >= 0 && (nearest < visiblePins) === (moving < visiblePins)
+      ? nearest : -1
+  }
   function targetAt(point) {
     pointer = point
+    if (desktopCards) {
+      destination = desktopTargetAt(point)
+      return
+    }
     const y = contentY - originY - topInset + Math.max(0, Math.min(height - 1, point.y))
     const row = Math.max(0, Math.min(Math.ceil(count / columns) - 1, Math.floor(y / cellHeight)))
     const col = Math.max(0, Math.min(columns - 1, Math.floor((point.x - rowInset(row)) / cardStride)))
@@ -111,11 +139,19 @@ GridView {
     const from = moving, to = destination
     moving = destination = -1
     if (!reorderable || from < 0 || to < 0 || from === to) return
+    const scroll = contentY - originY
     const order = panel.filteredStations.map(item => item.path)
     order.splice(to, 0, order.splice(from, 1)[0])
     panel.stationCursor = to
-    if (categoryControls) service.setStationCategoryOrder(order)
-    else service.setStationOrder(order)
+    service.setStationOrder(order)
+    if (desktopCards) Qt.callLater(() => {
+      // An array-model reset can return the view to the first row even though
+      // the order was saved correctly. Keep the dropped card under the pointer.
+      if (!grid.visible || grid.moving >= 0 || !grid.reorderable
+          || grid.panel.filteredStations[to]?.path !== order[to]) return
+      grid.forceLayout()
+      grid.contentY = grid.originY + Math.max(0, Math.min(grid.contentHeight - grid.height, scroll))
+    })
   }
   onModelChanged: moving = destination = -1
   Timer {
@@ -133,6 +169,8 @@ GridView {
 
   delegate: Item {
     id: slot
+    objectName: "stationGridSlot"
+    readonly property alias cardItem: card
     required property int index
     required property var modelData
     readonly property string name: modelData.name || "Station"
@@ -200,7 +238,12 @@ GridView {
           }
           if (held && grid.moving >= 0) grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
         }
-        onReleased: if (held) grid.drop()
+        onReleased: mouse => {
+          if (!held || grid.moving < 0) return
+          // The release may carry a newer position than the last move event.
+          if (grid.desktopCards) grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
+          grid.drop()
+        }
         onCanceled: {
           if (held) grid.moving = grid.destination = -1
           held = false
@@ -316,18 +359,6 @@ GridView {
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
         visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
         onClicked: grid.service.togglePin(slot.modelData)
-      }
-      StationOptionsButton {
-        id: optionsButton
-        objectName: "launchOptions_" + slot.index
-        anchors.left: art.left
-        anchors.top: art.top
-        anchors.margins: 5
-        stationName: slot.name
-        accent: grid.panel.selectionAccent
-        visible: grid.categoryControls
-        enabled: grid.moving < 0
-        onClicked: grid.panel.openStationCategoryMenu(optionsButton, slot.modelData.path)
       }
       Rectangle {
         anchors.left: art.left

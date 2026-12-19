@@ -8,7 +8,6 @@ ListView {
   required property var service
   required property var rows
   property bool reorderable: false
-  property bool categoryOrder: false
   property int movingIndex: -1
   property real initialCenter: 0
   property real initialScroll: 0
@@ -42,8 +41,7 @@ ListView {
     rowStride = height + spacing
     initialCenter = index * rowStride + height / 2
     initialScroll = contentY - originY
-    pinnedCount = categoryOrder ? rows.filter(station => service.isPinned(station.path)).length
-      : service.pinnedStations.length
+    pinnedCount = service.pinnedStations.length
     movingIndex = index
   }
   function moveTo(offset) {
@@ -68,8 +66,7 @@ ListView {
     const order = []
     for (let i = 0; i < count; ++i) order.push(entries.get(i).station.path)
     if (order.some((path, index) => path !== rows[index].path)) {
-      if (categoryOrder) service.setStationCategoryOrder(order)
-      else service.setStationOrder(order)
+      service.setStationOrder(order)
       reordered(target)
     }
   }

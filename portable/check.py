@@ -588,6 +588,60 @@ def verify(app, phone, store=None, unlock=None):
             wait(400)
             deck = window.findChild(QQuickItem, "launchDeck")
             assert deck.property("columns") == 8 and deck.property("pageRows") == 2
+            # Initial grid: check exact destination (instead of just checking
+            # which item shifted into the first slot), including scrolling and
+            # the recentered five-card last row.
+            def station_order():
+                return json.loads(js("JSON.stringify(panel.filteredStations.map(s => s.path))"))
+
+            def card_point(index):
+                card = locate(f"launchCard_{index}", window.contentItem())
+                assert card is not None, index
+                center = card.mapToScene(QPoint(round(card.width() / 2), round(card.height() - 25))).toPoint()
+                assert 0 < deck.mapFromScene(center).y() < deck.height(), index
+                return center
+
+            def drop_exact(source, target, hover=None, allow=True):
+                before = station_order()
+                start, end = card_point(source), card_point(target)
+                last = end if hover is None else card_point(hover)
+                y_before = deck.property("contentY") - deck.property("originY")
+                QTest.mouseMove(window, start, 20)
+                QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+                QTest.mouseMove(window, last, 20)
+                assert deck.property("moving") == source
+                assert deck.property("destination") == ((target if hover is None else hover) if allow else -1)
+                QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
+                wait(180)
+                expected = list(before)
+                if allow:
+                    expected.insert(target, expected.pop(source))
+                assert station_order() == expected, (source, target, station_order(), expected)
+                y_after = deck.property("contentY") - deck.property("originY")
+                assert abs(y_after - y_before) < 2, (source, target, y_before, y_after)
+                assert (card_point(target) - end).manhattanLength() < 5
+                assert js("!service.playing && !service.pendingStationPick")
+
+            assert station_order() == [f"ST:{i}" for i in range(1, 22)]
+            assert locate("launchOptions_0", window.contentItem()) is None
+            assert locate("hiddenStationCategoryButton", window.contentItem()) is None
+            drop_exact(1, 12)
+            drop_exact(12, 1)
+            y_bottom = deck.property("contentHeight") - deck.height()
+            deck.setProperty("contentY", deck.property("originY") + y_bottom)
+            wait(200)
+            drop_exact(8, 19, hover=17)
+            drop_exact(19, 8)
+            deck.setProperty("contentY", deck.property("originY"))
+            wait()
+            js("service.togglePin(service.stations[0]); service.togglePin(service.stations[1])")
+            expect('service.pinnedStations.length === 2')
+            drop_exact(0, 11, allow=False)
+            drop_exact(11, 0, allow=False)
+            drop_exact(0, 1)
+            drop_exact(1, 0)
+            js("service.togglePin(service.stations[0]); service.togglePin(service.stations[1])")
+            expect('service.pinnedStations.length === 0')
             QTest.keyClick(window, Qt.Key_Down)
             QTest.keyClick(window, Qt.Key_Right)
             expect("panel.stationCursor === 9")
@@ -597,6 +651,13 @@ def verify(app, phone, store=None, unlock=None):
             js('panel.stationFilter = "Library 21"')
             wait()
             assert deck.property("count") == 1 and deck.property("contentY") == 0
+            assert not deck.property("reorderable")
+            start = card_point(0)
+            QTest.mouseMove(window, start)
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+            QTest.mouseMove(window, start + QPoint(50, 0), 20)
+            assert deck.property("moving") < 0
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(50, 0))
             assert deck.property("cardStride") > 300
             js('panel.stationFilter = ""')
             wait()
@@ -622,15 +683,7 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             click("launchPin_0")
             expect('service.isPinned("ST:2") && !service.playing')
-            click("launchOptions_0")
-            assert js('service.stationCategory.length === 21 && !service.playing')
-            click("removeStationFromCategory")
-            expect('panel.filteredStations.length === 20 && service.hiddenStationCategory[0].path === "ST:2"')
-            assert js('service.stations.length === 21 && service.isPinned("ST:2") && !service.playing')
-            click("hiddenStationCategoryButton")
-            click("restoreHiddenStation_ST:2")
-            expect('panel.filteredStations.length === 21 && service.hiddenStationCategory.length === 0')
-            assert js('service.orderedStations[0].path === "ST:2" && service.isPinned("ST:2")')
+            assert js('panel.filteredStations.length === 21 && service.isPinned("ST:2") && !service.playing')
             first = locate("launchCard_0", window.contentItem())
             QTest.mouseMove(window, first.mapToScene(QPoint(35, 35)).toPoint(), 50)
             wait()
@@ -647,8 +700,8 @@ def verify(app, phone, store=None, unlock=None):
             click("launchPlay_18")
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
 
-            # While playing, the compact station rows use the same local
-            # category, separate Play action, and drag from the row body.
+            # While playing, the compact station rows keep separate Play
+            # and Pin controls, and drag from the row body.
             js("panel.focusSearch()")
             wait()
             row = locate("stationRowBody_0", window.contentItem())
@@ -658,18 +711,13 @@ def verify(app, phone, store=None, unlock=None):
             end = next_row.mapToScene(QPoint(int(next_row.width()/2), int(next_row.height()/2))).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
             assert js('service.stationPath === "ST:19"')
-            original_order = js("JSON.stringify(service.stationCategory.map(s => s.path))")
+            original_order = js("JSON.stringify(service.orderedStations.map(s => s.path))")
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
             QTest.mouseMove(window, end, 30)
             QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
-            expect('service.stationCategory[0].path === "ST:1" && service.stationPath === "ST:19"')
-            click("stationOptions_0")
-            click("removeStationFromCategory")
-            expect('service.hiddenStationCategory[0].path === "ST:1" && service.stations.length === 21')
-            click("hiddenStationCategoryButton")
-            click("restoreHiddenStation_ST:1")
-            expect("!service.hiddenStationCategory.length")
-            js("service.setStationCategoryOrder(" + original_order + ")")
+            expect('service.orderedStations[0].path === "ST:1" && service.stationPath === "ST:19"')
+            assert locate("stationOptions_0", window.contentItem()) is None
+            js("service.setStationOrder(" + original_order + ")")
             wait()
             click("stationPlay_0")
             expect('service.stationPath === "ST:2" && service.playing')
@@ -1387,6 +1435,12 @@ if __name__ == "__main__":
             patch("lyrics.lookup", return_value={"syncedLyrics": "[00:00.01]A test line\n[00:02.00]Next line"}):
         opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(
             (STAGE / "assets" / "micro-pandora.png").read_bytes())
+        if "--cards" in sys.argv and "--phone" not in sys.argv:
+            # A v1.4.30 view preference can still exist on disk after update.
+            # It must not keep a station out of the library in the new UI.
+            prefs = QSettings(str(Path(directory) / "micro-pandora-view.ini"), QSettings.IniFormat)
+            prefs.setValue("Player/hiddenStationCategoryJson", '["ST:1", "ST:21"]')
+            prefs.sync()
         if "--keychain" in sys.argv:
             check_keychain(app, Path(directory))
         elif "--retry-saved-sign-in" in sys.argv:

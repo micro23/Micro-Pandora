@@ -2,7 +2,7 @@
 
 The desktop app loads the original full player, mini player, shaders and service from the version selected by [manifest.json](../manifest.json). The portrait iPhone layout uses the same playback, preferences, artwork, lyrics and visualizer components. Station browsing moves to a separate touch screen. Desktop and iPhone open Preferences when signed out. Desktop and iPhone show station cards whenever no track is loaded. The desktop mini player offers a compact station grid with pinned stations first. Click to play or hold and drag to reorder within a pin group. Use the arrows and Enter to play from the keyboard. Desktop keeps your drawer preference for later use. After selection, they return to Now Playing by default. Change **Preferences → Station list** to keep the list open after a selection.
 
-In the full desktop **Your stations** view, use **Play** to start a station or drag the body of an unfiltered card or row to change its order within its pin group. The six dots open local category actions. **Remove from category** hides the station from that view only; the station and its pin stay in your library. Choose **Hidden** to restore it.
+In the full desktop **Your stations** view, use **Play** to start a station or drag the body of an unfiltered card or row to change its order within its pin group. Use the pin to add or remove a station from My list.
 
 ## Open the player
 

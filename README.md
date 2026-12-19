@@ -56,7 +56,6 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 | Find a station | Press **F** to search your library. Type words in any order, then use the arrow keys and **Enter**. |
 | Manage stations | Choose **Preferences → Manage stations** or **Stations → Manage**. Rename a station or check several and confirm removal across your Pandora account. Switch stations before removing the one in use. |
 | Reorder stations | In the full desktop player, clear the search field and drag the station card or row itself. The Play and pin buttons keep their own actions, and pinned stations stay together at the top. Your order is saved on this device. |
-| Hide a station from Your stations | Click the six dots, then **Remove from category**. Restore it from **Hidden**. This affects only the full desktop station view, not Pandora or your pins. |
 | Toggle full screen | Press **Command+F** on Mac or **Ctrl+F** elsewhere. |
 | Open Preferences | Press **P**. |
 | Make more room for artwork | **S** toggles the sidebar. Preferences stays at the top right and at the bottom of the open sidebar. |
