@@ -114,10 +114,15 @@ def phone(mode, home):
             eventually(lambda: js('showCards && page === "stations"') and all_local_covers(500), wait)
             eventually(all_cards_painted, wait)
             assert len(list((home / "data/station-art").glob("*.station-image"))) == 3
+            # Inspect what the audio worker sends to WidgetKit. The local
+            # cover path is a separate input to the artwork encoder.
+            snapshots = []
+            host.widgetStateChanged.connect(lambda state, cover: snapshots.append((state, cover)))
             host.enable_widgets()
-            eventually(lambda: js('widgetCover.startsWith("file:") && widgetCover.endsWith(".station-image")'
-                                  ' && widgetCover === service.savedStationCover(library.resumeStation.thumbnail)'), wait)
-            assert ".station-image" not in js("widgetState")
+            eventually(lambda: snapshots and snapshots[-1][1].startswith("file:")
+                       and snapshots[-1][1].endswith(".station-image")
+                       and snapshots[-1][1] == js("service.savedStationCover(library.resumeStation.thumbnail)"), wait)
+            assert ".station-image" not in snapshots[-1][0]
             if mode == "seed":
                 assert opener.return_value.open.call_count == 3
                 eventually(lambda: js('service.currentPins.state === "ok"'), wait)
