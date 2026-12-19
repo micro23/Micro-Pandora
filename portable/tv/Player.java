@@ -580,7 +580,30 @@ public class Player extends Activity {
     retry=false; changing=false;
   }
 
+  boolean fireTv() {
+    return "Amazon".equalsIgnoreCase(Build.MANUFACTURER) ||
+        getPackageManager().hasSystemFeature("amazon.hardware.fire_tv");
+  }
+
   void musicSources() {
+    if (fireTv()) {
+      String[] items = {
+          (personalActive ? "" : "✓  ") + "Pandora",
+          "Browse & copy",
+          "HTTPS audio or M3U"
+      };
+      new AlertDialog.Builder(this).setTitle("Music Sources").setItems(items, (d, i) -> {
+        if (i == 0) {
+          if (personalActive) enterPandora();
+          else if (mode != 4) login();
+        } else if (i == 1) {
+          browseOrPlaySaved();
+        } else {
+          networkMusic();
+        }
+      }).setNegativeButton("Close", null).show();
+      return;
+    }
     String[] list={
         (personalActive?"":"✓  ")+"Pandora",
         (personalActive?"✓  ":"")+"Personal library",
@@ -602,6 +625,18 @@ public class Player extends Activity {
           if(i==6) manageCopies();
           if(i==7) forgetLinks();
         }).setNegativeButton("Close",null).show();
+  }
+
+  // Keep existing audio and favorites reachable without adding another top-level source.
+  void browseOrPlaySaved() {
+    if (personal.rows().length() == 0) {
+      pickImport();
+      return;
+    }
+    new AlertDialog.Builder(this).setTitle("Your audio")
+        .setItems(new String[]{"Browse & copy files", "Play saved audio"},
+            (d, i) -> { if (i == 0) pickImport(); else enterPersonal(); })
+        .setNegativeButton("Cancel", null).show();
   }
 
   void pickAudio(boolean folder) {
@@ -630,7 +665,11 @@ public class Player extends Activity {
     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     try {startActivityForResult(i,IMPORT_SONGS);}
     catch(ActivityNotFoundException|SecurityException e) {
-      status("No audio browser was found. Try scanning the device’s audio library.");
+      if (fireTv()) {
+        new AlertDialog.Builder(this).setTitle("No audio browser found")
+            .setMessage("Use an installed file browser that can share audio files, or choose HTTPS audio or M3U.")
+            .setPositiveButton("OK", null).show();
+      } else status("No audio browser was found. Try scanning the device’s audio library.");
     }
   }
 
