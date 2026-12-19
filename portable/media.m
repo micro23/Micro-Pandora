@@ -192,6 +192,9 @@ void updateNowPlaying(const char *title, const char *artist, const char *album, 
         currentPlaying = playing;
         publishMacTrack();
 #else
+        metadata[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeAudio);
+        metadata[MPNowPlayingInfoPropertyIsLiveStream] = @NO;
+        metadata[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @1.0;
         NSString *source = [NSString stringWithUTF8String:artURL];
         dispatch_async(dispatch_get_main_queue(), ^{ publishPhoneTrack(metadata, source, canSkip); });
 #endif

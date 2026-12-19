@@ -1199,6 +1199,7 @@ public class Player extends Activity {
   void syncTransport() {
     if (!foreground || !ready || player == null || track == null || closed) return;
     boolean playing = player.isPlaying();
+    if (deck != null) deck.transportChanged(playing);
     long actions =
         PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
     actions |= PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
@@ -1225,6 +1226,7 @@ public class Player extends Activity {
       status(personalActive?"No more songs in this music source.":"Pandora hasn’t enabled skipping for this track.");
       return;
     }
+    if (!personalActive) status("Loading next song…");
     act("skip", "");
   }
 

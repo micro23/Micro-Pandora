@@ -156,7 +156,8 @@ Window {
     canPin: player.currentPins.state === "ok" && player.stations.some(s => s.path === player.stationPath),
     playing: player.playing,
     reconnecting: player.reconnecting,
-    canToggle: player.canTogglePlayback,
+    starting: phone.starting,
+    canToggle: phone.starting || player.canTogglePlayback,
     canSkip: player.canGoNext,
     canRate: player.canRate,
     loved: player.loved,
@@ -193,24 +194,14 @@ Window {
     function onPlayerRequested(action, value) {
       if (action === "visualizer") {
         const id = visualizer.modeLabels.indexOf(value)
-        if (id >= 0) player.visualizerMode = id
+        if (id === visualizer.randomId && player.visualizerMode === id) visualizer.advanceRandom()
+        else if (id >= 0) player.visualizerMode = id
         return
       }
-      if (!player.connected) return
-      if (action === "play" || action === "pin") {
+      if (action === "pin" && player.connected && player.stationPath === value) {
         const station = player.stations.find(s => s.path === value)
-        if (!station) return
-        if (action === "pin") {
-          if (player.stationPath === value) player.togglePin(station)
-        } else library.playStation(value)
-        return
+        if (station) player.togglePin(station)
       }
-      if (!value || value !== phone.carPlayTrack) return
-      if (action === "toggle") player.togglePlayback()
-      else if (action === "next") player.next()
-      else if (action === "love") player.toggleLove()
-      else if (action === "ban") player.ban()
-      else if (action === "snooze") player.snooze()
     }
   }
 

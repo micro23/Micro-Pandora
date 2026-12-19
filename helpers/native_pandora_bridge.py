@@ -521,7 +521,7 @@ class PlaybackBridge:
             return
         if not self.item or target != self.track_key:
             return
-        if action in ("pause", "resume", "next"):
+        if action in ("pause", "resume", "next", "snooze"):
             self.command(action, target)
         elif action in ("love", "unlove", "ban", "unban"):
             rating = "UP" if action in ("love", "unlove") else "DOWN"

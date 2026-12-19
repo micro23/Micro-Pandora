@@ -335,8 +335,8 @@ class Platform(QObject):
 
     def enqueue(self, kind, payload):
         # The network worker can still be acknowledging a previous command.
-        # Let the in-memory iPhone player respond without waiting for that POST.
-        audio = self.bridge.audio if self.is_mobile else None
+        # Respond locally without waiting for that POST on iPhone or desktop.
+        audio = self.bridge.audio
         self.bridge.inbox.put_nowait((kind, 0, payload))
         if not hasattr(audio, "local_transport") or self.bridge.retry or self.bridge.offline:
             return
@@ -438,8 +438,14 @@ class Platform(QObject):
         if action in ("connected", "disconnected"):
             self._carplay_connected = action == "connected"
             self.carPlayConnectedChanged.emit()
-        elif self.carPlayConnected:
+        elif not self.carPlayConnected:
+            return
+        elif action in ("pin", "visualizer"):
             self.playerRequested.emit(action, value)
+        elif action in ("play", "pause", "resume", "next", "love", "unlove", "ban", "unban", "snooze"):
+            # CarPlay and WidgetKit share the token-checked transport even
+            # when there is no interactive phone window.
+            self.widget_action(action, value)
 
     def emit_message(self, kind, data):
         if not self.stopping.is_set() and self.backend:

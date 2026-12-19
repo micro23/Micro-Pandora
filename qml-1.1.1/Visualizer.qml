@@ -218,7 +218,12 @@ Item {
       stopMonitor()
       monitor = ""
       stopCapture()
+      heldLevels = []
+      audioEnv.reset()
       levels = blankLevels()
+      displayLevels = levels
+      peakLevels = levels
+      settling = false
     }
   }
   Component.onCompleted: {

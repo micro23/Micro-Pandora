@@ -15,6 +15,7 @@ static CPListTemplate *visualizersTemplate;
 static NSArray<NSDictionary *> *stations = @[];
 static NSDictionary *playback = @{};
 static NSUInteger firstStation;
+static NSUInteger firstEffect;
 static BOOL navigating;
 
 static void sendAction(NSString *action, NSString *value) {
@@ -73,6 +74,7 @@ static CPListItem *emptyLibrary(void) {
 // Only the current CarPlay page owns list items. Repeated status updates can
 // replace those items while a download is in flight, so keep weak subscribers.
 static NSCache<NSString *, UIImage *> *stationImages;
+static NSCache<NSString *, UIImage *> *localStationImages;
 static NSMutableDictionary<NSString *, NSHashTable<CPListItem *> *> *waiting;
 static NSURLSession *artSession;
 
@@ -128,23 +130,45 @@ static BOOL setCachedStationImage(CPListItem *item, id value) {
     if (![value isKindOfClass:NSString.class] || ![value length]) return NO;
     NSURL *url = [NSURL URLWithString:value];
     if (!url.isFileURL || ![url.pathExtension isEqualToString:@"station-image"]) return NO;
-    NSURL *root = [[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory
-                                                       inDomains:NSUserDomainMask] firstObject];
-    NSString *rootPath = root.URLByResolvingSymlinksInPath.path;
-    NSString *imagePath = url.URLByResolvingSymlinksInPath.path;
-    if (!rootPath.length || ![imagePath hasPrefix:[rootPath stringByAppendingString:@"/"]]) return NO;
+    NSURL *resolved = url.URLByResolvingSymlinksInPath;
+    NSString *imagePath = resolved.path;
+    if (![resolved.URLByDeletingLastPathComponent.lastPathComponent isEqualToString:@"station-art"] ||
+        ![resolved.pathExtension isEqualToString:@"station-image"]) return NO;
+    BOOL allowed = NO;
+    for (NSNumber *directory in @[@(NSCachesDirectory), @(NSApplicationSupportDirectory)]) {
+        NSURL *root = [[[NSFileManager defaultManager] URLsForDirectory:directory.unsignedIntegerValue
+                                                           inDomains:NSUserDomainMask] firstObject];
+        NSString *rootPath = root.URLByResolvingSymlinksInPath.path;
+        if (rootPath.length && [imagePath hasPrefix:[rootPath stringByAppendingString:@"/"]]) {
+            allowed = YES;
+            break;
+        }
+    }
+    if (!allowed) return NO;
+    if (!localStationImages) {
+        localStationImages = [NSCache new];
+        localStationImages.countLimit = 64;
+    }
+    UIImage *cached = [localStationImages objectForKey:imagePath];
+    if (cached) {
+        [item setImage:cached];
+        return YES;
+    }
     NSNumber *bytes = nil;
-    if (![url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL] ||
+    if (![resolved getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL] ||
         !bytes.unsignedIntegerValue || bytes.unsignedIntegerValue > 1048576) return NO;
-    UIImage *source = [UIImage imageWithContentsOfFile:imagePath];
     CGSize limit = CPListItem.maximumImageSize;
-    if (!source || source.images.count || source.size.width > 8192 || source.size.height > 8192 ||
-        limit.width <= 0 || limit.height <= 0) return NO;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:limit];
-    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [source drawInRect:(CGRect){CGPointZero, limit}];
-    }];
-    [item setImage:image];
+    if (limit.width <= 0 || limit.height <= 0) return NO;
+    __weak CPListItem *row = item;
+    NSCache *cache = localStationImages;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        UIImage *source = [UIImage imageWithContentsOfFile:imagePath];
+        if (!source || source.images.count || source.size.width > 8192 || source.size.height > 8192) return;
+        UIImage *image = [source imageByPreparingThumbnailOfSize:limit];
+        if (!image) return;
+        [cache setObject:image forKey:imagePath];
+        dispatch_async(dispatch_get_main_queue(), ^{ [row setImage:image]; });
+    });
     return YES;
 }
 
@@ -154,6 +178,7 @@ static CPListItem *stationItem(NSDictionary *station) {
     NSString *status = nil;
     if (current) {
         status = [playback[@"reconnecting"] boolValue] ? @"Waiting for service…"
+            : [playback[@"starting"] boolValue] ? @"Starting playback…"
             : [playback[@"playing"] boolValue] ? @"Playing" : [playback[@"track"] length] ? @"Paused" : @"Stopped";
     }
     NSString *icon = [station[@"pinned"] boolValue] ? @"pin.fill" : @"music.note.radio";
@@ -235,7 +260,8 @@ static void refreshPlayer(void) {
     BOOL hasTrack = [playback[@"track"] length] > 0;
     if (hasTrack) {
         BOOL waiting = [playback[@"reconnecting"] boolValue];
-        BOOL pause = [playback[@"playing"] boolValue] || waiting;
+        BOOL starting = [playback[@"starting"] boolValue];
+        BOOL pause = [playback[@"playing"] boolValue] || waiting || starting;
         BOOL loved = [playback[@"loved"] boolValue];
         BOOL banned = [playback[@"thumbedDown"] boolValue];
         NSString *title = [playback[@"title"] length] ? playback[@"title"] : station;
@@ -243,15 +269,15 @@ static void refreshPlayer(void) {
         NSString *album = playback[@"album"];
         UIImage *cover = playerCover();
         NSMutableArray<CPButton *> *buttons = [NSMutableArray array];
-        addControl(buttons, rows, pause ? @"Pause" : @"Play", pause ? @"pause.fill" : @"play.fill", @"toggle", @"canToggle");
+        addControl(buttons, rows, pause ? @"Pause" : @"Play", pause ? @"pause.fill" : @"play.fill", pause ? @"pause" : @"resume", @"canToggle");
         addControl(buttons, rows, @"Next", @"forward.end.fill", @"next", @"canSkip");
         addControl(buttons, rows, loved ? @"Undo thumbs up" : @"Thumbs up",
-                   loved ? @"hand.thumbsup.fill" : @"hand.thumbsup", @"love", @"canRate");
+                   loved ? @"hand.thumbsup.fill" : @"hand.thumbsup", loved ? @"unlove" : @"love", @"canRate");
         addControl(buttons, rows, banned ? @"Undo thumbs down" : @"Thumbs down",
-                   banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown", @"ban", @"canRate");
+                   banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown", banned ? @"unban" : @"ban", @"canRate");
         addControl(buttons, rows, @"Snooze", @"moon.zzz.fill", @"snooze", @"canSnooze");
         if (@available(iOS 26.4, *)) {
-            NSString *context = waiting ? @"Waiting for service…" : album;
+            NSString *context = waiting ? @"Waiting for service…" : starting ? @"Starting playback…" : album;
             NSArray *body = context.length ? @[[[NSAttributedString alloc] initWithString:context]] : @[];
             CPListTemplateDetailsHeader *header = [[CPListTemplateDetailsHeader alloc]
                 initWithThumbnail:[[CPThumbnailImage alloc] initWithImage:cover]
@@ -269,7 +295,7 @@ static void refreshPlayer(void) {
                 showPage(CPNowPlayingTemplate.sharedTemplate);
             })];
         } else {
-            CPListItem *song = actionItem(title, waiting ? @"Waiting for service…" : artist, nil, ^{
+            CPListItem *song = actionItem(title, waiting ? @"Waiting for service…" : starting ? @"Starting playback…" : artist, nil, ^{
                 showPage(CPNowPlayingTemplate.sharedTemplate);
             });
             [song setImage:[cover imageByPreparingThumbnailOfSize:CPListItem.maximumImageSize]];
@@ -324,24 +350,42 @@ static void refreshLyrics(void) {
 
 static void refreshVisualizers(void) {
     if (!visualizersTemplate) return;
+    // CarPlay is a native effect picker. Motion remains on the phone.
+    NSDictionary *icons = @{@"Spectrum": @"waveform", @"Mirror": @"rectangle.split.2x1",
+        @"Orbit": @"circle.dotted", @"Starling": @"bird.fill", @"Echo": @"water.waves",
+        @"Nebula": @"sparkles", @"Prism": @"triangle", @"Off": @"circle.slash", @"Random": @"shuffle"};
+    NSMutableArray *modes = [playback[@"modes"] mutableCopy];
+    if ([modes containsObject:@"Random"]) {
+        [modes removeObject:@"Random"];
+        [modes insertObject:@"Random" atIndex:0];
+    }
+    // On displays with a short list limit, reserve one row to cycle through
+    // every effect. A new shuffle choice must not move the current page.
+    NSUInteger limit = MAX(1UL, CPListTemplate.maximumItemCount);
+    NSUInteger size = modes.count > limit && limit > 1 ? limit - 1 : limit;
+    if (firstEffect >= modes.count) firstEffect = 0;
+    NSUInteger last = MIN(modes.count, firstEffect + size);
     NSMutableArray<CPListItem *> *items = [NSMutableArray array];
-    for (NSString *mode in playback[@"modes"]) {
+    for (NSUInteger i = firstEffect; i < last; i++) {
+        NSString *mode = modes[i];
         BOOL selected = [mode isEqual:playback[@"mode"]];
         BOOL random = [mode isEqual:@"Random"];
         NSString *detail = selected ? @"Selected on iPhone" : nil;
         if (random) detail = selected
-            ? [NSString stringWithFormat:@"%@ · Every 30 seconds", playback[@"effect"]]
+            ? [NSString stringWithFormat:@"%@ · Tap for next effect", playback[@"effect"]]
             : @"Shuffle every 30 seconds";
         CPListItem *row = actionItem(mode, detail, selected ? @"checkmark.circle.fill"
-            : random ? @"shuffle" : [mode isEqual:@"Off"] ? @"circle.slash" : @"waveform", ^{
-            sendAction(@"visualizer", mode);
-        });
-        if (random) [items insertObject:row atIndex:0];
-        else [items addObject:row];
+            : icons[mode] ?: @"waveform", ^{ sendAction(@"visualizer", mode); });
+        [items addObject:row];
     }
-    if (items.count > CPListTemplate.maximumItemCount)
-        [items removeObjectsInRange:NSMakeRange(CPListTemplate.maximumItemCount,
-                                               items.count - CPListTemplate.maximumItemCount)];
+    if (modes.count > limit && limit > 1) {
+        [items addObject:actionItem(last < modes.count ? @"More effects" : @"First effects",
+            playback[@"mode"], last < modes.count ? @"chevron.down" : @"chevron.up", ^{
+                firstEffect = last < modes.count ? last : 0;
+                refreshVisualizers();
+            })];
+    }
+    if (!modes.count) [items addObject:label(@"Loading effects…", nil)];
     [visualizersTemplate updateSections:@[[[CPListSection alloc] initWithItems:items]]];
 }
 
@@ -362,9 +406,9 @@ static void refreshButtons(void) {
         handler:^(__kindof CPNowPlayingButton *sender) { showPage(lyricsTemplate); }];
     words.enabled = [playback[@"lyricsEnabled"] boolValue] && [playback[@"lines"] count] > 0;
     [CPNowPlayingTemplate.sharedTemplate updateNowPlayingButtons:@[
-        trackButton(@"hand.thumbsdown.fill", @"ban", @"canRate", @"thumbedDown"),
+        trackButton(@"hand.thumbsdown.fill", [playback[@"thumbedDown"] boolValue] ? @"unban" : @"ban", @"canRate", @"thumbedDown"),
         trackButton(@"moon.zzz.fill", @"snooze", @"canSnooze", nil),
-        trackButton(@"hand.thumbsup.fill", @"love", @"canRate", @"loved"),
+        trackButton(@"hand.thumbsup.fill", [playback[@"loved"] boolValue] ? @"unlove" : @"love", @"canRate", @"loved"),
         words, library
     ]];
 }
@@ -383,8 +427,8 @@ void updateCarPlayStations(const char *json) {
     if (!interfaceController) return;
     id value = parsePayload(json);
     if (![value isKindOfClass:NSArray.class]) return;
+    if (![[stations valueForKey:@"path"] isEqual:[value valueForKey:@"path"]]) firstStation = 0;
     stations = value;
-    firstStation = 0;
     refreshStations();
     if (![playback[@"track"] length]) refreshPlayer();
 }
@@ -410,7 +454,7 @@ void updateCarPlayState(const char *json) {
         && (interfaceController.topTemplate == stationsTemplate
             || (interfaceController.topTemplate == tabs && tabs.selectedTemplate == stationsTemplate)))
         showPage(playerTemplate);
-    BOOL stationChanged = changed(previous, @[@"connected", @"loading", @"track", @"stationPath", @"playing", @"reconnecting"]);
+    BOOL stationChanged = changed(previous, @[@"connected", @"loading", @"track", @"stationPath", @"playing", @"starting", @"reconnecting"]);
     if (stationChanged) refreshStations();
     if (stationChanged || changed(previous, @[@"title", @"artist", @"album", @"stationName", @"artUrl",
         @"duration", @"canToggle", @"canSkip", @"canRate", @"canSnooze", @"loved", @"thumbedDown",
@@ -438,6 +482,7 @@ static CPListTemplate *makePage(NSString *title, NSString *icon) {
          didConnectInterfaceController:(CPInterfaceController *)controller {
     interfaceController = controller;
     navigating = NO;
+    firstEffect = 0;
     playerTemplate = makePage(@"Player", @"play.circle.fill");
     stationsTemplate = makePage(@"Stations", @"music.note.list");
     lyricsTemplate = makePage(@"Lyrics", @"text.quote");
@@ -465,6 +510,7 @@ static CPListTemplate *makePage(NSString *title, NSString *icon) {
     artSession = nil;
     waiting = nil;
     stationImages = nil;
+    localStationImages = nil;
     interfaceController = nil;
     tabs = nil;
     playerTemplate = stationsTemplate = lyricsTemplate = visualizersTemplate = nil;

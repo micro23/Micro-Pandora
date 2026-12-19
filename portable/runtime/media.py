@@ -66,6 +66,11 @@ def now_playing_fields(data):
         normalized = unicodedata.normalize("NFC", " ".join(value.casefold().split()))
         fields.append("" if normalized in seen else value)
         seen.add(normalized)
+    # Compact Now Playing surfaces often show only two lines.
+    station = data.get("stationName", "").strip()
+    if fields[0] and not fields[1] and station and unicodedata.normalize(
+            "NFC", " ".join(station.casefold().split())) not in seen:
+        fields[1] = station
     return fields
 
 

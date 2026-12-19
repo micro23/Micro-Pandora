@@ -142,7 +142,7 @@ BorderSurface {
   scale: mouseArea.pressed ? 0.97 : 1
   Behavior on scale {
     NumberAnimation {
-      duration: Style.duration(160)
+      duration: Style.duration(mouseArea.pressed ? 45 : 130)
       easing.type: Easing.Bezier
       easing.bezierCurve: Style.easeOut
     }
