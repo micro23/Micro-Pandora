@@ -299,10 +299,135 @@ private struct StationsWidget: Widget {
     }
 }
 
+#if os(iOS)
+import ActivityKit
+
+private struct WatchCover: View {
+    let state: WatchSnapshot
+    let side: CGFloat
+
+    var body: some View {
+        Group {
+            if let data = state.cover, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color(rgb: 0x225467), Color(rgb: 0x2c2662)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "waveform").foregroundStyle(.mint)
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.23, style: .continuous))
+        .privacySensitive()
+        .accessibilityHidden(true)
+    }
+}
+
+private struct WatchPlayerFace: View {
+    let state: WatchSnapshot
+    let compact: Bool
+    let stale: Bool
+    private var accent: Color { Color(rgb: 0x8ef0d8) }
+
+    private var song: some View {
+        HStack(spacing: compact ? 7 : 11) {
+            WatchCover(state: state, side: compact ? 33 : 52)
+            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+                Text(state.title)
+                    .font(.system(size: compact ? 14 : 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(stale && state.playing ? "Open on iPhone" : state.subtitle)
+                    .font(.system(size: compact ? 12 : 14, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.76))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .privacySensitive()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func control(_ action: String, _ symbol: String, _ label: String,
+                         primary: Bool = false, lit: Bool = false) -> some View {
+        Button(intent: PlayerIntent(action, state.token)) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 15 : 17, weight: .semibold))
+                .foregroundStyle(primary ? Color.black : lit ? accent : Color.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(primary ? accent : Color.white.opacity(0.13), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    private var controls: some View {
+        HStack(spacing: compact ? 5 : 8) {
+            if let liked = state.liked {
+                control(liked ? "unlove" : "love", liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                        liked ? "Undo thumbs up" : "Thumbs up", lit: liked)
+            }
+            control(state.playing ? "pause" : "resume", state.playing ? "pause.fill" : "play.fill",
+                    state.playing ? "Pause" : "Play", primary: true)
+            if state.skip { control("next", "forward.end.fill", "Next song") }
+        }
+        .frame(height: compact ? 34 : 42)
+    }
+
+    var body: some View {
+        VStack(spacing: compact ? 5 : 10) {
+            song
+            if !stale || !state.playing { controls }
+        }
+        .padding(.horizontal, compact ? 6 : 14)
+        .padding(.vertical, compact ? 3 : 12)
+        .frame(maxWidth: .infinity, maxHeight: compact ? .infinity : nil)
+        .background(LinearGradient(colors: [Color(rgb: 0x153337), Color(rgb: 0x11121e)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+}
+
+private struct LivePlayerCard: View {
+    @Environment(\.activityFamily) private var family
+    let context: ActivityViewContext<WatchPlayerAttributes>
+    var body: some View {
+        WatchPlayerFace(state: context.state, compact: family == .small, stale: context.isStale)
+    }
+}
+
+private struct WatchPlayerWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: WatchPlayerAttributes.self) { context in
+            LivePlayerCard(context: context)
+                .activityBackgroundTint(.black)
+                .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.bottom) {
+                    WatchPlayerFace(state: context.state, compact: false, stale: context.isStale)
+                }
+            } compactLeading: {
+                WatchCover(state: context.state, side: 22)
+            } compactTrailing: {
+                Image(systemName: context.state.playing ? "waveform" : "pause.fill").foregroundStyle(.mint)
+            } minimal: {
+                WatchCover(state: context.state, side: 21)
+            }
+        }
+        .supplementalActivityFamilies([.small])
+    }
+}
+#endif
+
 @main
 struct MicroPandoraWidgets: WidgetBundle {
     var body: some Widget {
         PlayerWidget()
         StationsWidget()
+        #if os(iOS)
+        WatchPlayerWidget()
+        #endif
     }
 }
