@@ -463,7 +463,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     text(p.personalActive ? "Personal music" : results ? "Add station" : "Your stations", 28, 37, 22, ink, 172, false, true, false);
     label(sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count),
         205, 37, 13, muted, 94);
-    gridButton(-2, 374, 290, "󰍉", filter.isEmpty() ? "Search stations" : filter);
+    gridButton(-2, 374, 290, "󰍉", filter.isEmpty() ? (p.personalActive ? "Filter audio" : "Filter saved stations") : filter);
     gridButton(-1, 674, 138, "󰐕", p.personalActive ? "Add music" : "Add station");
     gridButton(count, 822, 110, "󰒓", "Settings");
     if (count == 0) {
@@ -551,7 +551,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(19, 64, searchW, 34, 8, search ? key : divider);
     round(20, 65, searchW - 2, 32, 7, search ? picked : control);
     icon("󰍉", 36, 81, 16, search ? onPicked : key);
-    label(filter.isEmpty() ? "Search" : filter, 51, 81, 13.5f,
+    label(filter.isEmpty() ? "Filter" : filter, 51, 81, 13.5f,
         search ? onPicked : ink, searchW - 42);
     round(addX, 64, 65, 34, 8, add ? key : divider);
     round(addX + 1, 65, 63, 32, 7, add ? picked : addFill);
@@ -1365,43 +1365,33 @@ final class Deck extends View implements Choreographer.FrameCallback {
     say(add ? "Pinned to My list" : "Removed from My list");
   }
 
-  void search(boolean catalog) {
-    if(catalog && p.personalActive) {p.musicSources();return;}
+  void addStation() {
+    if (p.personalActive) {
+      p.musicSources();
+      return;
+    }
+    new AlertDialog.Builder(p)
+        .setTitle("Add stations on Pandora")
+        .setMessage("On your phone or computer, go to pandora.com and add a station using the same account. Then fully close and reopen Micro-Pandora to reload your stations.")
+        .setPositiveButton("OK", null)
+        .show();
+  }
+
+  void filterSavedStations() {
     EditText edit = new EditText(p);
     edit.setSingleLine();
-    edit.setText(catalog ? "" : filter);
-    edit.setHint(catalog ? "Artist, song or genre" : "Filter your stations");
-    AlertDialog dialog =
-        new AlertDialog.Builder(p)
-            .setTitle(catalog ? "Add station" : "Search stations")
-            .setView(edit)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton(
-                "Search",
-                (d, k) -> {
-                  String q = edit.getText().toString().trim();
-                  showSide();
-                  if (catalog && !q.isEmpty()) {
-                    say("Searching Pandora…");
-                    p.request(
-                        "search",
-                        q,
-                        "",
-                        0,
-                        j -> {
-                          filter = q;
-                          rows(j.getJSONArray("results"), true);
-                          say(
-                              entries.isEmpty()
-                                  ? "No matches"
-                                  : "Select a result to add and play it.");
-                        });
-                  } else {
-                    filter = q;
-                    rows(p.rows, false);
-                  }
-                })
-            .create();
+    edit.setText(filter);
+    edit.setHint(p.personalActive ? "Filter your audio" : "Filter your saved stations");
+    AlertDialog dialog = new AlertDialog.Builder(p)
+        .setTitle(p.personalActive ? "Filter your audio" : "Filter saved stations")
+        .setView(edit)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Filter", (d, k) -> {
+          filter = edit.getText().toString().trim();
+          showSide();
+          rows(p.rows, false);
+        })
+        .create();
     dialog.show();
     edit.requestFocus();
   }
@@ -1471,11 +1461,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (zone == 2) {
       if (sel == -2) {
-        search(false);
+        filterSavedStations();
         return;
       }
       if (sel == -1) {
-        search(true);
+        addStation();
         return;
       }
       if (sel >= entries.size()) {
