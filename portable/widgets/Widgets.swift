@@ -7,7 +7,7 @@ private let widgetLog = Logger(subsystem: "io.github.micro23.micro-pandora", cat
 // Try full, wrapped text at progressively smaller sizes before the final
 // bounded fallback. Compact OS surfaces can be shorter than even a small two-
 // line layout; accessibility always exposes the original song and artist.
-private struct SongLabels: View {
+struct SongLabels: View {
     let title: String
     let artist: String
     let color: Color
@@ -17,7 +17,7 @@ private struct SongLabels: View {
     private func labels(scale: CGFloat, fallback: Bool = false) -> some View {
         let titleSize = (compact ? 14.0 : 17.0) * scale
         let artistSize = (compact ? 12.0 : 14.0) * scale
-        return VStack(alignment: .leading, spacing: scale < 0.8 ? 0 : compact ? 1 : 2) {
+        return VStack(alignment: .center, spacing: scale < 0.8 ? 0 : compact ? 1 : 2) {
             Text(verbatim: title)
                 .font(.system(size: titleSize, weight: .semibold, design: rounded ? .rounded : .default))
                 .lineLimit(fallback ? 2 : nil)
@@ -29,6 +29,7 @@ private struct SongLabels: View {
             }
         }
         .foregroundStyle(color)
+        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: !fallback)
     }
 
@@ -39,7 +40,7 @@ private struct SongLabels: View {
             labels(scale: 0.71)
             labels(scale: 0.71, fallback: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [title, artist].filter { !$0.isEmpty }.joined(separator: ", ")))
     }
@@ -106,24 +107,36 @@ extension Color {
     }
 }
 
-private struct WidgetPalette {
+struct WidgetPalette {
     let base: Color
     let ink: Color
     let accent: Color
+    let album: AlbumPalette?
 
-    init(_ theme: Playback.Theme?, hasBackground: Bool, fullColor: Bool, dark: Bool) {
+    init(_ theme: Playback.Theme?, swatches: [AlbumSwatch]? = nil,
+         hasBackground: Bool, fullColor: Bool, dark: Bool) {
+        album = hasBackground && fullColor ? AlbumPalette(swatches) : nil
         // CarPlay and StandBy may remove the card. Use system contrast there.
-        base = hasBackground ? Color(rgb: theme?.background ?? 0x1a1b26) : (dark ? .black : .white)
-        ink = hasBackground ? Color(rgb: theme?.foreground ?? 0xc0caf5) : .primary
+        base = hasBackground ? Color(rgb: album?.surfaces.first ?? theme?.background ?? 0x1a1b26) : (dark ? .black : .white)
+        ink = hasBackground ? Color(rgb: album?.ink ?? theme?.foreground ?? 0xc0caf5) : .primary
         // CarPlay removes the background but preserves full color. Mix in
         // the system foreground to keep the accent legible over either style.
-        let tint = Color(rgb: theme?.accent ?? 0x7aa2f7)
+        let tint = Color(rgb: album?.accents.first ?? theme?.accent ?? 0x7aa2f7)
         accent = hasBackground ? tint : fullColor ? tint.mix(with: dark ? .white : .black, by: 0.46) : .primary
     }
 
     var gradient: LinearGradient {
-        LinearGradient(colors: [accent.opacity(0.26), .clear, ink.opacity(0.08)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+        if let album {
+            let total = album.weights.reduce(0, +)
+            var cursor = 0.0
+            let stops = zip(album.surfaces, album.weights).map { rgb, weight in
+                defer { cursor += weight }
+                return Gradient.Stop(color: Color(rgb: rgb), location: (cursor + weight / 2) / total)
+            }
+            return LinearGradient(stops: stops, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        return LinearGradient(colors: [accent.opacity(0.26), .clear, ink.opacity(0.08)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -132,15 +145,17 @@ private struct ControlFace: View {
     let palette: WidgetPalette
     var selected = false
     var primary = false
+    var tint: Color? = nil
 
     var body: some View {
+        let accent = tint ?? palette.accent
         Image(systemName: icon)
             .font(.system(size: primary ? 18 : 16, weight: .semibold))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(primary ? palette.base : selected ? palette.accent : palette.ink)
+            .foregroundStyle(primary ? palette.base : selected ? accent : palette.ink)
             .widgetAccentable(selected)
-            .background(primary ? palette.accent : selected ? palette.accent.opacity(0.22)
-                        : palette.ink.opacity(0.12), in: Capsule())
+            .background(primary ? accent : selected ? accent.opacity(0.22)
+                        : tint?.opacity(0.17) ?? palette.ink.opacity(0.12), in: Capsule())
             .contentShape(Rectangle())
     }
 }
@@ -152,10 +167,11 @@ private struct PlaybackToggle: ToggleStyle {
     let off: String
     let on: String
     var primary = false
+    var tint: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         ControlFace(icon: configuration.isOn ? on : off, palette: palette,
-                    selected: configuration.isOn && !primary, primary: primary)
+                    selected: configuration.isOn && !primary, primary: primary, tint: tint)
     }
 }
 
@@ -192,7 +208,7 @@ private struct PlayerView: View {
     }
 
     private func control(_ name: String, _ icon: String, _ action: String, path: String? = nil, enabled: Bool,
-                         selected: Bool = false, primary: Bool = false) -> some View {
+                         selected: Bool = false, primary: Bool = false, tint: Color? = nil) -> some View {
         let intent = PlayerIntent(action, path ?? state.trackToken)
         let offIcon: String? = switch action {
         case "pause", "resume": "play.fill"
@@ -205,10 +221,10 @@ private struct PlayerView: View {
             if let offIcon {
                 Toggle(isOn: action == "pause" || selected, intent: intent) { Text(name) }
                     .toggleStyle(PlaybackToggle(palette: palette, off: offIcon,
-                                                on: primary ? "pause.fill" : offIcon + ".fill", primary: primary))
+                                                on: primary ? "pause.fill" : offIcon + ".fill", primary: primary, tint: tint))
             } else {
                 Button(intent: intent) {
-                    ControlFace(icon: icon, palette: palette, selected: selected, primary: primary)
+                    ControlFace(icon: icon, palette: palette, selected: selected, primary: primary, tint: tint)
                 }.buttonStyle(.plain)
             }
         }
@@ -236,14 +252,17 @@ private struct PlayerView: View {
     }
 
     private var transportStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(RadioTransportControl.strip(
-                paused: !state.pausable, reconnecting: state.reconnecting,
-                down: state.canRate ? state.thumbedDown : nil, snooze: state.canSnooze == true,
-                skip: state.canSkip, up: state.canRate ? state.loved : nil, canToggle: !state.loading
-            )) { button in
+        let buttons = RadioTransportControl.strip(
+            paused: !state.pausable, reconnecting: state.reconnecting,
+            down: state.canRate ? state.thumbedDown : nil, snooze: state.canSnooze == true,
+            skip: state.canSkip, up: state.canRate ? state.loved : nil, canToggle: !state.loading
+        )
+        return HStack(spacing: 4) {
+            ForEach(buttons.indices, id: \.self) { index in
+                let button = buttons[index]
                 control(button.title, button.icon, button.command, enabled: button.enabled,
-                        selected: button.selected, primary: button.primary)
+                        selected: button.selected, primary: button.primary,
+                        tint: palette.album.map { Color(rgb: $0.accents[index]) })
             }
         }
     }
@@ -256,9 +275,15 @@ private struct PlayerView: View {
     }
 
     private var song: some View {
+        #if os(iOS)
         SongLabels(title: state.title.isEmpty ? state.station : state.title,
                    artist: state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist,
                    color: palette.ink, compact: family == .systemSmall)
+        #else
+        SongLabels(title: state.title.isEmpty ? state.station : state.title,
+                   artist: state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist,
+                   color: palette.ink, compact: family == .systemSmall)
+        #endif
     }
 
     @ViewBuilder private var progress: some View {
@@ -291,12 +316,20 @@ private struct PlayerView: View {
         GeometryReader { bounds in
             let height = bounds.size.height
             VStack(alignment: .leading, spacing: 4) {
+        #if os(iOS)
+                artwork(side: height * 0.32)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        if drive { pin.frame(width: 34, height: 32) }
+                    }
+        #else
                 HStack(spacing: 5) {
                     artwork(side: height * 0.32)
                     Spacer(minLength: 0)
                     if drive { pin.frame(maxWidth: 40) }
                 }
                 .frame(height: height * 0.32)
+        #endif
                 song.frame(maxHeight: .infinity)
                 progress
                 transportStrip.frame(height: height * 0.29)
@@ -329,6 +362,24 @@ private struct PlayerView: View {
                             .font(.subheadline.bold()).foregroundStyle(palette.accent)
                             .lineLimit(1).minimumScaleFactor(0.76).widgetAccentable()
                     }
+                    #if os(iOS)
+                    if !idle {
+                        artwork(side: side)
+                            .frame(maxWidth: .infinity)
+                            .overlay(alignment: .trailing) {
+                                VStack(spacing: 2) {
+                                    Text(station.isEmpty ? "Micro-Pandora" : station)
+                                        .font(.caption2.bold()).lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                    if pinned {
+                                        Image(systemName: "pin.fill").font(.caption2.bold())
+                                            .accessibilityLabel("Pinned")
+                                    }
+                                }
+                                .foregroundStyle(palette.accent)
+                                .frame(maxWidth: bounds.size.width * 0.29)
+                            }
+                    } else {
                     HStack(spacing: 7) {
                         artwork(side: side)
                         Text(station.isEmpty ? "Micro-Pandora" : station)
@@ -341,6 +392,21 @@ private struct PlayerView: View {
                                 .foregroundStyle(palette.accent).accessibilityLabel("Pinned")
                         }
                     }.frame(maxHeight: idle ? .infinity : side)
+                    }
+                    #else
+                    HStack(spacing: 7) {
+                        artwork(side: side)
+                        Text(station.isEmpty ? "Micro-Pandora" : station)
+                            .font(idle ? .headline.bold() : .subheadline.bold())
+                            .foregroundStyle(idle ? palette.ink : palette.accent)
+                            .lineLimit(2).minimumScaleFactor(0.72)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if pinned {
+                            Image(systemName: "pin.fill").font(.caption2.bold())
+                                .foregroundStyle(palette.accent).accessibilityLabel("Pinned")
+                        }
+                    }.frame(maxHeight: idle ? .infinity : side)
+                    #endif
                     if !idle {
                         song.frame(maxHeight: .infinity)
                         progress
@@ -365,6 +431,24 @@ private struct PlayerView: View {
         GeometryReader { bounds in
             let height = bounds.size.height
             VStack(alignment: .leading, spacing: 6) {
+                #if os(iOS)
+                VStack(alignment: .center, spacing: 2) {
+                    artwork(side: min(height * 0.33, bounds.size.width * 0.28))
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .trailing) {
+                            Label(state.station, systemImage: state.pinned == true ? "pin.fill" : "radio")
+                                .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                                .lineLimit(2).multilineTextAlignment(.center)
+                                .frame(maxWidth: bounds.size.width * 0.30)
+                                .widgetAccentable()
+                                .accessibilityValue(state.pinned == true ? "Pinned" : "")
+                        }
+                    song
+                    if family == .systemLarge, let album = state.album, !album.isEmpty {
+                        Text(album).font(.caption).lineLimit(1).foregroundStyle(palette.ink.opacity(0.8))
+                    }
+                }.frame(maxHeight: .infinity)
+                #else
                 HStack(spacing: 12) {
                     artwork(side: min(height * 0.54, bounds.size.width * 0.3))
                     VStack(alignment: .leading, spacing: 4) {
@@ -380,8 +464,8 @@ private struct PlayerView: View {
                             Text(album).font(.caption).lineLimit(1).foregroundStyle(palette.ink.opacity(0.8))
                         }
                     }
-                }
-                .frame(maxHeight: .infinity)
+                }.frame(maxHeight: .infinity)
+                #endif
                 progress
                 HStack(spacing: 6) {
                     transportStrip
@@ -530,7 +614,7 @@ private struct WidgetCard: View {
 
     var body: some View {
         let fullColor = renderingMode == .fullColor
-        let palette = WidgetPalette(state.theme, hasBackground: showsBackground && fullColor,
+        let palette = WidgetPalette(state.theme, swatches: state.albumColors, hasBackground: showsBackground && fullColor,
                                     fullColor: fullColor, dark: colorScheme == .dark)
         Group {
             if kind == Playback.stationsKind { StationsView(palette: palette, state: state) }
@@ -613,6 +697,7 @@ import ActivityKit
 private struct WatchCover: View {
     let state: WatchSnapshot
     let side: CGFloat
+    var palette: WidgetPalette? = nil
 
     var body: some View {
         Group {
@@ -620,9 +705,12 @@ private struct WatchCover: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 ZStack {
-                    LinearGradient(colors: [Color(rgb: 0x225467), Color(rgb: 0x2c2662)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "waveform").foregroundStyle(.mint)
+                    if let palette { palette.gradient.background(palette.base) }
+                    else {
+                        LinearGradient(colors: [Color(rgb: 0x225467), Color(rgb: 0x2c2662)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                    Image(systemName: "waveform").foregroundStyle(palette?.accent ?? .mint)
                 }
             }
         }
@@ -637,26 +725,52 @@ private struct WatchPlayerFace: View {
     let state: WatchSnapshot
     let compact: Bool
     let stale: Bool
-    private var accent: Color { Color(rgb: 0x8ef0d8) }
+    private var palette: WidgetPalette {
+        WidgetPalette(.init(background: 0x11121e, foreground: 0xffffff, accent: 0x8ef0d8),
+                      swatches: state.albumColors, hasBackground: true, fullColor: true, dark: true)
+    }
 
-    private var song: some View {
-        HStack(spacing: compact ? 7 : 11) {
-            WatchCover(state: state, side: compact ? 33 : 52)
-            SongLabels(title: state.title, artist: stale && state.playing ? "Open on iPhone" : state.subtitle,
-                       color: .white, compact: compact, rounded: true)
-                .frame(maxHeight: compact ? 36 : 65)
-                .privacySensitive()
+    private var labels: some View {
+        SongLabels(title: state.title, artist: stale && state.playing ? "Open on iPhone" : state.subtitle,
+                   color: palette.ink, compact: compact, rounded: true)
+            .frame(maxHeight: compact ? 36 : 43)
+            .privacySensitive()
+    }
+
+    @ViewBuilder private var song: some View {
+        if compact {
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 2) {
+                    WatchCover(state: state, side: 24, palette: palette)
+                    labels
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                // Very short watch slots keep the centered text and full
+                // control row without making the buttons smaller.
+                HStack(spacing: 6) {
+                    WatchCover(state: state, side: 29, palette: palette)
+                    labels.frame(maxWidth: 130)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(spacing: 3) {
+                WatchCover(state: state, side: 42, palette: palette)
+                labels
+            }
         }
     }
 
     private func control(_ button: RadioTransportControl) -> some View {
         let enabled = button.enabled && (!stale || button.primary)
+        let index = state.transport.firstIndex(where: { $0.id == button.id }) ?? 0
+        let tint = palette.album.map { Color(rgb: $0.accents[index]) } ?? palette.accent
         return Button(intent: PlayerIntent(button.command, state.token)) {
             Image(systemName: button.icon)
                 .font(.system(size: compact ? 14 : 17, weight: .semibold))
-                .foregroundStyle(button.primary ? Color.black : button.selected ? accent : Color.white)
+                .foregroundStyle(button.primary ? Color.black : button.selected ? tint : palette.ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(button.primary ? accent : Color.white.opacity(0.13), in: Capsule())
+                .background(button.primary ? tint : tint.opacity(button.selected ? 0.28 : 0.16), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -674,15 +788,14 @@ private struct WatchPlayerFace: View {
     }
 
     var body: some View {
-        VStack(spacing: compact ? 5 : 10) {
+        VStack(spacing: compact ? 5 : 6) {
             song
             if !stale || !state.playing { controls }
         }
         .padding(.horizontal, compact ? 6 : 14)
         .padding(.vertical, compact ? 3 : 12)
         .frame(maxWidth: .infinity, maxHeight: compact ? .infinity : nil)
-        .background(LinearGradient(colors: [Color(rgb: 0x153337), Color(rgb: 0x11121e)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(palette.gradient.background(palette.base))
     }
 }
 
@@ -701,14 +814,15 @@ private struct WatchPlayerWidget: Widget {
                 .activityBackgroundTint(.black)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let tint = AlbumPalette(context.state.albumColors).map { Color(rgb: $0.accents[0]) } ?? .mint
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
                     WatchPlayerFace(state: context.state, compact: false, stale: context.isStale)
                 }
             } compactLeading: {
                 WatchCover(state: context.state, side: 22)
             } compactTrailing: {
-                Image(systemName: context.state.playing ? "waveform" : "pause.fill").foregroundStyle(.mint)
+                Image(systemName: context.state.playing ? "waveform" : "pause.fill").foregroundStyle(tint)
             } minimal: {
                 WatchCover(state: context.state, side: 21)
             }

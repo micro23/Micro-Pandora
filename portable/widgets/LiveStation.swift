@@ -32,6 +32,7 @@ struct StationCard: Codable, Hashable, Sendable {
     let artist: String
     let station: String
     let theme: Playback.Theme?
+    let albumColors: [AlbumSwatch]?
     let token: String
     let playing: Bool
     let reconnecting: Bool
@@ -51,6 +52,7 @@ struct StationCard: Codable, Hashable, Sendable {
         artist = compact.artist
         station = compact.station
         theme = state.theme
+        albumColors = state.albumColors
         token = state.trackToken
         playing = state.canPause
         reconnecting = state.reconnecting
@@ -163,15 +165,17 @@ private struct StationActions: View {
     let card: StationCard
     let tint: Color
     private func action(_ control: RadioTransportControl) -> some View {
-        Button(intent: PlayerIntent(control.command, card.token)) {
+        let index = card.transport.firstIndex(where: { $0.id == control.id }) ?? 0
+        let color = AlbumPalette(card.albumColors).map { Color(rgb: $0.accents[index]) } ?? tint
+        return Button(intent: PlayerIntent(control.command, card.token)) {
             Image(systemName: control.icon)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(control.primary ? tint : tint.opacity(control.selected ? 0.28 : 0.15), in: Capsule())
+                .background(control.primary ? color : color.opacity(control.selected ? 0.28 : 0.15), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(control.primary ? Color.black : tint)
+        .foregroundStyle(control.primary ? Color.black : color)
         .accessibilityLabel(control.title)
         .disabled(!control.enabled).opacity(control.enabled ? 1 : 0.35)
     }
@@ -190,11 +194,12 @@ private struct LiveStationView: View {
     let stale: Bool
     var body: some View {
         let small = family == .small
-        let tint = Color(rgb: card.theme?.accent ?? 0x7aa2f7)
-        let highlight = small ? tint.mix(with: colorScheme == .dark ? .white : .black, by: 0.46) : tint
-        let background = Color(rgb: card.theme?.background ?? 0x1a1b26)
-        let ink = Color(rgb: card.theme?.foreground ?? 0xc0caf5)
-        VStack(alignment: .leading, spacing: small ? 4 : 8) {
+        let palette = WidgetPalette(card.theme, swatches: card.albumColors,
+                                    hasBackground: !small, fullColor: true, dark: colorScheme == .dark)
+        let tint = palette.accent
+        let highlight = tint
+        let ink = palette.ink
+        VStack(alignment: .center, spacing: small ? 4 : 8) {
             HStack(spacing: 6) {
                 Image(systemName: stale ? "clock" : card.statusIcon)
                     .foregroundStyle(highlight)
@@ -212,12 +217,10 @@ private struct LiveStationView: View {
             }
             .font(.subheadline.bold())
             .foregroundStyle(small ? Color.primary : tint)
-            Text(stale ? "Open Micro-Pandora" : card.title)
-                .font(.headline.bold()).lineLimit(small ? 2 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SongLabels(title: stale ? "Open Micro-Pandora" : card.title,
+                       artist: stale ? "" : card.reconnecting ? "Waiting for service…" : card.artist,
+                       color: ink, compact: small)
             if !stale {
-                Text(card.reconnecting ? "Waiting for service…" : card.artist)
-                    .font(.subheadline).lineLimit(1).minimumScaleFactor(0.78).opacity(0.86)
                 if small, let progress = card.progress {
                     Group {
                         if let interval = progress.interval {
@@ -238,7 +241,10 @@ private struct LiveStationView: View {
         }
         .foregroundStyle(small ? Color.primary : ink)
         .padding(small ? 8 : 14)
-        .activityBackgroundTint(small ? nil : background)
+        .background {
+            if !small, palette.album != nil { palette.gradient.background(palette.base) }
+        }
+        .activityBackgroundTint(small ? nil : palette.base)
         .activitySystemActionForegroundColor(small ? Color.primary : ink)
     }
 }
@@ -249,7 +255,8 @@ struct LiveStationWidget: Widget {
             LiveStationView(card: context.state, stale: context.isStale)
         } dynamicIsland: { context in
             let card = context.state
-            let tint = Color(rgb: card.theme?.accent ?? 0x7aa2f7).mix(with: .white, by: 0.35)
+            let tint = AlbumPalette(card.albumColors).map { Color(rgb: $0.accents[0]) }
+                ?? Color(rgb: card.theme?.accent ?? 0x7aa2f7).mix(with: .white, by: 0.35)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: card.statusIcon).foregroundStyle(tint)
@@ -257,9 +264,8 @@ struct LiveStationWidget: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(card.station).font(.caption.bold()).foregroundStyle(tint)
-                        Text(card.title).font(.headline)
-                        Text(card.artist).font(.subheadline).foregroundStyle(.secondary)
-                    }.lineLimit(1)
+                        SongLabels(title: card.title, artist: card.artist, color: .primary, compact: true)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if !context.isStale { StationActions(card: card, tint: tint) }

@@ -2,6 +2,65 @@ import AppIntents
 import Foundation
 import Security
 
+// Keep the five heaviest real visualizer swatches in the widget snapshot.
+struct AlbumSwatch: Codable, Hashable, Sendable {
+    let rgb: UInt32
+    let weight: UInt8
+}
+
+struct AlbumPalette {
+    let surfaces: [UInt32]
+    let accents: [UInt32]
+    let ink: UInt32 = 0xfafafa
+    let weights: [Double]
+
+    init?(_ swatches: [AlbumSwatch]?) {
+        var seen = Set<UInt32>()
+        let colors = Array((swatches ?? []).filter {
+            $0.rgb <= 0xffffff && $0.weight > 0 && seen.insert($0.rgb).inserted
+        }.prefix(5))
+        guard !colors.isEmpty else { return nil }
+        let samples = (0..<5).map { colors[$0 % colors.count] }
+        // Related tones fill missing roles without inventing another hue.
+        surfaces = samples.enumerated().map { index, swatch in
+            let saturation = index >= colors.count ? 0.32 + Double(index) * 0.07 : 0.62
+            let dark = Self.mix(0, swatch.rgb, by: saturation)
+            return Self.mix(dark, 0x101010, by: 0.56)
+        }
+        accents = samples.enumerated().map { index, swatch in
+            let light = index >= colors.count ? 0.48 + Double(index) * 0.08 : 0.27
+            var result = Self.mix(swatch.rgb, 0xffffff, by: light)
+            while Self.contrast(result, 0x282828) < 4.5 {
+                result = Self.mix(result, 0xffffff, by: 0.19)
+            }
+            return result
+        }
+        weights = samples.enumerated().map { index, swatch in
+            index >= colors.count ? 0.2 : max(0.2, Double(swatch.weight) / 100)
+        }
+    }
+
+    static func mix(_ a: UInt32, _ b: UInt32, by amount: Double) -> UInt32 {
+        [16, 8, 0].reduce(UInt32(0)) { result, shift in
+            let first = Double((a >> shift) & 255)
+            let second = Double((b >> shift) & 255)
+            return result | (UInt32((first + (second - first) * amount).rounded()) << shift)
+        }
+    }
+
+    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func luminance(_ rgb: UInt32) -> Double {
+            zip([16, 8, 0], [0.2126, 0.7152, 0.0722]).reduce(0) { value, channel in
+                let c = Double((rgb >> channel.0) & 255) / 255
+                let linear = c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+                return value + channel.1 * linear
+            }
+        }
+        let a = luminance(a), b = luminance(b)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+}
+
 struct Playback: Codable, Equatable, Sendable {
     struct Theme: Codable, Hashable, Sendable {
         let background: UInt32
@@ -51,6 +110,7 @@ struct Playback: Codable, Equatable, Sendable {
     var dialNext: String?
     var dialStart: Station?
     var theme: Theme?
+    var albumColors: [AlbumSwatch]?
     var artwork: Data?
     var session: String?
 
@@ -415,6 +475,7 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
     let snooze: Bool?
     let reconnecting: Bool?
     var cover: Data?
+    var albumColors: [AlbumSwatch]?
 
     var transport: [RadioTransportControl] {
         RadioTransportControl.strip(paused: !playing, reconnecting: reconnecting == true,
@@ -435,6 +496,7 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
         snooze = state.canSnooze
         reconnecting = state.reconnecting
         cover = state.artwork
+        albumColors = state.albumColors
         let encoder = JSONEncoder()
         guard let bytes = try? encoder.encode(self) else { return nil }
         if bytes.count > 3840 {

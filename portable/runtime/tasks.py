@@ -177,6 +177,7 @@ class Platform(QObject):
         self._widget_lock = Lock()
         self._widget_preferences = None
         self._widget_track = None
+        self._widget_swatches = []
         self._widget_position = ("", 0)
         self._last_widget = None
         self.last_metadata = None
@@ -453,6 +454,7 @@ class Platform(QObject):
         if not data["track"] and stations:
             cover = prefs.get("idleCover", "")
         state = dict(data, theme=prefs["theme"], watchPlayer=self._watch_player,
+                     albumColors=self._widget_swatches if data["connected"] and data["track"] else [],
                      liveStation=prefs["liveStation"], stations=stations, recentStations=recent,
                      lastStation=recent[0] if recent else None,
                      canPin=current is not None and prefs["canEditPins"], pinned=bool(current and current["pinned"]),
@@ -525,14 +527,24 @@ class Platform(QObject):
             if kind == "state":
                 # Artwork is a delta and can arrive after the first playing snapshot.
                 if self.media_track != data["trackId"] or "artwork" in data:
-                    self.art_url = data.get("artwork", {}).get("artUrl", "")
+                    art = data.get("artwork", {})
+                    self.art_url = art.get("artUrl", "")
+                    if self.is_mobile:
+                        # Reuse the exact local cover swatches the visualizer uses.
+                        swatches = art.get("artPalette", {}).get("swatches", [])[:5]
+                        total = sum(s["weight"] for s in swatches)
+                        self._widget_swatches = [
+                            {"rgb": int(s["color"][1:], 16), "weight": max(1, round(100 * s["weight"] / total))}
+                            for s in swatches
+                        ] if self.art_url and total else []
                 self.media_track = data["trackId"]
                 if self.is_mobile:
                     self._widget_position = self.media_track, data["positionMs"]
                 identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
                             data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
                             data["canRate"], data["loved"], data["thumbedDown"], data["connected"],
-                            data["stationsPending"], data["stationName"], data["reconnecting"], data["canSnooze"])
+                            data["stationsPending"], data["stationName"], data["reconnecting"], data["canSnooze"],
+                            self._widget_swatches)
                 if self.last_metadata != identity:
                     self.last_metadata = identity
                     if self.is_mobile:

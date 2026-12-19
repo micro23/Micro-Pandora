@@ -461,3 +461,63 @@ func previousRun(_ action: String) throws {
     #expect(limited.utf8.count <= 320)
     #expect(limited.allSatisfy { $0 == "👩🏽‍🎤" })
 }
+
+@Test func coverPaletteUsesFiveSourceColorsWithReadableRoles() throws {
+    let swatches = [
+        AlbumSwatch(rgb: 0xc31928, weight: 42), AlbumSwatch(rgb: 0x15892c, weight: 24),
+        AlbumSwatch(rgb: 0x1955c7, weight: 17), AlbumSwatch(rgb: 0xedaf2b, weight: 11),
+        AlbumSwatch(rgb: 0xaa299c, weight: 6)
+    ]
+    let theme = try #require(AlbumPalette(swatches))
+    #expect(Set(theme.surfaces).count == 5 && Set(theme.accents).count == 5)
+    #expect(theme.weights[0] > theme.weights[1])
+    for i in swatches.indices {
+        // The surface is a darkened version of the same source, never an unrelated replacement.
+        let input = swatches[i].rgb
+        let surface = theme.surfaces[i]
+        for (a, b) in [(16, 8), (16, 0), (8, 0)] {
+            if (input >> a) & 255 > (input >> b) & 255 {
+                #expect((surface >> a) & 255 >= (surface >> b) & 255)
+            }
+        }
+        #expect(AlbumPalette.contrast(theme.ink, surface) >= 7)
+        #expect(AlbumPalette.contrast(theme.accents[i], surface) >= 4.5)
+        #expect(AlbumPalette.contrast(theme.accents[i], 0) >= 4.5)
+    }
+
+    #expect(AlbumPalette(nil) == nil && AlbumPalette([]) == nil)
+    let grayscale = try #require(AlbumPalette([.init(rgb: 0x4a4a4a, weight: 100)]))
+    #expect(Set(grayscale.accents).count == 5)
+    #expect(grayscale.accents.allSatisfy { $0 & 255 == ($0 >> 8) & 255 && $0 & 255 == ($0 >> 16) & 255 })
+    let sparse = try #require(AlbumPalette([.init(rgb: 0x4b92c0, weight: 100)]))
+    #expect(sparse.accents.allSatisfy { $0 & 255 > ($0 >> 8) & 255 && ($0 >> 8) & 255 > ($0 >> 16) & 255 })
+}
+
+@Test func fiveCoverColorsFitAlongsideArtworkInBothWidgetPayloads() throws {
+    var state = try playing()
+    state.title = "It’s the Most Wonderful Time of the Year"
+    state.artist = "Andy Williams and the Robert Mersey Orchestra"
+    state.albumColors = [
+        .init(rgb: 0xb32f5c, weight: 30), .init(rgb: 0x92d46c, weight: 25),
+        .init(rgb: 0x4268c1, weight: 20), .init(rgb: 0xf0cb38, weight: 15),
+        .init(rgb: 0xb196d2, weight: 10)
+    ]
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let file = root.appendingPathComponent("helpers/micro-pandora.png").absoluteString
+    state.liveStation = true
+    let station = try #require(StationCard(state))
+    #expect(station.albumColors == state.albumColors)
+    #expect(try JSONEncoder().encode(station).count <= 3840)
+    state.watchPlayer = true
+    let record = try state.compact().widgetRecord(coverURL: file)
+    #expect(record.bytes.count <= 4096 && record.cover != nil)
+    let home = try PropertyListDecoder().decode(Playback.self, from: record.bytes)
+    #expect(home.albumColors == state.albumColors)
+    let watchCover: Data = try #require(record.watchCover)
+    state.artwork = watchCover
+    let watch = try #require(WatchSnapshot(state))
+    #expect(watch.albumColors == state.albumColors && watch.cover != nil)
+    #expect(try JSONEncoder().encode(watch).count <= 3840)
+    #expect(watch.title == state.title && watch.subtitle == state.artist)
+}

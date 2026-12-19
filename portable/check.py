@@ -1013,6 +1013,12 @@ def verify(app, phone, store=None, unlock=None):
             assert widget["recentStations"] == [widget["lastStation"]]
             assert widget["elapsed"] > 0 and widget["canPin"] and widget["canSnooze"]
             assert cover.startswith("file:") and not host.carPlayConnected
+            swatches = js("service.artPalette.swatches").toVariant()[:5]
+            total_weight = sum(s["weight"] for s in swatches)
+            assert swatches and widget["albumColors"] == [
+                {"rgb": int(s["color"][1:], 16), "weight": max(1, round(100 * s["weight"] / total_weight))}
+                for s in swatches
+            ]
             assert widget["stations"][0] == {"name": "Blue Hour Radio", "path": "ST:2", "pinned": True}
             assert not {"artUrl", "lines", "session", "stream", "password", "email"} & widget.keys()
             assert len(widget_events) == 1  # Audio ticks must not trigger widget reloads.
