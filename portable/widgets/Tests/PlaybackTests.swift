@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Testing
 
 @testable import WidgetModel
@@ -39,25 +40,81 @@ private func playing() throws -> Playback {
 func previousRun(_ action: String) throws {
     let s = try playing()
     #expect(s.command(action, target: "old-session:native-42") == nil)
-    #expect(s.command(action, target: "test-session:native-41") == nil)
+    if !["pause", "resume"].contains(action) {
+        #expect(s.command(action, target: "test-session:native-41") == nil)
+    }
+}
+@Test func delayedWidgetRefresh() throws {
+    var s = try playing()
+    let old = "test-session:native-41"
+    #expect(s.command("pause", target: old)?.1 == s.track)
+    s.playing = false
+    #expect(s.command("resume", target: old)?.1 == s.track)
+    #expect(s.command("resume", target: "old-session:native-41") == nil)
+    s.loading = true
+    #expect(!s.ready(for: "station", target: "ST:1"))
+    s.loading = false
+    #expect(!s.ready(for: "station", target: "ST:3"))
+    s.stations.append(.init(path: "ST:3", name: "New", pinned: true))
+    #expect(s.command("station", target: "ST:3")?.1 == "ST:3")
 }
 @Test func playbackAndRating() throws {
     var s = try playing()
-    #expect(s.command("pause", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("pause", target: s.trackToken)?.0 == "pause")
     #expect(s.command("resume", target: s.trackToken) == nil)
     #expect(s.command("next", target: s.trackToken)?.1 == s.track)
     #expect(s.command("love", target: s.trackToken)?.0 == "love")
     #expect(s.command("ban", target: s.trackToken)?.0 == "ban")
     s.loved = true
     #expect(s.command("love", target: s.trackToken) == nil)
-    #expect(s.command("unlove", target: s.trackToken)?.0 == "love")
+    #expect(s.command("unlove", target: s.trackToken)?.0 == "unlove")
     s.playing = false
     s.canRate = false
     s.canSkip = false
-    #expect(s.command("resume", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("resume", target: s.trackToken)?.0 == "resume")
     #expect(s.command("unlove", target: s.trackToken) == nil)
     #expect(s.command("next", target: s.trackToken) == nil)
     s.reconnecting = true
-    #expect(s.command("pause", target: s.trackToken)?.0 == "toggle")
+    #expect(s.command("pause", target: s.trackToken)?.0 == "pause")
     #expect(s.command("resume", target: s.trackToken) == nil)
+}
+
+@Test func actionAcknowledgement() throws {
+    var s = try playing()
+    let token = s.trackToken
+    #expect(!s.reflects("pause", target: token))
+    #expect(!s.reflects("love", target: token))
+    s.playing = false
+    #expect(s.reflects("pause", target: token))
+    s.loved = true
+    #expect(s.reflects("love", target: token))
+    #expect(!s.reflects("next", target: token))
+    s.starting = true
+    #expect(s.command("pause", target: token)?.0 == "pause")
+    #expect(s.command("resume", target: token) == nil)
+    #expect(s.reflects("station", target: "ST:2"))
+    s.track = "native-43"
+    #expect(s.reflects("next", target: token))
+}
+
+@Test func realCoverSurvivesWidgetStorage() throws {
+    var state = try playing()
+    state.stations = (1...3).map { .init(path: "ST:\($0)", name: "Station \($0)", pinned: true) }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let file = root.appendingPathComponent("helpers/micro-pandora.png").absoluteString
+    let result = try state.widgetRecord(coverURL: file)
+    #expect(result.bytes.count <= 4096)
+    let decoded = try PropertyListDecoder().decode(Playback.self, from: result.bytes)
+    let artwork = try #require(decoded.artwork)
+    let source = try #require(CGImageSourceCreateWithData(artwork as CFData, nil))
+    let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    #expect(image.width >= 56)
+    #expect(decoded.trackToken == state.trackToken)
+    state.playing = false
+    #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == artwork)
+    #expect(try state.widgetRecord(coverURL: "https://example.invalid/cover").cover == nil)
+    #expect(try state.widgetRecord(coverURL: "").cover == nil)
+    state.connected = false
+    #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == nil)
 }

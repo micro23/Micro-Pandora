@@ -24,6 +24,8 @@ struct Playback: Codable, Equatable, Sendable {
     var station = ""
     var stationPath = ""
     var playing = false
+    // Optional so an installed widget can read a snapshot from the previous build.
+    var starting: Bool?
     var reconnecting = false
     var canSkip = false
     var canRate = false
@@ -35,6 +37,21 @@ struct Playback: Codable, Equatable, Sendable {
     var session: String?
 
     var trackToken: String { (session ?? "") + ":" + track }
+    var canPause: Bool { playing || reconnecting || starting == true }
+
+    func reflects(_ action: String, target: String) -> Bool {
+        if action == "station" { return stationPath == target && canPause }
+        if trackToken != target { return true }
+        switch action {
+        case "pause": return !canPause
+        case "resume": return canPause
+        case "love": return loved
+        case "unlove": return !loved
+        case "ban": return thumbedDown
+        case "unban": return !thumbedDown
+        default: return false  // Next requires a new track token.
+        }
+    }
 
     static let playerKind = "MicroPandora.Player"
     static let stationsKind = "MicroPandora.Stations"
@@ -57,21 +74,25 @@ struct Playback: Codable, Equatable, Sendable {
         return value
     }
 
-    // Intents can arrive from a previous rendering or a previous run of the app.
-    // Bind feedback and transport to the song that was actually on the display.
+    func ready(for action: String, target: String) -> Bool {
+        // Library and pinned order arrive independently during a cold launch.
+        connected && (action != "station" || (!loading && stations.contains { $0.path == target }))
+    }
+
+    // WidgetKit can display a previous song after the player has advanced.
+    // Explicit Play/Pause apply to the current session. Never skip or rate a
+    // different song, or let controls from an older launch start playback.
     func command(_ action: String, target: String) -> (String, String)? {
-        guard connected else { return nil }
-        if action == "station" {
-            guard stations.contains(where: { $0.path == target }) else { return nil }
-            return ("play", target)
-        }
-        guard !track.isEmpty, target == trackToken else { return nil }
+        guard ready(for: action, target: target) else { return nil }
+        if action == "station" { return ("play", target) }
+        guard !track.isEmpty, let session, !session.isEmpty, target.hasPrefix(session + ":") else { return nil }
+        if action == "pause" && canPause { return ("pause", track) }
+        if action == "resume" && !canPause { return ("resume", track) }
+        guard target == trackToken else { return nil }
         switch action {
-        case "pause" where playing || reconnecting: return ("toggle", track)
-        case "resume" where !playing && !reconnecting: return ("toggle", track)
         case "next" where canSkip: return ("next", track)
-        case "love" where canRate && !loved, "unlove" where canRate && loved: return ("love", track)
-        case "ban" where canRate && !thumbedDown, "unban" where canRate && thumbedDown: return ("ban", track)
+        case "love" where canRate && !loved, "unlove" where canRate && loved: return (action, track)
+        case "ban" where canRate && !thumbedDown, "unban" where canRate && thumbedDown: return (action, track)
         default: return nil
         }
     }

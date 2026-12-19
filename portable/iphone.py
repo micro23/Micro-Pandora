@@ -26,7 +26,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "15"
+IOS_BUILD = "16"
 
 
 def check_carplay_bundle(app):
@@ -82,13 +82,13 @@ def add_widgets(project, config, add, manifest):
               sourceTree="BUILT_PRODUCTS_DIR", includeInIndex="0")
     objects[root["productRefGroup"]]["children"].append(ref)
     files = {}
-    for file in ("Playback.swift", "WidgetBridge.swift", "Widgets.swift"):
+    for file in ("Playback.swift", "WidgetArtwork.swift", "WidgetBridge.swift", "Widgets.swift"):
         files[file] = add("PBXFileReference", lastKnownFileType="sourcecode.swift", name=file,
                           path=str(HERE / "widgets" / file), sourceTree="<absolute>")
     objects[root["mainGroup"]]["children"].append(add(
         "PBXGroup", name="Widgets", children=list(files.values()), sourceTree="<group>"))
     host_sources = next(objects[k] for k in host["buildPhases"] if objects[k]["isa"] == "PBXSourcesBuildPhase")
-    for file in ("Playback.swift", "WidgetBridge.swift"):
+    for file in ("Playback.swift", "WidgetArtwork.swift", "WidgetBridge.swift"):
         host_sources["files"].append(add("PBXBuildFile", fileRef=files[file]))
     sources = [add("PBXBuildFile", fileRef=files[file]) for file in ("Playback.swift", "Widgets.swift")]
     phases = [add(kind, buildActionMask="2147483647", files=items, runOnlyForDeploymentPostprocessing="0")

@@ -18,6 +18,14 @@ class IPhoneTrack(AudioControl):
         self.failed = False
         self.progress = None
 
+    def local_transport(self, action):
+        # Leave the logical pause state and Pandora reporting to the worker.
+        # Native operations are token-checked and idempotent.
+        if self.cancelled or self.done.is_set():
+            return
+        if action in ("pause", "stop") or (action == "resume" and self.paused):
+            self.engine.api.radioPause(self.token, action != "resume")
+
     def set_paused(self, paused):
         if not self.cancelled:
             self.paused = paused

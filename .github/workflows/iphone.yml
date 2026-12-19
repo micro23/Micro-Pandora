@@ -4,6 +4,20 @@ on:
 permissions:
   contents: read
 jobs:
+  shared-player:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim-trixie
+    timeout-minutes: 12
+    steps:
+      - name: Install playback and artwork test dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git ffmpeg imagemagick
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test the shared player and service
+        run: python -m unittest discover -s tests
   iphone:
     runs-on: macos-26
     timeout-minutes: 25
@@ -14,6 +28,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Check widget commands and stored album artwork
+        run: swift test --package-path portable/widgets --scratch-path "$RUNNER_TEMP/widget-tests"
       - name: Generate iPhone project with CarPlay and widgets
         run: |
           xcodebuild -version

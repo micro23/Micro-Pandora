@@ -1,31 +1,26 @@
-import UIKit
+import Foundation
+import Security
 import WidgetKit
 import os
 
-public typealias WidgetHandler = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
+public typealias WidgetHandler = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> Int32
 
 @MainActor
 enum WidgetBridge {
     static var handler: WidgetHandler?
     private static let session = UUID().uuidString
     private static var current: Playback?
+    private static var saved: Playback?
+    private static var savedCover = ""
     private static var lastCover = ""
-    private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
+    private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .utility)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
 
-    private nonisolated static func save(_ state: Playback) throws -> Bool {
+    private nonisolated static func save(_ state: Playback, data: Data) -> Bool {
         guard let query = Playback.item else { return false }
         if !state.connected && !state.loading {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
-        }
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .binary
-        var compact = state
-        var data = try encoder.encode(compact)
-        if data.count > 4096, compact.artwork != nil {
-            compact.artwork = nil
-            data = try encoder.encode(compact)
         }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
@@ -50,36 +45,29 @@ enum WidgetBridge {
         lastCover = coverURL
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
             old?.playing != value.playing || old?.loading != value.loading || old?.connected != value.connected
+        let cached = savedCover == coverURL && saved?.trackToken == value.trackToken ? saved?.artwork : nil
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
         writer.async { [value] in
-            write(value, coverURL: coverURL, libraryChanged: libraryChanged)
+            write(value, coverURL: coverURL, cached: cached, libraryChanged: libraryChanged)
         }
     }
 
-    private nonisolated static func write(_ snapshot: Playback, coverURL: String, libraryChanged: Bool) {
-        var value = snapshot
+    private nonisolated static func write(_ snapshot: Playback, coverURL: String, cached: Data?, libraryChanged: Bool) {
         do {
-            if value.connected, !value.track.isEmpty, let url = URL(string: coverURL), url.isFileURL,
-               let image = UIImage(contentsOfFile: url.path) {
-                let metadataSize = try PropertyListEncoder().encode(value).count
-                let budget = min(2900, 4096 - metadataSize - 128)
-                for side in [104, 80, 60, 44, 32] {
-                    let size = CGSize(width: side, height: side)
-                    if let icon = image.preparingThumbnail(of: size)?.jpegData(compressionQuality: 0.64),
-                       icon.count <= budget {
-                        value.artwork = icon
-                        break
-                    }
-                }
-            }
-            guard try save(value) else {
+            let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached)
+            guard save(snapshot, data: record.bytes) else {
                 log.error("Could not share playback with the widget")
                 return
             }
-            WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
-            if libraryChanged {
-                WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
+            DispatchQueue.main.async {
+                saved = snapshot
+                saved?.artwork = record.cover
+                savedCover = coverURL
+                WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
+                if libraryChanged {
+                    WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
+                }
             }
         } catch {
             log.error("Unable to update widget state: \(error.localizedDescription, privacy: .private)")
@@ -89,9 +77,20 @@ enum WidgetBridge {
     static func perform(_ action: String, target: String) async throws {
         // A station shortcut can wake the app before Qt has restored the account.
         for _ in 0..<40 {
-            if let handler, let state = current, !state.loading {
+            if let handler, let state = current, state.ready(for: action, target: target) {
                 if let (name, value) = state.command(action, target: target) {
-                    name.withCString { command in value.withCString { handler(command, $0) } }
+                    let accepted = name.withCString { command in value.withCString { handler(command, $0) } }
+                    guard accepted != 0 else { throw WidgetError.busy }
+                    // WidgetKit requests a timeline when perform returns. Give the
+                    // player time to commit the result without blocking its main queue.
+                    let expected = action == "station" ? target : state.trackToken
+                    for _ in 0..<50 {
+                        if let saved, saved.trackToken == current?.trackToken,
+                           saved.reflects(action, target: expected) { return }
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
+                    log.notice("Widget update pending after playback command")
+                    WidgetCenter.shared.reloadAllTimelines()
                 } else {
                     WidgetCenter.shared.reloadAllTimelines()
                 }
@@ -99,16 +98,22 @@ enum WidgetBridge {
             }
             try await Task.sleep(for: .milliseconds(100))
         }
+        WidgetCenter.shared.reloadAllTimelines()
+        throw WidgetError.busy
     }
+
+    private enum WidgetError: Error { case busy }
 }
 
-// These two C entry points are invoked by the phone's Qt main thread.
+// Registration happens on the phone's main thread.
 @_cdecl("registerWidgetHandler")
 @MainActor public func registerWidgetHandler(_ callback: WidgetHandler) {
     WidgetBridge.handler = callback
 }
 
 @_cdecl("updateWidgetState")
-@MainActor public func updateWidgetState(_ json: UnsafePointer<CChar>, _ url: UnsafePointer<CChar>) {
-    WidgetBridge.publish(String(cString: json), coverURL: String(cString: url))
+public func updateWidgetState(_ json: UnsafePointer<CChar>, _ url: UnsafePointer<CChar>) {
+    // The playback worker owns the pointers only for the duration of this call.
+    let state = String(cString: json), cover = String(cString: url)
+    DispatchQueue.main.async { WidgetBridge.publish(state, coverURL: cover) }
 }

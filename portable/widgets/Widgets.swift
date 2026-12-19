@@ -53,6 +53,38 @@ private struct WidgetPalette {
     }
 }
 
+private struct ControlFace: View {
+    let icon: String
+    let palette: WidgetPalette
+    var selected = false
+    var primary = false
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: primary ? 18 : 16, weight: .semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(primary ? palette.base : selected ? palette.accent : palette.ink)
+            .widgetAccentable(selected)
+            .background(primary ? palette.accent : selected ? palette.accent.opacity(0.22)
+                        : palette.ink.opacity(0.12), in: Circle())
+            .contentShape(Rectangle())
+    }
+}
+
+// WidgetKit pre-renders both positions. The icon can change at touch time,
+// before the player or rating request finishes and confirms the new state.
+private struct PlaybackToggle: ToggleStyle {
+    let palette: WidgetPalette
+    let off: String
+    let on: String
+    var primary = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ControlFace(icon: configuration.isOn ? on : off, palette: palette,
+                    selected: configuration.isOn && !primary, primary: primary)
+    }
+}
+
 private struct PlayerView: View {
     let palette: WidgetPalette
     let state: Playback
@@ -72,25 +104,74 @@ private struct PlayerView: View {
     private var fallback: some View {
         ZStack {
             palette.gradient.background(palette.base)
-            Image(systemName: "waveform").font(.title2.bold()).foregroundStyle(palette.accent)
+            Circle().fill(palette.ink.opacity(0.16)).padding(5)
+            Circle().stroke(palette.ink.opacity(0.18), lineWidth: 1).padding(10)
+            Image(systemName: "waveform").font(.title3.bold()).foregroundStyle(palette.accent)
         }
     }
 
-    private func control(_ name: String, _ icon: String, _ action: String, enabled: Bool,
-                         selected: Bool = false, primary: Bool = false) -> some View {
-        Button(intent: PlayerIntent(action, state.trackToken)) {
-            Image(systemName: icon)
-                .font(.system(size: primary ? 19 : 17, weight: .semibold))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(primary ? palette.base : selected ? palette.accent : palette.ink)
-                .widgetAccentable(selected)
-                .background(primary ? palette.accent : palette.ink.opacity(selected ? 0.24 : 0.13), in: Capsule())
-                .contentShape(Rectangle())
+    private func sleeve(_ side: CGFloat) -> some View {
+        cover.frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: side * 0.15, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: side * 0.15, style: .continuous)
+                .strokeBorder(palette.ink.opacity(0.14)))
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var transport: some View {
+        let name = state.canPause ? "Pause" : "Play"
+        Toggle(isOn: state.canPause, intent: PlayerIntent(state.canPause ? "pause" : "resume", state.trackToken)) {
+            Text(name)
+        }
+        .toggleStyle(PlaybackToggle(palette: palette, off: "play.fill", on: "pause.fill", primary: true))
+        .accessibilityLabel(name)
+
+        Button(intent: PlayerIntent("next", state.trackToken)) {
+            ControlFace(icon: "forward.end.fill", palette: palette)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.38)
-        .accessibilityLabel(name)
+        .disabled(!state.canSkip)
+        .opacity(state.canSkip ? 1 : 0.36)
+        .accessibilityLabel("Next song")
+    }
+
+    private func rating(_ name: String, icon: String, action: String, selected: Bool) -> some View {
+        Toggle(isOn: selected, intent: PlayerIntent(selected ? "un" + action : action, state.trackToken)) {
+            Text(name)
+        }
+        .toggleStyle(PlaybackToggle(palette: palette, off: icon, on: icon + ".fill"))
+        .disabled(!state.canRate)
+        .opacity(state.canRate ? 1 : 0.36)
+        .accessibilityLabel(selected ? "Undo " + name : name)
+    }
+
+    @ViewBuilder private var ratings: some View {
+        rating("Thumbs down", icon: "hand.thumbsdown", action: "ban", selected: state.thumbedDown)
+        rating("Thumbs up", icon: "hand.thumbsup", action: "love", selected: state.loved)
+    }
+
+    private func details(wide: Bool, spacious: Bool) -> some View {
+        let title = state.title.isEmpty ? state.station : state.title
+        let byline = state.artist.isEmpty ? state.station : state.artist
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(wide || spacious ? .title3 : .headline, design: .rounded, weight: .bold))
+                .lineLimit(spacious ? 2 : 1).layoutPriority(1)
+            if state.reconnecting || !byline.isEmpty && byline != title {
+                HStack(spacing: 5) {
+                    if state.playing {
+                        Image(systemName: "waveform").font(.caption.bold())
+                            .foregroundStyle(palette.accent).accessibilityHidden(true)
+                    }
+                    Text(state.reconnecting ? "Waiting for service…" : byline)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(palette.ink.opacity(0.8))
+                        .lineLimit(1)
+                }
+            }
+        }
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .invalidatableContent()
     }
 
     var body: some View {
@@ -98,36 +179,38 @@ private struct PlayerView: View {
             StationsView(palette: palette, state: state)
         } else {
             GeometryReader { bounds in
-                let height = bounds.size.height
-                let pause = state.playing || state.reconnecting
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
-                        cover.frame(width: height * 0.34, height: height * 0.34)
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
-                            .accessibilityHidden(true)
-                        control(state.thumbedDown ? "Undo thumbs down" : "Thumbs down",
-                                state.thumbedDown ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                                state.thumbedDown ? "unban" : "ban", enabled: state.canRate,
-                                selected: state.thumbedDown)
-                        control(state.loved ? "Undo thumbs up" : "Thumbs up",
-                                state.loved ? "hand.thumbsup.fill" : "hand.thumbsup",
-                                state.loved ? "unlove" : "love", enabled: state.canRate, selected: state.loved)
+                let size = bounds.size
+                if size.width > size.height * 1.6 {
+                    HStack(spacing: 13) {
+                        sleeve(size.height)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !state.station.isEmpty && state.station != state.artist && size.height > 127 {
+                                Text(state.station).font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.accent).lineLimit(1)
+                            }
+                            details(wide: true, spacious: false)
+                            Spacer(minLength: 0)
+                            HStack(spacing: 5) {
+                                transport
+                                ratings
+                            }
+                                .frame(height: min(size.height * 0.34, 48))
+                        }
                     }
-                    .frame(height: height * 0.34)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(state.title.isEmpty ? state.station : state.title)
-                            .font(.headline).fontWeight(.bold)
-                        Text(state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist)
-                            .font(.subheadline).foregroundStyle(palette.ink.opacity(0.82))
+                } else {
+                    let side = max(1, min(size.width * 0.46, size.height - 48))
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 6) {
+                            sleeve(side)
+                            VStack(spacing: 3) {
+                                HStack(spacing: 3) { transport }
+                                HStack(spacing: 3) { ratings }
+                            }
+                        }
+                        .frame(height: min(size.height - 44, size.width - side - 6))
+                        details(wide: false, spacious: size.height - side > 80)
+                            .frame(maxHeight: .infinity, alignment: .center)
                     }
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(maxHeight: .infinity)
-                    HStack(spacing: 6) {
-                        control(pause ? "Pause" : "Play", pause ? "pause.fill" : "play.fill",
-                                pause ? "pause" : "resume", enabled: true, primary: true)
-                        control("Next song", "forward.end.fill", "next", enabled: state.canSkip)
-                    }
-                    .frame(height: height * 0.30)
                 }
             }
             .padding(10)
@@ -165,6 +248,7 @@ private struct StationsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Play " + station.name)
+                    .invalidatableContent()
                 }
             }
         }
@@ -198,7 +282,7 @@ private struct PlayerWidget: Widget {
         }
         .configurationDisplayName("Player")
         .description("Play, pause, skip and rate the current song.")
-        .supportedFamilies([.systemSmall])
+        .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }
 }

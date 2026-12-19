@@ -180,6 +180,7 @@ typedef void (*RadioEvent)(uint64_t, const char *, int64_t);
 }
 
 - (void)pausePlayback {
+    if (self.paused) return;
     self.paused = YES;
     [self.player pause];
     [self endClock];
@@ -283,6 +284,7 @@ void radioVolume(uint64_t token, float volume) {
 bool radioSpectrum(uint8_t *bars) {
 #if TARGET_OS_IOS
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return false;
+    if (radio.player.currentTime < 0.25) return false;
 #endif
     if (!radio.player.isPlaying || !radio.player.data) return false;
     if (!radio.visualizer) radio.visualizer = [[RadioSpectrum alloc] initWithData:radio.player.data];

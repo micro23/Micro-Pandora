@@ -5,7 +5,7 @@ from queue import Empty
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from unittest.mock import patch
 
@@ -15,6 +15,7 @@ sys.path.insert(0, str(STAGE))
 from iphone_audio import IPhoneAudioEngine
 from native_pandora import Item
 from native_pandora_bridge import PlaybackBridge
+from tasks import Platform
 
 
 def encoded_tone(kind, rate, frequency):
@@ -43,6 +44,14 @@ class Station:
                 self.ended = True
                 return None
             return self.item(item.index + 1)
+
+
+class LockedPhone:
+    """Real command path with no QML window or Qt event loop."""
+    is_mobile = True
+    enqueue = Platform.enqueue
+    media = Platform.media
+    widget_action = Platform.widget_action
 
 
 def verify(api):
@@ -86,6 +95,53 @@ def verify(api):
         assert not engine.track
         cf.CFRunLoopRunInMode(mode, 0.1, False)
     print("Native handoffs passed without Qt events", station.events, len(spectra), "spectrum frames")
+
+    # Block a server acknowledgement longer than the remaining audio. A direct
+    # widget pause must take effect even while the worker cannot drain its inbox.
+    phone = LockedPhone()
+    phone.bridge = bridge
+    reporting, unblock, paused = Event(), Event(), Event()
+    station.ended = False
+    station.events.clear()
+
+    def delayed(name, item, milliseconds):
+        station.events.append(name)
+        if name == "started" and not reporting.is_set():
+            reporting.set()
+            unblock.wait(5)
+        if name == "paused":
+            paused.set()
+        if name == "ended":
+            station.ended = True
+
+    def until(condition):
+        deadline = monotonic() + 3
+        while not condition() and monotonic() < deadline:
+            cf.CFRunLoopRunInMode(mode, 0.02, False)
+        assert condition(), station.events
+
+    with patch("iphone_audio.download", return_value=tracks["1"]), patch.object(station, "event", delayed):
+        thread = Thread(target=worker, daemon=True)
+        thread.start()
+        until(reporting.is_set)
+        track = engine.track
+        try:
+            phone.media("network-lost")
+            assert phone.widget_action("pause", "stale-track")
+            cf.CFRunLoopRunInMode(mode, 0.05, False)
+            assert phone.widget_action("pause", bridge.track_key)
+            cf.CFRunLoopRunInMode(mode, 1.35, False)
+            assert not track.done.is_set() and not bridge.paused
+        finally:
+            unblock.set()
+        until(paused.is_set)
+        assert bridge.paused and engine.track is track
+        phone.enqueue("input", '{"action":"resume"}')
+        until(lambda: not thread.is_alive())
+        assert station.events == ["started", "paused", "started", "ended"], station.events
+        assert not errors and not engine.track
+        cf.CFRunLoopRunInMode(mode, 0.1, False)
+    print("Widget pause during delayed server response and phone resume passed without Qt events")
 
 
 if __name__ == "__main__":

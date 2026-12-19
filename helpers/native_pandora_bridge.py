@@ -512,6 +512,25 @@ class PlaybackBridge:
         elif event == "reset":
             self.command("stop", None)
 
+    def _widget(self, action, target):
+        # Recheck on the serialized player queue. A tap can sit behind a
+        # station change or a skip even after the intent checked its snapshot.
+        if action == "play":
+            if target in self.stations and self.client.session is not None:
+                self.command("play", target)
+            return
+        if not self.item or target != self.track_key:
+            return
+        if action in ("pause", "resume", "next"):
+            self.command(action, target)
+        elif action in ("love", "unlove", "ban", "unban"):
+            rating = "UP" if action in ("love", "unlove") else "DOWN"
+            if action.startswith("un"):
+                if self.item.rating != rating:
+                    return
+                rating = ""
+            self.command("rate", {"track": target, "rating": rating})
+
     def _rate(self, value):
         if not isinstance(value, dict):
             raise PandoraError("Malformed native rating command.")
@@ -677,6 +696,8 @@ class PlaybackBridge:
                 self._network_changed(value)
             elif kind == "audio-session":
                 self._audio_session(generation, value)
+            elif kind == "widget":
+                self._widget(*value)
             elif kind == "retry":
                 if generation == self.generation and value is self.retry_timer and value is not None:
                     self._recover()
@@ -693,7 +714,7 @@ class PlaybackBridge:
         except (PandoraError, OSError, ValueError, HTTPException, RecursionError) as error:
             if self.client.session is None:
                 self.close()
-            elif kind not in ("input", "media") and (self.item is not None or self.retry):
+            elif kind not in ("input", "media", "widget") and (self.item is not None or self.retry):
                 self.close(stopped_station=self.item.source if self.item else self.stopped_station)
             self.snapshot()
             message = str(error) if isinstance(error, PandoraError) else "The native player could not complete that action."

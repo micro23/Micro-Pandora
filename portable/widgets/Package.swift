@@ -7,7 +7,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "WidgetModel", path: ".", exclude: ["Tests", "WidgetBridge.swift", "Widgets.swift"],
-                sources: ["Playback.swift"], swiftSettings: [.define("WIDGET_EXTENSION")]),
+                sources: ["Playback.swift", "WidgetArtwork.swift"], swiftSettings: [.define("WIDGET_EXTENSION")]),
         .testTarget(name: "WidgetTests", dependencies: ["WidgetModel"], path: "Tests"),
     ]
 )

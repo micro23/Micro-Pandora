@@ -9,7 +9,7 @@ import sys
 from zipfile import BadZipFile
 from pathlib import Path
 from queue import Full
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from urllib.request import build_opener
 
 from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QTimer, QUrl, Signal, Slot, Qt
@@ -74,13 +74,14 @@ def smooth_backdrop(cover):
     return image.convertToFormat(QImage.Format_RGBA8888)
 
 
-def artwork(cache, url):
+def artwork(cache, url, *, mobile=False):
     try:
         key = sha256(supported_url(url).encode()).hexdigest()
         cache.mkdir(parents=True, exist_ok=True)
         cover = cache / (key + ".cover.png")
         # Reuse the original download but never display an old 65px thumbnail.
-        backdrop = cache / (sha256(("gaussian-v2:" + key).encode()).hexdigest() + ".backdrop.png")
+        style = "phone-gaussian-384:" if mobile else "gaussian-v2:"
+        backdrop = cache / (sha256((style + key).encode()).hexdigest() + ".backdrop.png")
         image = QImage(str(cover)) if cover.is_file() else QImage()
         if image.isNull():
             with build_opener(CoverRedirects()).open(url, timeout=6) as response:
@@ -95,14 +96,22 @@ def artwork(cache, url):
                 image = image.scaled(960, 960, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             save_image(image, cover)
             prune_cache(cache, ".cover.png", 23, cover)
-        if not backdrop.exists():
-            save_image(smooth_backdrop(image), backdrop)
-            prune_cache(cache, ".backdrop.png", 23, backdrop)
         sample = image.scaled(96, 96, Qt.KeepAspectRatio).convertToFormat(QImage.Format_RGBA8888)
-        return {"artUrl": cover.as_uri(), "backdropUrl": backdrop.as_uri(),
-                "artPalette": palette_from_rgba(bytes(sample.constBits()))}
+        result = {"artUrl": cover.as_uri(), "artPalette": palette_from_rgba(bytes(sample.constBits()))}
     except (OSError, ValueError, HTTPException):
         return {}
+    try:
+        if not backdrop.exists():
+            # Only the blurred background needs a smaller working surface.
+            # Keep the original sharp for the player, widgets and lock screen.
+            if mobile and max(image.size().toTuple()) > 384:
+                image = image.scaled(384, 384, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            save_image(smooth_backdrop(image), backdrop)
+            prune_cache(cache, ".backdrop.png", 23, backdrop)
+        result["backdropUrl"] = backdrop.as_uri()
+    except OSError:
+        pass  # The cover stays usable even if the effect cannot be cached.
+    return result
 
 
 def embedded_artwork(cache, image):
@@ -134,6 +143,7 @@ class Platform(QObject):
     playerRequested = Signal(str, str)
     widgetsEnabledChanged = Signal()
     widgetStateChanged = Signal(str, str)
+    widgetStationPicked = Signal(str)
     carPlayConnectedChanged = Signal()
     carPlayStationsChanged = Signal(str)
     carPlayStateChanged = Signal(str)
@@ -155,6 +165,10 @@ class Platform(QObject):
         self.is_tv = tv
         self._carplay_connected = False
         self._widgets_enabled = False
+        self._widget_lock = Lock()
+        self._widget_preferences = None
+        self._widget_track = None
+        self._last_widget = None
         self.last_metadata = None
         self.art_url = ""
         self.media_track = ""
@@ -176,7 +190,7 @@ class Platform(QObject):
             (state if mobile else cache) / "station-art")
         if station_cache is not None and mobile:
             station_cache.adopt(cache / "station-art")
-        options=dict(render=self.audio.render, artwork=lambda url: artwork(cache,url),
+        options=dict(render=self.audio.render, artwork=lambda url: artwork(cache, url, mobile=mobile),
                      volume=self.audio.adjust_volume, audio_control=audio_control,
                      station_art_cache=station_cache)
         self.bridge = (PlaybackBridge(self.client,self.emit_message,**options) if mobile or tv else
@@ -319,9 +333,34 @@ class Platform(QObject):
             # The native player has already paused on interruption/disconnect.
             Thread(target=self.bridge.inbox.put, args=(("audio-session", track, event),), daemon=True).start()
 
+    def enqueue(self, kind, payload):
+        # The network worker can still be acknowledging a previous command.
+        # Let the in-memory iPhone player respond without waiting for that POST.
+        audio = self.bridge.audio if self.is_mobile else None
+        self.bridge.inbox.put_nowait((kind, 0, payload))
+        if not hasattr(audio, "local_transport") or self.bridge.retry or self.bridge.offline:
+            return
+        if kind == "input":
+            try:
+                request = json.loads(payload)
+            except (ValueError, RecursionError):
+                return  # The serialized handler reports malformed input.
+            action = request.get("action") if isinstance(request, dict) else None
+        else:
+            action, target = payload
+            if kind == "widget" and target != self.bridge.track_key:
+                return
+        if audio is self.bridge.audio:
+            audio.local_transport(action)
+
     def media(self, command, value=None):
         try:
             if command in ("network-lost", "network-ready"):
+                # NWPathMonitor reports route changes during sleep and wake.
+                # A fully buffered song needs no network. Actual failed requests
+                # enter the normal retry path, which a ready hint can expedite.
+                if self.is_mobile and command == "network-lost":
+                    return
                 # Keep the last path even if the event queue is temporarily full.
                 self.network_online = command == "network-ready"
                 self.bridge.inbox.put_nowait(("network", 0, self.network_online))
@@ -329,7 +368,7 @@ class Platform(QObject):
             # Bind a repeated skip to the track the listener actually heard.
             if command == "next":
                 value = self.media_track
-            self.bridge.inbox.put_nowait(("media", 0, (command, value)))
+            self.enqueue("media", (command, value))
         except Full:
             pass
 
@@ -345,10 +384,45 @@ class Platform(QObject):
         self._widgets_enabled = True
         self.widgetsEnabledChanged.emit()
 
-    @Slot(str, str)
-    def publishWidgetState(self, state, cover):
-        if self.widgetsEnabled:
-            self.widgetStateChanged.emit(state, cover)
+    def widget_action(self, action, target):
+        try:
+            self.enqueue("widget", (action, target))
+        except Full:
+            return False
+        if action == "play":
+            self.widgetStationPicked.emit(target)
+        return True
+
+    @Slot(str)
+    def publishWidgetPreferences(self, preferences):
+        # Only the presentation and pin order belong to the QML scene.
+        with self._widget_lock:
+            self._widget_preferences = json.loads(preferences)
+            self._publish_widget()
+
+    def _publish_widget(self):
+        if self._widget_preferences is None or self._widget_track is None:
+            return
+        data, cover = self._widget_track
+        prefs = self._widget_preferences
+        state = dict(data, theme=prefs["theme"], stations=prefs["stations"] if data["connected"] else [],
+                     loading=data["loading"] or (not data["connected"] and prefs["restoring"]))
+        if (state, cover) != self._last_widget:
+            self._last_widget = state, cover
+            self.widgetStateChanged.emit(json.dumps(state), cover)
+
+    def _widget_metadata(self, data):
+        # No Qt timers, animated colors, remote URLs or per-tick progress.
+        state = {k: data[k] for k in ("connected", "title", "artist", "stationPath", "reconnecting",
+                                      "canRate", "loved", "thumbedDown")}
+        state.update(loading=data["stationsPending"], track=data["trackId"], station=data["stationName"],
+                     playing=data["status"] == "Playing", canSkip=data["canGoNext"],
+                     starting=bool(data["trackId"]) and data["status"] == "Stopped")
+        if state["artist"].strip().casefold() == state["title"].strip().casefold():
+            state["artist"] = ""
+        with self._widget_lock:
+            self._widget_track = state, self.art_url
+            self._publish_widget()
 
     @Slot(str)
     def publishCarPlayStations(self, value):
@@ -376,9 +450,12 @@ class Platform(QObject):
                 self.media_track = data["trackId"]
                 identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
                             data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
-                            data["canRate"], data["loved"], data["thumbedDown"])
+                            data["canRate"], data["loved"], data["thumbedDown"], data["connected"],
+                            data["stationsPending"], data["stationName"], data["reconnecting"])
                 if self.last_metadata != identity:
                     self.last_metadata = identity
+                    if self.is_mobile:
+                        self._widget_metadata(data)
                     self.metadata.emit({**data, "artUrl": self.art_url})
             self.backend.line.emit(json.dumps({"type": kind, **data}))
 
@@ -528,7 +605,7 @@ class PortableTask(QObject):
     def write(self, line):
         if self.action == "native_pandora_link.py":
             try:
-                self.platform.bridge.inbox.put_nowait(("input", 0, line))
+                self.platform.enqueue("input", line)
             except Full:
                 self.line.emit(json.dumps({"type": "error", "message": "Player busy. Try again."}))
         elif self.action == "pins_store.py":

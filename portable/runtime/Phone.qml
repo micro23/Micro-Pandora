@@ -33,7 +33,7 @@ Window {
     readonly property var filteredStations: Api.filterStations(player.orderedStations, stationFilter)
     property int stationCursor: -1
     function playStation(path) {
-      player.activateStation(path)
+      if (player.pendingStationPick !== path) player.activateStation(path)
     }
   }
   Player.PandoraStationHelp {
@@ -53,6 +53,12 @@ Window {
   // A desktop preview can be visible alongside other apps without keyboard focus.
   readonly property bool showingPlayer: visible && page === "player"
     && (Qt.platform.os !== "ios" || Qt.application.state === Qt.ApplicationActive)
+  // Give playback and the wake transition priority over optional effects.
+  Timer {
+    id: visualizerWarmup
+    interval: 250
+  }
+  onShowingPlayerChanged: if (showingPlayer && Qt.platform.os === "ios") visualizerWarmup.restart()
   readonly property var paletteColors: player.useOmarchyTheme ? ({}) : player.artPalette
   readonly property color base: paletteColors.background || Commons.Color.background
   readonly property color ink: paletteColors.foreground || Commons.Color.foreground
@@ -111,38 +117,29 @@ Window {
       (first + index === active ? "♪  " : "") + page.text)
   }
   readonly property string carPlayTrack: player.status.trackId || ""
+  readonly property bool starting: !!carPlayTrack && player.status.status === "Stopped"
+  property bool skipping: false
+  onCarPlayTrackChanged: skipping = false
+  Timer {
+    interval: 12000
+    running: phone.skipping
+    onTriggered: phone.skipping = false
+  }
   property int completedStationPicks: 0
   readonly property bool carPlayLoading: player.sessionPending || !!player.status.stationsPending
   function widgetRGB(color) {
     return (Math.round(color.r * 255) << 16) | (Math.round(color.g * 255) << 8) | Math.round(color.b * 255)
   }
-  // Widgets use a small independent snapshot, even with no CarPlay scene.
-  // Never send credentials, stream URLs, lyrics or per-tick progress.
+  // The playback worker supplies the current track and artwork even with
+  // the display asleep. Only these preferences come from the phone window.
   readonly property string widgetState: !AppPlatform.widgetsEnabled ? "" : JSON.stringify({
-    connected: player.connected,
-    loading: carPlayLoading,
-    track: carPlayTrack,
-    title: player.title,
-    artist: Api.metadataIsDistinct(player.artist, [player.title]) ? player.artist : "",
-    station: player.stationName,
-    stationPath: player.stationPath,
-    playing: player.playing,
-    reconnecting: player.reconnecting,
-    canSkip: player.canGoNext,
-    canRate: player.canRate,
-    loved: player.loved,
-    thumbedDown: player.thumbedDown,
+    restoring: player.sessionPending,
     theme: { background: widgetRGB(base), foreground: widgetRGB(ink), accent: widgetRGB(accent) },
     stations: player.orderedStations.slice(0, 3).map(s => ({
       path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
     }))
   })
-  readonly property string widgetCover: AppPlatform.widgetsEnabled ? player.artUrl : ""
-  onWidgetStateChanged: Qt.callLater(publishWidget)
-  onWidgetCoverChanged: Qt.callLater(publishWidget)
-  function publishWidget() {
-    if (widgetState) AppPlatform.publishWidgetState(widgetState, widgetCover)
-  }
+  onWidgetStateChanged: if (widgetState) AppPlatform.publishWidgetPreferences(widgetState)
   readonly property string carPlayState: !AppPlatform.carPlayConnected ? "" : JSON.stringify({
     connected: player.connected,
     loading: carPlayLoading,
@@ -188,6 +185,11 @@ Window {
 
   Connections {
     target: AppPlatform
+    function onWidgetStationPicked(path) {
+      // Navigation only. The widget has already queued the station.
+      player.pendingStationPick = path
+      player.finishStationPickIfPlaying()
+    }
     function onPlayerRequested(action, value) {
       if (action === "visualizer") {
         const id = visualizer.modeLabels.indexOf(value)
@@ -239,6 +241,8 @@ Window {
     shell: phone
     manifest: AppManifest
     lyricsPanelVisible: phone.showingPlayer || AppPlatform.carPlayConnected
+    onLastErrorChanged: if (lastError) phone.skipping = false
+    onReconnectingChanged: if (reconnecting) phone.skipping = false
     onSessionPendingChanged: if (!connected && !sessionPending) Qt.callLater(function() {
       if (!player.connected && !player.sessionPending) phone.openPage("setup")
     })
@@ -294,7 +298,7 @@ Window {
 
   component Action: Player.TransportButton {
     // Keep the full touch target compact so the visualizer has more room.
-    controlSize: 40
+    controlSize: 44
     glyphSize: 20
     foreground: phone.ink
     accent: phone.accent
@@ -343,7 +347,8 @@ Window {
         visible: phone.page !== "player"
         font.pixelSize: 21
         font.weight: Font.DemiBold
-        text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences" : phone.page === "stations" ? "Stations" : ""
+        text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences"
+              : phone.page === "stations" ? (player.pendingStationPick ? "Starting station…" : "Stations") : ""
       }
 
       RowLayout {
@@ -545,7 +550,7 @@ Window {
         id: visualizer
         objectName: "playerVisualizer"
         anchors.fill: parent
-        active: phone.showingPlayer
+        active: phone.showingPlayer && !visualizerWarmup.running
         rotationVisible: active || AppPlatform.carPlayConnected
         playing: player.playing
         streamName: player.nativeAudioStream
@@ -637,8 +642,9 @@ Window {
         }
         Label {
           width: parent.width
-          visible: !!player.title && Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album])
-          text: player.stationName
+          visible: phone.skipping || phone.starting || (!!player.title &&
+                   Api.metadataIsDistinct(player.stationName, [player.title, player.artist, player.album]))
+          text: phone.skipping ? "Loading next song…" : phone.starting ? "Starting playback…" : player.stationName
           color: phone.secondary
           font.pixelSize: 13
         }
@@ -689,19 +695,27 @@ Window {
             foreground: phone.ink
           }
           Action {
+            objectName: "phonePlayPause"
             Layout.alignment: Qt.AlignHCenter
             controlSize: 54
             primary: true
-            glyphText: player.canPause ? "󰏤" : "󰐊"
-            tooltipText: player.reconnecting ? "Cancel automatic resume" : player.playing ? "Pause" : "Play"
-            onClicked: player.togglePlayback()
+            glyphText: player.canPause || phone.starting ? "󰏤" : "󰐊"
+            tooltipText: player.reconnecting ? "Cancel automatic resume" : player.playing || phone.starting ? "Pause" : "Play"
+            onClicked: {
+              if (phone.starting) player.nativeBackend.pause()
+              else player.togglePlayback()
+            }
           }
           Action {
+            objectName: "phoneSkip"
             Layout.alignment: Qt.AlignHCenter
             glyphText: "󰒭"
             tooltipText: "Skip"
-            enabled: player.canGoNext
-            onClicked: player.next()
+            enabled: player.canGoNext && !phone.skipping
+            onClicked: {
+              phone.skipping = true
+              player.next()
+            }
           }
           Action {
             objectName: "playerThumbUpButton"
