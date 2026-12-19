@@ -2,6 +2,7 @@
 
 ## [1.4.31] - 2026-12-19
 
+- Station cards now land at the visible drop target, including when the initial stations grid has scrolled. Removed the category menu; use the pin to pin or unpin. Previously hidden cards show again without changing stations in Pandora.
 - Use the same Pandora radio control order across the app: Thumbs down, Snooze, Play/Pause, Skip forward, and Thumbs up. Snooze temporarily shelves the song without rating it.
 - Removed the misleading Previous Track command from Android and Apple media sessions for Pandora. Android’s physical Previous remote key still opens Stations. Apple system-owned player layouts remain unchanged.
 - Added separate feedback controls to the optional Apple Watch player and other supported Micro-Pandora widgets. CarPlay uses its own Play and Skip controls and shows supported Pandora feedback.
