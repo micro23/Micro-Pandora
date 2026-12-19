@@ -5,6 +5,7 @@
 - Use the same Pandora radio control order across the app: Thumbs down, Snooze, Play/Pause, Skip forward, and Thumbs up. Snooze temporarily shelves the song without rating it.
 - Removed the misleading Previous Track command from Android and Apple media sessions for Pandora. Android’s physical Previous remote key still opens Stations. Apple system-owned player layouts remain unchanged.
 - Added separate feedback controls to the optional Apple Watch player and other supported Micro-Pandora widgets. CarPlay uses its own Play and Skip controls and shows supported Pandora feedback.
+- The iPhone and Watch widgets use sharper album art and adapt long song and artist labels. Watch player defaults on for new iPhone preferences; an explicit Off setting is preserved.
 
 ## [1.4.30] - 2026-12-19
 
