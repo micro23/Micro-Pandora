@@ -65,6 +65,7 @@ Item {
   // A remembered station can outlive its track. Pausing keeps the title.
   readonly property bool hasTrack: !!(service && service.title)
   readonly property bool launchStations: !hasTrack
+  readonly property bool personalStations: !!(service && service.personalActive === true)
   onHasTrackChanged: {
     if (!opened || currentTab === "setup") return
     if (!hasTrack && currentTab === "nowplaying") focusSearch()
@@ -445,6 +446,10 @@ Item {
   }
 
   function focusAddStation(initialQuery) {
+    if (personalStations && typeof service.openMusicSources === "function") {
+      service.openMusicSources()
+      return
+    }
     browseTarget = "stations"
     currentTab = "stations"
     stationMode = "discover"
@@ -484,6 +489,25 @@ Item {
     }
     currentTab = "nowplaying"
     if (sidebarCollapsed) browseTarget = "player"
+    keyRoot.forceActiveFocus()
+  }
+
+  function focusDrawerRows() {
+    if (pinnedStations.length) {
+      browseTarget = "nowplaying"
+      pinCursor = Math.max(0, pinCursor)
+      scrollTileIntoView(pinnedFlick, pinnedRepeater.itemAt(pinCursor))
+    } else {
+      browseTarget = "stations"
+      stationCursor = Math.max(0, stationCursor)
+      scrollSidebarToCursor()
+    }
+    keyRoot.forceActiveFocus()
+  }
+
+  function closeDrawerTemporarily() {
+    closedAfterStationPick = true
+    browseTarget = "player"
     keyRoot.forceActiveFocus()
   }
 
@@ -825,6 +849,17 @@ Item {
         } else if (!typing && ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
           if (root.service) root.service.adjustVolume(event.key === Qt.Key_Up ? 0.05 : -0.05)
           event.accepted = true
+        } else if (!typing && !ctrl && root.currentTab === "nowplaying" && !root.sidebarCollapsed
+            && !root.tv && (root.browseTarget === "stations" || root.browseTarget === "nowplaying"
+            && root.pinCursor >= 0) && event.key === Qt.Key_Right && root.service && root.service.playing) {
+          if (!event.isAutoRepeat) root.closeDrawerTemporarily()
+          event.accepted = true
+        } else if (!typing && !ctrl && root.currentTab === "nowplaying" && !root.sidebarCollapsed
+            && !root.tv && event.key === Qt.Key_Up
+            && (root.browseTarget === "stations" && root.stationCursor === 0
+            || root.browseTarget === "nowplaying" && root.pinCursor === 0)) {
+          drawerSearch.forceActiveFocus()
+          event.accepted = true
         } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
           if (root.currentTab === "stations" && root.stationMode === "discover" && typing)
             return
@@ -884,8 +919,24 @@ Item {
           anchors.top: parent.top
           anchors.bottom: playerFooter.top
           anchors.bottomMargin: Style.space(12)
-          readonly property real sidebarWidth: Math.min(Style.space(292),
-            Math.max(Style.space(194), width * 0.218))
+          // This binding recalculates on list/font/window changes, not scrolling
+          // or audio frames. Cap pathological names; delegates elide with a
+          // tooltip and the player keeps at least 60% of the workspace.
+          readonly property real sidebarWidth: {
+            const list = root.pinnedStations.concat(root.unpinnedStations)
+            let longest = 0
+            for (let i = 0; i < list.length; ++i)
+              longest = Math.max(longest, drawerFont.advanceWidth(String(list[i].name || "Station")))
+            return Math.min(Style.space(336), width * 0.40,
+              Math.max(Style.space(210), Math.ceil(longest) + Style.space(142)))
+          }
+
+          FontMetrics {
+            id: drawerFont
+            font.family: root.displayFamily
+            font.pixelSize: Math.round(Style.font.title * 1.22)
+            font.weight: Font.DemiBold
+          }
 
           Item {
             id: sidebarSlot
@@ -945,10 +996,10 @@ Item {
                   Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: "Micro-Pandora"
+                    text: "Stations"
                     color: root.foreground
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.title * 1.39
+                    font.pixelSize: Style.font.title * 1.54
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: Style.font.body
                     font.weight: Font.Bold
@@ -961,9 +1012,17 @@ Item {
                   spacing: Style.space(6)
 
                   StationTile {
+                    id: drawerSearch
+                    objectName: "searchStationSidebarButton"
                     Layout.fillWidth: true
                     Layout.preferredHeight: Style.space(43)
-                    text: sidebar.width < Style.space(215) ? "Search" : "Search stations"
+                    text: sidebar.width < Style.space(244) ? "Search" : "Search stations"
+                    focusable: true
+                    KeyNavigation.tab: drawerAdd
+                    Keys.onRightPressed: {
+                      drawerAdd.forceActiveFocus()
+                    }
+                    Keys.onDownPressed: root.focusDrawerRows()
                     Accessible.name: "Search stations"
                     tooltipText: "Search stations · F or /"
                     iconText: "󰍉"
@@ -974,17 +1033,26 @@ Item {
                     onClicked: root.focusSearch()
                   }
 
-                  TransportButton {
+                  PlayerButton {
+                    id: drawerAdd
                     objectName: "addStationSidebarButton"
-                    controlSize: Style.space(43)
-                    glyphSize: Style.font.icon
-                    glyphText: "󰐕"
-                    foreground: root.currentTab === "stations" && root.stationMode === "discover"
-                      ? root.foreground : root.accent
+                    Layout.preferredWidth: Math.min(Style.space(74), implicitWidth)
+                    Layout.preferredHeight: Style.space(43)
+                    radius: Style.space(9)
+                    horizontalPadding: Style.space(7)
+                    text: "Add"
+                    iconText: "󰐕"
+                    fontSize: Style.font.body
+                    fontFamily: root.displayFamily
+                    foreground: root.foreground
                     accent: root.accent
                     bordered: true
+                    focusable: true
                     active: root.currentTab === "stations" && root.stationMode === "discover"
-                    tooltipText: "Add station from Pandora"
+                    tooltipText: root.personalStations ? "Add personal music" : "Add station from Pandora"
+                    Accessible.name: root.personalStations ? "Add music" : "Add station"
+                    Keys.onLeftPressed: drawerSearch.forceActiveFocus()
+                    Keys.onDownPressed: root.focusDrawerRows()
                     onClicked: root.focusAddStation("")
                   }
                 }
@@ -1029,7 +1097,7 @@ Item {
 
                       Column {
                         id: pinnedContents
-                        width: pinnedFlick.width - (pinnedScrollBar.visible ? pinnedScrollBar.width + Style.space(4) : 0)
+                        width: pinnedFlick.width
                         spacing: Style.space(2)
 
                         Text {
@@ -1054,8 +1122,10 @@ Item {
                             readonly property var pin: root.pinnedStations[index]
                             objectName: "drawerPin_" + index
                             width: pinnedContents.width
-                            text: pin && pin.name ? pin.name : "Station"
+                            centeredTitle: pin && pin.name ? pin.name : "Station"
                             stationRow: true
+                            pinnedInDrawer: true
+                            height: Style.space(47)
                             thumbnail: pin && pin.thumbnail || ""
                             cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1127,9 +1197,10 @@ Item {
                           required property int index
                           required property var modelData
                           objectName: "drawerStation_" + index
-                          width: stationFlick.width - (stationScrollBar.visible ? stationScrollBar.width + Style.space(4) : 0)
-                          text: modelData.name || "Station"
+                          width: stationFlick.width
+                          centeredTitle: modelData.name || "Station"
                           stationRow: true
+                          height: Style.space(47)
                           thumbnail: modelData.thumbnail || ""
                           cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1955,7 +2026,7 @@ Item {
 
                         PlayerButton {
                           objectName: "addStationTabButton"
-                          text: "Add station"
+                          text: root.personalStations ? "Add music" : "Add station"
                           iconText: "󰐕"
                           active: root.stationMode === "discover"
                           height: Style.space(36)

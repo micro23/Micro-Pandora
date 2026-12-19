@@ -13,7 +13,7 @@ STAGE = ROOT / "build" / "app"
 
 
 def assemble(*, build_mac_media=True, destination=STAGE):
-    manifest = json.loads((ROOT / "manifest.json").read_text())
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     source = ROOT / Path(manifest["entryPoints"]["panel"]).parent
     if destination.exists():
         shutil.rmtree(destination)
@@ -43,12 +43,12 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     # Only adapt references that depend on the Omarchy host or its platform.
     def adapt(name, edits):
         file = assets / "player" / (name + ".qml")
-        text = file.read_text()
+        text = file.read_text(encoding="utf-8")
         for before, after in edits:
             if before not in text:
                 raise ValueError(f"{name} no longer contains {before!r}")
             text = text.replace(before, after)
-        file.write_text(text)
+        file.write_text(text,encoding="utf-8",newline="\n")
 
     adapt("NativePandoraController", [("backend.signal(15)", "backend.running = false"),
                                       ("signal(15)", "running = false")])

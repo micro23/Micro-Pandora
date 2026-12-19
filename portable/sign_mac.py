@@ -1,10 +1,11 @@
 """Sign release bundles with the same isolated project identity on every build."""
 import ctypes as ct
 import json
+import os
 from pathlib import Path
 import subprocess
 
-STORE = Path.home() / "Library/Application Support/micro23/MacReleaseSigning"
+STORE = Path(os.environ["MICROPANDORA_SIGNING_DIR"]) if os.environ.get("MICROPANDORA_SIGNING_DIR") else Path.home() / "Library/Application Support/micro23/MacReleaseSigning"
 IDENTITY = "32ab35e2b48d9c24d879a8478ea2bf30bbabe2c8"
 REQUIREMENT = f'identifier "io.github.micro23.micro-pandora" and certificate leaf = H"{IDENTITY}"'
 

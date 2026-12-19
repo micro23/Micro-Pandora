@@ -28,7 +28,9 @@ FocusScope {
     { title: "Stations", rows: [
       ["F  or  /", "Find stations"], ["P", "Open preferences"], ["S", "Show or hide the station sidebar"],
       ["Tab  /  F6", "Cycle through My list, stations, and the player"],
-      ["↑  /  ↓", "Move within the current section"], ["Enter", "Play the highlighted station"]
+      ["↑  /  ↓", "Move within the current section"],
+      ["←  /  →", "Move between Search and Add; Right from a station closes the drawer"],
+      ["Enter", "Play the highlighted station or open the focused action"]
     ] },
     { title: "Media keys", rows: Qt.platform.os !== "linux" ? [
       ["Play/Pause", "Play or pause from any window"], ["Next", "Skip when Pandora allows it"],

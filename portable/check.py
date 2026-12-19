@@ -223,16 +223,17 @@ def verify(app, phone, store=None, unlock=None):
             wait(60)
         raise AssertionError(code)
 
+    def locate(name, item):
+        if item.objectName() == name and item.isVisible():
+            return item
+        for child in item.childItems():
+            found = locate(name, child)
+            if found is not None:
+                return found
+
     def click(name, surface=None):
-        def locate(item):
-            if item.objectName() == name and item.isVisible():
-                return item
-            for child in item.childItems():
-                found = locate(child)
-                if found is not None:
-                    return found
         surface = surface or window
-        item = locate(surface.contentItem())
+        item = locate(name, surface.contentItem())
         assert item is not None and item.isEnabled(), name
         point = item.mapToScene(QPoint(int(item.width()/2), int(item.height()/2)))
         QTest.mouseClick(surface, Qt.LeftButton, Qt.NoModifier, point.toPoint())
@@ -340,6 +341,29 @@ def verify(app, phone, store=None, unlock=None):
             # Exercise both kinds of drawer rows after the first launch pick.
             js("service.togglePin(service.stations[0]); panel.toggleSidebar()")
             expect("service.pinnedStations.length === 1 && !panel.sidebarCollapsed")
+            wait(350)
+            sidebar = window.findChild(QQuickItem, "stationSidebar")
+            pin = locate("drawerPin_0", window.contentItem())
+            assert 210 <= sidebar.width() <= 350 and pin is not None, sidebar.width()
+            title = locate("centeredStationName", pin)
+            assert title.property("text") == pin.property("centeredTitle")
+            assert abs(title.mapToScene(QPoint(round(title.width()/2), 0)).x()
+                       - pin.mapToScene(QPoint(round(pin.width()/2), 0)).x()) < 1.5
+            assert not pin.property("currentStation")
+            drawer_search = window.findChild(QQuickItem, "searchStationSidebarButton")
+            drawer_add = window.findChild(QQuickItem, "addStationSidebarButton")
+            drawer_search.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key_Right)
+            assert drawer_add.hasActiveFocus() and not js("panel.sidebarCollapsed")
+            QTest.keyClick(window, Qt.Key_Left)
+            assert drawer_search.hasActiveFocus()
+            QTest.keyClick(window, Qt.Key_Right)
+            QTest.keyClick(window, Qt.Key_Return)
+            expect('panel.currentTab === "stations" && panel.stationMode === "discover" && !panel.sidebarCollapsed')
+            js('panel.closeSearch(); panel.browseTarget = "stations"; panel.stationCursor = 0')
+            QTest.keyClick(window, Qt.Key_Right)
+            expect("panel.sidebarCollapsed && !service.stationSidebarCollapsed && service.playing")
+            js("panel.toggleSidebar()")
             wait(350)
             click("drawerPin_0")
             expect('service.stationPath === "ST:1" && service.playing && panel.sidebarCollapsed && panel.browseTarget === "player"')

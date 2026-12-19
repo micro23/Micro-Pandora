@@ -10,10 +10,17 @@ Button {
   property bool stationRow: false
   property bool currentStation: false
   property bool playingStation: false
+  // The playback drawer gets symmetric art/pin gutters. Leave the existing
+  // button label intact for search actions, preferences, and the full library.
+  property string centeredTitle: ""
+  property bool pinnedInDrawer: false
+  readonly property bool centeredRow: stationRow && centeredTitle !== ""
+  readonly property real drawerGutter: Style.space(46)
+  tooltipText: centeredRow && centeredStationName.truncated ? centeredTitle : ""
 
   Accessible.role: Accessible.Button
   Accessible.selected: active
-  Accessible.name: root.text
+  Accessible.name: root.centeredTitle || root.text
   Accessible.description: root.currentStation ? "Current station" : ""
   Accessible.onPressAction: if (root.enabled) root.clicked()
 
@@ -28,10 +35,12 @@ Button {
   verticalPadding: Style.space(4)
   iconSize: Style.font.title * 1.16
   fontFamily: "Adwaita Sans"
-  background: currentStation ? Util.alpha(accent, 0.30)
-    : active ? Util.alpha(accent, 0.10) : "transparent"
+  background: currentStation ? Util.alpha(accent, centeredRow ? 0.12 : 0.30)
+    : active ? Util.alpha(accent, 0.16) : "transparent"
   color: hot ? Util.alpha(accent, 0.20) : background
-  borderSpec: Border.flat(Util.alpha(accent, currentStation ? 0.55 : active ? 0.55 : bordered ? 0.27 : 0), 1)
+  borderSpec: Border.flat(Util.alpha(accent, centeredRow
+    ? active || activeFocus ? 0.85 : hot ? 0.36 : 0
+    : currentStation || active ? 0.55 : bordered ? 0.27 : 0), 1)
   rightPadding: playingStation ? Style.space(26) : Style.space(8)
 
   StationCover {
@@ -40,11 +49,67 @@ Button {
     anchors.left: parent.left
     anchors.leftMargin: Style.space(9)
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(Style.space(40), root.height - Style.space(10))
+    width: Math.min(Style.space(root.centeredRow ? 32 : 40), root.height - Style.space(10))
     height: width
     tone: root.accent
     thumbnail: root.thumbnail
     cachedThumbnail: root.cachedThumbnail
+  }
+
+  Column {
+    visible: root.centeredRow
+    anchors.verticalCenter: parent.verticalCenter
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: root.drawerGutter
+    anchors.rightMargin: root.drawerGutter
+    spacing: Style.space(1)
+    Text {
+      id: centeredStationName
+      objectName: "centeredStationName"
+      width: parent.width
+      textFormat: Text.PlainText
+      text: root.centeredTitle
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: root.fontSize
+      font.weight: root.active || root.currentStation ? Font.DemiBold : Font.Normal
+      horizontalAlignment: Text.AlignHCenter
+      elide: Text.ElideRight
+    }
+    Row {
+      visible: root.currentStation
+      anchors.horizontalCenter: parent.horizontalCenter
+      spacing: Style.space(4)
+      PlaybackIndicator {
+        width: Style.space(11)
+        height: width
+        anchors.verticalCenter: parent.verticalCenter
+        playing: root.playingStation
+        tone: root.accent
+      }
+      Text {
+        textFormat: Text.PlainText
+        text: root.playingStation ? "Now playing" : "Paused"
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        font.weight: Font.DemiBold
+        color: root.accent
+      }
+    }
+  }
+
+  OpticalGlyph {
+    visible: root.centeredRow && root.pinnedInDrawer
+    anchors.verticalCenter: parent.verticalCenter
+    anchors.right: parent.right
+    anchors.rightMargin: Style.space(13)
+    width: Style.space(14)
+    height: width
+    text: "󰐃"
+    color: root.accent
+    fontFamily: Style.font.family
+    fontSize: Style.font.body
   }
 
   Rectangle {
@@ -55,7 +120,7 @@ Button {
     height: parent.height * 0.55
     radius: width / 2
     color: root.accent
-    visible: root.currentStation
+    visible: root.currentStation && !root.centeredRow || root.centeredRow && root.active
     opacity: root.playingStation ? 0.86 : 0.44
 
     Behavior on opacity {
@@ -69,7 +134,7 @@ Button {
     anchors.rightMargin: Style.space(8)
     width: Style.space(12)
     height: width
-    visible: root.playingStation
+    visible: root.playingStation && !root.centeredRow
     playing: root.playingStation
     tone: root.accent
   }
