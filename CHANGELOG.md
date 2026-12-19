@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.30] - 2026-12-19
+
+- Desktop station cards and rows can be dragged from anywhere except the Play, Pin, and six-dot controls. Clear the search field before reordering.
+- Click the six dots to remove a station from the desktop Your stations view, then use Hidden to restore it. This does not delete stations or change pins.
+- This update is for Mac, Windows, Linux and Omarchy. The iPhone and TV releases are unchanged.
+
 ## [1.4.29] - 2026-12-19
 
 - Search Pandora by artist or track and add stations inside the app on desktop, iPhone and Android TV. Choose Add to keep listening or Add & play to switch stations.
