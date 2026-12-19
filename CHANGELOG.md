@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.26] - 2026-12-18
+
+- Keep the remembered Pandora sign-in when secure storage is briefly unavailable. Retry a busy save once without sending the password to Pandora again.
+- Recover an expired session once secure storage becomes available instead of losing the current playback request. Explicitly denied access still requires the device owner's approval.
+- Fire TV and Android TV keep track of installation progress, explain when Android needs your confirmation, and report installer failure without declaring the update installed.
+
 ## [1.4.25] - 2026-12-18
 
 - Add Station on desktop asks before opening Pandora’s official website. iPhone and Fire TV explain how to add stations on the website without opening a browser automatically. Filtering saved stations stays separate.
