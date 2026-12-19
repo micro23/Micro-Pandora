@@ -8,11 +8,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from test_rest_session import EMAIL, PASSWORD, TOKEN, head, login, response
-from native_pandora import PandoraError
+from native_pandora import ConnectionUnavailable, PandoraError
 from native_pandora_bridge import PlaybackBridge
 from native_pandora_rest import DirectPandora
 from native_pandora_rest_session import KEYRING_SCOPE
-from native_pandora_session import KeyringError, KeyringSessionStore
+from native_pandora_session import KeyringAccessDenied, KeyringError, KeyringSessionStore
 
 
 class FixtureKeyring:
@@ -279,6 +279,64 @@ class SavedSignInTests(unittest.TestCase):
         self.assertFalse(client.restore_retryable)
         self.assertFalse(events[-2][1]["restoreRetryable"])
         self.assertEqual(bridge.stations, {"ST:1": "Fixture"})
+
+    def test_remembered_sign_in_retries_a_busy_store_without_repeat_auth(self):
+        client = self.client(login())
+        save = self.store.save
+        saved_calls = []
+
+        def transient_save(*args, **kwargs):
+            saved_calls.append(None)
+            if len(saved_calls) == 1:
+                raise KeyringError("busy")
+            save(*args, **kwargs)
+
+        with patch("native_pandora_rest_session.sleep") as sleep, \
+             patch.object(self.store, "save", side_effect=transient_save):
+            client.login(EMAIL, PASSWORD, keep_signed_in=True)
+        sleep.assert_called_once_with(0.5)
+        self.assertEqual(len(saved_calls), 2)
+        self.assertTrue(client.saved_session)
+        self.assertTrue(client.keep_signed_in)
+        self.assertEqual(client.connection.return_value.request.call_count, 2)
+        restored = self.client()
+        self.assertTrue(restored.restore())
+        self.assertTrue(restored.keep_signed_in)
+
+    def test_store_denial_does_not_repeat_authorization(self):
+        client = self.client(login())
+        with patch("native_pandora_rest_session.sleep") as sleep, \
+             patch.object(self.store, "save", side_effect=KeyringAccessDenied()) as saved:
+            client.login(EMAIL, PASSWORD, keep_signed_in=True)
+        sleep.assert_not_called()
+        saved.assert_called_once()
+        self.assertTrue(client.session)
+        self.assertFalse(client.saved_session)
+        self.assertFalse(client.keep_signed_in)
+
+    def test_expired_session_holds_during_lock_and_renews_after_unlock(self):
+        self.login(True)
+        expired = {"errorString": "AUTH_TOKEN_EXPIRED"}
+        client = self.client(response(expired, 401), response(expired, 401), response(expired, 401),
+                             head(), response({"authToken": "renewed"}),
+                             response({"stations": [{"stationId": "1", "name": "Recovered"}]}))
+        self.assertTrue(client.restore())
+        with patch("native_pandora_rest_session.monotonic", return_value=100) as clock:
+            with patch.object(self.store, "load", side_effect=KeyringError("temporarily locked")) as locked:
+                with self.assertRaisesRegex(ConnectionUnavailable, "secure storage"):
+                    client.stations()
+                with self.assertRaises(ConnectionUnavailable):
+                    client.stations()
+                locked.assert_called_once()
+            self.assertEqual(client.session, TOKEN)
+            self.assertTrue(client.keep_signed_in)
+            self.assertEqual(self.store.load().token, TOKEN)
+            clock.return_value = 106
+            self.assertEqual(dict(client.stations()), {"ST:1": "Recovered"})
+        self.assertEqual(client.session, "renewed")
+        self.assertEqual(self.store.load().token, "renewed")
+        calls = [c.args[1] for c in client.connection.return_value.request.call_args_list]
+        self.assertEqual(calls.count("/api/v1/auth/login"), 1)
 
     def test_restore_survives_offline_network_and_recovers_stations(self):
         self.login(True)

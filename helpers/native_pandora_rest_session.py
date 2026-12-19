@@ -237,15 +237,25 @@ class RestSession:
         self.restore_retryable = False
         self._next_renewal = 0
         if self.session_store:
-            try:
-                with self.session_store.transaction():
-                    self.session_store.save(self._device, self.session, login=login if keep_signed_in is True else None)
-                self.saved_session = True
-                self.keep_signed_in = keep_signed_in is True
-                return
-            except KeyringError:
-                pass
-        self.session_notice = "Signed in for this session. The desktop keyring could not save your sign-in."
+            remember = keep_signed_in is True
+            started = monotonic()
+            for delay in ((0.5, 0) if remember else (0,)):
+                try:
+                    with self.session_store.transaction():
+                        self.session_store.save(self._device, self.session, login=login if remember else None)
+                    self.saved_session = True
+                    self.keep_signed_in = remember
+                    return
+                except KeyringAccessDenied:
+                    # Do not repeat or bypass an operating-system authorization prompt.
+                    break
+                except KeyringError:
+                    # An unlocked keyring or another player releasing its lock can
+                    # make a quick retry succeed. Never send the password again.
+                    if not delay or monotonic() - started > 3:
+                        break
+                    sleep(delay)
+        self.session_notice = "Signed in for this session. Secure storage could not save your sign-in."
 
     def restore(self):
         """The bridge fetches stations immediately after restore to validate the token."""
@@ -323,8 +333,17 @@ class RestSession:
         except LoginRejected:
             self._forget()
             raise
+        except InvalidSession:
+            raise PandoraError("The saved Pandora sign-in could not be read. Sign in again.") from None
+        except KeyringAccessDenied:
+            raise PandoraError("Unlock secure storage and retry to renew your Pandora session.") from None
         except KeyringError:
-            raise PandoraError("Unlock the desktop keyring and try again to renew your Pandora session.") from None
+            # Credential storage can temporarily be locked or unavailable. Keep
+            # the existing session and let the normal recovery path wait and retry.
+            # In particular, don't treat a locked iPhone as a password rejection.
+            self._renewal_interrupted = True
+            self._next_renewal = max(self._next_renewal, monotonic() + 5)
+            raise ConnectionUnavailable("Unlock this device or its secure storage to reconnect to Pandora.") from None
 
     def request(self, endpoint, payload):
         if not self.session:
