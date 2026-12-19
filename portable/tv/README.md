@@ -20,7 +20,7 @@ From Play, press Left once for **Tired of this song**, again for **Thumbs down**
 
 Stations closes when your selected station starts playing. Turn off **Settings → Auto-hide Stations** to keep the list open. From a station row, press Right for the rating controls or Back for Play. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume.
 
-The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Search filters the library and + searches Pandora.
+The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. Search and Add open the Pandora catalog. If Pandora declines the catalog request, add the station on the same account in the official Pandora app or website, then choose **Refresh saved** in the search dialog to reload your collection without restarting.
 
 In Settings, choose **Manage stations** to open the full-screen editor. Use Up and Down to browse, Left or Right to choose Rename or Remove, and Select to open the dialog. Removal affects your Pandora account on all devices. Back returns to Settings.
 

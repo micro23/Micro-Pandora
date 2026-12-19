@@ -1313,6 +1313,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
                         : p.track == null
                         ? "Micro-Pandora station library"
                         : running ? "Playing with " + visualizerName() : "Paused";
+    if (notice.equals("Saved stations refreshed")) description = notice;
     if (!description.equals(getContentDescription())) setContentDescription(description);
     publish();
     schedule();
@@ -1376,13 +1377,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
     edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
     edit.setHint(catalog ? "Artist, song or genre" : "Filter your local music");
-    AlertDialog dialog =
-        new AlertDialog.Builder(p)
-            .setTitle(catalog ? "Search Pandora" : "Filter your music")
-            .setView(edit)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Search", (d, k) -> submitSearch(edit, catalog))
-            .create();
+    AlertDialog.Builder builder = new AlertDialog.Builder(p)
+        .setTitle(catalog ? "Search Pandora" : "Filter your music")
+        .setView(edit)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Search", (d, k) -> submitSearch(edit, catalog));
+    if (catalog) builder.setNeutralButton("Refresh saved", (d, k) -> refreshSavedStations());
+    AlertDialog dialog = builder.create();
     edit.setOnEditorActionListener((v, action, event) -> {
       if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
       submitSearch(edit, catalog);
@@ -1391,6 +1392,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
     });
     dialog.show();
     edit.requestFocus();
+  }
+
+  void refreshSavedStations() {
+    if (p.personalActive || !p.signed) return;
+    int revision = ++searchRevision;
+    showSide();
+    say("Refreshing saved stations…");
+    p.request("stations", "", "", 0, j -> {
+      if (revision != searchRevision || p.deck != this) return;
+      p.rows = j.getJSONArray("rows");
+      library();
+      say("Saved stations refreshed");
+    });
   }
 
   void submitSearch(EditText edit, boolean catalog) {
