@@ -141,7 +141,11 @@ class StationArtCache:
                 target = self.directory / self.allowed[url]
                 info = target.lstat()
                 if stat.S_ISREG(info.st_mode) and 12 <= info.st_size <= MAX_IMAGE:
-                    return target
+                    # A stale, non-image file must not block its own refill.
+                    # Probe the header before publishing a local URL to QML.
+                    with target.open("rb") as source:
+                        if is_image(source.read(12)):
+                            return target
             except OSError:
                 pass
             return None

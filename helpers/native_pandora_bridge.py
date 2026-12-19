@@ -63,6 +63,7 @@ class PlaybackBridge:
         self.retrying_download = False
         self.refresh_collection = False
         self.requested_volume = None
+        self.interrupted_track = ""
         self.track_volume = None
         self.volume_pending = False
         self.volume_failures = 0
@@ -83,8 +84,8 @@ class PlaybackBridge:
             return
         urls = tuple(dict.fromkeys(url for row in rows
                                    if (url := public_url(row.get("thumbnail")))))
-        if urls == self.station_art_scope:
-            return
+        # Even an unchanged library may have missed downloads or purged files.
+        # Recheck on library refresh, never on a playback progress tick.
         self.station_art_scope = urls
         self.station_art_generation = cache.set_library(urls)
         self.station_art_paths = {url: path.as_uri() for url in urls
@@ -290,7 +291,12 @@ class PlaybackBridge:
     def _network_changed(self, online):
         if self.offline == (not online) and not (online and self.retry):
             return
+        reconnected = self.offline and online
         self.offline = not online
+        if (reconnected and self.stations_loaded and self.station_art_scope
+                and len(self.station_art_paths) < len(self.station_art_scope)):
+            self.library_changed = True
+            self.snapshot()
         if self.item is None and not self.retry:
             return
         if self.offline:
@@ -304,6 +310,7 @@ class PlaybackBridge:
             self.snapshot()
 
     def close(self, *, stopped_station="", replacing=False):
+        self.interrupted_track = ""
         self._cancel_retry_timer()
         self.retry = ""
         self.retry_delay = 1
@@ -521,7 +528,7 @@ class PlaybackBridge:
             return
         if not self.item or target != self.track_key:
             return
-        if action in ("pause", "resume", "next", "snooze"):
+        if action in ("pause", "resume", "stop", "next", "snooze"):
             self.command(action, target)
         elif action in ("love", "unlove", "ban", "unban"):
             rating = "UP" if action in ("love", "unlove") else "DOWN"
@@ -561,6 +568,20 @@ class PlaybackBridge:
             self._start(following)
 
     def command(self, name, value):
+        # Keep interruptions on the playback queue. A route loss, a manual
+        # pause or a new track cancels the system's permission to resume.
+        if name == "interrupt":
+            if self.item and not self.paused:
+                self.interrupted_track = self.track_key
+                self._transport("pause")
+            return
+        if name in ("interrupt-resume", "interrupt-end"):
+            track, self.interrupted_track = self.interrupted_track, ""
+            if name == "interrupt-resume" and self.paused and track and track == self.track_key:
+                self._transport("resume")
+            return
+        if name in ("pause", "resume", "toggle", "play", "stop"):
+            self.interrupted_track = ""
         if name in ("next", "rate", "snooze") and (self.retry or self.offline or self.retrying_download):
             return
         if name == "check-connection" and value is None:

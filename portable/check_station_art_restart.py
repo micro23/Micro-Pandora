@@ -74,24 +74,50 @@ def phone(mode, home):
                 raise AssertionError(expr.error().toString())
             return value
 
-        # These are actual decoded Images on screen, not just cache helper hits.
+        # Decoding alone can pass even when a GPU layer hides the cover.
         def all_local_covers(size):
             return js("""(function() {
               const ready = new Set()
               function walk(item) {
                 const source = String(item.source)
                 if (item.visible && source.startsWith("file:") && source.endsWith(".station-image")
-                    && item.status === 1 && item.sourceSize.width === SIZE) ready.add(source)
+                    && item.status === 1 && item.sourceSize.width === SIZE
+                    && (SIZE !== 500 || item.parent.directPhoto)) ready.add(source)
                 for (const child of Array.from(item.children)) walk(child)
               }
               walk(phone.contentItem)
               return ready.size === 3
             })()""".replace("SIZE", str(size)))
 
+        def all_cards_painted():
+            points = json.loads(js("""(function() {
+              const points = []
+              function walk(item) {
+                if (item.visible && item.directPhoto && item.cachedThumbnail) {
+                  const point = item.mapToItem(phone.contentItem, item.width / 2, item.height / 2)
+                  points.push([point.x, point.y])
+                }
+                for (const child of Array.from(item.children)) walk(child)
+              }
+              walk(phone.contentItem)
+              return JSON.stringify(points)
+            })()"""))
+            if len(points) != len(URLS):
+                return False
+            grid = root.grabWindow()
+            scale = grid.devicePixelRatio()
+            return all(grid.pixelColor(round(x * scale), round(y * scale)).name() == "#ff00ff"
+                       for x, y in points)
+
         try:
             js("service.updater.automaticChecks = false")
             eventually(lambda: js('showCards && page === "stations"') and all_local_covers(500), wait)
+            eventually(all_cards_painted, wait)
             assert len(list((home / "data/station-art").glob("*.station-image"))) == 3
+            host.enable_widgets()
+            eventually(lambda: js('widgetCover.startsWith("file:") && widgetCover.endsWith(".station-image")'
+                                  ' && widgetCover === service.savedStationCover(library.resumeStation.thumbnail)'), wait)
+            assert ".station-image" not in js("widgetState")
             if mode == "seed":
                 assert opener.return_value.open.call_count == 3
                 eventually(lambda: js('service.currentPins.state === "ok"'), wait)
@@ -104,7 +130,10 @@ def phone(mode, home):
                 wait(100)
                 # Supply only a synthetic playback context: reopening Stations now
                 # uses the list/drawer rather than the idle startup grid.
-                js('service.status = Object.assign({}, service.status, {stationPath:"ST:1"}); openPage("stations")')
+                # A stopped player retains its station path. Only a loaded
+                # track switches the phone from launch cards to the list.
+                js('service.status = Object.assign({}, service.status, '
+                   '{stationPath:"ST:1", trackId:"native-1", title:"Fixture"}); openPage("stations")')
                 eventually(lambda: js('!showCards && page === "stations"') and all_local_covers(256), wait)
                 opener.assert_not_called()
         finally:

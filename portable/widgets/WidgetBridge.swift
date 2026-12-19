@@ -15,6 +15,8 @@ enum WidgetBridge {
     private static let session = UUID().uuidString
     private static var current: Playback?
     private static var saved: Playback?
+    private static var firstStation: String?
+    private static var revision: UInt64 = 0
     private static var savedCover = ""
     private static var lastCover = ""
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .utility)
@@ -26,6 +28,7 @@ enum WidgetBridge {
             let status = SecItemDelete(query as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }
+        guard data.count <= 4096 else { return false }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -43,21 +46,37 @@ enum WidgetBridge {
             return
         }
         value.session = session
+        value.captured = current?.captured
         guard value != current || lastCover != coverURL else { return }
+        // Paging reuses this anchor so it never rewinds the progress display.
+        value.captured = Date()
+        #if os(iOS)
+        StationActivityController.publish(value)
+        #endif
         let old = current
         current = value
         lastCover = coverURL
+        if !value.connected || value.stations != old?.stations { firstStation = nil }
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
+            old?.recentStations != value.recentStations || old?.track != value.track ||
             old?.playing != value.playing || old?.loading != value.loading || old?.connected != value.connected
+        enqueue(value, libraryChanged: libraryChanged)
+    }
+
+    private static func enqueue(_ state: Playback, libraryChanged: Bool) {
+        let value = state.page(startingAt: firstStation).compact()
+        let coverURL = lastCover
+        revision &+= 1
+        let id = revision
         let cached = savedCover == coverURL && saved?.trackToken == value.trackToken ? saved?.artwork : nil
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
         writer.async { [value] in
-            write(value, coverURL: coverURL, cached: cached, libraryChanged: libraryChanged)
+            write(value, id: id, coverURL: coverURL, cached: cached, libraryChanged: libraryChanged)
         }
     }
 
-    private nonisolated static func write(_ snapshot: Playback, coverURL: String, cached: Data?, libraryChanged: Bool) {
+    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, libraryChanged: Bool) {
         do {
             let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached)
             guard save(snapshot, data: record.bytes) else {
@@ -69,11 +88,14 @@ enum WidgetBridge {
                 saved?.artwork = record.cover
                 savedCover = coverURL
                 #if os(iOS)
-                if current == snapshot && lastCover == coverURL { refreshWatch() }
+                if revision == id { refreshWatch() }
                 #endif
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: Playback.dialKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: Playback.driveKind)
                 if libraryChanged {
                     WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
+                    WidgetCenter.shared.reloadTimelines(ofKind: Playback.recentsKind)
                 }
             }
         } catch {
@@ -81,26 +103,56 @@ enum WidgetBridge {
         }
     }
 
-    static func perform(_ action: String, target: String) async throws {
+    static func readyPlayer() async throws -> Playback? {
         // A station shortcut can wake the app before Qt has restored the account.
-        for _ in 0..<40 {
-            if let handler, let state = current, state.ready(for: action, target: target) {
-                if let (name, value) = state.command(action, target: target) {
-                    let accepted = name.withCString { command in value.withCString { handler(command, $0) } }
-                    guard accepted != 0 else { throw WidgetError.busy }
-                    // WidgetKit requests a timeline when perform returns. Give the
-                    // player time to commit the result without blocking its main queue.
-                    let expected = action == "station" ? target : state.trackToken
-                    for _ in 0..<50 {
-                        if let saved, saved.trackToken == current?.trackToken,
-                           saved.reflects(action, target: expected) { return }
-                        try await Task.sleep(for: .milliseconds(40))
-                    }
-                    log.notice("Widget update pending after playback command")
-                    WidgetCenter.shared.reloadAllTimelines()
+        for _ in 0..<80 {
+            if handler != nil, let state = current, state.connected, !state.loading { return state }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+        return nil
+    }
+
+    static func perform(_ action: String, target: String) async throws {
+        for _ in 0..<80 {
+            if let handler, let state = current,
+               state.ready(for: action == "page" ? "station" : action, target: target),
+               action != "radio" || !state.loading {
+                if action == "page" {
+                    firstStation = target
+                    enqueue(state, libraryChanged: true)
                 } else {
-                    WidgetCenter.shared.reloadAllTimelines()
+                    let request = action == "radio"
+                        ? RadioAction(rawValue: target).flatMap { state.command($0) }
+                        : state.command(action, target: target)
+                    if let (name, value) = request {
+                        let accepted = name.withCString { command in value.withCString { handler(command, $0) } }
+                        guard accepted != 0 else { throw WidgetError.busy }
+                        // Wait for the stored timeline to acknowledge this action,
+                        // not just for an unrelated change to the current song.
+                        let expected = name == "play" ? value : state.trackToken
+                        var acknowledged = false
+                        for _ in 0..<(name == "play" ? 100 : 50) {
+                            if let saved, saved.trackToken == current?.trackToken,
+                               saved.reflects(name == "play" ? "station" : name, target: expected),
+                               name != "play" || saved.liveStation != true || saved.watchPlayer == true || saved.playing {
+                                acknowledged = true
+                                break
+                            }
+                            try await Task.sleep(for: .milliseconds(40))
+                        }
+                        if !acknowledged { WidgetCenter.shared.reloadAllTimelines() }
+                    } else {
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
+                    #if os(iOS)
+                    if request?.0 == "play" || request?.0 == "resume" ||
+                        (action == "radio" && target == RadioAction.listen.rawValue) {
+                        await StationActivityController.startFromIntent { current }
+                    }
+                    #endif
                 }
+                await withCheckedContinuation { done in writer.async { done.resume() } }
                 return
             }
             try await Task.sleep(for: .milliseconds(100))

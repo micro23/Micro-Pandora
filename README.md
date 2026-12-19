@@ -2,7 +2,7 @@
 
 **Pandora radio in the Omarchy bar, by [micro23](https://github.com/micro23).** Sign in from the player, pick a station, and keep listening while you work. Open the full player for synced lyrics, album colors, and seven visualizers that follow the music.
 
-Find macOS (Apple silicon), Windows x64, Fire TV and Android TV downloads on [GitHub Releases](https://github.com/micro23/Micro-Pandora/releases). Use the [iPhone project generator](portable/README.md#build-locally) to build the app with [Player and Stations widgets](portable/README.md#iphone-and-carplay-widgets). The separate [CarPlay Home Screen app](portable/README.md#carplay-home-screen-app) requires Apple's CarPlay Audio entitlement.
+Find macOS (Apple silicon), Windows x64, Fire TV and Android TV downloads on [GitHub Releases](https://github.com/micro23/Micro-Pandora/releases). Use the [iPhone project generator](portable/README.md#build-locally) to build the app with [Player, Drive, Stations and Recents widgets](portable/README.md#iphone-and-carplay-widgets). The separate [CarPlay Home Screen app](portable/README.md#carplay-home-screen-app) requires Apple's CarPlay Audio entitlement.
 
 [Install](#install) · [Controls](#controls) · [Lyrics and visualizers](#lyrics-and-visualizers) · [Screenshots](docs/layout.md#screenshots) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](#uninstall) · [Credits](#credits)
 
@@ -92,7 +92,7 @@ Under **Preferences → Player theme**, choose **Album cover** or **Omarchy them
 Micro-Pandora requests high quality when your account supports it. Open **Preferences** during a song to see its bitrate and the active output format when available. [Understanding audio quality and playback gaps](docs/troubleshooting.md#audio-quality-and-playback-gaps)
 
 - **Account.** Micro-Pandora sends your credentials directly to Pandora over HTTPS. By default, **Keep me signed in** stores your session and login in the desktop keyring to renew expired sessions; uncheck it before signing in to store only a session token and device ID. **Sign out** removes the saved session and login. [Sign-in details](docs/native-sign-in.md)
-- **Lyrics.** Lyrics are on by default. With lyrics enabled and the full player open or CarPlay connected, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Turning off lyrics cancels lookups.
+- **Lyrics.** Lyrics are on by default. With lyrics enabled and the full player open, the app sends the track’s artist, title, album, and duration to [LRCLIB](https://lrclib.net/). Turning off lyrics cancels lookups.
 - **Desktop.** Choose **Add to app launcher** in Preferences. The bar widget can display the title, artist, paused tracks, or scrolling text. [Desktop tools and audio](docs/dependencies.md)
 - **Updates.** The player checks GitHub for releases. Open **Preferences → App updates** to view release notes, review plugin changes in an Omarchy terminal, install Mac updates, or turn off automatic checks. [Updating](docs/install.md#app-updates)
 

@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 struct Playback: Codable, Equatable, Sendable {
-    struct Theme: Codable, Equatable, Sendable {
+    struct Theme: Codable, Hashable, Sendable {
         let background: UInt32
         let foreground: UInt32
         let accent: UInt32
@@ -24,7 +24,6 @@ struct Playback: Codable, Equatable, Sendable {
     var station = ""
     var stationPath = ""
     var playing = false
-    // Optional so an installed widget can read a snapshot from the previous build.
     var starting: Bool?
     var watchPlayer: Bool?
     var reconnecting = false
@@ -33,6 +32,24 @@ struct Playback: Codable, Equatable, Sendable {
     var loved = false
     var thumbedDown = false
     var stations: [Station] = []
+    // Optional for cached entries from the original two-widget release.
+    var lastStation: Station?
+    var recentStations: [Station]?
+    var liveStation: Bool?
+    var canPin: Bool?
+    var pinned: Bool?
+    var canSnooze: Bool?
+    var album: String?
+    var duration: Double?
+    var elapsed: Double?
+    var captured: Date?
+    var stationCount: Int?
+    var offset: Int?
+    var nextPage: String?
+    var previousPage: String?
+    var dialPrevious: String?
+    var dialNext: String?
+    var dialStart: Station?
     var theme: Theme?
     var artwork: Data?
     var session: String?
@@ -50,12 +67,130 @@ struct Playback: Codable, Equatable, Sendable {
         case "unlove": return !loved
         case "ban": return thumbedDown
         case "unban": return !thumbedDown
+        case "addPin": return pinned == true
+        case "removePin": return pinned == false
+        case "stop": return track.isEmpty
         default: return false  // Next requires a new track token.
         }
     }
 
+    var pausable: Bool { canPause }
+    var resumeStation: Station? { lastStation ?? dialStart ?? stations.first }
+    var recents: [Station] { recentStations ?? lastStation.map { [$0] } ?? [] }
+    var previousStation: Station? { recents.first { $0.path != stationPath } }
+    var progressInterval: ClosedRange<Date>? {
+        guard playing, let captured, let duration, duration > 0 else { return nil }
+        let start = captured.addingTimeInterval(-min(duration, max(0, elapsed ?? 0)))
+        return start...start.addingTimeInterval(duration)
+    }
+
+    // A terminated host can't request a WidgetKit reload. Schedule a local
+    // fallback entry after the last known song and a short transition window.
+    var widgetExpiry: Date? {
+        guard let captured, !track.isEmpty else { return nil }
+        if reconnecting { return captured.addingTimeInterval(15 * 60) }
+        if let interval = progressInterval { return interval.upperBound.addingTimeInterval(90) }
+        return captured.addingTimeInterval(playing ? 30 * 60 : 2 * 60 * 60)
+    }
+
+    func widgetSnapshot(at date: Date) -> Self {
+        guard let expiry = widgetExpiry, date >= expiry else { return self }
+        var idle = Playback()
+        idle.connected = connected
+        idle.theme = theme
+        idle.lastStation = lastStation
+        idle.recentStations = recentStations
+        idle.stations = stations
+        idle.stationCount = stationCount
+        idle.offset = offset
+        idle.previousPage = previousPage
+        idle.nextPage = nextPage
+        idle.dialStart = dialStart
+        if idle.resumeStation?.path == stationPath {
+            idle.dialPrevious = dialPrevious
+            idle.dialNext = dialNext
+        }
+        return idle
+    }
+
+    // Prefer a full name, then try the same name without the "Radio" suffix.
+    // Never choose the first station from ambiguous voice input.
+    func matchingStations(named input: String) -> [Station] {
+        guard connected, !loading else { return [] }
+        func words(_ text: String) -> [Substring] {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                         locale: Locale(identifier: "en_US_POSIX"))
+                .split { !$0.isLetter && !$0.isNumber }
+        }
+        func base(_ components: [Substring]) -> [Substring] {
+            components.count > 1 && components.last == "radio" ? Array(components.dropLast()) : components
+        }
+        let query = words(input)
+        guard !query.isEmpty else { return [] }
+        var exact: [Station] = []
+        var alternate: [Station] = []
+        for station in stations {
+            let name = words(station.name)
+            if name == query { exact.append(station) }
+            else if base(name) == base(query) { alternate.append(station) }
+        }
+        return exact.isEmpty ? alternate : exact
+    }
+
+    // Only the host has the library. Page buttons point to the first station
+    // on the destination page so reordering can't silently retarget a tap.
+    func page(startingAt path: String?) -> Self {
+        var copy = self
+        // Resolve adjacent stations against the entire library. The Stations
+        // widget can be on a different page, and a tap must survive reordering.
+        copy.dialStart = lastStation == nil ? stations.first : nil
+        copy.dialPrevious = nil
+        copy.dialNext = nil
+        let current = track.isEmpty ? copy.resumeStation?.path : stationPath
+        if stations.count > 1, let i = stations.firstIndex(where: { $0.path == current }) {
+            copy.dialPrevious = stations[(i + stations.count - 1) % stations.count].path
+            copy.dialNext = stations[(i + 1) % stations.count].path
+        }
+        let start = path.flatMap { key in stations.firstIndex { $0.path == key } } ?? 0
+        copy.offset = start
+        copy.stationCount = stations.count
+        copy.stations = Array(stations.dropFirst(start).prefix(3))
+        copy.previousPage = start > 0 ? stations[max(0, start - 3)].path : nil
+        copy.nextPage = start + 3 < stations.count ? stations[start + 3].path : nil
+        return copy
+    }
+
+    // Leave room for an image even with very long Unicode labels. Paths are
+    // opaque identifiers and must not be truncated.
+    func compact() -> Self {
+        func label(_ text: String) -> String {
+            var bytes = text.utf8.prefix(112)
+            while !bytes.isEmpty {
+                if let label = String(validating: bytes, as: UTF8.self) { return label }
+                bytes = bytes.dropLast()
+            }
+            return ""
+        }
+        func shortcut(_ station: Station) -> Station {
+            Station(path: station.path, name: label(station.name), pinned: station.pinned)
+        }
+        var copy = self
+        copy.title = label(title)
+        copy.artist = label(artist)
+        copy.station = label(station)
+        copy.album = album.map(label)
+        copy.stations = stations.map(shortcut)
+        copy.lastStation = lastStation.map(shortcut)
+        copy.dialStart = dialStart.map(shortcut)
+        copy.recentStations = recentStations.map { $0.prefix(3).map(shortcut) }
+        return copy
+    }
+
+    static let dialKind = "MicroPandora.Dial"
     static let playerKind = "MicroPandora.Player"
     static let stationsKind = "MicroPandora.Stations"
+    static let driveKind = "MicroPandora.Drive"
+    static let recentsKind = "MicroPandora.Recents"
     static var item: [String: Any]? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "WidgetAccessGroup") as? String,
               !group.isEmpty else { return nil }
@@ -91,6 +226,10 @@ struct Playback: Codable, Equatable, Sendable {
         if action == "resume" && !canPause { return ("resume", track) }
         guard target == trackToken else { return nil }
         switch action {
+        case "stop": return ("stop", track)
+        case "snooze" where canSnooze == true: return ("snooze", track)
+        case "pin" where canPin == true && pinned == false: return ("addPin", stationPath)
+        case "unpin" where canPin == true && pinned == true: return ("removePin", stationPath)
         case "next" where canSkip: return ("next", track)
         case "love" where canRate && !loved, "unlove" where canRate && loved: return (action, track)
         case "ban" where canRate && !thumbedDown, "unban" where canRate && thumbedDown: return (action, track)
@@ -121,6 +260,102 @@ struct PlayerIntent: AudioPlaybackIntent {
         return .result()
     }
 }
+
+// Voice and Control Center actions target the *current* player. Widget buttons
+// rendered for a particular song continue to require that exact track token.
+enum RadioAction: String, AppEnum {
+    case listen, pause, next, firstPin, nextStation, previousStation, thumbsUp, snooze, pin, stop
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Radio control")
+    static let caseDisplayRepresentations: [RadioAction: DisplayRepresentation] = [
+        .listen: "Play radio", .pause: "Pause radio", .next: "Skip song",
+        .firstPin: "Play first pin", .nextStation: "Play next station",
+        .previousStation: "Play previous station",
+        .thumbsUp: "Like song", .snooze: "Snooze song", .pin: "Pin station", .stop: "Stop radio"
+    ]
+}
+
+extension Playback {
+    func command(_ action: RadioAction) -> (String, String)? {
+        guard connected, !loading else { return nil }
+        switch action {
+        case .listen:
+            if !track.isEmpty { return command("resume", target: trackToken) }
+            return resumeStation.flatMap { command("station", target: $0.path) }
+        case .firstPin:
+            return stations.first(where: \.pinned).flatMap { command("station", target: $0.path) }
+        case .nextStation:
+            guard !stations.isEmpty else { return nil }
+            let current = stations.firstIndex { $0.path == stationPath } ?? -1
+            return command("station", target: stations[(current + 1) % stations.count].path)
+        case .previousStation:
+            return previousStation.flatMap { command("station", target: $0.path) }
+        case .thumbsUp: return command("love", target: trackToken)
+        default: return command(action.rawValue, target: trackToken)
+        }
+    }
+}
+
+struct RadioIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Control radio"
+    @Parameter(title: "Action", default: .listen) var action: RadioAction
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$action)") }
+
+    init() {}
+    init(_ action: RadioAction) { self.action = action }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        #if !WIDGET_EXTENSION
+        try await WidgetBridge.perform("radio", target: action.rawValue)
+        #endif
+        return .result()
+    }
+}
+
+#if os(iOS)
+// A playback action can also start the station card from a locked phone.
+// ActivityKit grants background starts only during a LiveActivityIntent.
+extension PlayerIntent: LiveActivityIntent {}
+extension RadioIntent: LiveActivityIntent {}
+#endif
+
+#if os(iOS) && !WIDGET_EXTENSION
+struct PlayStationIntent: AudioPlaybackIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Play a station by name"
+    @Parameter(title: "Station", requestValueDialog: "Which station?") var station: String
+    static var parameterSummary: some ParameterSummary { Summary("Play \(\.$station)") }
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let state = try await WidgetBridge.readyPlayer(), state.connected else {
+            return .result(dialog: "Open Micro-Pandora on your iPhone to reconnect.")
+        }
+        let matches = state.matchingStations(named: station)
+        guard let choice = matches.first else {
+            throw $station.needsValueError("I couldn't find that station. What is its full name?")
+        }
+        guard matches.count == 1 else {
+            throw $station.needsValueError("More than one station matches. Try another station name.")
+        }
+        try await WidgetBridge.perform("station", target: choice.path)
+        return .result(dialog: "Starting \(choice.name).")
+    }
+}
+
+struct RadioShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: RadioIntent(), phrases: [
+            "\(\.$action) in \(.applicationName)",
+            "\(\.$action) on \(.applicationName)"
+        ], shortTitle: "Control radio", systemImageName: "radio")
+        AppShortcut(intent: RadioIntent(.listen), phrases: [
+            "Play \(.applicationName)", "Resume \(.applicationName)"
+        ], shortTitle: "Play radio", systemImageName: "play.fill")
+        AppShortcut(intent: PlayStationIntent(), phrases: [
+            "Choose a station in \(.applicationName)", "Play a station on \(.applicationName)"
+        ], shortTitle: "Choose a station", systemImageName: "music.note.list")
+    }
+}
+#endif
 
 // The mirrored Live Activity has a 4 KB budget for static and dynamic data.
 // Share only the current song and opaque session token, never the station list.

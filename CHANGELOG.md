@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.28] - 2026-12-19
+
+- iPhone build 26 combines native background audio, faster transport controls and buffered track transitions with the expanded visualizer library. CarPlay keeps station cards, pinned stations, search on supported systems and video effects in compatible parked vehicles.
+- Player, Drive, Station Dial, Stations and Recents widgets share artwork and controls. Watch player and Station Live Activity are opt-in and share a single Live Activity slot. System Now Playing remains available for headphones and the Lock Screen.
+- Desktop and Omarchy retain local pause, responsive visualizers and station help. Station artwork can be reused after restarting.
+- Fire TV and Android TV include the updated playback controls and rendering improvements, with universal and architecture-specific packages for existing installations.
+
 ## [1.4.27] - 2026-12-19
 
 - Mac, Windows and Linux respond to pause locally during a Pandora request. The visualizer discards outdated analysis after a busy frame, reuses FFT tables and clears held peaks when it stops.

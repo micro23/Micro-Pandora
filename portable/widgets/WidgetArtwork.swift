@@ -11,14 +11,14 @@ extension Playback {
         var state = self
         state.artwork = nil
         let text = try encoder.encode(state)
-        guard connected, !track.isEmpty, let url = URL(string: coverURL), url.isFileURL else {
+        guard connected, !track.isEmpty || resumeStation != nil, let url = URL(string: coverURL), url.isFileURL else {
             return (text, nil)
         }
         func record(_ image: Data) throws -> (Data, Data)? {
             state.artwork = image
             // When the Watch player is enabled, fit the base64 cover in the
             // smaller JSON budget too. Fall through to the next thumbnail size.
-            if state.watchPlayer == true && WatchSnapshot(state)?.cover == nil { return nil }
+            if state.watchPlayer == true && !state.track.isEmpty && WatchSnapshot(state)?.cover == nil { return nil }
             let encoded = try encoder.encode(state)
             return encoded.count <= 4096 ? (encoded, image) : nil
         }

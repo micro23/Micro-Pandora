@@ -39,7 +39,7 @@ adb install -r portable/tv/build/tv/tv.apk
 
 The build downloads pinned Chaquopy, Python and certifi artifacts and verifies dependencies.sha256. Local builds generate a development key under build/. Keep it for subsequent development installs. A different key cannot upgrade a published build.
 
-For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach `build/tv/tv.apk` as `Micro-Pandora-FireTV.apk` and each `build/<abi>/tv.apk` as `Micro-Pandora-FireTV-<abi>.apk` to the stable `vX.Y.Z` release. Versions before 1.4.0 require the one-time `tv-v1.4.0` compatibility release with the identical APK and `--latest=false`.
+For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach `build/tv/tv.apk` as `Micro-Pandora-FireTV.apk` and each `build/<abi>/tv.apk` as `Micro-Pandora-FireTV-<abi>.apk` to a separate `tv-vX.Y.Z` release on the same commit as `vX.Y.Z`, with `SHA256SUMS` and `--latest=false`. Verify all three APKs against the pinned certificate before publishing.
 
 ## Tests
 
@@ -47,9 +47,8 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests Stereo.java Shuffle.java RenderBudget.java StationGrid.java PlaybackControls.java tests/*.java
-java -cp build/tests org.micro23.micropandora.tv32.AudioTest
-java -cp build/tests org.micro23.micropandora.tv32.BudgetTest
-java -cp build/tests org.micro23.micropandora.tv32.StationGridTest
-java -cp build/tests org.micro23.micropandora.tv32.PlaybackControlsTest
+javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java RenderBudget.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java tests/*.java
+for test in tests/*Test.java; do
+  java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
+done
 ```

@@ -145,6 +145,8 @@ class Platform(QObject):
     watchPlayerChanged = Signal()
     widgetStateChanged = Signal(str, str)
     widgetStationPicked = Signal(str)
+    phoneMediaChanged = Signal(str)
+    carPlayAvailableChanged = Signal()
     carPlayConnectedChanged = Signal()
     carPlayStationsChanged = Signal(str)
     carPlayStateChanged = Signal(str)
@@ -165,11 +167,13 @@ class Platform(QObject):
         self.is_mobile = mobile
         self.is_tv = tv
         self._carplay_connected = False
+        self._carplay_available = False
         self._widgets_enabled = False
         self._watch_player = sys.platform == "ios" and QSettings().value("watchPlayer", False, type=bool)
         self._widget_lock = Lock()
         self._widget_preferences = None
         self._widget_track = None
+        self._widget_position = ("", 0)
         self._last_widget = None
         self.last_metadata = None
         self.art_url = ""
@@ -378,6 +382,18 @@ class Platform(QObject):
     def carPlayConnected(self):
         return self._carplay_connected
 
+    @Property(bool, notify=carPlayAvailableChanged)
+    def carPlayAvailable(self):
+        return self._carplay_available
+
+    def enable_carplay(self):
+        self._carplay_available = True
+        self.carPlayAvailableChanged.emit()
+
+    @Slot(str)
+    def publishPhoneMedia(self, state):
+        self.phoneMediaChanged.emit(state)
+
     @Property(bool, notify=widgetsEnabledChanged)
     def widgetsEnabled(self):
         return self._widgets_enabled
@@ -402,6 +418,9 @@ class Platform(QObject):
         self.widgetsEnabledChanged.emit()
 
     def widget_action(self, action, target):
+        if action in ("addPin", "removePin"):
+            self.playerRequested.emit(action, target)
+            return True
         try:
             self.enqueue("widget", (action, target))
         except Full:
@@ -422,20 +441,36 @@ class Platform(QObject):
             return
         data, cover = self._widget_track
         prefs = self._widget_preferences
+        stations = prefs["stations"] if data["connected"] else []
+        current = next((s for s in stations if s["path"] == data["stationPath"]), None)
+        recent = prefs["recentStations"] if data["connected"] else []
+        if data["playing"] and current:
+            recent = [current, *(s for s in recent if s["path"] != current["path"])][:3]
+        if not data["track"] and stations:
+            cover = prefs.get("idleCover", "")
         state = dict(data, theme=prefs["theme"], watchPlayer=self._watch_player,
-                     stations=prefs["stations"] if data["connected"] else [],
+                     liveStation=prefs["liveStation"], stations=stations, recentStations=recent,
+                     lastStation=recent[0] if recent else None,
+                     canPin=current is not None and prefs["canEditPins"], pinned=bool(current and current["pinned"]),
                      loading=data["loading"] or (not data["connected"] and prefs["restoring"]))
         if (state, cover) != self._last_widget:
             self._last_widget = state, cover
-            self.widgetStateChanged.emit(json.dumps(state), cover)
+            # Preference and pin updates can arrive minutes after the track
+            # started. Re-anchor the clock without reloading on every tick.
+            track, position = self._widget_position
+            elapsed = position / 1000 if track == state["track"] else 0
+            self.widgetStateChanged.emit(json.dumps(dict(state, elapsed=elapsed)), cover)
 
     def _widget_metadata(self, data):
         # No Qt timers, animated colors, remote URLs or per-tick progress.
         state = {k: data[k] for k in ("connected", "title", "artist", "stationPath", "reconnecting",
-                                      "canRate", "loved", "thumbedDown")}
+                                      "canRate", "canSnooze", "loved", "thumbedDown")}
         state.update(loading=data["stationsPending"], track=data["trackId"], station=data["stationName"],
+                     duration=data["lengthMs"] / 1000,
                      playing=data["status"] == "Playing", canSkip=data["canGoNext"],
                      starting=bool(data["trackId"]) and data["status"] == "Stopped")
+        state["album"] = data["album"] if data["album"].strip().casefold() not in (
+            data["title"].strip().casefold(), data["artist"].strip().casefold()) else ""
         if state["artist"].strip().casefold() == state["title"].strip().casefold():
             state["artist"] = ""
         with self._widget_lock:
@@ -452,15 +487,31 @@ class Platform(QObject):
         if self.carPlayConnected:
             self.carPlayStateChanged.emit(value)
 
+    def carplay_tap(self, action, value):
+        # The grid and Now Playing buttons are toggles. Resolve the intended
+        # action at tap time, before a queued request can change the result.
+        if action in ("toggle", "love", "ban"):
+            snapshot = self._widget_track
+            if not snapshot or value != snapshot[0]["track"]:
+                return
+            state = snapshot[0]
+            if action == "toggle":
+                action = "pause" if state["playing"] or state["reconnecting"] or state["starting"] else "resume"
+            elif action == "love" and state["loved"]:
+                action = "unlove"
+            elif action == "ban" and state["thumbedDown"]:
+                action = "unban"
+        self.carplay_action(action, value)
+
     def carplay_action(self, action, value=""):
         if action in ("connected", "disconnected"):
             self._carplay_connected = action == "connected"
             self.carPlayConnectedChanged.emit()
         elif not self.carPlayConnected:
             return
-        elif action in ("pin", "visualizer"):
+        elif action in ("pin", "visualizer", "style", "pinStation", "unpinStation", "cardSize", "keepCards", "refresh"):
             self.playerRequested.emit(action, value)
-        elif action in ("play", "pause", "resume", "next", "love", "unlove", "ban", "unban", "snooze"):
+        elif action in ("play", "pause", "resume", "stop", "next", "love", "unlove", "ban", "unban", "snooze"):
             # CarPlay and WidgetKit share the token-checked transport even
             # when there is no interactive phone window.
             self.widget_action(action, value)
@@ -472,10 +523,12 @@ class Platform(QObject):
                 if self.media_track != data["trackId"] or "artwork" in data:
                     self.art_url = data.get("artwork", {}).get("artUrl", "")
                 self.media_track = data["trackId"]
+                if self.is_mobile:
+                    self._widget_position = self.media_track, data["positionMs"]
                 identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
                             data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
                             data["canRate"], data["loved"], data["thumbedDown"], data["connected"],
-                            data["stationsPending"], data["stationName"], data["reconnecting"])
+                            data["stationsPending"], data["stationName"], data["reconnecting"], data["canSnooze"])
                 if self.last_metadata != identity:
                     self.last_metadata = identity
                     if self.is_mobile:

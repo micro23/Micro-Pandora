@@ -9,7 +9,7 @@ GridView {
   required property var panel
   property bool touchLayout: false
   readonly property var service: panel.service
-  readonly property int gap: Style.space(12)
+  readonly property int gap: Style.space(touchLayout ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
   // the available rows. Keep a readable minimum width for long libraries.
   readonly property int capacity: Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
@@ -79,7 +79,11 @@ GridView {
   model: visible ? panel.filteredStations : []
   clip: true
   cellWidth: Math.max(1, Math.floor(width / columns))
-  cellHeight: Math.max(1, Math.min(Math.floor(height / pageRows), Math.round(cellWidth * 1.85)))
+  // Keep the desktop card proportions as the phone's safe area and keyboard
+  // change the number of rows that fit. Let larger libraries scroll.
+  cellHeight: touchLayout && count > columns * 2
+    ? Math.round(cellWidth * 1.32)
+    : Math.max(1, Math.min(Math.floor(height / pageRows), Math.round(cellWidth * 1.85)))
   boundsBehavior: Flickable.StopAtBounds
   keyNavigationEnabled: false
   ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; interactive: true }
@@ -182,10 +186,11 @@ GridView {
 
       StationCover {
         id: art
+        cardSurface: grid.touchLayout ? card.color : "transparent"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Style.space(8)
+        y: Style.space(grid.touchLayout ? 5 : 8)
         width: parent.width - 2 * y
-        height: Math.max(1, parent.height - Style.space(80))
+        height: Math.max(1, parent.height - Style.space(grid.touchLayout ? 72 : 80))
         thumbnail: slot.modelData.thumbnail || ""
         cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
         tone: grid.panel.selectionAccent
@@ -244,11 +249,20 @@ GridView {
         anchors.right: art.right
         anchors.top: art.top
         anchors.margins: 5
-        controlSize: Style.space(grid.touchLayout ? 40 : 30)
+        controlSize: Style.space(grid.touchLayout ? 44 : 30)
         glyphSize: Style.space(17)
         radius: width / 2
         glyphText: slot.pinned ? "󰐃" : "󰤱"
-        background: slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
+        background: grid.touchLayout ? "transparent" : slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
+        Rectangle {
+          visible: grid.touchLayout
+          anchors.centerIn: parent
+          z: -1
+          width: 32
+          height: width
+          radius: width / 2
+          color: slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
+        }
         foreground: slot.pinned ? (Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white") : "white"
         accent: foreground
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"

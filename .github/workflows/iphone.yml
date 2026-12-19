@@ -19,7 +19,7 @@ jobs:
       - name: Test the shared player and service
         run: python -m unittest discover -s tests
   iphone:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -30,6 +30,8 @@ jobs:
           python-version: '3.12'
       - name: Check widget commands and stored album artwork
         run: swift test --package-path portable/widgets --scratch-path "$RUNNER_TEMP/widget-tests"
+      - name: Check CarPlay layouts and native playback sources
+        run: python tests/carplay/check.py
       - name: Generate iPhone project with CarPlay and widgets
         run: |
           xcodebuild -version

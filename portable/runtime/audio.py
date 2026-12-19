@@ -11,8 +11,12 @@ from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
-from spectrum_feed import pcm_spectra, RATE, WINDOW
+from spectrum_feed import BAR_COUNT, pcm_spectra, RATE, WINDOW
 from personal_music import network_music, local_audio
+
+# Four seconds of the same 56 bands shown in the phone player. Only the
+# levels cross the bridge, never song samples or a second audio stream.
+ARTWORK_BYTES = 4 * RATE // (WINDOW // 2) * BAR_COUNT
 
 
 class Track(AudioControl):
@@ -79,6 +83,7 @@ class AudioEngine(QObject):
     level = Signal(str, float)
     spectrum = Signal(str)
     transport = Signal(object, bool)
+    artworkReady = Signal(str, bytes, float)
 
     def __init__(self):
         super().__init__()
@@ -89,7 +94,12 @@ class AudioEngine(QObject):
         self.devices = QMediaDevices(self)
         self.devices.audioOutputsChanged.connect(self.follow_default_output)
         self.capture = False
+        self.artwork_stream = ""
+        self.artwork = bytearray()
         self.meter = None
+        self.video = None
+        self.video_timer = QTimer(self, interval=150)
+        self.video_timer.timeout.connect(self.update_video)
         self.pending = bytearray()
         self.spectra = None
         self.analysis = QTimer(self)
@@ -138,6 +148,9 @@ class AudioEngine(QObject):
             self.output.setVolume(target)
 
     def release(self):
+        if self.video:
+            self.video_timer.stop()
+            self.video.stopCarVideo()
         if self.player:
             player = self.player
             self.track = self.player = None
@@ -149,6 +162,7 @@ class AudioEngine(QObject):
     def reset_analysis(self):
         self.analysis.stop()
         self.pending.clear()
+        self.artwork.clear()
         self.spectra = None
 
     @Slot(object, object, object)
@@ -157,6 +171,7 @@ class AudioEngine(QObject):
             return
         self.release()
         self.track = track
+        self.progress = progress
         self.player = player = QMediaPlayer(self)
         self.source = None
         if not isinstance(data,Path):
@@ -171,7 +186,8 @@ class AudioEngine(QObject):
         self.tap = QAudioBufferOutput(fmt, player)
         self.tap.audioBufferReceived.connect(self.on_buffer)
         player.setAudioBufferOutput(self.tap)
-        player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track else None)
+        player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track
+                                       and not self.video_timer.isActive() else None)
         player.mediaStatusChanged.connect(lambda status: self.status(track, status))
         player.errorOccurred.connect(lambda *_: self.finish(track, True))
         if getattr(track,"personal",False):
@@ -242,24 +258,69 @@ class AudioEngine(QObject):
     def apply_transport(self, track, paused):
         if track is not self.track or track.done.is_set() or track.cancelled:
             return
-        if paused:
+        if self.video_timer.isActive():
+            self.update_video(paused=paused)
+        elif paused:
             self.reset_analysis()
             self.player.pause()
         elif self.player.playbackState() != QMediaPlayer.PlayingState:
             self.player.play()
+
+    def car_video(self, action, stream):
+        if not self.video or not self.track or self.track.cancelled or self.track.stream_name != stream:
+            return
+        if action == "render" and self.source:
+            data = bytes(self.source.data())
+            self.video.prepareCarVideo(data, len(data))
+        elif action == "watch" and not self.video_timer.isActive():
+            # Suspend Qt only once the matching movie is ready. Keep its
+            # original, already buffered source for a network-free return.
+            self.player.pause()
+            self.video_timer.start()
+            self.update_video(self.player.position() / 1000)
+        elif action == "audioOnly":
+            self.restore_audio()
+
+    def restore_audio(self):
+        if not self.video:
+            return
+        seconds = self.video.stopCarVideo()
+        if self.video_timer.isActive():
+            self.video_timer.stop()
+            if seconds >= 0:
+                self.player.setPosition(round(seconds * 1000))
+            self.update(self.track)
+
+    def update_video(self, start=-1.0, paused=None):
+        if not self.track or self.track.cancelled:
+            return
+        seconds = self.video.carVideoClock(start, self.track.paused if paused is None else paused, self.volume)
+        if seconds == -2:
+            self.video_timer.stop()
+            self.video.stopCarVideo()
+            self.finish(self.track, False)
+        elif seconds < 0:
+            self.restore_audio()
+        elif not self.track.paused:
+            self.progress(round(seconds * 1000))
 
     def read(self, size):
         chunk = self.pending[:size]
         del self.pending[:size]
         return chunk
 
+    def collecting_artwork(self):
+        return (self.artwork_stream and self.track and self.track.stream_name == self.artwork_stream
+                and not self.track.cancelled and len(self.artwork) < ARTWORK_BYTES)
+
     def on_buffer(self, buffer):
-        if not (self.capture or self.meter) or not buffer.isValid() or self.sender() != self.tap:
+        collect = self.collecting_artwork()
+        if not (self.capture or self.meter or collect) or not buffer.isValid() or self.sender() != self.tap:
             return
         samples = bytes(buffer.constData())
         if self.meter:
             self.meter(samples, len(samples))
-        if not self.capture:
+        if not (self.capture or collect):
             return
         self.pending.extend(samples)
         # Keep only the latest analysis window after a UI stall. The output
@@ -272,7 +333,8 @@ class AudioEngine(QObject):
 
     @Slot()
     def analyze(self):
-        if not self.capture or not self.player or self.player.playbackState() != QMediaPlayer.PlayingState:
+        collect = self.collecting_artwork()
+        if not (self.capture or collect) or not self.player or self.player.playbackState() != QMediaPlayer.PlayingState:
             self.reset_analysis()
             return
         if self.spectra is None:
@@ -280,5 +342,10 @@ class AudioEngine(QObject):
         latest = None
         while len(self.pending) >= 2 * WINDOW:
             latest = next(self.spectra)
-        if latest is not None:
+            if collect:
+                self.artwork.extend(latest)
+                if len(self.artwork) == ARTWORK_BYTES:
+                    collect = False
+                    self.artworkReady.emit(self.artwork_stream, bytes(self.artwork), self.player.position() / 1000)
+        if latest is not None and self.capture:
             self.spectrum.emit(";".join(map(str, latest)))

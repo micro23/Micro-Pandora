@@ -5,7 +5,7 @@ from threading import Event
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from audio import download
+from audio import ARTWORK_BYTES, download
 from native_pandora import AudioControl, PandoraError
 
 
@@ -17,6 +17,7 @@ class IPhoneTrack(AudioControl):
         self.done = Event()
         self.failed = False
         self.progress = None
+        self.position = 0
 
     def local_transport(self, action):
         # Leave the logical pause state and Pandora reporting to the worker.
@@ -47,6 +48,7 @@ class IPhoneTrack(AudioControl):
 
 class IPhoneAudioEngine(QObject):
     spectrum = Signal(str)
+    artworkReady = Signal(str, bytes, float)
     _tokens = count(1)
     _callback = ct.CFUNCTYPE(None, ct.c_uint64, ct.c_char_p, ct.c_int64)
 
@@ -54,6 +56,10 @@ class IPhoneAudioEngine(QObject):
         super().__init__()
         self.track = None
         self.volume = 1.0
+        self.video = None
+        self._capture = False
+        self._artwork_stream = ""
+        self.artwork = bytearray()
         self.session_event = session_event
         self.api = api or ct.CDLL(None)
         self.handler = self._callback(self._event)
@@ -72,7 +78,7 @@ class IPhoneAudioEngine(QObject):
         self.api.registerRadioAudio(self.handler)
         self.bands = (ct.c_uint8 * 56)()
         self.timer = QTimer(self)
-        self.timer.setInterval(33)
+        self.timer.setInterval(32)
         self.timer.timeout.connect(self._visualize)
 
     def new_track(self):
@@ -101,8 +107,10 @@ class IPhoneAudioEngine(QObject):
         if event in (b"progress", b"finished", b"failed"):
             if track.done.is_set():
                 return
-            if position > 0 and track.progress:
-                track.progress(position)
+            if position > 0:
+                track.position = position
+                if track.progress:
+                    track.progress(position)
             if event != b"progress":
                 track.failed = event == b"failed"
                 track.done.set()
@@ -121,20 +129,55 @@ class IPhoneAudioEngine(QObject):
         rate = self.api.radioOutput(ct.byref(channels))
         return f"{rate / 1000:g} kHz · {channels.value} channels" if rate and channels.value else ""
 
+    def car_video(self, action, stream):
+        track = self.track
+        if self.video and track and not track.cancelled and track.stream_name == stream:
+            self.video.radioCarVideo(track.token, action.encode())
+
+    def restore_audio(self):
+        track = self.track
+        if self.video and track:
+            self.video.radioCarVideo(track.token, b"audioOnly")
+
     @property
     def capture(self):
-        return self.timer.isActive()
+        return self._capture
 
     @capture.setter
     def capture(self, active):
-        if active:
-            self.timer.start()
+        self._capture = active
+        self._update_timer()
+
+    @property
+    def artwork_stream(self):
+        return self._artwork_stream
+
+    @artwork_stream.setter
+    def artwork_stream(self, stream):
+        if stream != self._artwork_stream:
+            self._artwork_stream = stream
+            self.artwork.clear()
+            self._update_timer()
+
+    def _update_timer(self):
+        if self._capture or (self.artwork_stream and len(self.artwork) < ARTWORK_BYTES):
+            if not self.timer.isActive():
+                self.timer.start()
         else:
             self.timer.stop()
 
     def _visualize(self):
-        if self.api.radioSpectrum(self.bands):
+        track = self.track
+        if not track or track.cancelled or not self.api.radioSpectrum(self.bands):
+            return
+        if self._capture or not self.artwork_stream:
             self.spectrum.emit(";".join(map(str, self.bands)))
+        if (self.artwork_stream and self.artwork_stream == track.stream_name
+                and len(self.artwork) < ARTWORK_BYTES):
+            self.artwork.extend(self.bands)
+            if len(self.artwork) == ARTWORK_BYTES:
+                self._update_timer()
+                self.artworkReady.emit(self.artwork_stream, bytes(self.artwork), track.position / 1000)
 
     def release(self):
         self.timer.stop()
