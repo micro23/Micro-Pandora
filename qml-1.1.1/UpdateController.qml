@@ -15,8 +15,9 @@ Item {
   property bool installing: false
   property string installedVersion: ""
   readonly property bool busy: process.running
-  readonly property bool reviewInTerminal: Qt.platform.os === "linux" && typeof AppPlatform === "undefined"
-  readonly property bool canInstall: Qt.platform.os === "windows" || Qt.platform.os === "osx" || reviewInTerminal
+  readonly property bool omarchyPlugin: Qt.platform.os === "linux" && typeof AppPlatform === "undefined"
+  readonly property bool canInstall: Qt.platform.os === "windows" || Qt.platform.os === "osx" || omarchyPlugin
+    || (Qt.platform.os === "linux" && typeof AppPlatform !== "undefined" && AppPlatform.nativeLinuxUpdateAvailable)
   readonly property bool updateAvailable: isNewer(latestVersion, installedVersion || currentVersion)
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/release-update"))
 
@@ -47,16 +48,11 @@ Item {
   function install() {
     if (busy || !canInstall || !updateAvailable) return
     failed = false
-    if (reviewInTerminal) {
-      // Omarchy previews its fetched branch and asks before applying it.
-      // Opening the terminal tells us nothing about the user's decision.
-      message = "Review the changes in the terminal. Confirm to update or decline to keep your current version."
-      Quickshell.execDetached(["omarchy-launch-tui", "omarchy", "plugin", "update", "io.github.micro23.micro-pandora"])
-      return
-    }
     installing = true
     message = "Installing Micro-Pandora " + latestVersion + "…"
-    process.exec(["timeout", "600", helper, "install", latestVersion])
+    process.exec(omarchyPlugin
+      ? ["timeout", "600", helper, "install-omarchy", "--version", latestVersion]
+      : ["timeout", "600", helper, "install", latestVersion])
   }
 
   readonly property string releaseUrl: updateAvailable
@@ -65,9 +61,7 @@ Item {
   function checked(version) {
     latestVersion = version
     if (updateAvailable) {
-      message = "Micro-Pandora " + latestVersion + (reviewInTerminal
-        ? " is available. Omarchy updates from the default branch, which may include newer changes. Review them before confirming."
-        : canInstall ? " is ready to install."
+      message = "Micro-Pandora " + latestVersion + (canInstall ? " is ready to install."
         : Qt.platform.os === "ios" ? " is available. Update your iPhone build through Xcode."
         : " is available. Open Release notes for downloads.")
     } else if (!installedVersion) message = "Micro-Pandora " + currentVersion + " is up to date."
@@ -75,9 +69,7 @@ Item {
     if (!updateAvailable || preferences.lastNotified === latestVersion) return
     preferences.lastNotified = latestVersion
     Quickshell.execDetached(["notify-send", "--app-name=Micro-Pandora",
-      "Micro-Pandora update available", reviewInTerminal
-        ? "Review changes from Preferences → App updates."
-        : canInstall ? "Install it from Preferences → App updates."
+      "Micro-Pandora update available", canInstall ? "Install it from Preferences → App updates."
         : "Open Release notes in Preferences → App updates to get the download."])
   }
 

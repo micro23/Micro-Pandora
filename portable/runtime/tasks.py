@@ -7,6 +7,7 @@ from math import ceil, exp
 import subprocess
 import sys
 from zipfile import BadZipFile
+from tarfile import TarError
 from pathlib import Path
 from queue import Full
 from threading import Event, Lock, Thread
@@ -159,6 +160,10 @@ class Platform(QObject):
     @Property(bool)
     def trayAvailable(self):
         return getattr(self, "tray", None) is not None
+
+    @Property(bool, constant=True)
+    def nativeLinuxUpdateAvailable(self):
+        return sys.platform == "linux" and not self.is_tv and not self.is_mobile and bool(release_update.linux_install_root())
 
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()
@@ -683,13 +688,13 @@ class PortableTask(QObject):
                     raise ValueError
                 response = (0, result, "")
             except (ValueError, OSError, HTTPException, RecursionError, KeyError, TypeError, BadZipFile,
-                    subprocess.SubprocessError) as error:
+                    subprocess.SubprocessError, TarError) as error:
                 detail = getattr(error, "stderr", None) or str(error)
                 response = (1, "", detail.strip()[:200] or "Could not complete the request. Try again.")
             if not self.platform.stopping.is_set():
                 self.completed.emit(serial, *response)
                 if (response[0] == 0 and action == "release-update" and options[:1] == ["install"]
-                        and sys.platform in ("darwin", "win32")):
+                        and (sys.platform in ("darwin", "win32") or self.platform.nativeLinuxUpdateAvailable)):
                     self.platform.quitRequested.emit()
 
         Thread(target=run, daemon=True).start()

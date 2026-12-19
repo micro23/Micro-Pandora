@@ -12,12 +12,15 @@ import plistlib
 import re
 import shutil
 import subprocess
+import tarfile
 import sys
 import tempfile
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 API = "https://api.github.com/repos/micro23/Micro-Pandora"
+PLUGIN_ID = "io.github.micro23.micro-pandora"
+OMARCHY_ORIGIN = "https://github.com/micro23/Micro-Pandora.git"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 MAX_METADATA = 128 * 1024
 
@@ -166,25 +169,253 @@ def install_macos(release):
     return "The update is ready. Micro-Pandora is restarting with the new version."
 
 
+def manifest_version(file):
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("id") != PLUGIN_ID:
+        raise ValueError("The update does not match Micro-Pandora.")
+    version = manifest.get("version")
+    version_key(version)
+    return version
+
+
+def official_repository(url):
+    return url.lower().rstrip("/") in {OMARCHY_ORIGIN.lower(), OMARCHY_ORIGIN.lower()[:-4]}
+
+
+def owner_writable(path):
+    return not path.is_symlink() and path.stat().st_uid == os.geteuid() and os.access(path, os.W_OK)
+
+
+def install_omarchy(version):
+    version_key(version)
+    if platform.system() != "Linux" or os.geteuid() == 0:
+        raise ValueError("Run Omarchy updates from your desktop account, not as root.")
+    repo = Path.home() / ".config/omarchy/plugins" / PLUGIN_ID
+    if (Path(__file__).resolve().parent.parent != repo.resolve()
+            or not repo.is_dir() or not (repo / ".git").is_dir()
+            or not all(owner_writable(path) for path in (repo, repo / ".git"))):
+        raise ValueError("This is not a writable Omarchy plugin checkout. Use your usual installer.")
+    tag = "v" + version
+    if latest_release()["tag_name"] != tag:
+        raise ValueError("The update offer changed. Check for updates again.")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args],
+                              env=env, timeout=90, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+
+    def clean():
+        return not git("status", "--porcelain", "--untracked-files=all")
+
+    origins = git("config", "--get-all", "remote.origin.url").decode().splitlines()
+    effective = git("ls-remote", "--get-url", OMARCHY_ORIGIN).decode().strip()
+    if len(origins) != 1 or not official_repository(origins[0]) or not official_repository(effective):
+        raise ValueError("This plugin uses a different Git remote. Update it from its usual source.")
+    if not clean():
+        raise ValueError("Local plugin changes were found. Keep or commit them before updating.")
+    if version_key(version) <= version_key(manifest_version(repo / "manifest.json")):
+        raise ValueError("This plugin is already at or newer than the offered version.")
+
+    ref = get_metadata("/git/ref/tags/" + tag)
+    obj = ref.get("object", {}) if isinstance(ref, dict) else {}
+    object_id = obj.get("sha", "") if isinstance(obj, dict) else ""
+    if (not isinstance(ref, dict) or ref.get("ref") != "refs/tags/" + tag
+            or not isinstance(object_id, str) or not re.fullmatch(r"[0-9a-f]{40}", object_id)):
+        raise ValueError("GitHub did not return the expected release tag.")
+    old = git("rev-parse", "HEAD").decode().strip()
+    # Fetch only the selected stable ref, then resolve the object ID supplied
+    # by the official GitHub API (works for lightweight and annotated tags).
+    git("fetch", "--no-tags", "--no-write-fetch-head", OMARCHY_ORIGIN, "refs/tags/" + tag)
+    new = git("rev-parse", "--verify", object_id + "^{commit}").decode().strip()
+    try:
+        git("merge-base", "--is-ancestor", old, new)
+    except subprocess.CalledProcessError:
+        raise ValueError("The stable release cannot fast-forward this checkout. Keep your changes and update manually.") from None
+
+    def validate_plugin(path):
+        return subprocess.run(["omarchy", "plugin", "validate", str(path)],
+                              text=True, capture_output=True, timeout=45).returncode == 0
+
+    # Validate the exact candidate before modifying the active checkout.
+    with tempfile.TemporaryDirectory(prefix="micro-pandora-omarchy-") as directory:
+        staged = Path(directory)
+        archive = staged / "candidate.tar"
+        archive.write_bytes(git("archive", "--format=tar", new))
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(staged, filter="data")
+        archive.unlink()
+        if manifest_version(staged / "manifest.json") != version:
+            raise ValueError("The stable tag does not match the offered Micro-Pandora version.")
+        if not validate_plugin(staged):
+            raise ValueError("Omarchy rejected the new plugin. Your current version was not changed.")
+    if not clean() or git("rev-parse", "HEAD").decode().strip() != old:
+        raise ValueError("The plugin checkout changed during preparation. Check for updates again.")
+    git("merge", "--ff-only", "--no-autostash", new)
+    try:
+        if not validate_plugin(repo):
+            raise ValueError("Omarchy rejected the installed update.")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        # --keep won't destroy edits made by a user after the merge.
+        if git("rev-parse", "HEAD").decode().strip() == new:
+            git("reset", "--keep", old)
+        raise ValueError("Omarchy could not validate the installed update and kept the previous version.") from None
+    try:
+        # Plugin reload can dispose of the QML Process that started this
+        # helper. Run reload and reopen together in a detached process.
+        subprocess.Popen(["/bin/sh", "-c",
+            'if omarchy shell shell reloadPlugins; then '
+            'omarchy shell shell summon "$1"; '
+            'else notify-send "Micro-Pandora updated" "Restart the Omarchy shell to load the update."; fi',
+            "micro-pandora-reload", PLUGIN_ID],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, close_fds=True)
+        return "Updated to Micro-Pandora " + version + ". Reloading the plugin."
+    except OSError:
+        return "Updated to Micro-Pandora " + version + ". Restart the Omarchy shell to load it."
+
+
+def linux_install_root():
+    if (platform.system() != "Linux" or platform.machine() != "x86_64"
+            or not getattr(sys, "frozen", False) or os.geteuid() == 0):
+        return None
+    executable = Path(sys.executable).absolute()
+    app = executable.parent
+    if (executable.name != "Micro-Pandora" or executable.is_symlink()
+            or app != app.resolve() or not owner_writable(app) or not owner_writable(app.parent)
+            or executable.stat().st_uid != os.geteuid()
+            or not (app / "_internal/assets/manifest.json").is_file()):
+        return None
+    return app
+
+
+def unpack_linux_bundle(archive, work, version):
+    with tarfile.open(archive, "r:gz") as bundle:
+        entries = bundle.getmembers()
+        if (not entries or len(entries) > 20000 or sum(entry.size for entry in entries) > 2 * 1024**3
+                or any(not Path(entry.name).parts or Path(entry.name).parts[0] != "Micro-Pandora"
+                       or ".." in Path(entry.name).parts or not
+                       (entry.isfile() or entry.isdir() or entry.issym() or entry.islnk())
+                       for entry in entries)):
+            raise ValueError("The Linux release archive has an unexpected layout.")
+        # Extract into an empty root; data mode rejects special devices and any
+        # link or file escaping the staging root.
+        bundle.extractall(work, filter="data")
+    app = work / "Micro-Pandora"
+    executable = app / "Micro-Pandora"
+    if (app.is_symlink() or executable.is_symlink() or not executable.is_file()
+            or not os.access(executable, os.X_OK)
+            or manifest_version(app / "_internal/assets/manifest.json") != version):
+        raise ValueError("The Linux application does not match the selected release.")
+    return app
+
+
+LINUX_RESTART = """#!/bin/sh
+pid=$1; app=$2; replacement=$3; work=$4; lock=$5
+backup="$work/previous"
+ready="$work/ready"
+clean() { rm -rf -- "$work"; rmdir -- "$lock"; }
+start() {
+    PYINSTALLER_RESET_ENVIRONMENT=1 MICRO_PANDORA_UPDATE_READY="$1" "$app/Micro-Pandora" \
+        </dev/null >/dev/null 2>&1 &
+    child=$!
+}
+n=0
+while kill -0 "$pid" 2>/dev/null; do
+    n=$((n + 1))
+    if [ "$n" -ge 120 ]; then clean; exit 1; fi
+    sleep 1
+done
+if ! mv -T -- "$app" "$backup"; then clean; start ""; exit 1; fi
+if ! mv -T -- "$replacement" "$app"; then
+    mv -T -- "$backup" "$app" || exit 1
+    clean; start ""; exit 1
+fi
+start "$ready"
+n=0
+while [ ! -f "$ready" ] && kill -0 "$child" 2>/dev/null && [ "$n" -lt 40 ]; do
+    n=$((n + 1))
+    sleep 1
+done
+if [ ! -f "$ready" ]; then
+    kill "$child" 2>/dev/null || true
+    mv -T -- "$app" "$replacement" && mv -T -- "$backup" "$app" || exit 1
+    clean; start ""; exit 1
+fi
+clean
+"""
+
+
+def install_linux(release):
+    app = linux_install_root()
+    if app is None:
+        raise ValueError("This Linux install is managed or not writable. Use your usual installer.")
+    version = release["tag_name"][1:]
+    if version_key(version) <= version_key(manifest_version(app / "_internal/assets/manifest.json")):
+        raise ValueError("This installation is already at or newer than the offered version.")
+    lock = app.with_name("." + app.name + ".update-lock")
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        raise ValueError("Another update is already running. Try again after it finishes.") from None
+    root = None
+    try:
+        root = Path(tempfile.mkdtemp(prefix=".micro-pandora-update-", dir=app.parent))
+        archive = root / "update.tar.gz"
+        download_asset(release, "Micro-Pandora-Linux-x64.tar.gz", archive)
+        extracted = root / "payload"
+        extracted.mkdir()
+        replacement = unpack_linux_bundle(archive, extracted, version)
+        archive.unlink()
+        script = root / "restart.sh"
+        script.write_text(LINUX_RESTART)
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        # Use the distribution's system libraries when launching the shell;
+        # the new application restores its own bundled library path.
+        if "LD_LIBRARY_PATH_ORIG" in env:
+            env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+        subprocess.Popen(["/bin/sh", str(script), str(os.getpid()), str(app),
+                          str(replacement), str(root), str(lock)], env=env, cwd=app.parent,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except BaseException:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
+        lock.rmdir()
+        raise
+    return "The verified update is ready. Micro-Pandora is restarting."
+
 def install_update(release=None, version=None):
-    if platform.system() == "Linux":
-        # A shell may still have the old update controller loaded after an upgrade.
-        raise ValueError("Review changes in a terminal with omarchy plugin update io.github.micro23.micro-pandora")
+    if platform.system() == "Linux" and not release and not version:
+        # A shell can still have an old update controller in memory.
+        raise ValueError("Open Preferences → App updates again or run omarchy plugin update io.github.micro23.micro-pandora")
     if not release or release["tag_name"] != "v" + (version or ""):
         raise ValueError("The update offer changed. Check for updates again.")
     if platform.system() == "Darwin":
         return install_macos(release)
+    if platform.system() == "Linux":
+        return install_linux(release)
     raise ValueError("In-app updates are not supported on this platform.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "install"])
+    parser.add_argument("action", choices=["check", "install", "install-omarchy"])
+    parser.add_argument("--version")
     args = parser.parse_args()
+    if (args.version is not None) != (args.action == "install-omarchy"):
+        parser.error("--version is only accepted and required for an Omarchy update")
     try:
-        print(latest_version() if args.action == "check" else install_update(), flush=True)
+        if args.action == "check":
+            result = latest_version()
+        elif args.action == "install-omarchy":
+            result = install_omarchy(args.version)
+        else:
+            result = install_update()
+        print(result, flush=True)
     except (OSError, HTTPException, ValueError, AttributeError, TypeError, RecursionError,
-            subprocess.SubprocessError, BadZipFile) as error:
+            subprocess.SubprocessError, BadZipFile, tarfile.TarError) as error:
         action = "install the update" if args.action == "install" else "check for updates"
         detail = str(error).strip()
         sys.exit((detail or f"Could not {action}. Check your network connection or try again.")[:200])

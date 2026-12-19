@@ -221,7 +221,17 @@ LYRICS
 export MICRO_PANDORA_AUDIO_STATE="$scratch/native-audio.json"
 ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/pactl"
 ln -s "$root/tests/native_audio_fixture.py" "$scratch/bin/parec"
-printf '#!/bin/sh\necho 1.0.1\n' >"$installed/helpers/release-update"
+cat >"$installed/helpers/release-update" <<'UPDATER'
+#!/bin/sh
+if [ "$1" = "check" ]; then
+  echo 1.0.1
+elif [ "$1" = "install-omarchy" ]; then
+  printf '%s\n' "$@" >"$XDG_STATE_HOME/update-install"
+  echo "Updated to Micro-Pandora 1.0.1 and reloaded the plugin."
+else
+  exit 1
+fi
+UPDATER
 run_shell_test "$root/tests/runtime.qml" MICRO_PANDORA_RUNTIME_OK
 # Qt's offscreen platform lacks a layer-shell backend. Keep the stock KeyboardPanel
 # content and input handling, giving it a screen-sized window for the click tests.
@@ -265,11 +275,6 @@ done
 # Exercise a clean desktop with only the expected local tools available.
 native_bin="$scratch/native-bin"
 mkdir "$native_bin"
-cat >"$native_bin/omarchy-launch-tui" <<'REVIEW'
-#!/bin/sh
-printf '%s\n' "$@" >>"$XDG_STATE_HOME/update-review"
-REVIEW
-chmod +x "$native_bin/omarchy-launch-tui"
 printf '#!/bin/sh\nexit 0\n' >"$scratch/bin/notify-send"
 cat >"$scratch/bin/hyprctl" <<'HYPR'
 #!/bin/sh
@@ -289,7 +294,7 @@ XDG_RUNTIME_DIR="$scratch/upgrade-runtime" XDG_DATA_HOME="$scratch/upgrade-data"
 grep -Fq 'action = "unset"' "$scratch/setup-state/window-requests"
 grep -Fq 'action = "set"' "$scratch/setup-state/window-requests"
 for state in setup-state upgrade-state; do
-  printf '%s\n' omarchy plugin update "$id" | cmp - "$scratch/$state/update-review"
+  printf '%s\n' install-omarchy --version 1.0.1 | cmp - "$scratch/$state/update-install"
 done
 test -s "$XDG_DATA_HOME/applications/io.github.micro23.MicroPandora.desktop"
 test -s "$XDG_DATA_HOME/icons/hicolor/256x256/apps/io.github.micro23.MicroPandora.png"

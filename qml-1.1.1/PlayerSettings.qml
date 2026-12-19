@@ -806,7 +806,7 @@ Flickable {
           enabled: visible && !root.updater.busy
           objectName: "installUpdateButton"
           text: root.updater && root.updater.installing ? "Installing…"
-            : root.updater && root.updater.reviewInTerminal ? "Review in terminal"
+            : Qt.platform.os === "linux" ? "Update app"
             : Qt.platform.os === "windows" ? "Install and restart" : "Install update"
           accent: root.accent
           onClicked: root.updater.install()

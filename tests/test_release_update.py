@@ -2,6 +2,8 @@ import importlib.machinery
 import importlib.util
 import json
 import io
+import sys
+import tarfile
 import plistlib
 import tempfile
 from pathlib import Path
@@ -80,6 +82,135 @@ class ReleaseUpdateTests(unittest.TestCase):
                 updater.install_update()
             latest.assert_not_called()
             run.assert_not_called()
+
+    def test_omarchy_installs_verified_tag_not_main_and_rolls_back_invalid_result(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            repo = home / ".config/omarchy/plugins" / updater.PLUGIN_ID
+            remote = home / "fixture-source"
+            repo.mkdir(parents=True)
+            remote.mkdir()
+            command = subprocess.run
+
+            def git(path, *args):
+                return command(["git", "-C", str(path), *args], check=True,
+                               capture_output=True, text=True).stdout.strip()
+
+            def record(version):
+                (remote / "manifest.json").write_text(json.dumps({"id": updater.PLUGIN_ID, "version": version}))
+                git(remote, "add", "manifest.json")
+                git(remote, "commit", "-m", version)
+                return git(remote, "rev-parse", "HEAD")
+
+            git(remote, "init")
+            git(remote, "config", "user.email", "test@example.invalid")
+            git(remote, "config", "user.name", "Offline fixture")
+            old, stable = record("1.2.3"), record("1.2.4")
+            git(remote, "tag", "-a", "v1.2.4", "-m", "fixture stable")
+            tag_object = git(remote, "rev-parse", "v1.2.4")
+            record("1.2.5")
+            # Keep the installed fixture on an exact earlier release.
+            git(remote, "clone", str(remote), str(repo))
+            git(repo, "checkout", "--detach", old)
+            git(repo, "remote", "set-url", "origin", updater.OMARCHY_ORIGIN)
+            helper = repo / "helpers/release-update"
+            commands, outcome = [], {"reject_install": True}
+
+            def run(argv, *args, **kwargs):
+                if argv[0] == "omarchy":
+                    commands.append(argv[1:])
+                    invalid = argv[1:3] == ["plugin", "validate"] and Path(argv[-1]) == repo and outcome["reject_install"]
+                    return subprocess.CompletedProcess(argv, int(invalid))
+                # Redirect only the final network operation to a real local Git
+                # repository. All git validation, merge and rollback are real.
+                if "fetch" in argv:
+                    argv = [str(remote) if item == updater.OMARCHY_ORIGIN else item for item in argv]
+                return command(argv, *args, **kwargs)
+
+            with patch.object(updater.Path, "home", return_value=home), \
+                    patch.object(updater, "__file__", str(helper)), \
+                    patch.object(updater.platform, "system", return_value="Linux"), \
+                    patch.object(updater.os, "geteuid", return_value=123), \
+                    patch.object(updater, "owner_writable", return_value=True), \
+                    patch.object(updater, "latest_release", return_value={"tag_name": "v1.2.4"}), \
+                    patch.object(updater, "get_metadata", return_value={
+                        "ref": "refs/tags/v1.2.4", "object": {"sha": tag_object}
+                    }), patch.object(updater.subprocess, "run", side_effect=run), \
+                    patch.object(updater.subprocess, "Popen", wraps=updater.subprocess.Popen) as spawn:
+                # Spy on the optional reopen only; allow Popen used by real Git.
+                real_spawn = spawn._mock_wraps
+                spawn.side_effect = lambda argv, *args, **kw: (
+                    Mock() if argv[0] == "/bin/sh" else real_spawn(argv, *args, **kw)
+                )
+                (repo / "local-note").write_text("don't discard")
+                with self.assertRaisesRegex(ValueError, "Local plugin changes"):
+                    updater.install_omarchy("1.2.4")
+                self.assertEqual(git(repo, "rev-parse", "HEAD"), old)
+                (repo / "local-note").unlink()
+                with self.assertRaisesRegex(ValueError, "kept the previous"):
+                    updater.install_omarchy("1.2.4")
+                self.assertEqual(git(repo, "rev-parse", "HEAD"), old)
+                outcome["reject_install"] = False
+                self.assertIn("Reloading", updater.install_omarchy("1.2.4"))
+                self.assertEqual(git(repo, "rev-parse", "HEAD"), stable)
+                self.assertEqual(commands[-1], ["plugin", "validate", str(repo)])
+                relaunch = [call.args[0] for call in spawn.call_args_list if call.args[0][0] == "/bin/sh"]
+                self.assertEqual(len(relaunch), 1)
+                self.assertIn("omarchy shell shell reloadPlugins", relaunch[0][2])
+                self.assertIn('omarchy shell shell summon "$1"', relaunch[0][2])
+                self.assertEqual(relaunch[0][-1], updater.PLUGIN_ID)
+
+    def test_linux_tar_layout_and_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "build.tar.gz"
+            manifest = json.dumps({"id": updater.PLUGIN_ID, "version": "1.2.4"}).encode()
+
+            def add(bundle, name, content, mode):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(content), mode
+                bundle.addfile(info, io.BytesIO(content))
+
+            with tarfile.open(archive, "w:gz") as bundle:
+                add(bundle, "Micro-Pandora/Micro-Pandora", b"fake exe", 0o755)
+                add(bundle, "Micro-Pandora/_internal/assets/manifest.json", manifest, 0o644)
+            self.assertTrue(updater.unpack_linux_bundle(archive, root / "payload", "1.2.4").is_dir())
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                updater.unpack_linux_bundle(archive, root / "wrong", "1.2.3")
+            with tarfile.open(archive, "w:gz") as bundle:
+                add(bundle, "Micro-Pandora/../../outside", b"bad", 0o644)
+            with self.assertRaisesRegex(ValueError, "unexpected layout"):
+                updater.unpack_linux_bundle(archive, root / "layout", "1.2.4")
+            self.assertFalse((root / "outside").exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux coreutils")
+    def test_linux_restart_keeps_previous_bundle_when_the_new_app_cannot_start(self):
+        for boots in (True, False):
+            with self.subTest(boots=boots), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                old, lock, work = (root / name for name in ("install", "lock", ".micro-pandora-update-fixture"))
+                old.mkdir()
+                lock.mkdir()
+                work.mkdir()
+                new = work / "candidate"
+                new.mkdir()
+                opened = root / "opened"
+                (old / "Micro-Pandora").write_text('#!/bin/sh\necho old > "' + str(opened) + '"\n')
+                (new / "Micro-Pandora").write_text(
+                    '#!/bin/sh\necho new > "' + str(opened) + '"\n'
+                    + ('touch "$MICRO_PANDORA_UPDATE_READY"\n' if boots else 'exit 1\n')
+                )
+                for app in (old, new):
+                    (app / "Micro-Pandora").chmod(0o700)
+                script = work / "restart.sh"
+                script.write_text(updater.LINUX_RESTART)
+                process = subprocess.run(["/bin/sh", str(script), "2147483647", str(old),
+                                          str(new), str(work), str(lock)], timeout=12)
+                self.assertEqual(process.returncode, 0 if boots else 1)
+                expected = "new" if boots else "old"
+                self.assertIn(expected, (old / "Micro-Pandora").read_text())
+                self.assertFalse(lock.exists())
+                self.assertFalse(work.exists())
 
     def test_release_helper_rejects_user_supplied_install_arguments(self):
         result = subprocess.run([ROOT / "helpers/release-update", "install", "1.2.3", "a" * 40],

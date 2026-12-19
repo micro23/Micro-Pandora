@@ -205,6 +205,19 @@ def main():
             visible = any(w.isVisible() and w.width() > 250 for w in app.allWindows())
             app.exit(0 if visible and host.worker.is_alive() else 1)
         QTimer.singleShot(1300, verify)
+    if sys.platform == "linux" and not (mobile or tv):
+        ready = os.environ.pop("MICRO_PANDORA_UPDATE_READY", "")
+        marker = Path(ready)
+        if (marker.is_absolute() and marker.name == "ready" and not marker.parent.is_symlink()
+                and marker.parent.name.startswith(".micro-pandora-update-")
+                and marker.parent.parent == Path(sys.executable).resolve().parent.parent):
+            def acknowledge_update():
+                if engine.rootObjects() and any(w.isVisible() for w in app.allWindows()) and host.worker.is_alive():
+                    try:
+                        marker.touch(mode=0o600, exist_ok=False)
+                    except OSError:
+                        pass
+            QTimer.singleShot(1500, acknowledge_update)
     result = app.exec()
     engine.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
