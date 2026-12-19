@@ -554,8 +554,13 @@ ShellRoot {
                    "search opens library results")
         root.check(panel.keyboardStations.length === 1
                    && panel.keyboardStations[0].path === "ST:0:101", "keyboard navigation uses filtered results")
+        // The panel was closed and reopened in this same handler. Let
+        // Quickshell attach the window overlay before presenting a popup.
+        events.wait(50)
         panel.focusAddStation()
-        root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations" && panel.stationMode === "library",
+        for (let i = 0; i < 20 && !panel.pandoraStationHelpOpen; ++i) events.wait(10)
+        root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations"
+                   && panel.stationMode === "library" && panel.stationFilter === "jazz",
                    "Add station opens website confirmation without replacing the library filter")
         panel.windowsBack()
         panel.closeSearch()
