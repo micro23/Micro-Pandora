@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Api.js" as Api
+import "DesktopTransportPolicy.js" as DesktopTransport
 import "../mini" as Mini
 // Omarchy keeps the existing service alive when it reloads the bar. These
 // services published the same restricted controls at version-specific URLs.
@@ -880,8 +881,9 @@ BarWidget {
             Layout.fillWidth: true
             Layout.preferredHeight: miniPlayButton.height
 
-            readonly property real gap: Math.min(Style.space(9), Math.max(Style.space(3), (width - Style.space(200)) / 9))
-            readonly property real secondarySize: Math.max(0, Math.min(Style.space(36), (width - miniPlayButton.width - gap * 4) / 4))
+            readonly property var fit: DesktopTransport.fit(width, Style.space(54), Style.space(36), Style.space(9))
+            readonly property real gap: fit.gap
+            readonly property real secondarySize: fit.secondary
 
             Row {
               anchors.right: miniPlayButton.left
@@ -896,17 +898,19 @@ BarWidget {
                 glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
                 glyphText: "󰔒"
-                foreground: root.pandora && root.pandora.thumbedDown ? popup.volumeAccent : popup.muted
-                accent: popup.volumeAccent
-                tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-                enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
-                onClicked: if (root.pandora) root.pandora.ban()
+                foreground: root.pandora && root.pandora.thumbedDown ? Commons.Color.urgent : popup.muted
+                accent: Commons.Color.urgent
+                tooltipText: root.pandora && root.pandora.thumbedDown ? "Remove thumbs down" : "Thumbs down"
+                enabled: DesktopTransport.canRate(root.pandora)
+                onClicked: if (enabled) root.pandora.ban()
               }
 
               SnoozeButton {
                 objectName: "miniSnoozeButton"
                 focusable: true
                 player: root.pandora
+                tooltipText: "Snooze (Tired of this song)"
+                enabled: DesktopTransport.canSnooze(player)
                 controlSize: miniTransportRow.secondarySize
                 glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
@@ -921,8 +925,8 @@ BarWidget {
               anchors.centerIn: parent
               objectName: "miniPlayButton"
               glyphText: popup.playing || (root.pandora && root.pandora.reconnecting) ? "󰏤" : "󰐊"
-              glyphSize: Style.font.iconLarge * 1.44
-              controlSize: Math.min(Style.space(54), miniTransportRow.width * 0.23)
+              glyphSize: Math.min(controlSize * 0.72, Style.font.iconLarge * 1.44)
+              controlSize: miniTransportRow.fit.play
               foreground: popup.foreground
               accent: popup.accent
               accentAlt: popup.volumeAccent
@@ -931,7 +935,7 @@ BarWidget {
               tooltipText: root.pandora && root.pandora.reconnecting ? "Cancel automatic resume"
                 : popup.playing ? "Pause" : "Play"
               enabled: !!root.pandora && root.pandora.canTogglePlayback !== false
-              onClicked: if (root.pandora) root.pandora.togglePlayback()
+              onClicked: if (enabled) root.pandora.togglePlayback()
             }
 
             Row {
@@ -949,9 +953,9 @@ BarWidget {
                 glyphText: "󰒭"
                 foreground: popup.foreground
                 accent: popup.accent
-                tooltipText: root.pandora && root.pandora.status && root.pandora.status.skipReason || "Skip"
-                enabled: root.pandora && root.pandora.canGoNext
-                onClicked: if (root.pandora && root.pandora.canGoNext) root.pandora.next()
+                tooltipText: root.pandora && root.pandora.status && root.pandora.status.skipReason || "Skip forward"
+                enabled: DesktopTransport.canSkip(root.pandora)
+                onClicked: if (enabled) root.pandora.next()
               }
 
               TransportButton {
@@ -961,11 +965,11 @@ BarWidget {
                 glyphSize: Math.min(controlSize * 0.78, Style.font.icon * 1.52)
                 anchors.verticalCenter: parent.verticalCenter
                 glyphText: root.pandora && root.pandora.loved ? "󰔓" : "󰔔"
-                foreground: root.pandora && root.pandora.loved ? popup.volumeAccent : popup.muted
-                accent: popup.volumeAccent
+                foreground: root.pandora && root.pandora.loved ? Commons.Color.urgent : popup.muted
+                accent: Commons.Color.urgent
                 tooltipText: root.pandora && root.pandora.loved ? "Remove thumbs up" : "Thumbs up this song"
-                enabled: root.pandora && root.pandora.hasMedia && root.pandora.canRate !== false
-                onClicked: if (root.pandora) root.pandora.toggleLove()
+                enabled: DesktopTransport.canRate(root.pandora)
+                onClicked: if (enabled) root.pandora.toggleLove()
               }
             }
           }

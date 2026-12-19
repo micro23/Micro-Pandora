@@ -144,6 +144,10 @@ ShellRoot {
                    && play.mapToItem(next, play.width, 0).x <= 0 && next.mapToItem(love, next.width, 0).x <= 0,
                    "Transport buttons overlap or have changed order")
         root.check(play.tooltipText === "Pause", "Playing track should offer Pause")
+        root.check(snooze.tooltipText === "Snooze (Tired of this song)" && next.tooltipText === "Skip forward",
+                   "Name Snooze separately from ratings and skipping")
+        root.check(!root.find(content, item => /^(miniPrev|miniPrevious)/i.test(item.objectName)),
+                   "Pandora does not expose Previous")
         if (!content.activeFocus && interval === 500) {
           content.Window.window.requestActivate()
           content.forceActiveFocus()
@@ -158,6 +162,22 @@ ShellRoot {
         root.check(service.actions === "pause play toggle next stop play " && service.playing,
                    "Mini media controls or disabled Next failed: " + service.actions)
         service.actions = ""
+        service.canRate = false
+        service.canGoNext = false
+        root.check(!ban.enabled && !love.enabled && !next.enabled && snooze.enabled && play.enabled,
+                   "Ratings and skip must be gated independently from Snooze")
+        for (const button of [ban, love, next, snooze]) root.click(button)
+        root.check(service.actions === "snooze " && !service.loved && !service.thumbedDown,
+                   "Only the enabled Snooze may dispatch; it must not send a rating or skip")
+        service.actions = ""
+        service.canRate = true
+        service.canGoNext = Qt.binding(() => service.hasMedia)
+        service.canSnooze = false
+        root.check(!snooze.enabled && ban.enabled && love.enabled && next.enabled,
+                   "An unsupported Snooze does not disable ratings or next")
+        root.click(snooze)
+        root.check(service.actions === "" && !service.thumbedDown, "Disabled Snooze must do nothing")
+        service.canSnooze = Qt.binding(() => service.hasMedia)
         pointer.keyClick(Qt.Key_VolumeUp, Qt.NoModifier, 0)
         root.check(Math.abs(service.volume - 0.7) < 0.001, "Mini volume key should move one step")
         pointer.keyClick(Qt.Key_VolumeDown, Qt.NoModifier, 0)

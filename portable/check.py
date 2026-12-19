@@ -54,7 +54,7 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards"}.intersection(sys.argv):
+        if {"--restore", "--cards", "--transport-controls"}.intersection(sys.argv):
             self.session = "fixture"
             return True
         return False
@@ -99,10 +99,17 @@ class Fixture(DirectPandora):
                     "fixture", "Violet Skies", 30000, True, True, "", "Nightfall",
                     "https://fixture.p-cdn.com/cover.png", 128, True)
 
+    def remember_transport_action(self, action, value=None):
+        if not hasattr(self, "transport_actions"):
+            self.transport_actions = []
+        self.transport_actions.append((action, value))
+
     def rate(self, item, rating, position):
+        self.remember_transport_action("rate", rating)
         return replace(item, rating=rating)
 
     def snooze(self, item, position):
+        self.remember_transport_action("snooze")
         return True
 
     def after_snooze(self, item, position, result):
@@ -110,6 +117,7 @@ class Fixture(DirectPandora):
 
     def event(self, action, item, position):
         if action == "skip":
+            self.remember_transport_action("skip")
             return replace(item, index=item.index + 1, name="Second song")
 
 
@@ -298,10 +306,84 @@ def verify(app, phone, store=None, unlock=None):
         QTest.mouseClick(surface, Qt.LeftButton, Qt.NoModifier, point.toPoint())
         wait()
 
+    def check_desktop_transport(surface, prefix):
+        # Find the actual interactive buttons, not only a logical list/array.
+        row = locate(prefix + "TransportRow", surface.contentItem())
+        assert row is not None and row.width() > 0, prefix
+        names = ["ThumbDownButton", "SnoozeButton", "PlayButton", "NextButton", "ThumbUpButton"]
+        buttons = [locate(prefix + name, row) for name in names]
+        assert all(button is not None and button.width() > 0 for button in buttons), prefix
+        assert not any("previous" in child.objectName().lower() or "prevbutton" in child.objectName().lower()
+                       for child in row.findChildren(QQuickItem)), prefix
+        bounds = [(b.mapToItem(row, QPoint(0, 0)).x(),
+                   b.mapToItem(row, QPoint(round(b.width()), 0)).x()) for b in buttons]
+        assert bounds[0][0] >= -1 and bounds[-1][1] <= row.width() + 1, bounds
+        assert all(right <= left + 1 for (_, right), (left, _) in zip(bounds, bounds[1:])), bounds
+        assert abs(sum(bounds[2]) / 2 - row.width() / 2) < 1, bounds
+        assert buttons[0].property("tooltipText").lower().endswith("thumbs down")
+        assert buttons[1].property("tooltipText") == "Snooze (Tired of this song)"
+        assert buttons[3].property("tooltipText") == "Skip forward"
+        assert buttons[4].property("tooltipText").lower().startswith("thumbs up")
+
     try:
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--transport-controls" in sys.argv:
+            assert not phone
+            expect("service.connected && service.stations.length === 2")
+            js('service.activateStation("ST:1")')
+            expect('service.stationPath === "ST:1" && service.playing && service.canSnooze && service.canRate')
+            for width, height in ((560, 420), (910, 660)):
+                window.resize(width, height)
+                wait()
+                check_desktop_transport(window, "player")
+
+            def check_routing(surface, prefix):
+                check_desktop_transport(surface, prefix)
+
+                def enabled_controls():
+                    row = locate(prefix + "TransportRow", surface.contentItem())
+                    names = ("ThumbDownButton", "SnoozeButton", "PlayButton", "NextButton", "ThumbUpButton")
+                    return [locate(prefix + name, row).isEnabled() for name in names]
+
+                saved = js("JSON.stringify(service.status)")
+                try:
+                    js("service.status = Object.assign(" + saved
+                       + ", {canRate: false, canGoNext: false, canSnooze: true})")
+                    assert enabled_controls() == [False, True, True, False, False]
+                    js("service.status = Object.assign(" + saved
+                       + ", {canRate: true, canGoNext: true, canSnooze: false})")
+                    assert enabled_controls() == [True, False, True, True, True]
+                finally:
+                    js("service.status = " + saved)
+                start = len(getattr(client, "transport_actions", []))
+                click(prefix + "PlayButton", surface)
+                expect("!service.playing")
+                click(prefix + "PlayButton", surface)
+                expect("service.playing")
+                click(prefix + "ThumbDownButton", surface)
+                expect("service.thumbedDown && !service.loved")
+                click(prefix + "ThumbUpButton", surface)
+                expect("service.loved && !service.thumbedDown")
+                click(prefix + "NextButton", surface)
+                expect('service.title === "Second song" && service.playing && service.canSnooze')
+                click(prefix + "SnoozeButton", surface)
+                expect('service.title === "Third song" && service.playing')
+                assert client.transport_actions[start:] == [
+                    ("rate", "DOWN"), ("rate", "UP"), ("skip", None), ("snooze", None)
+                ], client.transport_actions[start:]
+
+            check_routing(window, "player")
+            js('service.activateStation("ST:2")')
+            expect('service.stationPath === "ST:2" && service.title === "After the Rain" && service.playing')
+            js('service.enterMini("")')
+            wait()
+            mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
+            assert mini.isVisible()
+            check_routing(mini, "mini")
+            print("Desktop and mini transport ordering, fit, capability gates, and distinct routing passed")
+            return
         if unlock is not None:
             expect(setup + " && service.nativeBackend.snapshot.restoreRetryable === true")
             button = window.findChild(QQuickItem, "retrySavedSignIn")

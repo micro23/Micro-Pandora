@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Api.js" as Api
+import "DesktopTransportPolicy.js" as DesktopTransport
 
 Item {
   id: root
@@ -2500,12 +2501,20 @@ Item {
             // Center section: Play/Pause strictly centered on the middle of the window
             ColumnLayout {
               anchors.centerIn: parent
-              width: Math.min(Style.space(460), parent.width - Math.min(Style.space(245), playerFooter.width * 0.25) * 2 - Style.space(40))
+              width: Math.max(0, Math.min(Style.space(460), parent.width
+                - Math.min(Style.space(245), playerFooter.width * 0.25) * 2 - Style.space(40)))
               spacing: Style.space(4)
 
               Item {
+                id: playerTransportRow
+                objectName: "playerTransportRow"
                 Layout.fillWidth: true
                 Layout.preferredHeight: playerPlayButton.height
+
+                readonly property var fit: DesktopTransport.fit(width,
+                  Style.space(workspace.roomy ? 60 : 52), Style.space(workspace.roomy ? 45 : 38), Style.space(10))
+                readonly property real gap: root.tv ? Style.space(10) : fit.gap
+                readonly property real secondarySize: root.tv ? Style.space(workspace.roomy ? 45 : 38) : fit.secondary
 
                 Rectangle {
                   visible: root.tv && root.currentTab === "nowplaying"
@@ -2520,22 +2529,25 @@ Item {
 
                 Row {
                   anchors.right: playerPlayButton.left
-                  anchors.rightMargin: Style.space(10)
+                  anchors.rightMargin: playerTransportRow.gap
                   anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.space(10)
+                  spacing: playerTransportRow.gap
 
                   TransportButton {
                     id: playerThumbDownButton
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(workspace.roomy ? 45 : 38)
-                    glyphSize: Style.font.icon * 1.55
+                    focusable: !root.tv
+                    controlSize: playerTransportRow.secondarySize
+                    glyphSize: root.tv ? Style.font.icon * 1.55 : Math.min(controlSize * 0.78, Style.font.icon * 1.55)
                     objectName: "playerThumbDownButton"
                     glyphText: "󰔒"
                     foreground: root.connected && root.service && root.service.thumbedDown ? Commons.Color.urgent : root.muted
                     accent: Commons.Color.urgent
-                    tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down" : "Thumbs down (Ban this song)"
-                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
-                    onClicked: if (root.service) root.service.ban()
+                    tooltipText: root.service && root.service.thumbedDown ? "Remove thumbs down"
+                      : root.tv ? "Thumbs down (Ban this song)" : "Thumbs down"
+                    enabled: root.tv ? root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
+                      : DesktopTransport.canRate(root.service)
+                    onClicked: if (enabled) root.service.ban()
                   }
 
                   SnoozeButton {
@@ -2543,8 +2555,11 @@ Item {
                     objectName: "playerSnoozeButton"
                     anchors.verticalCenter: parent.verticalCenter
                     player: root.service
-                    controlSize: Style.space(workspace.roomy ? 45 : 38)
-                    glyphSize: Style.font.icon * 1.55
+                    tooltipText: root.tv ? "Tired of this song" : "Snooze (Tired of this song)"
+                    enabled: root.tv ? !!(player && player.canSnooze) : DesktopTransport.canSnooze(player)
+                    focusable: !root.tv
+                    controlSize: playerTransportRow.secondarySize
+                    glyphSize: root.tv ? Style.font.icon * 1.55 : Math.min(controlSize * 0.78, Style.font.icon * 1.55)
                     foreground: root.foreground
                     accent: root.accent
                   }
@@ -2555,8 +2570,9 @@ Item {
                   objectName: "playerPlayButton"
                   anchors.centerIn: parent
                   glyphText: root.service && (root.service.playing || root.service.reconnecting) ? "󰏤" : "󰐊"
-                  controlSize: Style.space(workspace.roomy ? 60 : 52)
-                  glyphSize: Style.font.iconLarge * 1.62
+                  focusable: !root.tv
+                  controlSize: root.tv ? Style.space(workspace.roomy ? 60 : 52) : playerTransportRow.fit.play
+                  glyphSize: root.tv ? Style.font.iconLarge * 1.62 : Math.min(controlSize * 0.72, Style.font.iconLarge * 1.62)
                   foreground: root.foreground
                   accent: root.accent
                   accentAlt: root.volumeAccent
@@ -2564,41 +2580,46 @@ Item {
                   tooltipText: root.service && root.service.reconnecting ? "Cancel automatic resume"
                     : root.service && root.service.playing ? "Pause" : "Play"
                   enabled: !!root.service && root.service.canTogglePlayback !== false
-                  onClicked: if (root.service) root.service.togglePlayback()
+                  onClicked: if (enabled) root.service.togglePlayback()
                 }
 
                 Row {
                   anchors.left: playerPlayButton.right
-                  anchors.leftMargin: Style.space(10)
+                  anchors.leftMargin: playerTransportRow.gap
                   anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.space(10)
+                  spacing: playerTransportRow.gap
 
                   TransportButton {
                     id: playerNextButton
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(workspace.roomy ? 45 : 38)
-                    glyphSize: Style.font.icon * 1.55
+                    focusable: !root.tv
+                    controlSize: playerTransportRow.secondarySize
+                    glyphSize: root.tv ? Style.font.icon * 1.55 : Math.min(controlSize * 0.78, Style.font.icon * 1.55)
                     objectName: "playerNextButton"
                     glyphText: "󰒭"
                     foreground: root.foreground
                     accent: root.accent
-                    tooltipText: root.service && root.service.status && root.service.status.skipReason || "Skip"
-                    enabled: root.connected && root.service && root.service.canGoNext
-                    onClicked: if (root.service && root.service.canGoNext) root.service.next()
+                    tooltipText: root.service && root.service.status && root.service.status.skipReason
+                      || (root.tv ? "Skip" : "Skip forward")
+                    enabled: root.tv ? root.connected && root.service && root.service.canGoNext
+                      : DesktopTransport.canSkip(root.service)
+                    onClicked: if (enabled) root.service.next()
                   }
 
                   TransportButton {
                     id: playerThumbUpButton
                     anchors.verticalCenter: parent.verticalCenter
-                    controlSize: Style.space(workspace.roomy ? 45 : 38)
-                    glyphSize: Style.font.icon * 1.55
+                    focusable: !root.tv
+                    controlSize: playerTransportRow.secondarySize
+                    glyphSize: root.tv ? Style.font.icon * 1.55 : Math.min(controlSize * 0.78, Style.font.icon * 1.55)
                     objectName: "playerThumbUpButton"
                     glyphText: root.service && root.service.loved ? "󰔓" : "󰔔"
                     foreground: root.connected && root.service && root.service.loved ? Commons.Color.urgent : root.muted
                     accent: Commons.Color.urgent
                     tooltipText: root.service && root.service.loved ? "Remove thumbs up" : "Thumbs up this song"
-                    enabled: root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
-                    onClicked: if (root.service) root.service.toggleLove()
+                    enabled: root.tv ? root.connected && root.service && root.service.hasMedia && root.service.canRate !== false
+                      : DesktopTransport.canRate(root.service)
+                    onClicked: if (enabled) root.service.toggleLove()
                   }
                 }
               }
