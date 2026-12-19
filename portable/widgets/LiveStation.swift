@@ -37,6 +37,7 @@ struct StationCard: Codable, Hashable, Sendable {
     let reconnecting: Bool
     let canRate: Bool
     let loved: Bool
+    let thumbedDown: Bool?
     let canSkip: Bool
     let canSnooze: Bool
     let pinned: Bool
@@ -55,10 +56,17 @@ struct StationCard: Codable, Hashable, Sendable {
         reconnecting = state.reconnecting
         canRate = state.canRate
         loved = state.loved
+        thumbedDown = state.thumbedDown
         canSkip = state.canSkip
         canSnooze = state.canSnooze == true
         pinned = state.pinned == true
         canPin = state.canPin == true
+    }
+
+    var transport: [RadioTransportControl] {
+        RadioTransportControl.strip(paused: !playing && !reconnecting, reconnecting: reconnecting,
+                                    down: canRate ? thumbedDown ?? false : nil,
+                                    snooze: canSnooze, skip: canSkip, up: canRate ? loved : nil)
     }
 
     var statusIcon: String {
@@ -154,30 +162,23 @@ import WidgetKit
 private struct StationActions: View {
     let card: StationCard
     let tint: Color
-    private func action(_ name: String, _ icon: String, _ command: String, _ enabled: Bool) -> some View {
-        Button(intent: PlayerIntent(command, card.token)) {
-            Image(systemName: icon)
+    private func action(_ control: RadioTransportControl) -> some View {
+        Button(intent: PlayerIntent(control.command, card.token)) {
+            Image(systemName: control.icon)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(tint.opacity(0.15), in: Capsule())
+                .background(control.primary ? tint : tint.opacity(control.selected ? 0.28 : 0.15), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(tint)
-        .accessibilityLabel(name)
-        .disabled(!enabled).opacity(enabled ? 1 : 0.35)
+        .foregroundStyle(control.primary ? Color.black : tint)
+        .accessibilityLabel(control.title)
+        .disabled(!control.enabled).opacity(control.enabled ? 1 : 0.35)
     }
 
     var body: some View {
-        let pause = card.playing || card.reconnecting
         HStack(spacing: 7) {
-            action(card.loved ? "Undo thumbs up" : "Thumbs up", card.loved ? "hand.thumbsup.fill" : "hand.thumbsup",
-                   card.loved ? "unlove" : "love", card.canRate)
-            action("Tired of this song", "moon.zzz.fill", "snooze", card.canSnooze)
-            action(pause ? "Pause" : "Play", pause ? "pause.fill" : "play.fill", pause ? "pause" : "resume", true)
-            action("Next song", "forward.end.fill", "next", card.canSkip)
-            action(card.pinned ? "Unpin station" : "Pin station", card.pinned ? "pin.fill" : "pin",
-                   card.pinned ? "unpin" : "pin", card.canPin)
+            ForEach(card.transport) { action($0) }
         }
     }
 }
@@ -199,7 +200,15 @@ private struct LiveStationView: View {
                     .foregroundStyle(highlight)
                 Text(card.station.isEmpty ? "Micro-Pandora" : card.station)
                     .lineLimit(1).minimumScaleFactor(0.75)
-                if card.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(highlight) }
+                if !small && !stale && card.canPin {
+                    Button(intent: PlayerIntent(card.pinned ? "unpin" : "pin", card.token)) {
+                        Image(systemName: card.pinned ? "pin.fill" : "pin").frame(minWidth: 40, minHeight: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(card.pinned ? "Unpin station" : "Pin station")
+                } else if card.pinned {
+                    Image(systemName: "pin.fill").font(.caption).foregroundStyle(highlight)
+                }
             }
             .font(.subheadline.bold())
             .foregroundStyle(small ? Color.primary : tint)

@@ -138,6 +138,41 @@ func previousRun(_ action: String) throws {
     #expect(WatchSnapshot(s) == nil)
 }
 
+@Test func mirroredTransportHasAndroidOrderAndIndependentFeedback() throws {
+    var s = try playing()
+    s.watchPlayer = true
+    s.canSnooze = true
+    let card = try #require(WatchSnapshot(s))
+    #expect(card.transport.map(\.id) == ["down", "snooze", "play", "skip", "up"])
+    #expect(card.transport.map(\.command) == ["ban", "snooze", "pause", "next", "love"])
+    let allEnabled = card.transport.allSatisfy { $0.enabled }
+    #expect(allEnabled)
+    #expect(s.command("snooze", target: card.token)?.0 == "snooze")
+    #expect(s.command("ban", target: card.token)?.0 == "ban")
+    s.thumbedDown = true
+    #expect(WatchSnapshot(s)?.transport.first?.command == "unban")
+    s.track = "another"
+    for button in card.transport where !button.primary {
+        #expect(s.command(button.command, target: card.token) == nil)
+    }
+    s.canRate = false
+    s.canSnooze = false
+    s.canSkip = false
+    let blocked = try #require(WatchSnapshot(s))
+    #expect(blocked.transport.filter(\.enabled).map(\.id) == ["play"])
+    s.watchPlayer = false
+    s.liveStation = true
+    let live = try #require(StationCard(s))
+    #expect(live.transport == blocked.transport)
+}
+
+@Test func oldWatchSnapshotStillDecodesWithoutNewCapabilities() throws {
+    let old = #"{"title":"Song","subtitle":"Artist","token":"launch:track","playing":false,"skip":true,"liked":false}"#
+    let card = try JSONDecoder().decode(WatchSnapshot.self, from: Data(old.utf8))
+    #expect(card.transport.filter(\.enabled).map(\.id) == ["play", "skip", "up"])
+    #expect(card.transport[2].command == "resume")
+}
+
 @Test func watchPlayerHonorsActivityBudget() throws {
     var s = try playing()
     s.watchPlayer = true

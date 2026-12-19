@@ -141,8 +141,8 @@ static void test(void) {
                   @"header");
         NSCAssert(playerTemplate.listHeader.buttons.count == MIN(5UL, buttonLimit), @"button count");
     }
-    NSArray *names = @[ @"Pause", @"Next", @"Thumbs up", @"Thumbs down", @"Snooze" ],
-            *actions = @[ @"toggle", @"next", @"love", @"ban", @"snooze" ];
+    NSArray *names = @[ @"Thumbs down", @"Snooze", @"Pause", @"Skip forward", @"Thumbs up" ],
+            *actions = @[ @"ban", @"snooze", @"toggle", @"next", @"love" ];
     for (int i = 0; i < 5; i++) {
         if (i < buttonLimit)
             tapButton(playerTemplate.listHeader.buttons[i]);
@@ -162,8 +162,9 @@ static void test(void) {
     tap(find(playerTemplate, @"Stop playback"));
     NSCAssert([lastAction isEqual:@"stop"] && [lastValue isEqual:@"T"], @"stop");
     showPage(CPNowPlayingTemplate.sharedTemplate);
-    tapButton(CPNowPlayingTemplate.sharedTemplate.buttons[4]);
-    NSCAssert([lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:33"], @"prior station");
+    NSCAssert(CPNowPlayingTemplate.sharedTemplate.buttons.count == 4 &&
+              !playerTemplate.trailingNavigationBarButtons.count,
+              @"no Previous button on Pandora radio; station chooser is separate");
     NSCAssert(CPNowPlayingTemplate.sharedTemplate.upNextButtonEnabled &&
                   [CPNowPlayingTemplate.sharedTemplate.upNextTitle isEqual:@"Stations"],
               @"station chooser");
@@ -183,7 +184,8 @@ static void test(void) {
     NSCAssert(visiblePage() == CPNowPlayingTemplate.sharedTemplate, @"return to Now Playing");
     showPage(playerTemplate);
     tapBar(playerTemplate.trailingNavigationBarButtons.firstObject);
-    NSCAssert([lastAction isEqual:@"play"] && [lastValue isEqual:@"ST:33"], @"previous station shortcut");
+    NSCAssert(visiblePage() == stylesTemplate, @"visualizer remains in the player toolbar");
+    showPage(playerTemplate);
     if (!legacy) {
         session.supportsVideoPlayback = YES;
         refreshPlayer();

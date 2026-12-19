@@ -85,7 +85,6 @@ class AppleMedia(QObject):
         self.api = ct.CDLL(None if sys.platform == "ios" else str(library))
         self.rate_track = ""
         self.pin_station = ""
-        self.previous_station = ""
         self.handler = ct.CFUNCTYPE(None, ct.c_char_p)(self.command)
         self.api.registerCommands.argtypes = [type(self.handler)]
         self.api.registerCommands.restype = None
@@ -140,10 +139,7 @@ class AppleMedia(QObject):
             host.enable_carplay()
 
     def command(self, command):
-        if command == b"previousStation":
-            if self.previous_station:
-                self.host.playerRequested.emit("play", self.previous_station)
-        elif command in (b"addPin", b"removePin"):
+        if command in (b"addPin", b"removePin"):
             if self.pin_station:
                 self.host.playerRequested.emit(command.decode(), self.pin_station)
         elif command in (b"like", b"dislike", b"unrate"):
@@ -178,7 +174,6 @@ class AppleMedia(QObject):
     def _publish_phone(self, data):
         self.rate_track = data["track"] if data["canRate"] else ""
         self.pin_station = data["stationPath"] if data.get("canPin") else ""
-        self.previous_station = data.get("previousStation", "") if data["track"] else ""
         return self.api.updatePhoneNowPlaying(json.dumps(data).encode())
 
     @Slot(str)
@@ -220,7 +215,7 @@ class AppleMedia(QObject):
                     view = {}
                 elif view.get("track") != track["track"]:
                     # Never attach a previous song's backdrop to a new one.
-                    view = {key: view[key] for key in ("previousStation", "canPin", "pinned") if key in view}
+                    view = {key: view[key] for key in ("canPin", "pinned") if key in view}
                 self._publish_phone({**view, **track})
             return
         self.api.updateNowPlaying(*(field.encode() for field in now_playing_fields(data)), data["artUrl"].encode(),

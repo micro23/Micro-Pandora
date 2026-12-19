@@ -132,7 +132,6 @@ Window {
   }
   // Wait for playback to start so a failed selection never becomes the default.
   readonly property string listeningTo: player.playing ? player.stationPath : ""
-  readonly property string previousStation: recentPaths.find(path => path !== player.stationPath) || ""
   onListeningToChanged: if (listeningTo) {
     drive.history = JSON.stringify([listeningTo, ...recentPaths.filter(p => p !== listeningTo)].slice(0, 6))
   }
@@ -156,7 +155,7 @@ Window {
   readonly property string phoneMedia: JSON.stringify({
     track: carPlayTrack, title: player.title, artist: trackArtist, album: trackAlbum,
     stream: player.status.isAd ? "" : player.nativeAudioStream,
-    stationPath: player.stationPath, station: player.stationName, previousStation: previousStation,
+    stationPath: player.stationPath, station: player.stationName,
     duration: player.lengthSeconds, artUrl: player.artUrl, playing: player.playing,
     reconnecting: player.reconnecting, canSkip: player.canGoNext, canRate: player.canRate,
     loved: player.loved, thumbedDown: player.thumbedDown, canPin: canPinStation,
@@ -1108,14 +1107,17 @@ Window {
           }
         }
         RowLayout {
+          // As on Android: ratings flank the strip; Snooze is a different
+          // station-feedback operation from either thumb.
+          objectName: "phoneRadioTransport"
           visible: phone.hasTrack
           Layout.alignment: Qt.AlignHCenter
           spacing: Math.max(4, Math.min(16, (phone.width - 300) / 4))
           Action {
             objectName: "playerThumbDownButton"
             Layout.alignment: Qt.AlignHCenter
-            glyphText: "󰔒"
-            tooltipText: "Thumbs down"
+            glyphText: player.thumbedDown ? "󰔑" : "󰔒"
+            tooltipText: player.thumbedDown ? "Undo thumbs down" : "Thumbs down"
             enabled: player.canRate
             active: player.thumbedDown
             foreground: active ? Commons.Color.urgent : phone.ink
@@ -1134,6 +1136,7 @@ Window {
             objectName: "playerPlayButton"
             controlSize: phone.compact ? 52 : 58
             primary: true
+            enabled: phone.starting || player.canTogglePlayback
             glyphText: player.canPause || phone.starting ? "󰏤" : "󰐊"
             tooltipText: player.reconnecting ? "Cancel automatic resume" : player.playing || phone.starting ? "Pause" : "Play"
             onClicked: {
@@ -1145,7 +1148,7 @@ Window {
             objectName: "phoneSkip"
             Layout.alignment: Qt.AlignHCenter
             glyphText: "󰒭"
-            tooltipText: "Skip"
+            tooltipText: "Skip forward"
             enabled: player.canGoNext && !phone.skipping
             onClicked: {
               phone.skipping = true
@@ -1155,8 +1158,8 @@ Window {
           Action {
             objectName: "playerThumbUpButton"
             Layout.alignment: Qt.AlignHCenter
-            glyphText: "󰔔"
-            tooltipText: "Thumbs up"
+            glyphText: player.loved ? "󰔓" : "󰔔"
+            tooltipText: player.loved ? "Undo thumbs up" : "Thumbs up"
             enabled: player.canRate
             active: player.loved
             foreground: active ? Commons.Color.urgent : phone.ink

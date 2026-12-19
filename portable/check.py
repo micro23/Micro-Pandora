@@ -997,7 +997,7 @@ def verify(app, phone, store=None, unlock=None):
                 media_state = json.loads(apple.api.updatePhoneNowPlaying.call_args.args[0])
                 assert media_state["track"] == js("carPlayTrack") and media_state["frame"]
                 assert media_state["canRate"] and media_state["canPin"]
-                assert media_state["previousStation"] == "ST:2"
+                assert "previousStation" not in media_state
                 stream = host.audio.track.stream_name.encode()
                 assert media_state["stream"].encode() == stream
                 apple.update_spectrum("stale", bytes(7000), 3)
@@ -1197,6 +1197,16 @@ def verify(app, phone, store=None, unlock=None):
                 host.trayAction.emit(action)
                 assert not js("mini.opened")
 
+        if phone:
+            names = ["playerThumbDownButton", "playerSnoozeButton", "playerPlayButton",
+                     "phoneSkip", "playerThumbUpButton"]
+            row = locate("phoneRadioTransport", window.contentItem())
+            controls = [locate(name, row) for name in names]
+            assert all(controls)
+            positions = [control.mapToScene(QPoint(0, 0)).x() for control in controls]
+            assert all(left < right for left, right in zip(positions, positions[1:]))
+            assert all(control.isEnabled() for control in controls)
+            assert "previousStation" not in js("JSON.parse(phoneMedia)").toVariant()
         transport("toggle")
         expect("!service.playing")
         transport("toggle")

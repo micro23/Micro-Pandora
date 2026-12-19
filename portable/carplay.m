@@ -578,7 +578,7 @@ static BOOL phoneTransport(BOOL pause, BOOL loved, BOOL banned) {
                 transport(@"Thumbs down",banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown",@"ban",@"canRate",banned),
                 transport(@"Snooze",@"moon.zzz.fill",@"snooze",@"canSnooze",NO),
                 transport(pause ? @"Pause" : @"Play",pause ? @"pause.fill" : @"play.fill",@"toggle",@"canToggle",NO),
-                transport(@"Skip",@"forward.end.fill",@"next",@"canSkip",NO),
+                transport(@"Skip forward",@"forward.end.fill",@"next",@"canSkip",NO),
                 transport(@"Thumbs up",loved ? @"hand.thumbsup.fill" : @"hand.thumbsup",@"love",@"canRate",loved)
             ];
             return YES;
@@ -638,14 +638,6 @@ static void refreshPlayer(void) {
         }]] : @[];
     NSMutableArray *links = [NSMutableArray array];
     if (hasTrack) {
-        NSDictionary *previous = lastStation(path);
-        if (previous) {
-            UIImage *back = symbol(@"arrow.uturn.backward.circle.fill");
-            back.accessibilityLabel = [@"Previous station, " stringByAppendingString:previous[@"name"]];
-            [links addObject:[[CPBarButton alloc] initWithImage:back handler:^(CPBarButton *button) {
-                sendAction(@"play",previous[@"path"]);
-            }]];
-        }
         if ([playback[@"styles"] count])
             [links addObject:[[CPBarButton alloc] initWithTitle:styleName() handler:^(CPBarButton *button) {
                 showStyles();
@@ -662,13 +654,13 @@ static void refreshPlayer(void) {
         NSMutableArray<CPButton *> *buttons = [NSMutableArray array];
         BOOL strip = phoneTransport(pause,loved,banned);
         if (!strip) {
-            addControl(buttons, rows, pause ? @"Pause" : @"Play", pause ? @"pause.fill" : @"play.fill", @"toggle", @"canToggle");
-            addControl(buttons, rows, @"Next", @"forward.end.fill", @"next", @"canSkip");
-            addControl(buttons, rows, loved ? @"Undo thumbs up" : @"Thumbs up",
-                       loved ? @"hand.thumbsup.fill" : @"hand.thumbsup", @"love", @"canRate");
             addControl(buttons, rows, banned ? @"Undo thumbs down" : @"Thumbs down",
                        banned ? @"hand.thumbsdown.fill" : @"hand.thumbsdown", @"ban", @"canRate");
             addControl(buttons, rows, @"Snooze", @"moon.zzz.fill", @"snooze", @"canSnooze");
+            addControl(buttons, rows, pause ? @"Pause" : @"Play", pause ? @"pause.fill" : @"play.fill", @"toggle", @"canToggle");
+            addControl(buttons, rows, @"Skip forward", @"forward.end.fill", @"next", @"canSkip");
+            addControl(buttons, rows, loved ? @"Undo thumbs up" : @"Thumbs up",
+                       loved ? @"hand.thumbsup.fill" : @"hand.thumbsup", @"love", @"canRate");
         }
         CPListItem *song = nil;
         BOOL shortcuts = NO;
@@ -810,17 +802,11 @@ static void refreshButtons(void) {
         trackButton(@"hand.thumbsup.fill", @"love", @"canRate", @"loved"),
         pin
     ] mutableCopy];
-    NSString *previous = lastStation(path)[@"path"];
     if ([playback[@"styles"] count] && [playback[@"track"] length]) {
         UIImage *image = symbol(@"waveform.path");
         image.accessibilityLabel = @"Visualizer";
         [buttons addObject:[[CPNowPlayingImageButton alloc] initWithImage:image
             handler:^(__kindof CPNowPlayingButton *sender) { showStyles(); }]];
-    } else if (previous.length && [playback[@"track"] length]) {
-        UIImage *image = symbol(@"arrow.uturn.backward.circle.fill");
-        image.accessibilityLabel = @"Previous station";
-        [buttons addObject:[[CPNowPlayingImageButton alloc] initWithImage:image
-            handler:^(__kindof CPNowPlayingButton *sender) { sendAction(@"play", previous); }]];
     }
     [now updateNowPlayingButtons:buttons];
 }

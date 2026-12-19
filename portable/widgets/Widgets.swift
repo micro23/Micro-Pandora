@@ -194,21 +194,17 @@ private struct PlayerView: View {
                        pinned ? "unpin" : "pin", enabled: state.canPin == true, selected: pinned)
     }
 
-    private var next: some View {
-        control("Next song", "forward.end.fill", "next", enabled: state.canSkip)
-    }
-
-    private var snooze: some View {
-        control("Tired of this song", "moon.zzz.fill", "snooze", enabled: state.canSnooze == true)
-    }
-
-    @ViewBuilder private var ratings: some View {
-        control(state.thumbedDown ? "Undo thumbs down" : "Thumbs down",
-                state.thumbedDown ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                state.thumbedDown ? "unban" : "ban", enabled: state.canRate, selected: state.thumbedDown)
-        control(state.loved ? "Undo thumbs up" : "Thumbs up",
-                state.loved ? "hand.thumbsup.fill" : "hand.thumbsup",
-                state.loved ? "unlove" : "love", enabled: state.canRate, selected: state.loved)
+    private var transportStrip: some View {
+        HStack(spacing: 4) {
+            ForEach(RadioTransportControl.strip(
+                paused: !state.pausable, reconnecting: state.reconnecting,
+                down: state.canRate ? state.thumbedDown : nil, snooze: state.canSnooze == true,
+                skip: state.canSkip, up: state.canRate ? state.loved : nil, canToggle: !state.loading
+            )) { button in
+                control(button.title, button.icon, button.command, enabled: button.enabled,
+                        selected: button.selected, primary: button.primary)
+            }
+        }
     }
 
     private func artwork(side: CGFloat) -> some View {
@@ -261,13 +257,13 @@ private struct PlayerView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     artwork(side: height * 0.32)
-                    if drive { pin; snooze } else { ratings }
+                    Spacer(minLength: 0)
+                    if drive { pin.frame(maxWidth: 40) }
                 }
                 .frame(height: height * 0.32)
                 song.frame(maxHeight: .infinity)
                 progress
-                HStack(spacing: 6) { transport; next }
-                    .frame(height: height * 0.29)
+                transportStrip.frame(height: height * 0.29)
             }
         }
         .padding(10)
@@ -340,6 +336,10 @@ private struct PlayerView: View {
                             .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
                             .lineLimit(1).widgetAccentable()
                         song
+                        if state.pinned == true {
+                            Label("Pinned station", systemImage: "pin.fill")
+                                .font(.caption2).foregroundStyle(palette.accent).lineLimit(1)
+                        }
                         if family == .systemLarge, let album = state.album, !album.isEmpty {
                             Text(album).font(.caption).lineLimit(1).foregroundStyle(palette.ink.opacity(0.8))
                         }
@@ -347,8 +347,11 @@ private struct PlayerView: View {
                 }
                 .frame(maxHeight: .infinity)
                 progress
-                HStack(spacing: 5) { ratings; transport; next; snooze; pin }
-                    .frame(height: min(48, height * 0.31))
+                HStack(spacing: 6) {
+                    transportStrip
+                    pin.frame(maxWidth: 44)
+                }
+                .frame(height: min(48, height * 0.31))
             }
         }
         .padding(12)
@@ -618,29 +621,26 @@ private struct WatchPlayerFace: View {
         }
     }
 
-    private func control(_ action: String, _ symbol: String, _ label: String,
-                         primary: Bool = false, lit: Bool = false) -> some View {
-        Button(intent: PlayerIntent(action, state.token)) {
-            Image(systemName: symbol)
-                .font(.system(size: compact ? 15 : 17, weight: .semibold))
-                .foregroundStyle(primary ? Color.black : lit ? accent : Color.white)
+    private func control(_ button: RadioTransportControl) -> some View {
+        let enabled = button.enabled && (!stale || button.primary)
+        return Button(intent: PlayerIntent(button.command, state.token)) {
+            Image(systemName: button.icon)
+                .font(.system(size: compact ? 14 : 17, weight: .semibold))
+                .foregroundStyle(button.primary ? Color.black : button.selected ? accent : Color.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(primary ? accent : Color.white.opacity(0.13), in: Capsule())
+                .background(button.primary ? accent : Color.white.opacity(0.13), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.38)
+        .accessibilityLabel(Text(button.title))
+        .accessibilityAddTraits(button.selected ? .isSelected : [])
     }
 
     private var controls: some View {
-        HStack(spacing: compact ? 5 : 8) {
-            if let liked = state.liked {
-                control(liked ? "unlove" : "love", liked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                        liked ? "Undo thumbs up" : "Thumbs up", lit: liked)
-            }
-            control(state.playing ? "pause" : "resume", state.playing ? "pause.fill" : "play.fill",
-                    state.playing ? "Pause" : "Play", primary: true)
-            if state.skip { control("next", "forward.end.fill", "Next song") }
+        HStack(spacing: compact ? 3 : 7) {
+            ForEach(state.transport) { control($0) }
         }
         .frame(height: compact ? 34 : 42)
     }

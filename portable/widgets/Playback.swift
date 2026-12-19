@@ -357,6 +357,40 @@ struct RadioShortcuts: AppShortcutsProvider {
 }
 #endif
 
+/// Identical radio controls for the player widget and interactive Live Activities.
+/// A station chooser has its own navigation; there is no Previous song action.
+struct RadioTransportControl: Identifiable, Equatable {
+    let id: String
+    let command: String
+    let icon: String
+    let title: String
+    let enabled: Bool
+    var primary = false
+    var selected = false
+
+    static func strip(paused: Bool, reconnecting: Bool = false, down: Bool?, snooze: Bool,
+                      skip: Bool, up: Bool?, canToggle: Bool = true) -> [Self] {
+        [
+            Self(id: "down", command: down == true ? "unban" : "ban",
+                 icon: down == true ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                 title: down == true ? "Undo thumbs down" : "Thumbs down",
+                 enabled: down != nil, selected: down == true),
+            Self(id: "snooze", command: "snooze", icon: "moon.zzz.fill",
+                 title: "Tired of this song", enabled: snooze),
+            Self(id: "play", command: paused ? "resume" : "pause",
+                 icon: paused ? "play.fill" : "pause.fill",
+                 title: reconnecting ? "Cancel automatic resume" : paused ? "Play" : "Pause",
+                 enabled: canToggle, primary: true),
+            Self(id: "skip", command: "next", icon: "forward.end.fill",
+                 title: "Skip forward", enabled: skip),
+            Self(id: "up", command: up == true ? "unlove" : "love",
+                 icon: up == true ? "hand.thumbsup.fill" : "hand.thumbsup",
+                 title: up == true ? "Undo thumbs up" : "Thumbs up",
+                 enabled: up != nil, selected: up == true)
+        ]
+    }
+}
+
 // The mirrored Live Activity has a 4 KB budget for static and dynamic data.
 // Share only the current song and opaque session token, never the station list.
 struct WatchSnapshot: Codable, Hashable, Sendable {
@@ -366,7 +400,16 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
     let playing: Bool
     let skip: Bool
     let liked: Bool?
+    // Optional so that an activity created by the previous build still decodes.
+    let disliked: Bool?
+    let snooze: Bool?
+    let reconnecting: Bool?
     var cover: Data?
+
+    var transport: [RadioTransportControl] {
+        RadioTransportControl.strip(paused: !playing, reconnecting: reconnecting == true,
+                                    down: disliked, snooze: snooze == true, skip: skip, up: liked)
+    }
 
     init?(_ state: Playback) {
         guard state.watchPlayer == true, state.connected, !state.track.isEmpty,
@@ -381,6 +424,9 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
         playing = state.canPause
         skip = state.canSkip
         liked = state.canRate ? state.loved : nil
+        disliked = state.canRate ? state.thumbedDown : nil
+        snooze = state.canSnooze
+        reconnecting = state.reconnecting
         cover = state.artwork
         let encoder = JSONEncoder()
         guard let bytes = try? encoder.encode(self) else { return nil }

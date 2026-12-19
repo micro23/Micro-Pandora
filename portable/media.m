@@ -54,7 +54,6 @@ void registerCommands(CommandHandler handler) {
     connectCommand(center.stopCommand, "stop", handler);
     center.previousTrackCommand.enabled = NO;
 #if TARGET_OS_IOS
-    connectCommand(center.previousTrackCommand, "previousStation", handler);
     connectRating(center.likeCommand, @"Thumbs up", "like", handler);
     connectRating(center.dislikeCommand, @"Thumbs down", "dislike", handler);
     connectRating(center.bookmarkCommand, @"Pin station", "addPin", handler);
@@ -265,7 +264,9 @@ static void publishPhoneState(NSDictionary *state) {
     // RadioPlayer alone owns the long-form playback session, including
     // route changes, interruptions and silent gaps between Pandora items.
     lastPhoneState = state;
-    commands.previousTrackCommand.enabled = active && [state[@"previousStation"] length] > 0;
+    // Radio cannot replay the previous song. A system Previous Track button
+    // must not switch stations; station selection remains separately labeled.
+    commands.previousTrackCommand.enabled = NO;
     commands.nextTrackCommand.enabled = active && [state[@"canSkip"] boolValue];
     commands.likeCommand.enabled = commands.dislikeCommand.enabled = active && [state[@"canRate"] boolValue];
     commands.likeCommand.active = active && [state[@"loved"] boolValue];
