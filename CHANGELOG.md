@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.29] - 2026-12-19
+
+- Search Pandora by artist or track and add stations inside the app on desktop, iPhone and Android TV. Choose Add to keep listening or Add & play to switch stations.
+- A saved station stays in your library if starting playback fails. Retry playback from Stations.
+
 ## [1.4.28] - 2026-12-19
 
 - iPhone build 26 combines native background audio, faster transport controls and buffered track transitions with the expanded visualizer library. CarPlay keeps station cards, pinned stations, search on supported systems and video effects in compatible parked vehicles.
