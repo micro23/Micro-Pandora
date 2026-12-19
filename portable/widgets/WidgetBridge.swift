@@ -18,9 +18,10 @@ enum WidgetBridge {
     private static var firstStation: String?
     private static var revision: UInt64 = 0
     private static var savedCover = ""
+    private static var libraryReloadNeeded = false
     private static var savedWatchCover: Data?
     private static var lastCover = ""
-    private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .utility)
+    private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
 
     private nonisolated static func save(_ state: Playback, data: Data) -> Bool {
@@ -69,17 +70,20 @@ enum WidgetBridge {
         let coverURL = lastCover
         revision &+= 1
         let id = revision
-        let sameCover = savedCover == coverURL && saved?.trackToken == value.trackToken
+        libraryReloadNeeded = libraryReloadNeeded || libraryChanged
+        // Local cover filenames identify the artwork itself, so tracks from
+        // the same album can reuse the already encoded image.
+        let sameCover = !coverURL.isEmpty && savedCover == coverURL
         let cached = sameCover ? saved?.artwork : nil
         let cachedWatch = sameCover ? savedWatchCover : nil
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
         writer.async { [value] in
-            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch, libraryChanged: libraryChanged)
+            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch)
         }
     }
 
-    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, cachedWatch: Data?, libraryChanged: Bool) {
+    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, cachedWatch: Data?) {
         do {
             let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached, cachedWatch: cachedWatch)
             guard save(snapshot, data: record.bytes) else {
@@ -91,13 +95,17 @@ enum WidgetBridge {
                 saved?.artwork = record.cover
                 savedCover = coverURL
                 savedWatchCover = record.watchCover
+                // A newer snapshot is already queued. Spend the timeline
+                // refresh on that state, not the replaced blank/older card.
+                guard revision == id else { return }
                 #if os(iOS)
-                if revision == id { refreshWatch() }
+                refreshWatch()
                 #endif
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.playerKind)
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.dialKind)
                 WidgetCenter.shared.reloadTimelines(ofKind: Playback.driveKind)
-                if libraryChanged {
+                if libraryReloadNeeded {
+                    libraryReloadNeeded = false
                     WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
                     WidgetCenter.shared.reloadTimelines(ofKind: Playback.recentsKind)
                 }

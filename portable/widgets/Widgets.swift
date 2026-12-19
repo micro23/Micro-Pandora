@@ -114,11 +114,11 @@ struct WidgetPalette {
     let album: AlbumPalette?
 
     init(_ theme: Playback.Theme?, swatches: [AlbumSwatch]? = nil,
-         hasBackground: Bool, fullColor: Bool, dark: Bool) {
+         hasBackground: Bool, fullColor: Bool, dark: Bool, overArtwork: Bool = false) {
         album = hasBackground && fullColor ? AlbumPalette(swatches) : nil
         // CarPlay and StandBy may remove the card. Use system contrast there.
         base = hasBackground ? Color(rgb: album?.surfaces.first ?? theme?.background ?? 0x1a1b26) : (dark ? .black : .white)
-        ink = hasBackground ? Color(rgb: album?.ink ?? theme?.foreground ?? 0xc0caf5) : .primary
+        ink = overArtwork ? .white : hasBackground ? Color(rgb: album?.ink ?? theme?.foreground ?? 0xc0caf5) : .primary
         // CarPlay removes the background but preserves full color. Mix in
         // the system foreground to keep the accent legible over either style.
         let tint = Color(rgb: album?.accents.first ?? theme?.accent ?? 0x7aa2f7)
@@ -150,7 +150,7 @@ private struct ControlFace: View {
     var body: some View {
         let accent = tint ?? palette.accent
         Image(systemName: icon)
-            .font(.system(size: primary ? 18 : 16, weight: .semibold))
+            .font(.system(size: primary ? 20 : 15, weight: .semibold))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(primary ? palette.base : selected ? accent : palette.ink)
             .widgetAccentable(selected)
@@ -178,6 +178,7 @@ private struct PlaybackToggle: ToggleStyle {
 private struct PlayerView: View {
     let palette: WidgetPalette
     let state: Playback
+    var usesCoverBackdrop = false
 
     @ViewBuilder private var cover: some View {
         #if os(iOS)
@@ -263,6 +264,8 @@ private struct PlayerView: View {
                 control(button.title, button.icon, button.command, enabled: button.enabled,
                         selected: button.selected, primary: button.primary,
                         tint: palette.album.map { Color(rgb: $0.accents[index]) })
+                    .frame(minWidth: button.primary ? 34 : 18)
+                    .layoutPriority(button.primary ? 1 : 0)
             }
         }
     }
@@ -317,11 +320,15 @@ private struct PlayerView: View {
             let height = bounds.size.height
             VStack(alignment: .leading, spacing: 4) {
         #if os(iOS)
-                artwork(side: height * 0.32)
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .trailing) {
-                        if drive { pin.frame(width: 34, height: 32) }
-                    }
+                if !usesCoverBackdrop {
+                    artwork(side: height * 0.32)
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .trailing) {
+                            if drive { pin.frame(width: 34, height: 32) }
+                        }
+                } else if drive {
+                    HStack { Spacer(); pin.frame(width: 34, height: 26) }
+                }
         #else
                 HStack(spacing: 5) {
                     artwork(side: height * 0.32)
@@ -433,16 +440,22 @@ private struct PlayerView: View {
             VStack(alignment: .leading, spacing: 6) {
                 #if os(iOS)
                 VStack(alignment: .center, spacing: 2) {
-                    artwork(side: min(height * 0.33, bounds.size.width * 0.28))
-                        .frame(maxWidth: .infinity)
-                        .overlay(alignment: .trailing) {
-                            Label(state.station, systemImage: state.pinned == true ? "pin.fill" : "radio")
-                                .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
-                                .lineLimit(2).multilineTextAlignment(.center)
-                                .frame(maxWidth: bounds.size.width * 0.30)
-                                .widgetAccentable()
-                                .accessibilityValue(state.pinned == true ? "Pinned" : "")
-                        }
+                    if usesCoverBackdrop {
+                        Label(state.station, systemImage: state.pinned == true ? "pin.fill" : "radio")
+                            .font(.caption.weight(.semibold)).foregroundStyle(palette.ink)
+                            .lineLimit(1).padding(.bottom, 2)
+                    } else {
+                        artwork(side: min(height * 0.33, bounds.size.width * 0.28))
+                            .frame(maxWidth: .infinity)
+                            .overlay(alignment: .trailing) {
+                                Label(state.station, systemImage: state.pinned == true ? "pin.fill" : "radio")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                                    .lineLimit(2).multilineTextAlignment(.center)
+                                    .frame(maxWidth: bounds.size.width * 0.30)
+                                    .widgetAccentable()
+                                    .accessibilityValue(state.pinned == true ? "Pinned" : "")
+                            }
+                    }
                     song
                     if family == .systemLarge, let album = state.album, !album.isEmpty {
                         Text(album).font(.caption).lineLimit(1).foregroundStyle(palette.ink.opacity(0.8))
@@ -605,24 +618,68 @@ private struct StationsView: View {
     }
 }
 
+#if os(iOS)
+private struct AlbumCoverBackdrop: View {
+    let cover: UIImage
+    let palette: WidgetPalette
+
+    var body: some View {
+        GeometryReader { bounds in
+            Image(uiImage: cover).resizable().scaledToFill()
+                .frame(width: bounds.size.width, height: bounds.size.height)
+                .clipped()
+                .overlay(palette.gradient.opacity(0.16))
+                .overlay {
+                    LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0),
+                                           .init(color: .black.opacity(0.60), location: 0.45),
+                                           .init(color: .black.opacity(0.82), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+        }
+        .privacySensitive()
+        .accessibilityHidden(true)
+    }
+}
+#endif
+
 private struct WidgetCard: View {
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.widgetFamily) private var family
     let state: Playback
     let kind: String
 
     var body: some View {
         let fullColor = renderingMode == .fullColor
+        #if os(iOS)
+        let playbackCard = kind == Playback.playerKind || kind == Playback.driveKind
+        let homeSize = family == .systemSmall || family == .systemMedium || family == .systemLarge
+        let cover = playbackCard && homeSize && showsBackground && fullColor && !state.track.isEmpty
+            ? state.artwork.flatMap { UIImage(data: $0) } : nil
+        let usesCover = cover != nil
+        #else
+        let usesCover = false
+        #endif
         let palette = WidgetPalette(state.theme, swatches: state.albumColors, hasBackground: showsBackground && fullColor,
-                                    fullColor: fullColor, dark: colorScheme == .dark)
+                                    fullColor: fullColor, dark: colorScheme == .dark, overArtwork: usesCover)
         Group {
             if kind == Playback.stationsKind { StationsView(palette: palette, state: state) }
             else if kind == Playback.recentsKind { StationsView(palette: palette, state: state, recent: true) }
-            else { PlayerView(palette: palette, state: state, drive: kind == Playback.driveKind, dial: kind == Playback.dialKind) }
+            else {
+                PlayerView(palette: palette, state: state, usesCoverBackdrop: usesCover,
+                           drive: kind == Playback.driveKind, dial: kind == Playback.dialKind)
+            }
         }
         .foregroundStyle(palette.ink)
-        .containerBackground(for: .widget) { palette.gradient.background(palette.base) }
+        .containerBackground(for: .widget) {
+            #if os(iOS)
+            if let cover { AlbumCoverBackdrop(cover: cover, palette: palette) }
+            else { palette.gradient.background(palette.base) }
+            #else
+            palette.gradient.background(palette.base)
+            #endif
+        }
     }
 }
 
@@ -767,7 +824,7 @@ private struct WatchPlayerFace: View {
         let tint = palette.album.map { Color(rgb: $0.accents[index]) } ?? palette.accent
         return Button(intent: PlayerIntent(button.command, state.token)) {
             Image(systemName: button.icon)
-                .font(.system(size: compact ? 14 : 17, weight: .semibold))
+                .font(.system(size: button.primary ? (compact ? 20 : 24) : (compact ? 14 : 17), weight: .semibold))
                 .foregroundStyle(button.primary ? Color.black : button.selected ? tint : palette.ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(button.primary ? tint : tint.opacity(button.selected ? 0.28 : 0.16), in: Capsule())
@@ -781,10 +838,20 @@ private struct WatchPlayerFace: View {
     }
 
     private var controls: some View {
-        HStack(spacing: compact ? 3 : 7) {
-            ForEach(state.transport) { control($0) }
+        GeometryReader { bounds in
+            let gap: CGFloat = compact ? 4 : 8
+            let available = max(0, bounds.size.width - gap * 4)
+            let primaryWidth = min(compact ? 54 : 78, available * 0.35)
+            let sideWidth = max(0, (available - primaryWidth) / 4)
+            HStack(spacing: gap) {
+                ForEach(state.transport) { button in
+                    control(button)
+                        .frame(width: button.primary ? primaryWidth : sideWidth,
+                               height: button.primary ? bounds.size.height : (compact ? 30 : 39))
+                }
+            }
         }
-        .frame(height: compact ? 34 : 42)
+        .frame(height: compact ? 38 : 46)
     }
 
     var body: some View {
