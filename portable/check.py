@@ -13,7 +13,8 @@ import time
 from unittest.mock import patch
 import wave
 
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt, QUrl, QObject, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -37,13 +38,23 @@ class StationImages(QQmlAbstractUrlInterceptor):
         return url
 
 
+class BrowserProbe(QObject):
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    @Slot(QUrl)
+    def open(self, url):
+        self.urls.append(url.toString())
+
+
 class Fixture(DirectPandora):
     def restore(self):
         if "--keychain" in sys.argv or "--retry-saved-sign-in" in sys.argv:
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if "--restore" in sys.argv or "--cards" in sys.argv:
+        if {"--restore", "--cards", "--add-station-help"}.intersection(sys.argv):
             self.session = "fixture"
             return True
         return False
@@ -272,6 +283,57 @@ def verify(app, phone, store=None, unlock=None):
         if "--restore" in sys.argv and not phone:
             wait(100)
             expect('panel.currentTab === "stations" && panel.loadingStations && service.sessionPending')
+        if "--add-station-help" in sys.argv:
+            expect("service.connected && service.stations.length === 2")
+            probe = BrowserProbe()
+            QDesktopServices.setUrlHandler("https", probe, "open")
+            try:
+                if phone:
+                    click("phoneAddStationButton")
+                    expect("pandoraStationHelpOpen")
+                    label = locate("pandoraStationHelpMessage", window.contentItem())
+                    assert label and "www.pandora.com" in label.property("text")
+                    assert locate("pandoraStationOpenBrowser", window.contentItem()) is None
+                    click("pandoraStationDismiss")
+                    expect('!pandoraStationHelpOpen && page === "stations"')
+                    query = window.findChild(QQuickItem, "phoneStationFilter")
+                    query.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key_Z)
+                    QTest.keyClick(window, Qt.Key_Return)
+                    expect('pandoraStationHelpOpen && query.text.toLowerCase() === "z"')
+                    QTest.keyClick(window, Qt.Key_Escape)
+                    expect('!pandoraStationHelpOpen && query.activeFocus')
+                    assert not probe.urls
+                    query.setProperty("text", "Blue Hour")
+                    QTest.keyClick(window, Qt.Key_Return)
+                    expect('page === "player" && service.stationPath === "ST:2" && service.playing')
+                else:
+                    expect('panel.currentTab === "stations"')
+                    click("addStationTabButton")
+                    expect('panel.pandoraStationHelpOpen && panel.stationMode === "library"')
+                    label = locate("pandoraStationHelpMessage", window.contentItem())
+                    assert label and "using the same account" in label.property("text")
+                    assert not probe.urls
+                    QTest.keyClick(window, Qt.Key_Return)
+                    expect("!panel.pandoraStationHelpOpen")
+                    assert not probe.urls
+                    js('panel.stationFilter = "Nothing matches"')
+                    click("addStationEmptyButton")
+                    expect('panel.pandoraStationHelpOpen && panel.stationFilter === "Nothing matches"')
+                    click("pandoraStationOpenBrowser")
+                    expect("!panel.pandoraStationHelpOpen")
+                    assert probe.urls == ["https://www.pandora.com/"]
+                    js("panel.focusSearch()")
+                    wait()
+                    QTest.keyClick(window, Qt.Key_Return)
+                    expect("panel.pandoraStationHelpOpen")
+                    QTest.keyClick(window, Qt.Key_Escape)
+                    expect('!panel.pandoraStationHelpOpen && panel.stationFilter === "Nothing matches"')
+                    assert probe.urls == ["https://www.pandora.com/"]
+                print("Add Station help passed on", "phone" if phone else "desktop")
+            finally:
+                QDesktopServices.unsetUrlHandler("https")
+            return
         if "--cards" in sys.argv and phone:
             expect('showCards && service.stations.length === 21')
             # Qt keeps the original source URL when the interceptor resolves it
@@ -359,7 +421,9 @@ def verify(app, phone, store=None, unlock=None):
             assert drawer_search.hasActiveFocus()
             QTest.keyClick(window, Qt.Key_Right)
             QTest.keyClick(window, Qt.Key_Return)
-            expect('panel.currentTab === "stations" && panel.stationMode === "discover" && !panel.sidebarCollapsed')
+            expect('panel.pandoraStationHelpOpen && panel.currentTab === "nowplaying" && !panel.sidebarCollapsed')
+            QTest.keyClick(window, Qt.Key_Escape)
+            expect('!panel.pandoraStationHelpOpen && panel.currentTab === "nowplaying"')
             js('panel.closeSearch(); panel.browseTarget = "stations"; panel.stationCursor = 0')
             QTest.keyClick(window, Qt.Key_Right)
             expect("panel.sidebarCollapsed && !service.stationSidebarCollapsed && service.playing")
@@ -434,11 +498,12 @@ def verify(app, phone, store=None, unlock=None):
             expect('!panel.shortcutHelpOpen && panel.stationMode === "manage"')
             back()
             expect('panel.currentTab === "stations" && panel.stationMode === "library"')
-            js('panel.focusAddStation(""); panel.discoverQuery = "Indie"')
+            js('panel.stationFilter = "Indie"; panel.focusAddStation()')
             wait()
             back()
-            expect('panel.stationMode === "discover" && !panel.discoverQuery')
+            expect('!panel.pandoraStationHelpOpen && panel.stationMode === "library" && panel.stationFilter === "Indie"')
             back()
+            expect('!panel.stationFilter')
             js('panel.chooseTab("setup")')
             back()
             expect('panel.currentTab === "stations"')
@@ -801,7 +866,7 @@ def verify(app, phone, store=None, unlock=None):
         expect("service.playing")
         js('service.searchPandoraMusic("Twilight")')
         expect("service.musicSearchResults.length === 1")
-        js('openPage("stations")' if phone else 'panel.focusAddStation("")')
+        js('openPage("stations")' if phone else 'panel.focusSearch()')
         js('service.createPandoraStation("fixture", true)')
         expect('service.stationPath === "ST:3" && service.playing')
         expect('page === "player"' if phone else 'panel.sidebarCollapsed && panel.currentTab === "nowplaying"')

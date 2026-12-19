@@ -534,11 +534,10 @@ ShellRoot {
                    "search opens library results")
         root.check(panel.keyboardStations.length === 1
                    && panel.keyboardStations[0].path === "ST:0:101", "keyboard navigation uses filtered results")
-        root.check(panel.existingStationByName("Evening Jazz") !== null,
-                   "existingStationByName detects library stations")
-        panel.focusAddStation("")
-        root.check(panel.currentTab === "stations" && panel.stationMode === "discover",
-                   "Add station opens Pandora catalog search mode")
+        panel.focusAddStation()
+        root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations" && panel.stationMode === "library",
+                   "Add station opens website confirmation without replacing the library filter")
+        panel.windowsBack()
         panel.closeSearch()
         root.check(panel.currentTab === "stations" && panel.launchStations && panel.stationMode === "library", "idle search returns to the grid")
         var settings = root.component("PlayerSettings").createObject(null, {
@@ -806,9 +805,11 @@ ShellRoot {
     click(search.children.find(item => item.tooltipText === "Clear search"))
     check(panel.stationFilter === "" && search.activeFocus, "Clear search resets the filter and preserves focus")
     click(control("addStationTabButton"))
-    check(panel.stationMode === "discover", "Add station switches search to the catalog")
+    check(panel.pandoraStationHelpOpen && panel.stationMode === "library", "Add station opens website confirmation")
     key(Qt.Key_Escape)
-    check(panel.currentTab === "nowplaying" && !search.activeFocus, "Escape leaves catalog search")
+    check(!panel.pandoraStationHelpOpen && panel.currentTab === "stations", "Escape dismisses just the confirmation")
+    key(Qt.Key_Escape)
+    check(panel.currentTab === "nowplaying" && !search.activeFocus, "Escape leaves library search")
   }
 
   Timer {

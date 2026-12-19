@@ -307,19 +307,26 @@ ShellRoot {
           if (!root.service.playing || root.service.title !== "Fixture song") return
           root.click("addStationSidebarButton")
         } else if (root.phase === 26) {
-          root.check(root.panel.stationMode === "discover" && root.panel.currentTab === "stations", "Open Add station")
-          root.panel.discoverQuery = "Indie"
-          root.check(root.playerControl("stationSearchField").text === "Indie", "Show the search term")
-          root.click("discoverSearchButton")
-        } else if (root.phase === 27) {
-          root.check(!root.service.musicSearchError, root.service.musicSearchError)
-          if (!root.service.musicSearchResults.length || !root.playerControl("discoverAddStationButton")) return
+          root.check(root.panel.pandoraStationHelpOpen && root.panel.currentTab === "nowplaying",
+                     "The drawer opens website confirmation without replacing playback")
+          root.panel.windowsBack()
           root.service.autoHideStations = false
-          root.click("discoverAddStationButton")
+          root.panel.focusSearch()
+        } else if (root.phase === 27) {
+          root.check(!root.panel.pandoraStationHelpOpen && root.panel.stationMode === "library",
+                     "Cancel restores the saved-station library")
+          // Direct service fixture still tests the underlying bridge independently of the UI.
+          root.service.searchPandoraMusic("Indie")
         } else if (root.phase === 28) {
+          root.check(!root.service.musicSearchError, root.service.musicSearchError)
+          if (!root.service.musicSearchResults.length) return
+          if (!root.service.creatingStation && root.service.title !== "Indie song") {
+            root.service.createPandoraStation(root.service.musicSearchResults[0].musicId, true)
+            return
+          }
           root.check(!root.service.createStationError, root.service.createStationError)
           if (root.service.creatingStation || !root.service.playing || root.service.title !== "Indie song") return
-          root.check(root.service.stationName === "Indie radio", "Play the new station")
+          root.check(root.service.stationName === "Indie radio", "Play the bridge fixture station")
           root.check(root.panel.currentTab === "stations" && !root.panel.sidebarCollapsed,
                      "Keep stations open during playback when automatic dismissal is off")
           root.click("headerPreferencesButton")

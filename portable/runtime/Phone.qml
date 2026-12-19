@@ -17,9 +17,9 @@ Window {
   readonly property bool hasTrack: !!player.title
   onHasTrackChanged: {
     if (!hasTrack && page === "player") openPage("stations")
-    else if (hasTrack && page === "stations" && !discover) openPage("player")
+    else if (hasTrack && page === "stations") openPage("player")
   }
-  readonly property bool showCards: page === "stations" && !hasTrack && !discover && !query.text.trim()
+  readonly property bool showCards: page === "stations" && !hasTrack && !query.text.trim()
   QtObject {
     id: library
     readonly property var service: player
@@ -36,7 +36,19 @@ Window {
       player.activateStation(path)
     }
   }
-  property bool discover: false
+  Player.PandoraStationHelp {
+    id: stationHelp
+    ink: phone.ink
+    surface: phone.base
+    accent: phone.accent
+    fontFamily: phone.family
+  }
+  readonly property bool pandoraStationHelpOpen: stationHelp.visible
+  function showPandoraStationHelp() {
+    Qt.inputMethod.hide()
+    stationHelp.present(activeFocusItem)
+  }
+
   property int fullscreenRestoreVisibility: Window.Windowed
   // A desktop preview can be visible alongside other apps without keyboard focus.
   readonly property bool showingPlayer: visible && page === "player"
@@ -65,7 +77,6 @@ Window {
     return false
   }
   function focusFind() {
-    discover = false
     openPage("stations")
     Qt.callLater(function() {
       query.forceActiveFocus()
@@ -205,20 +216,21 @@ Window {
     sequence: "Ctrl+F"
     context: Qt.WindowShortcut
     autoRepeat: false
+    enabled: !stationHelp.visible
     onActivated: phone.toggleFullscreen()
   }
   Shortcut {
     sequences: ["F", "/"]
     context: Qt.WindowShortcut
     autoRepeat: false
-    enabled: !phone.textEntryFocused()
+    enabled: !stationHelp.visible && !phone.textEntryFocused()
     onActivated: phone.focusFind()
   }
   Shortcut {
     sequence: "P"
     context: Qt.WindowShortcut
     autoRepeat: false
-    enabled: !phone.textEntryFocused()
+    enabled: !stationHelp.visible && !phone.textEntryFocused()
     onActivated: phone.openPage("setup")
   }
 
@@ -232,7 +244,6 @@ Window {
     })
     onConnectedChanged: {
       if (connected && !phone.hasTrack) {
-        phone.discover = false
         query.clear()
       }
       phone.openPage(connected ? (phone.hasTrack ? "player" : "stations") : "setup")
@@ -438,54 +449,35 @@ Window {
           id: query
           Layout.fillWidth: true
           Layout.preferredHeight: 46
-          placeholderText: phone.discover ? "Artists, songs, or genres" : "Search stations"
+          objectName: "phoneStationFilter"
+          placeholderText: "Search stations"
           foreground: phone.ink
           accent: phone.accent
           font.family: phone.family
           font.pixelSize: 17
           maximumLength: 128
           onAccepted: {
-            if (phone.discover) player.searchPandoraMusic(text)
-            else if (text.trim() && stationList.rows.length) {
+            if (text.trim() && stationList.rows.length)
               library.playStation(stationList.rows[0].path)
-            } else if (text.trim()) {
-              phone.discover = true
-              player.searchPandoraMusic(text)
-            }
+            else if (text.trim() && !player.status.stationsPending)
+              phone.showPandoraStationHelp()
             Qt.inputMethod.hide()
           }
         }
         Action {
-          glyphText: phone.discover ? "󰅖" : "󰐕"
-          tooltipText: phone.discover ? "Your stations" : "Add station"
-          onClicked: {
-            phone.discover = !phone.discover
-            player.clearMusicSearch()
-            if (!phone.discover) query.clear()
-            query.forceActiveFocus()
-          }
+          objectName: "phoneAddStationButton"
+          glyphText: "󰐕"
+          tooltipText: "Add station"
+          onClicked: phone.showPandoraStationHelp()
         }
-      }
-      Player.PlayerButton {
-        visible: phone.discover
-        text: player.musicSearching ? "Searching…" : "Search Pandora"
-        enabled: !!query.text.trim() && !player.musicSearching
-        Layout.fillWidth: true
-        Layout.preferredHeight: 44
-        fontFamily: phone.family
-        fontSize: 17
-        bordered: true
-        foreground: phone.ink
-        onClicked: query.accepted()
       }
       Label {
         visible: !!text
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: phone.discover ? player.musicSearchError || player.createStationError || player.musicSearchMessage
-             : player.status.stationsPending ? "Loading stations…"
-             : !player.stations.length ? "Tap + to add a station"
-             : !stationList.rows.length ? "No matches. Press Return to search Pandora." : ""
+        text: player.status.stationsPending ? "Loading stations…"
+             : !player.stations.length ? "No saved stations. Tap + for help adding one."
+             : !stationList.rows.length ? "No saved stations match your search." : ""
       }
       Player.StationDeck {
         visible: phone.showCards
@@ -501,8 +493,8 @@ Window {
         Layout.fillWidth: true
         service: player
         spacing: 4
-        rows: phone.discover ? player.musicSearchResults : Api.filterStations(player.orderedStations, query.text)
-        reorderable: !phone.discover && !query.text.trim() && !player.creatingStation
+        rows: Api.filterStations(player.orderedStations, query.text)
+        reorderable: !query.text.trim()
         delegate: Item {
           id: stationRowItem
           required property int index
@@ -525,20 +517,15 @@ Window {
               text: stationName
               stationRow: true
               thumbnail: stationRowItem.station.thumbnail || ""
-              cachedThumbnail: !phone.discover ? player.savedStationCover(thumbnail) : ""
+              cachedThumbnail: player.savedStationCover(thumbnail)
               foreground: phone.ink
               accent: phone.accent
               fontSize: 16
               currentStation: !!stationPath && stationPath === player.stationPath
               playingStation: currentStation && player.playing
-              enabled: !player.creatingStation
-              onClicked: {
-                if (phone.discover) player.createPandoraStation(stationRowItem.station.musicId, true)
-                else library.playStation(stationPath)
-              }
+              onClicked: library.playStation(stationPath)
             }
             Action {
-              visible: !phone.discover
               glyphText: "󰐃"
               active: player.isPinned(stationPath)
               tooltipText: active ? "Unpin" : "Pin"
