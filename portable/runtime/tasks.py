@@ -12,7 +12,7 @@ from queue import Full
 from threading import Event, Lock, Thread
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QTimer, QUrl, Signal, Slot, Qt
+from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QSettings, QTimer, QUrl, Signal, Slot, Qt
 from PySide6.QtGui import QDesktopServices, QImage, QPainter
 from PySide6.QtMultimedia import QMediaDevices
 
@@ -142,6 +142,7 @@ class Platform(QObject):
     metadata = Signal(object)
     playerRequested = Signal(str, str)
     widgetsEnabledChanged = Signal()
+    watchPlayerChanged = Signal()
     widgetStateChanged = Signal(str, str)
     widgetStationPicked = Signal(str)
     carPlayConnectedChanged = Signal()
@@ -165,6 +166,7 @@ class Platform(QObject):
         self.is_tv = tv
         self._carplay_connected = False
         self._widgets_enabled = False
+        self._watch_player = sys.platform == "ios" and QSettings().value("watchPlayer", False, type=bool)
         self._widget_lock = Lock()
         self._widget_preferences = None
         self._widget_track = None
@@ -380,6 +382,21 @@ class Platform(QObject):
     def widgetsEnabled(self):
         return self._widgets_enabled
 
+    @Property(bool, notify=watchPlayerChanged)
+    def watchPlayer(self):
+        return self._watch_player
+
+    @watchPlayer.setter
+    def watchPlayer(self, enabled):
+        if self._watch_player == enabled:
+            return
+        if sys.platform == "ios":
+            QSettings().setValue("watchPlayer", enabled)
+        with self._widget_lock:
+            self._watch_player = enabled
+            self._publish_widget()
+        self.watchPlayerChanged.emit()
+
     def enable_widgets(self):
         self._widgets_enabled = True
         self.widgetsEnabledChanged.emit()
@@ -405,7 +422,8 @@ class Platform(QObject):
             return
         data, cover = self._widget_track
         prefs = self._widget_preferences
-        state = dict(data, theme=prefs["theme"], stations=prefs["stations"] if data["connected"] else [],
+        state = dict(data, theme=prefs["theme"], watchPlayer=self._watch_player,
+                     stations=prefs["stations"] if data["connected"] else [],
                      loading=data["loading"] or (not data["connected"] and prefs["restoring"]))
         if (state, cover) != self._last_widget:
             self._last_widget = state, cover

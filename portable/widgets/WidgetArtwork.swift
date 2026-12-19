@@ -16,6 +16,9 @@ extension Playback {
         }
         func record(_ image: Data) throws -> (Data, Data)? {
             state.artwork = image
+            // When the Watch player is enabled, fit the base64 cover in the
+            // smaller JSON budget too. Fall through to the next thumbnail size.
+            if state.watchPlayer == true && WatchSnapshot(state)?.cover == nil { return nil }
             let encoded = try encoder.encode(state)
             return encoded.count <= 4096 ? (encoded, image) : nil
         }

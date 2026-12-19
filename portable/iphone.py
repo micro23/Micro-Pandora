@@ -26,7 +26,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "17"
+IOS_BUILD = "18"
 
 
 def check_carplay_bundle(app):
@@ -298,6 +298,7 @@ def generate(*, carplay=False, widgets=False):
                   UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
     if widgets:
         values["WidgetAccessGroup"] = WIDGET_GROUP
+        values["NSSupportsLiveActivities"] = True
     if carplay:
         scenes = values.setdefault("UIApplicationSceneManifest", {})
         scenes["UIApplicationSupportsMultipleScenes"] = True

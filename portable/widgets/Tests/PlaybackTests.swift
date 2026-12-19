@@ -118,3 +118,31 @@ func previousRun(_ action: String) throws {
     state.connected = false
     #expect(try state.widgetRecord(coverURL: file, cached: artwork).cover == nil)
 }
+
+@Test func watchPlayerIsOptInAndScopedToOneTrack() throws {
+    var s = try playing()
+    #expect(WatchSnapshot(s) == nil)
+    s.watchPlayer = true
+    s.artwork = Data(repeating: 7, count: 1400)
+    let current = try #require(WatchSnapshot(s))
+    #expect(current.title == s.title && current.subtitle == s.artist)
+    #expect(current.cover == s.artwork && current.playing)
+    #expect(s.command("next", target: current.token)?.0 == "next")
+    s.track = "new-song"
+    #expect(s.command("next", target: current.token) == nil)
+    s.connected = false
+    #expect(WatchSnapshot(s) == nil)
+}
+
+@Test func watchPlayerHonorsActivityBudget() throws {
+    var s = try playing()
+    s.watchPlayer = true
+    s.artwork = Data(repeating: 255, count: 3200)
+    s.title = String(repeating: "🎵", count: 2200)
+    s.artist = ""
+    let compact = try #require(WatchSnapshot(s))
+    #expect(compact.cover == nil && compact.subtitle == s.station)
+    #expect(try JSONEncoder().encode(compact).count <= 3840)
+    s.track = String(repeating: "x", count: 5000)
+    #expect(WatchSnapshot(s) == nil)
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.27] - 2026-12-19
+
+- Mac, Windows and Linux respond to pause locally during a Pandora request. The visualizer discards outdated analysis after a busy frame, reuses FFT tables and clears held peaks when it stops.
+- On iPhone, native playback advances tracks without waiting for the foreground interface. Buffered audio keeps playing through short network changes. Artwork preparation and visualizer startup leave more time for audio on wake.
+- Home Screen and StandBy widgets show album covers and give immediate feedback on playback and rating changes. An optional Watch player brings cover art and controls to the Smart Stack.
+- CarPlay keeps your place as station artwork loads and offers a paged visualizer picker. Animation stays on the phone.
+
 ## [1.4.26] - 2026-12-18
 
 - Keep the remembered Pandora sign-in when secure storage is briefly unavailable. Retry a busy save once without sending the password to Pandora again.

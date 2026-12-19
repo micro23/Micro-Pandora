@@ -26,6 +26,7 @@ struct Playback: Codable, Equatable, Sendable {
     var playing = false
     // Optional so an installed widget can read a snapshot from the previous build.
     var starting: Bool?
+    var watchPlayer: Bool?
     var reconnecting = false
     var canSkip = false
     var canRate = false
@@ -120,3 +121,45 @@ struct PlayerIntent: AudioPlaybackIntent {
         return .result()
     }
 }
+
+// The mirrored Live Activity has a 4 KB budget for static and dynamic data.
+// Share only the current song and opaque session token, never the station list.
+struct WatchSnapshot: Codable, Hashable, Sendable {
+    let title: String
+    let subtitle: String
+    let token: String
+    let playing: Bool
+    let skip: Bool
+    let liked: Bool?
+    var cover: Data?
+
+    init?(_ state: Playback) {
+        guard state.watchPlayer == true, state.connected, !state.track.isEmpty,
+              let session = state.session, !session.isEmpty else { return nil }
+        func line(_ value: String) -> String {
+            String(decoding: value.utf8.prefix(96), as: UTF8.self)
+        }
+        title = line(state.title.isEmpty ? state.station : state.title)
+        subtitle = state.reconnecting ? "Reconnecting…" : state.starting == true ? "Starting…"
+            : line(state.artist.isEmpty ? state.station : state.artist)
+        token = state.trackToken
+        playing = state.canPause
+        skip = state.canSkip
+        liked = state.canRate ? state.loved : nil
+        cover = state.artwork
+        let encoder = JSONEncoder()
+        guard let bytes = try? encoder.encode(self) else { return nil }
+        if bytes.count > 3840 {
+            cover = nil
+            guard let text = try? encoder.encode(self), text.count <= 3840 else { return nil }
+        }
+    }
+}
+
+#if os(iOS)
+import ActivityKit
+
+struct WatchPlayerAttributes: ActivityAttributes {
+    typealias ContentState = WatchSnapshot
+}
+#endif

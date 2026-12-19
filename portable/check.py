@@ -685,6 +685,11 @@ def verify(app, phone, store=None, unlock=None):
             js('service.themeMode = "album"')
             wait()
             assert widget_events[-1][0]["theme"] == widget["theme"]
+            assert not widget_events[-1][0]["watchPlayer"]
+            host.watchPlayer = True
+            assert widget_events[-1][0]["watchPlayer"]
+            host.watchPlayer = False
+            assert not widget_events[-1][0]["watchPlayer"]
             assert now_playing_fields({"title": "Rêve sans fin", "artist": "PLÜM",
                                        "album": " RE\u0302VE  SANS FIN "}) == ["Rêve sans fin", "PLÜM", ""]
             assert now_playing_fields({"title": "Song", "artist": "song",

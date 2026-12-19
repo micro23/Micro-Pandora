@@ -627,6 +627,40 @@ Flickable {
           accent: root.accent
           onClicked: root.service.openMusicSources()
         }
+
+        CardHeading {
+          Layout.row: 8
+          Layout.column: 0
+          Layout.fillWidth: true
+          Layout.topMargin: Style.space(12)
+          visible: watchOption.visible
+          title: "Watch player"
+          symbol: "󰋋"
+          tone: root.accentAlt
+        }
+        PreferenceSwitch {
+          id: watchOption
+          objectName: "settingsWatchButton"
+          Layout.row: 8
+          Layout.column: 1
+          Layout.topMargin: Style.space(12)
+          visible: typeof AppPlatform !== "undefined" && AppPlatform.mobile && AppPlatform.widgetsEnabled
+          Accessible.name: "Watch player"
+          checked: visible && AppPlatform.watchPlayer
+          onToggled: AppPlatform.watchPlayer = checked
+        }
+        Text {
+          Layout.row: 9
+          Layout.columnSpan: 2
+          Layout.fillWidth: true
+          visible: watchOption.visible
+          textFormat: Text.PlainText
+          text: "Show album art and controls in the Apple Watch Smart Stack. Allow Live Activities on iPhone. The card also appears on your Lock Screen alongside Now Playing."
+          color: root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+          wrapMode: Text.WordWrap
+        }
       }
     }
 
