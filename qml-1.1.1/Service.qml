@@ -162,7 +162,7 @@ Item {
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
   readonly property bool connected: !!status.connected
   readonly property bool musicSourcesAvailable: !!(typeof AppPlatform !== "undefined"
-    && AppPlatform.musicSourcesSupported && player.ready)
+    && AppPlatform && AppPlatform.musicSourcesSupported && player.ready)
   readonly property bool personalActive: status.musicSource === "personal"
   function openMusicSources() {
     if (musicSourcesAvailable) AppPlatform.openMusicSources(player.resumeAllowed)
