@@ -211,6 +211,7 @@ Flickable {
           visible: root.phoneAppearance
           Layout.columnSpan: appearance.columns
           Layout.fillWidth: true
+          textFormat: Text.PlainText
           text: root.carPlayHint
           color: root.muted
           font.family: root.displayFamily
