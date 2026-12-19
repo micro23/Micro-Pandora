@@ -605,17 +605,19 @@ private struct WatchPlayerFace: View {
             WatchCover(state: state, side: compact ? 34 : 60)
             VStack(alignment: .leading, spacing: compact ? 0 : -2) {
                 Text(state.title)
-                    .font(.system(size: compact ? 16 : 28, weight: .heavy, design: .rounded))
+                    .font(.system(size: compact ? 16 : 26, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .white.opacity(0.13), radius: 3)
                 Text(stale && state.playing ? "Open on iPhone" : state.subtitle)
                     .font(.system(size: compact ? 12 : 17, weight: .semibold))
                     .foregroundStyle(Color(rgb: 0xcbdce7))
+                    .offset(y: compact ? -1 : 0)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .privacySensitive()
             .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(y: compact ? 0 : -3)
             if !compact && state.playing && !stale {
                 HStack(alignment: .bottom, spacing: 4.5) {
                     ForEach([6, 11, 8, 17, 12, 9, 5], id: \.self) { level in
@@ -623,7 +625,7 @@ private struct WatchPlayerFace: View {
                     }
                 }
                 .foregroundStyle(accent)
-                .shadow(color: accent.opacity(0.65), radius: 3.5)
+                .shadow(color: Color(rgb: 0x22ffc2).opacity(0.7), radius: 3.5)
                 .padding(.trailing, 14)
                 .accessibilityLabel("Playing")
             }
@@ -645,12 +647,12 @@ private struct WatchPlayerFace: View {
                 .overlay {
                     Capsule().strokeBorder(LinearGradient(colors: [
                         .white.opacity(primary || lit ? 0.95 : 0.65), rim.opacity(0.05),
-                        (primary || lit ? accent : Color(rgb: 0x95bee7)).opacity(primary ? 0.94 : 0.5)
+                        (primary || lit ? Color(rgb: 0x74ffe4) : Color(rgb: 0x95bee7)).opacity(primary || lit ? 0.95 : 0.44)
                     ], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.36, y: 1)), lineWidth: 0.8)
                     Capsule().strokeBorder(rim.opacity(lit || primary ? 0.43 : 0.16), lineWidth: 2)
                         .blur(radius: 2.5).clipShape(Capsule())
                 }
-                .shadow(color: accent.opacity(primary ? 0.38 : 0), radius: 4)
+                .shadow(color: Color(rgb: 0x26ffc7).opacity(primary ? 0.42 : 0), radius: 4)
                 .padding(.vertical, compact ? 2 : 1.5)
                 .contentShape(Rectangle())
         }
@@ -686,12 +688,13 @@ private struct WatchPlayerFace: View {
                                startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [accent.opacity(0.24), accent.opacity(0.055), .clear], startPoint: .top,
                                endPoint: UnitPoint(x: 0.5, y: 0.14))
-                LinearGradient(colors: [.clear, .mint, .cyan, .clear], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.clear, .mint, Color(rgb: 0xb7edff), .cyan.opacity(0.55), .clear],
+                               startPoint: .leading, endPoint: .trailing)
                     .frame(height: 2.5).blur(radius: 1.6)
                     .frame(maxHeight: .infinity, alignment: .top)
                 RoundedRectangle(cornerRadius: compact ? 20 : 24, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [accent.opacity(0.47), Color.cyan.opacity(0.16),
-                        Color.indigo.opacity(0.44)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .strokeBorder(LinearGradient(colors: [accent.opacity(0.39), Color.cyan.opacity(0.13),
+                        Color.indigo.opacity(0.38)], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
     }
