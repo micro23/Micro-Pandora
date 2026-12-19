@@ -166,12 +166,32 @@ ShellRoot {
         root.check(String(visualizer.colorStops[0].ink) === "#000000",
                    "Black bars retain black edges on a light stage")
         visualizer.barCount = 56
-        visualizer.selectMode(6)
-        visualizer.levels = Array(56).fill(1)
-        visualizer.displayLevels = visualizer.blankLevels()
-        visualizer.settleLevels(0.016)
-        root.check(visualizer.displayLevels[0] > 0 && visualizer.displayLevels[0] < 0.04,
-                   "Nebula eases into a sudden loud note over several frames")
+        // Orbit and Nebula share the pitch envelope. A note should be
+        // visible on the first frame and reach half strength in about 60 ms,
+        // independent of whether the display presents at 60 or 120 Hz.
+        for (const halo of [2, 6]) {
+          visualizer.selectMode(halo)
+          visualizer.levels = Array(56).fill(1)
+          visualizer.displayLevels = visualizer.blankLevels()
+          visualizer.heldLevels = []
+          visualizer.settleLevels(1 / 60)
+          const attack = visualizer.displayLevels[0]
+          root.check(attack > 0.16 && attack < 0.19, visualizer.modeName + " eases into a sudden note")
+          for (let i = 1; i < 4; ++i) visualizer.settleLevels(1 / 60)
+          const rise = visualizer.displayLevels[0]
+          root.check(rise > 0.51 && rise < 0.56, visualizer.modeName + " responds within four frames")
+          visualizer.displayLevels = visualizer.blankLevels()
+          visualizer.heldLevels = []
+          for (let i = 0; i < 8; ++i) visualizer.settleLevels(1 / 120)
+          root.check(Math.abs(visualizer.displayLevels[0] - rise) < 0.001,
+                     visualizer.modeName + " reaches the same strength at 120 Hz")
+          visualizer.levels = visualizer.blankLevels()
+          visualizer.heldLevels = []
+          visualizer.displayLevels = Array(56).fill(rise)
+          for (let i = 0; i < 12; ++i) visualizer.settleLevels(1 / 60)
+          const tail = visualizer.displayLevels[0] / rise
+          root.check(tail > 0.46 && tail < 0.51, visualizer.modeName + " releases more slowly than it rises")
+        }
         visualizer.selectMode(7)
         const prismAudio = prism.envelope
         const lowRay = root.findVisualChild(prism, "prismRay0")
@@ -534,8 +554,13 @@ ShellRoot {
                    "search opens library results")
         root.check(panel.keyboardStations.length === 1
                    && panel.keyboardStations[0].path === "ST:0:101", "keyboard navigation uses filtered results")
+        // The panel was closed and reopened in this same handler. Let
+        // Quickshell attach the window overlay before presenting a popup.
+        events.wait(50)
         panel.focusAddStation()
-        root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations" && panel.stationMode === "library",
+        for (let i = 0; i < 20 && !panel.pandoraStationHelpOpen; ++i) events.wait(10)
+        root.check(panel.pandoraStationHelpOpen && panel.currentTab === "stations"
+                   && panel.stationMode === "library" && panel.stationFilter === "jazz",
                    "Add station opens website confirmation without replacing the library filter")
         panel.windowsBack()
         panel.closeSearch()
