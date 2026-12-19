@@ -138,11 +138,23 @@ extension WidgetBridge {
     private static var pending: Task<Void, Never>?
     private static var dismissed = false
 
+    // Activity is not Sendable in the iOS SDK. Pass only value types
+    // across executors and resolve the live instance where it is used.
+    private nonisolated static func endCard(_ id: String) async {
+        guard let activity = Activity<WatchPlayerAttributes>.activities.first(where: { $0.id == id }) else { return }
+        await activity.end(nil, dismissalPolicy: .immediate)
+    }
+
+    private nonisolated static func updateCard(_ id: String, with state: WatchSnapshot) async {
+        guard let activity = Activity<WatchPlayerAttributes>.activities.first(where: { $0.id == id }) else { return }
+        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60)))
+    }
+
     static func observeForeground() {
         guard foreground == nil else { return }
         // A previous process cannot service this launch's track tokens.
-        for stale in Card.activities {
-            Task { await stale.end(nil, dismissalPolicy: .immediate) }
+        for id in Card.activities.map({ $0.id }) {
+            Task { await endCard(id) }
         }
         foreground = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
             object: nil, queue: .main) { _ in
@@ -154,9 +166,9 @@ extension WidgetBridge {
         pending?.cancel()
         previous = nil
         dismissed = false
-        if let old = card {
+        if let id = card?.id {
             card = nil
-            Task { await old.end(nil, dismissalPolicy: .immediate) }
+            Task { await endCard(id) }
         }
     }
 
@@ -189,17 +201,17 @@ extension WidgetBridge {
             card = nil
         }
         guard !dismissed, previous != next else { return }
-        let content = ActivityContent(state: next, staleDate: Date().addingTimeInterval(15 * 60))
-        if let active = card {
+        if let id = card?.id {
             let prior = pending
             pending = Task {
                 await prior?.value
-                guard !Task.isCancelled, card?.id == active.id, previous == next else { return }
-                await active.update(content)
+                guard !Task.isCancelled, card?.id == id, previous == next else { return }
+                await updateCard(id, with: next)
             }
             previous = next
         } else if UIApplication.shared.applicationState == .active && ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
+                let content = ActivityContent(state: next, staleDate: Date().addingTimeInterval(15 * 60))
                 card = try Card.request(attributes: WatchPlayerAttributes(), content: content, pushType: nil)
                 previous = next
             } catch {
