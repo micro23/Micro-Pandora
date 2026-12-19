@@ -11,7 +11,7 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 fieldSize;
-    vec4 geom;          // protected title center / width, free height, target center
+    vec4 geom;          // titleMask title center / width, free height, target center
     vec4 motion;        // phase, bass, mids, highs
     vec4 nebulaAttacks;  // kick, vocal, treble accent, traveling beat age
     vec4 lowerBands;
@@ -51,8 +51,8 @@ void main() {
     float phase=motion.x*.21;
     float x=u-.5;
     float note=min(1.,audioAt(u)*1.48)*playing;
-    float protected=geom.y>0. ? 1.-smoothstep(geom.y*.25,geom.y*.74+1.,abs(pos.x-geom.x)) : 0.;
-    float panelHeight=mix(min(fieldSize.y*.76,geom.z*1.76),geom.z*1.21,protected);
+    float titleMask=geom.y>0. ? 1.-smoothstep(geom.y*.25,geom.y*.74+1.,abs(pos.x-geom.x)) : 0.;
+    float panelHeight=mix(min(fieldSize.y*.76,geom.z*1.76),geom.z*1.21,titleMask);
     float y=(fieldSize.y-pos.y)/max(1.,mix(panelHeight,fieldSize.y*.92,immersive));
     float frame=smoothstep(.008,.095,min(u,1.-u))*smoothstep(.01,.14,y)*
                 (1.-smoothstep(.84,1.06,y));
