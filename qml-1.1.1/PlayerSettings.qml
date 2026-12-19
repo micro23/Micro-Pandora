@@ -605,6 +605,7 @@ Flickable {
           onClicked: root.manageStations()
         }
         Text {
+          textFormat: Text.PlainText
           Layout.row: 6
           Layout.columnSpan: 2
           Layout.fillWidth: true
