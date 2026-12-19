@@ -56,6 +56,12 @@ enum WidgetBridge {
         let old = current
         current = value
         lastCover = coverURL
+        #if os(iOS)
+        // Update the card's command token immediately. Cover decoding and a
+        // Keychain write can finish later, or fail while the phone is locked.
+        // Dismissing the extra player must work in either case.
+        refreshWatch()
+        #endif
         if !value.connected || value.stations != old?.stations { firstStation = nil }
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
             old?.recentStations != value.recentStations || old?.track != value.track ||

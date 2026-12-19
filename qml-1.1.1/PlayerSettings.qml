@@ -199,7 +199,7 @@ Flickable {
           visible: root.liveStationEnabled
           Layout.columnSpan: appearance.columns
           Layout.fillWidth: true
-          FieldLabel { text: "Station Live Activity" }
+          FieldLabel { text: "Extra station card" }
           PreferenceSwitch {
             objectName: "stationLiveActivity"
             Accessible.name: "Station Live Activity on the Lock Screen and CarPlay Dashboard"
@@ -701,7 +701,10 @@ Flickable {
           visible: typeof AppPlatform !== "undefined" && AppPlatform.mobile && AppPlatform.widgetsEnabled
           Accessible.name: "Watch player"
           checked: visible && AppPlatform.watchPlayer
-          onToggled: AppPlatform.watchPlayer = checked
+          onToggled: {
+            if (checked) root.liveStationRequested(false)
+            AppPlatform.watchPlayer = checked
+          }
         }
         Text {
           Layout.row: 9
@@ -709,7 +712,7 @@ Flickable {
           Layout.fillWidth: true
           visible: watchOption.visible
           textFormat: Text.PlainText
-          text: "Show album art and controls in the Apple Watch Smart Stack. Allow Live Activities on iPhone. The card also appears on your Lock Screen alongside Now Playing."
+          text: "Adds a Smart Stack card on Apple Watch and a second player on iPhone. Custom buttons may require unlocking. For one player with locked playback controls, turn off Watch player and Extra station card."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize

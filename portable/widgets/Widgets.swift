@@ -602,30 +602,56 @@ private struct WatchPlayerFace: View {
 
     private var song: some View {
         HStack(spacing: compact ? 7 : 11) {
-            WatchCover(state: state, side: compact ? 33 : 52)
-            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+            WatchCover(state: state, side: compact ? 34 : 60)
+            VStack(alignment: .leading, spacing: compact ? 0 : -2) {
                 Text(state.title)
-                    .font(.system(size: compact ? 14 : 17, weight: .semibold, design: .rounded))
+                    .font(.system(size: compact ? 16 : 28, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
+                    .shadow(color: .white.opacity(0.13), radius: 3)
                 Text(stale && state.playing ? "Open on iPhone" : state.subtitle)
-                    .font(.system(size: compact ? 12 : 14, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.76))
+                    .font(.system(size: compact ? 12 : 17, weight: .semibold))
+                    .foregroundStyle(Color(rgb: 0xcbdce7))
             }
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .privacySensitive()
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !compact && state.playing && !stale {
+                HStack(alignment: .bottom, spacing: 4.5) {
+                    ForEach([6, 11, 8, 17, 12, 9, 5], id: \.self) { level in
+                        Capsule().frame(width: 3, height: CGFloat(level))
+                    }
+                }
+                .foregroundStyle(accent)
+                .shadow(color: accent.opacity(0.65), radius: 3.5)
+                .padding(.trailing, 14)
+                .accessibilityLabel("Playing")
+            }
         }
     }
 
     private func control(_ action: String, _ symbol: String, _ label: String,
                          primary: Bool = false, lit: Bool = false) -> some View {
-        Button(intent: PlayerIntent(action, state.token)) {
+        let rim = primary || lit ? accent : Color.white
+        let tones = primary ? [Color(rgb: 0x95ffe4), Color(rgb: 0x4cf2c6)]
+            : [rim.opacity(lit ? 0.22 : 0.16), rim.opacity(0.07)]
+        return Button(intent: PlayerIntent(action, state.token)) {
             Image(systemName: symbol)
-                .font(.system(size: compact ? 15 : 17, weight: .semibold))
+                .font(.system(size: compact ? 15 : 19, weight: .semibold))
                 .foregroundStyle(primary ? Color.black : lit ? accent : Color.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(primary ? accent : Color.white.opacity(0.13), in: Capsule())
+                .background(LinearGradient(colors: tones, startPoint: .topLeading,
+                                           endPoint: .bottomTrailing), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(LinearGradient(colors: [
+                        .white.opacity(primary || lit ? 0.95 : 0.65), rim.opacity(0.05),
+                        (primary || lit ? accent : Color(rgb: 0x95bee7)).opacity(primary ? 0.94 : 0.5)
+                    ], startPoint: UnitPoint(x: 0.3, y: 0), endPoint: UnitPoint(x: 0.36, y: 1)), lineWidth: 0.8)
+                    Capsule().strokeBorder(rim.opacity(lit || primary ? 0.43 : 0.16), lineWidth: 2)
+                        .blur(radius: 2.5).clipShape(Capsule())
+                }
+                .shadow(color: accent.opacity(primary ? 0.38 : 0), radius: 4)
+                .padding(.vertical, compact ? 2 : 1.5)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -633,7 +659,7 @@ private struct WatchPlayerFace: View {
     }
 
     private var controls: some View {
-        HStack(spacing: compact ? 5 : 8) {
+        HStack(spacing: compact ? 4 : 6) {
             if let liked = state.liked {
                 control(liked ? "unlove" : "love", liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                         liked ? "Undo thumbs up" : "Thumbs up", lit: liked)
@@ -642,19 +668,32 @@ private struct WatchPlayerFace: View {
                     state.playing ? "Pause" : "Play", primary: true)
             if state.skip { control("next", "forward.end.fill", "Next song") }
         }
-        .frame(height: compact ? 34 : 42)
+        .frame(height: compact ? 34 : 44)
     }
 
     var body: some View {
-        VStack(spacing: compact ? 5 : 10) {
+        VStack(spacing: compact ? 2 : 4) {
             song
             if !stale || !state.playing { controls }
         }
-        .padding(.horizontal, compact ? 6 : 14)
-        .padding(.vertical, compact ? 3 : 12)
+        .padding(.horizontal, compact ? 6 : 12)
+        .padding(.top, compact ? 3 : 10)
+        .padding(.bottom, compact ? 5 : 12)
         .frame(maxWidth: .infinity, maxHeight: compact ? .infinity : nil)
-        .background(LinearGradient(colors: [Color(rgb: 0x153337), Color(rgb: 0x11121e)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background {
+            ZStack {
+                LinearGradient(colors: [Color(rgb: 0x0a332f), Color(rgb: 0x081921), Color(rgb: 0x100e23)],
+                               startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [accent.opacity(0.24), accent.opacity(0.055), .clear], startPoint: .top,
+                               endPoint: UnitPoint(x: 0.5, y: 0.14))
+                LinearGradient(colors: [.clear, .mint, .cyan, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 2.5).blur(radius: 1.6)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                RoundedRectangle(cornerRadius: compact ? 20 : 24, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [accent.opacity(0.47), Color.cyan.opacity(0.16),
+                        Color.indigo.opacity(0.44)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }
     }
 }
 

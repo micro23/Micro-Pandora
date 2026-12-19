@@ -121,6 +121,16 @@ Window {
     property string history: "[]"
     property bool artworkFrame: true
     property bool liveStation: false
+    // Older installs could carry two independent opt-ins across upgrades.
+    // Start with the native lock-screen transport once, then honor new choices.
+    property bool playerChoiceMigrated: false
+    Component.onCompleted: {
+      if (!playerChoiceMigrated && Qt.platform.os === "ios") {
+        liveStation = false
+        AppPlatform.watchPlayer = false
+        playerChoiceMigrated = true
+      }
+    }
     property string stationCardSize: "Wide"
     property bool keepCards: false
   }
@@ -580,13 +590,16 @@ Window {
       onFrameRequested: enabled => drive.artworkFrame = enabled
       liveStationEnabled: AppPlatform.widgetsEnabled
       liveStation: drive.liveStation
-      onLiveStationRequested: enabled => drive.liveStation = enabled
+      onLiveStationRequested: enabled => {
+        if (enabled) AppPlatform.watchPlayer = false
+        drive.liveStation = enabled
+      }
       carPlayStatus: AppPlatform.carPlayConnected ? "CarPlay connected"
         : AppPlatform.carPlayAvailable ? "CarPlay app" : AppPlatform.widgetsEnabled ? "CarPlay widgets" : "Now Playing"
       carPlayHint: (AppPlatform.carPlayAvailable
         ? "Find Micro-Pandora in your car’s Customize list. " : "")
         + (AppPlatform.widgetsEnabled
-           ? "In Settings → General → CarPlay → your car → Widgets → Add Widgets, choose Micro-Pandora. Try Station Dial to switch stations. " : "")
+           ? "The extra card appears beside Now Playing and replaces the Watch player. Leave both off for a single player. Add dashboard widgets in Settings → General → CarPlay → your car → Widgets. " : "")
         + (AppPlatform.carPlayAvailable
           ? "Tap the waveform in Now Playing for visualizers. Compatible cars also offer video while parked."
           : "Start a station to use Now Playing in the car.")
