@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
@@ -79,6 +80,14 @@ Item {
   readonly property var canvasTones: Api.gradientSamples(colorStops, canvasSamples, "color")
   readonly property var canvasEdges: Api.gradientSamples(materialStops, canvasSamples, "edge")
   readonly property var canvasGlints: Api.gradientSamples(materialStops, canvasSamples, "shine")
+  // Diffuse gas blends neighboring pigments rather than reusing hard bar stops.
+  readonly property var nebulaTones: Api.diffuseSamples(canvasTones, .16)
+  readonly property var nebulaGlints: Api.diffuseSamples(canvasGlints, .16)
+  property real nebulaClock: 0
+  FrameAnimation {
+    running: root.displayMode === 6 && root.animateLevels
+    onTriggered: root.nebulaClock += Math.min(frameTime, .064)
+  }
   // Persisted IDs stay stable independently of the picker order.
   readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism", "Random"]
   readonly property int randomId: 8
@@ -189,6 +198,7 @@ Item {
   onStreamNameChanged: {
     if (!initialized) return
     captureRetry.stop()
+    nebulaClock = 0
     restartMonitor()
     captureFailures = 0
     stopCapture()
@@ -253,9 +263,9 @@ Item {
 
   function settleLevels(seconds) {
     const dt = Math.min(0.064, Math.max(0, seconds))
-    const ambient = displayMode === 6 || displayMode === 7
-    const attack = 1 - Math.exp(-dt / (displayMode === 6 ? 0.56 : ambient ? 0.16 : 0.075))
-    const release = 1 - Math.exp(-dt / (displayMode === 6 ? 0.90 : ambient ? 0.36 : 0.23))
+    const pitchHalo = displayMode === 2 || displayMode === 6
+    const attack = 1 - Math.exp(-dt / (pitchHalo ? 0.086 : displayMode === 7 ? 0.16 : 0.075))
+    const release = 1 - Math.exp(-dt / (pitchHalo ? 0.275 : displayMode === 7 ? 0.36 : 0.23))
     const holdDecay = Math.exp(-dt / 0.070)
     const peakAttack = 1 - Math.exp(-dt / 0.035)
     const next = [], held = [], peaks = []
@@ -425,6 +435,21 @@ Item {
     }
   }
 
+  Image {
+    id: diffuseStrip
+    visible: false
+    smooth: true
+    cache: false
+    source: {
+      if (root.software || root.displayMode !== 6 || !root.nebulaTones.length) return ""
+      // Keep the same 3-row texture convention as the native shader.
+      const width = root.nebulaTones.length
+      const colors = root.nebulaTones.concat(root.nebulaTones, root.nebulaGlints)
+      const pixels = colors.map(c => [c.r,c.g,c.b].map(v => Math.round(255 * v)).join(" "))
+      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 3\n255\n" + pixels.join("\n") + "\n")
+    }
+  }
+
   Item {
     id: renderLayer
 
@@ -521,10 +546,13 @@ Item {
       paletteTexture: strip
       objectName: "orbitVisualizer"
       originX: root.targetCenterX / root.canvasScale
+      moving: root.animateLevels && root.displayMode === 2
+      fullscreen: root.Window.window && root.Window.window.visibility === Window.FullScreen
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.12)
+      height: Math.min(renderLayer.height, renderLayer.centerHeight *
+        (fullscreen ? (root.lyricsBelow ? 1.37 : 1.65) : 1.22))
       opacity: root.displayMode === 2 ? 1 : 0
       visible: root.displayMode === 2 || opacity > 0.01
       levels: visible ? root.displayLevels : []
@@ -538,19 +566,25 @@ Item {
     }
 
     NebulaVisualizer {
-      paletteTexture: strip
+      paletteTexture: diffuseStrip
       anchors.fill: parent
-      tones: root.canvasTones
-      litTones: root.canvasEdges
+      tones: root.nebulaTones
+      litTones: root.nebulaGlints
       playing: root.playing
       centerHeight: renderLayer.centerHeight
       protectedCenterX: renderLayer.protectedCenterX
       protectedWidth: renderLayer.protectedWidth
       targetCenterX: renderLayer.targetCenterX
-      phase: audioEnv.phase
+      phase: root.nebulaClock
       bass: audioEnv.bass
       mid: audioEnv.mid
       high: audioEnv.high
+      kick: Math.min(1, .91 * audioEnv.flash + .32 * audioEnv.pulseStrength)
+      voice: audioEnv.vocal
+      treble: audioEnv.highAccent
+      beatAge: audioEnv.pulseAge
+      immersive: root.Window.window && root.Window.window.visibility === Window.FullScreen
+        && !root.lyricsBelow
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
       opacity: root.displayMode === 6 ? 1 : 0
@@ -563,6 +597,7 @@ Item {
 
     PrismVisualizer {
       id: prism
+      coverTones: Api.gradientSamples(root.materialStops, 8, "edge")
       fanClearance: Math.max(0, Math.min(height * 0.20,
         (renderLayer.height - height) / 2))
       anchors.bottomMargin: fanClearance

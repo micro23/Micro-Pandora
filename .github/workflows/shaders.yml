@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - '**/*.frag'
+      - '**/*.vert'
       - '**/*.qsb'
       - 'manifest.json'
       - 'scripts/check-shaders.sh'
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - '**/*.frag'
+      - '**/*.vert'
       - '**/*.qsb'
       - 'manifest.json'
       - 'scripts/check-shaders.sh'

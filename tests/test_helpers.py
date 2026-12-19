@@ -90,13 +90,22 @@ class AlbumPaletteTests(unittest.TestCase):
             write_cover(cover, 647, 585, colors[0], [
                 (c, (i * 40, 0, (i + 1) * 40, 585)) for i, c in enumerate(colors)])
             swatches = cover_art.extract_art_palette(cover.as_uri())["swatches"]
-        self.assertEqual({s["color"] for s in swatches}, set(colors))
+        self.assertEqual(len(swatches), 7)
+        self.assertTrue({s["color"] for s in swatches} <= set(colors))
         self.assertEqual(sum(s["weight"] for s in swatches), 96 * 87)
+
+    def test_visualizer_swatches_preserve_area_and_charcoal(self):
+        pixels = [(0, 0, 0)] * 65 + [(20, 200, 60)] * 25 + [(255, 140, 0)] * 10
+        self.assertEqual(cover_art.visualizer_swatches(pixels), [
+            {"color": "#000000", "weight": 65},
+            {"color": "#14c83c", "weight": 25},
+            {"color": "#ff8c00", "weight": 10},
+        ])
 
     def test_photo_clusters_are_source_pixels_and_preserve_nearby_shades(self):
         pixels = [(100 + i % 10, 100 + i // 10, 100) for i in range(70)]
         swatches = cover_art.visualizer_swatches(pixels)
-        self.assertEqual(len(swatches), 16)
+        self.assertEqual(len(swatches), 7)
         self.assertTrue(all(tuple(bytes.fromhex(s["color"][1:])) in pixels for s in swatches))
         self.assertEqual(sum(s["weight"] for s in swatches), len(pixels))
 

@@ -118,7 +118,7 @@ def cover_decoder(data):
     raise ValueError("Unsupported cover format.")
 
 
-def visualizer_swatches(pixels, limit=16):
+def visualizer_swatches(pixels, limit=7):
     """Return observed sRGB pixels and their populations, including neutrals."""
     counts = Counter(pixels)
     if len(counts) <= limit:
@@ -361,7 +361,7 @@ def palette_from_rgba(rgba):
         colors[role] = color
 
     result = {role: "#{:02x}{:02x}{:02x}".format(*rgb) for role, rgb in colors.items()}
-    result["swatches"] = visualizer_swatches(pixels)
+    result["swatches"] = visualizer_swatches(pixels, limit=7)
     return result
 
 
@@ -379,7 +379,7 @@ def extract_art_palette(url, original=None):
         except OSError:
             cache = None
         if cache is not None:
-            palette_key = hashlib.sha256(("swatches-v1:" + key).encode("ascii")).hexdigest()
+            palette_key = hashlib.sha256(("swatches-v2:" + key).encode("ascii")).hexdigest()
             palette_file = cache / (palette_key + ".palette.json")
             if palette_file.is_file():
                 try:

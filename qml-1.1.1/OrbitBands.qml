@@ -8,260 +8,190 @@ Item {
   required property var levels
   required property var litTones
   required property var tones
+  property bool moving: false
+  property bool fullscreen: false
   property real originX: width / 2
-  readonly property real span: 2 * Math.max(0, Math.min(originX, width - originX))
-  readonly property real fieldWidth: Math.min(span, height * 4.7)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+  readonly property real ringWidth: Math.max(0, Math.min(originX - 9, width - originX - 9, height * 1.6))
+  readonly property real ringHeight: Math.min(ringWidth * .60, height * .49)
+  readonly property real planetRadius: Math.min(ringWidth * .49, height * .438)
+  readonly property real centerY: Math.min(height - planetRadius - 3,
+    height * .53 + (fullscreen ? Math.min(16, height * .047) : 0))
+  readonly property real tilt: .261 * Math.cos(2 * Math.PI * seconds / 27)
+  readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
+  readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
+  property real seconds: 0
 
-  Image {
-    id: clouds
-    visible: false
-    smooth: true
-    mipmap: true
-    source: root.visible && !root.software ? "orbit-clouds.png" : ""
+  function level(i) { return moving ? (levels[i] || 0) : 0 }
+  function band4(i) { return Qt.vector4d(level(i), level(i+1), level(i+2), level(i+3)) }
+
+  FrameAnimation {
+    running: root.drawable && root.moving
+    onTriggered: root.seconds = (root.seconds + Math.min(frameTime, .05)) % 108
   }
 
   Image {
-    id: ringMaterial
+    id: cloudAtlas
     visible: false
     smooth: true
-    mipmap: true
-    source: root.visible && !root.software ? "orbit-dust.png" : ""
+    source: root.drawable && !root.software ? "orbit-albedo.jpg" : ""
   }
 
-  ShaderEffect {
-    objectName: "orbitShader"
-    x: root.originX - width / 2
-    width: root.fieldWidth
-    height: root.height
-    visible: !root.software && width > 0 && height > 0
-    readonly property vector2d fieldSize: Qt.vector2d(width, height)
-    readonly property vector4d motion: Qt.vector4d(root.envelope.bass, root.envelope.mid,
-      root.envelope.high, root.envelope.phase)
-    readonly property vector4d attacks: Qt.vector4d(root.envelope.flash, root.envelope.midAccent,
-      root.envelope.highAccent, root.envelope.lyricPulse)
-    readonly property vector2d pulse: Qt.vector2d(root.envelope.pulseAge, root.envelope.pulseStrength)
-    readonly property vector4d b0: root.envelope.bands0
-    readonly property vector4d b1: root.envelope.bands1
-    readonly property vector4d b2: root.envelope.bands2
-    readonly property vector4d b3: root.envelope.bands3
-    property var dustProfile: ringMaterial
-    property var weatherMap: clouds
+  component SaturnBars: ShaderEffect {
+    required property real nearPass
+    anchors.fill: parent
+    blending: true
+    // 250 bars per hemisphere. Every fourth column starts an unfused bar.
+    mesh: GridMesh { resolution: Qt.size(999, 2) }
+    readonly property vector4d geometry: Qt.vector4d(root.originX, root.centerY, root.ringWidth, root.ringHeight)
+    readonly property vector4d motion: Qt.vector4d(root.seconds, root.tilt, .76, root.beat)
+    readonly property vector4d b0: root.band4(0)
+    readonly property vector4d b1: root.band4(4)
+    readonly property vector4d b2: root.band4(8)
+    readonly property vector4d b3: root.band4(12)
+    readonly property vector4d b4: root.band4(16)
+    readonly property vector4d b5: root.band4(20)
+    readonly property vector4d b6: root.band4(24)
+    readonly property vector4d b7: root.band4(28)
+    readonly property vector4d b8: root.band4(32)
+    readonly property vector4d b9: root.band4(36)
+    readonly property vector4d b10: root.band4(40)
+    readonly property vector4d b11: root.band4(44)
+    readonly property vector4d b12: root.band4(48)
+    readonly property vector4d b13: root.band4(52)
     property var paletteStrip: root.paletteTexture
-    fragmentShader: "orbit.frag.qsb"
+    vertexShader: "orbit-bars.vert.qsb"
+    fragmentShader: "orbit-bars.frag.qsb"
   }
 
-  // Paint back-to-front on Qt's software scene graph, which has no fragment shaders.
+  Item {
+    anchors.fill: parent
+    visible: root.drawable && !root.software
+    SaturnBars { objectName: "orbitShader"; nearPass: 0 }
+    ShaderEffect {
+      objectName: "orbitGlobeShader"
+      width: 2.44 * root.planetRadius
+      height: width
+      x: root.originX - width / 2
+      y: root.centerY - height / 2
+      readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, 0, 0)
+      readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
+      property var uAtmosphere: cloudAtlas
+      property var paletteStrip: root.paletteTexture
+      fragmentShader: "orbit-globe.frag.qsb"
+    }
+    SaturnBars { objectName: "orbitFrontShader"; nearPass: 1 }
+  }
+
+  // Preserve the same count, rotation, tilt and upright rises on Qt's software
+  // scene graph, which cannot consume ShaderEffects at all.
   Canvas {
     id: disc
-    x: root.originX - width / 2
-    width: root.fieldWidth
-    height: root.height
-    visible: root.software && root.visible
-    readonly property url weatherUrl: Qt.resolvedUrl("orbit-clouds.png")
-    readonly property url profileUrl: Qt.resolvedUrl("orbit-dust.png")
-    property var densities: []
-    function loadMaterials() {
-      loadImage(weatherUrl)
-      loadImage(profileUrl)
-      requestPaint()
-    }
-    onVisibleChanged: if (visible) loadMaterials()
-    Component.onCompleted: if (visible) loadMaterials()
+    anchors.fill: parent
+    visible: root.drawable && root.software
+    readonly property url atlasUrl: Qt.resolvedUrl("orbit-albedo.jpg")
+    readonly property var lanes: [[68,1,.045,.21,0,53,1], [65,.94,.043,.62,136,49,.88],
+                                   [61,.828,.044,.37,266,47,.82], [56,.766,.044,.77,388,43,.72]]
+    onVisibleChanged: if (visible) { loadImage(atlasUrl); requestPaint() }
+    Component.onCompleted: if (visible) loadImage(atlasUrl)
     onImageLoaded: requestPaint()
     onWidthChanged: if (visible) requestPaint()
     onHeightChanged: if (visible) requestPaint()
     Connections {
       target: root
-      function onLevelsChanged() { if (disc.visible) disc.requestPaint() }
-      function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
+      function onSecondsChanged() { if (disc.visible) disc.requestPaint() }
       function onTonesChanged() { if (disc.visible) disc.requestPaint() }
+      function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
+      function onMovingChanged() { if (disc.visible) disc.requestPaint() }
+      function onOriginXChanged() { if (disc.visible) disc.requestPaint() }
     }
-    Connections {
-      target: root.envelope
-      function onPhaseChanged() { if (disc.visible) disc.requestPaint() }
-    }
+
     onPaint: {
       const ctx = getContext("2d")
-      if (!ctx || !root.tones.length || width < 1 || height < 1) return
+      if (!ctx || !root.tones.length || !root.drawable) return
       ctx.reset()
-      if (!densities.length && isImageLoaded(profileUrl) && width >= 48) {
-        ctx.drawImage(profileUrl, 0, 0, 48, 1)
-        const row = ctx.getImageData(0, 0, 48, 1).data
-        densities = Array.from({length: 48}, (_, i) => row[i * 4 + 3] / 255)
-      }
       ctx.clearRect(0, 0, width, height)
-      const scale = Math.min(height, width / 3.8)
-      const e = root.envelope
-      const radius = scale * (0.34 + 0.078 * e.bass + 0.015 * e.flash)
-      ctx.save()
-      ctx.translate(width / 2, height * 0.51)
-      ctx.rotate(-0.105)
-      const moonAngle = e.phase * 0.88 + 0.70
-      function tone(t, lit = false) {
-        const colors = lit ? root.litTones : root.tones
-        return colors[Math.round(Math.max(0, Math.min(1, t)) * (colors.length - 1))]
-      }
-      function moonPoint(angle) {
-        const x = scale * 1.42 * Math.cos(angle)
-        return {x, y: scale * 0.22 * Math.sin(angle) - x * 0.10}
-      }
-      function moonLayer(front) {
-        for (let i = 24; i > 0; i--) {
-          const angle = moonAngle - i * 1.5 / 24
-          if ((Math.sin(angle) >= 0) !== front) continue
-          const start = moonPoint(angle)
-          const end = moonPoint(angle + 1.5 / 24)
-          ctx.globalAlpha = (1 - i / 25) * (0.44 + 0.42 * e.high)
-          ctx.strokeStyle = tone(0.5 + 0.46 * Math.cos(angle), true)
-          ctx.lineWidth = Math.max(1, scale * 0.022 * (1 - i / 25))
-          ctx.beginPath()
-          ctx.moveTo(start.x, start.y)
-          ctx.lineTo(end.x, end.y)
-          ctx.stroke()
-        }
-        const depth = Math.sin(moonAngle)
-        if ((depth >= 0) !== front) return
-        const point = moonPoint(moonAngle)
-        const r = scale * (0.060 + 0.016 * depth + 0.015 * e.bass)
-        const tint = tone(0.5 + 0.44 * Math.cos(moonAngle), true)
-        const moon = ctx.createRadialGradient(point.x - r * 0.42, point.y - r * 0.44, 0, point.x, point.y, r)
-        moon.addColorStop(0, tint)
-        moon.addColorStop(0.70, Qt.darker(tint, 1.55))
-        moon.addColorStop(1, Qt.darker(tint, 3.6))
-        ctx.globalAlpha = 1
-        ctx.fillStyle = moon
-        ctx.beginPath()
-        ctx.arc(point.x, point.y, r, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      function arcLayer(front) {
-        const flatten = 0.16 + 0.05 * e.mid
-        const n = 48
-        const points = []
-        for (let i = 0; i <= n; ++i) {
-          const a = (front ? 0 : Math.PI) + i * Math.PI / n
-          const u = front ? i / n : 1 - i / n
-          const level = root.levels[Math.round(u * (root.levels.length - 1))] || 0
-          points.push({x: scale * Math.cos(a), y: scale * Math.sin(a) * flatten,
-                       span: 0.64 + e.mid * 0.11 + level * 0.11})
-        }
-        const pigment = ctx.createLinearGradient(-1.43 * scale, 0, 1.43 * scale, 0)
-        for (let i = 0; i < root.litTones.length; i++)
-          pigment.addColorStop((i + 0.5) / root.litTones.length, root.litTones[i])
-        function lane(inner, outer, opacity, fill = pigment) {
-          ctx.beginPath()
-          for (let i = 0; i <= n; i++) {
-            const v = points[i]
-            const r = 0.72 + v.span * outer
-            if (!i) ctx.moveTo(r * v.x, r * v.y)
-            else ctx.lineTo(r * v.x, r * v.y)
+      ctx.translate(root.originX, root.centerY)
+      const hw = root.ringWidth, hh = root.ringHeight, r = root.planetRadius * (.935 + .024 * root.beat)
+      const tilt = root.tilt, time = root.seconds, beat = root.beat, bank = root.tones
+      const motion = root.moving ? root.levels : []
+      const mix = (a, b, t) => a + (b - a) * t
+      const unit = t => Math.max(0, Math.min(1,t))
+      const band = i => motion[Math.max(0,Math.min(55,i))] || 0
+      const trim = (c, scale, glow) => Qt.rgba(unit(c.r*scale+glow),unit(c.g*scale+glow),unit(c.b*scale+glow),1)
+      const tone = t => bank[Math.round(unit(t)*(bank.length-1))]
+      function ring(near) {
+        for (const lane of disc.lanes) {
+          const count = lane[0], radius = lane[1], thickness = lane[2], lead = lane[3]
+          const pitch = Math.PI / count, inner = lane[4] >= 266
+          const travel = .5 + lead + time * (inner ? -1/54 : 1/36) * count * 2
+          const whole = Math.floor(travel), fraction = travel - whole
+          for (let i = 0; i < count; i++) {
+            const slot = i + (near ? 0 : count), theta = (slot + fraction) * pitch
+            const id = (slot - whole + count * 144) % (count * 2)
+            const bow = 1 - Math.abs(2 * id / (count * 2) - 1)
+            const w = (id + 17 * lead) * .618033989, person = w - Math.floor(w)
+            const frequency = Math.max(0, Math.min(55, bow*55 + (person-.5)*4))
+            const j = Math.min(54, Math.floor(frequency)), note = mix(band(j),band(j+1),frequency-j)
+            const detail = Math.max(0, note - .5 * (band(j-2) + band(j+3)))
+            const loud = unit(1.19*note + .38*detail - .022)
+            const peak = unit((loud + beat * (.035 + .22 * (1-bow)*(1-bow))) * mix(.64,1.23,person))
+            const lift = hh*(.009 + .76*peak*lane[6])
+            const half = pitch * (inner ? .374 : .404)
+            const a = theta - half, b = theta + half
+            const ca = Math.cos(a), cb = Math.cos(b), sa = .29 * Math.sin(a) - tilt * ca
+            const sb = .29 * Math.sin(b) - tilt * cb
+            const xa = hw*radius*ca, xb = hw*radius*cb, ya = hh*radius*sa, yb = hh*radius*sb
+            const dye = tone((lane[4] + (id * lane[5] % (count * 2)) + .5) / 1000)
+            ctx.globalAlpha = (near ? .84 : .70) + peak*.11
+            ctx.fillStyle = trim(dye, .88+peak*.36, .036)
+            ctx.beginPath()
+            ctx.moveTo(xa,ya); ctx.lineTo(xb,yb); ctx.lineTo(xb,yb-lift); ctx.lineTo(xa,ya-lift); ctx.closePath(); ctx.fill()
+            ctx.fillStyle = trim(dye,1.02+peak*.40,.10+peak*.08)
+            ctx.beginPath()
+            ctx.moveTo(xa,ya-lift); ctx.lineTo(xb,yb-lift)
+            ctx.lineTo(hw*(radius-thickness)*cb,hh*(radius-thickness)*sb-lift)
+            ctx.lineTo(hw*(radius-thickness)*ca,hh*(radius-thickness)*sa-lift)
+            ctx.closePath(); ctx.fill()
           }
-          for (let i = n; i >= 0; i--) {
-            const v = points[i]
-            const r = 0.72 + v.span * inner
-            ctx.lineTo(r * v.x, r * v.y)
-          }
-          ctx.closePath()
-          ctx.fillStyle = fill
-          ctx.globalAlpha = opacity * (front ? 1 : 0.82)
-          ctx.fill()
-        }
-        for (let i = 0; i < disc.densities.length; i++) {
-          const density = disc.densities[i]
-          if (density < 0.025) continue
-          // Convert the material's normalized outer radius to the lane basis.
-          const q = 0.40 + 0.65 * i / disc.densities.length
-          const left = (1.54 * q - 0.72) / 0.735
-          const right = left + (1.54 / 0.735) * 0.65 / disc.densities.length
-          lane(left, right, 1 - Math.exp(-density * 1.63))
-        }
-        const shadow = ctx.createLinearGradient(-scale * 0.35, 0, scale * 0.91, 0)
-        shadow.addColorStop(0, "transparent")
-        shadow.addColorStop(0.62, Qt.rgba(0, 0, 0, front ? 0.13 : 0.44))
-        shadow.addColorStop(1, "transparent")
-        lane(0, 1, 0.85, shadow)
-        lane(-0.042, -0.028, 0.50)
-        lane(1.097, 1.111, 0.36 + 0.25 * e.highAccent)
-        if (e.pulseStrength > 0.01) {
-          const phase = 0.88 * e.pulseAge
-          lane(0.04 + phase, 0.08 + phase, e.pulseStrength * (1 - e.pulseAge) * 0.75)
         }
       }
-      moonLayer(false)
-      arcLayer(false)
+      ring(false)
       ctx.globalAlpha = 1
-      const haze = ctx.createRadialGradient(0, 0, radius * 0.94, 0, 0, radius * 1.09)
-      haze.addColorStop(0, tone(0.36, true))
-      haze.addColorStop(1, "transparent")
-      ctx.globalAlpha = 0.23
-      ctx.fillStyle = haze
-      ctx.fillRect(-radius * 1.09, -radius * 1.09, radius * 2.18, radius * 2.18)
-      ctx.globalAlpha = 1
-      const sphere = ctx.createRadialGradient(-radius * 0.46, -radius * 0.52, 0, 0, 0, radius)
-      sphere.addColorStop(0, tone(0.55, true))
-      sphere.addColorStop(0.58, tone(0.36, true))
-      sphere.addColorStop(1, Qt.darker(tone(0.28), 1.35))
-      ctx.fillStyle = sphere
-      ctx.beginPath()
-      ctx.arc(0, 0, radius, 0, Math.PI * 2)
-      ctx.fill()
+      const ink = root.litTones[Math.floor(root.litTones.length * .33)] || tone(.33)
+      const halo = ctx.createRadialGradient(0, 0, r*.92, 0, 0, r*1.14)
+      halo.addColorStop(0, Qt.rgba(ink.r,ink.g,ink.b,.34))
+      halo.addColorStop(1, "transparent")
+      ctx.fillStyle = halo
+      ctx.fillRect(-r*1.14,-r*1.14,2.28*r,2.28*r)
       ctx.save()
-      ctx.clip()
-      for (let i = -3; i <= 3; i++) {
-        const y = radius * i * 0.37
-        const bend = Math.sin(e.phase * 0.21 + i * 0.9) * radius * 0.22
-        const color = tone(0.36 + 0.11 * Math.cos(i * 2.17), true)
-        const belt = ctx.createLinearGradient(-radius, y, radius, y)
-        belt.addColorStop(0, color)
-        belt.addColorStop(0.58, tone(0.28 + 0.09 * Math.sin(i), true))
-        belt.addColorStop(1, color)
-        ctx.beginPath()
-        ctx.moveTo(-radius * 1.1, y + radius * 0.28)
-        ctx.bezierCurveTo(-radius * 0.46, y + bend, radius * 0.25, y - radius * 0.46 - bend,
-                          radius * 1.12, y - radius * 0.22)
-        ctx.strokeStyle = belt
-        ctx.lineWidth = radius * (0.14 + e.mid * 0.06)
-        ctx.globalAlpha = 0.35
-        ctx.stroke()
-        ctx.lineWidth = Math.max(0.8, radius * 0.025)
-        ctx.globalAlpha = 0.20
-        ctx.stroke()
+      ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.clip()
+      const gas = ctx.createRadialGradient(-r*.58,-r*.63,r*.03,0,0,r)
+      gas.addColorStop(0,trim(tone(.49),1.24,.14))
+      gas.addColorStop(.56,trim(tone(.39),1.01,.075))
+      gas.addColorStop(1,trim(tone(.29),.27,.015))
+      ctx.fillStyle = gas
+      ctx.fillRect(-r,-r,2*r,2*r)
+      if (isImageLoaded(atlasUrl)) {
+        ctx.globalAlpha = .65
+        ctx.globalCompositeOperation = "soft-light"
+        ctx.rotate(-.39)
+        const offset = (root.envelope.phase*.021)%1
+        const span = r*4.8
+        for (const wrap of [-1,0,1]) ctx.drawImage(atlasUrl,(wrap-offset)*span-r*1.80,-1.16*r,span,2.32*r)
+        ctx.rotate(.39)
+        ctx.globalCompositeOperation = "source-over"
       }
-      if (isImageLoaded(weatherUrl)) {
-        // Composite each wrapped map in one pass to keep adjacent longitudes
-        // continuous when the software painter scales and tilts the globe.
-        ctx.save()
-        ctx.globalAlpha = 0.56
-        ctx.transform(1, -0.095, 0, 1, 0, 0)
-        const longitude = 0.451 + e.phase * 0.019
-        const u = longitude - Math.floor(longitude)
-        const mapWidth = radius / 0.214
-        for (const repeat of [-1, 0, 1])
-          ctx.drawImage(weatherUrl, (repeat - u) * mapWidth, -radius * 1.42, mapWidth, radius * 2.84)
-        ctx.restore()
-      }
-      const night = ctx.createLinearGradient(-radius * 0.64, -radius * 0.42, radius * 0.76, radius * 0.45)
-      night.addColorStop(0, "transparent")
-      night.addColorStop(0.55, Qt.rgba(0, 0, 0, 0.12))
-      night.addColorStop(1, Qt.rgba(0, 0, 0, 0.71))
       ctx.globalAlpha = 1
+      const night = ctx.createLinearGradient(-r*.82,-r*.9,r*.86,r*.79)
+      night.addColorStop(0,"transparent")
+      night.addColorStop(.55,Qt.rgba(0,0,0,.05))
+      night.addColorStop(1,Qt.rgba(0,0,0,.81))
       ctx.fillStyle = night
-      ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius)
+      ctx.fillRect(-r,-r,2*r,2*r)
       ctx.restore()
-      const rim = ctx.createLinearGradient(-radius, -radius * 0.68, radius * 0.35, radius * 0.28)
-      rim.addColorStop(0, tone(0.36, true))
-      rim.addColorStop(0.45, Qt.tint(tone(0.45, true), Qt.rgba(0, 0, 0, 0.12)))
-      rim.addColorStop(0.66, "transparent")
-      rim.addColorStop(1, "transparent")
-      ctx.strokeStyle = rim
-      ctx.lineWidth = Math.max(0.8, radius * 0.022)
-      ctx.beginPath()
-      ctx.arc(0, 0, radius - ctx.lineWidth / 2, 0, Math.PI * 2)
-      ctx.stroke()
-      arcLayer(true)
-      moonLayer(true)
-      ctx.restore()
+      ring(true)
+      ctx.globalAlpha = 1
     }
   }
 }

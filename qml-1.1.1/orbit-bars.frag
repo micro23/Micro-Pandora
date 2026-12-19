@@ -1,0 +1,30 @@
+#version 440
+
+layout(location=0) in vec2 facet;
+layout(location=1) in vec3 pigment;
+layout(location=2) in float bridge;
+layout(location=3) in float drive;
+layout(location=0) out vec4 fragColor;
+
+layout(std140,binding=0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    vec4 geometry;
+    vec4 motion;
+    float nearPass;
+    vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
+    vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
+};
+
+void main() {
+    if(bridge>.5) discard;
+    vec3 mineral=pigment*.96+vec3(.025);
+    float high=clamp(facet.y*2.,0.,1.);
+    float face=step(.5,facet.y);
+    float side=min(facet.x,1.-facet.x);
+    float rim=1.-smoothstep(.01,.12,min(side,min(abs(facet.y-.5)*3.,1.-facet.y)));
+    vec3 shade=mineral*(.43+.49*high+.41*drive+.19*face);
+    shade+=mix(mineral,vec3(1.),.34)*(.18*rim+.22*face+.12*drive*high);
+    float alpha=(.69+.14*nearPass+.11*drive)*(.78+.22*high);
+    fragColor=vec4(shade*alpha,alpha)*qt_Opacity;
+}

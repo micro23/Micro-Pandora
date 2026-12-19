@@ -8,6 +8,7 @@ Item {
   id: root
   objectName: "prismVisualizer"
   required property AudioEnvelope envelope
+  property var coverTones: []
   // The player reserves the same space above and below the fan.
   property real fanClearance: 0
   property bool motionEnabled: false
@@ -219,8 +220,9 @@ Item {
       }
       readonly property real fraction: index / 7
       readonly property real level: root.bands[index]
-      readonly property color bandColor: root.colors[index]
-      readonly property color tint: Qt.hsla(bandColor.hslHue, 0.96, index === 4 || index === 5 ? 0.69 : 0.62, 1)
+      readonly property color bandColor: root.coverTones[index] || root.colors[index]
+      // Preserve a white input; only the refracted material takes cover pigment.
+      readonly property color tint: bandColor
       // Only the warm half opens on bass; the cool half opens on treble.
       // Shared endpoints keep the eight wavelengths in order as the fan bends.
       readonly property real mouth: 0.055 + root.envelope.energy * 0.075

@@ -251,6 +251,24 @@ function gradientSamples(stops, count, role) {
   return samples.concat(samples.slice(0, Math.floor(count / 2)).reverse())
 }
 
+// Apply a symmetric finite impulse response to an already weighted ramp.
+function diffuseSamples(samples, radius) {
+  if (samples.length < 2) return samples
+  const reach = Math.max(1, Math.round(samples.length * radius))
+  return samples.map((_, i) => {
+    let red = 0, green = 0, blue = 0, mass = 0
+    for (let offset = -reach; offset <= reach; offset++) {
+      const c = samples[Math.max(0, Math.min(samples.length - 1, i + offset))]
+      const weight = reach + 1 - Math.abs(offset)
+      red += c.r * weight
+      green += c.g * weight
+      blue += c.b * weight
+      mass += weight
+    }
+    return Qt.rgba(red / mass, green / mass, blue / mass, 1)
+  })
+}
+
 function paletteBrush(ctx, colors, left, width) {
   const brush = ctx.createLinearGradient(left, 0, left + width, 0)
   for (let i = 0; i < colors.length; i++)

@@ -17,6 +17,11 @@ Item {
   required property real bass
   required property real mid
   required property real high
+  property real kick: 0
+  property real voice: 0
+  property real treble: 0
+  property real beatAge: 1
+  property bool immersive: protectedWidth <= 0
   required property vector4d lowerBands
   required property vector4d upperBands
 
@@ -26,6 +31,19 @@ Item {
     id: dust
     visible: false
     source: root.visible && !root.software ? "nebula-dust.png" : ""
+    smooth: true
+  }
+
+  Image {
+    id: lattice
+    visible: false
+    source: root.visible && !root.software ? "nebula-noise.png" : ""
+    smooth: true
+  }
+  Image {
+    id: clouds
+    visible: false
+    source: root.visible && !root.software ? "nebula-cloud.png" : ""
     smooth: true
   }
 
@@ -43,11 +61,15 @@ Item {
       root.centerHeight, root.targetCenterX)
     readonly property vector4d motion: Qt.vector4d(root.phase, root.bass, root.mid, root.high)
     readonly property real playing: root.playing ? 1 : 0
+    readonly property real immersive: root.immersive ? 1 : 0
+    readonly property vector4d nebulaAttacks: Qt.vector4d(root.kick, root.voice, root.treble, root.beatAge)
     readonly property vector4d lowerBands: root.lowerBands
     readonly property vector4d upperBands: root.upperBands
     property var paletteStrip: root.paletteTexture
+    property var noiseMap: lattice
     property var dustMap: dust
-    fragmentShader: "nebula.frag.qsb"
+    property var cloudMap: clouds
+    fragmentShader: "nebula-cloud.frag.qsb"
   }
 
   // Software paints the same main crest, distant vapor layers and pinprick stars.
@@ -56,7 +78,7 @@ Item {
     anchors.fill: parent
     onWidthChanged: if (visible) requestPaint()
     onHeightChanged: if (visible) requestPaint()
-    onVisibleChanged: if (visible) { loadImage(dustUrl); requestPaint() }
+    onVisibleChanged: if (visible) { loadImage(cloudUrl); requestPaint() }
     property vector3d drive: Qt.vector3d(root.bass, root.mid, root.high)
     property real phase: root.phase
     onPhaseChanged: if (visible) requestPaint()
@@ -65,8 +87,18 @@ Item {
     property var colors: root.litTones
     property var pigments: root.tones
     onPigmentsChanged: if (visible) requestPaint()
-    readonly property url dustUrl: Qt.resolvedUrl("nebula-dust.png")
-    Component.onCompleted: if (visible) loadImage(dustUrl)
+    readonly property url cloudUrl: Qt.resolvedUrl("nebula-cloud.png")
+    property vector4d beatDrive: Qt.vector4d(root.kick, root.voice, root.treble, root.beatAge)
+    property vector4d lowInput: root.lowerBands
+    property vector4d highInput: root.upperBands
+    property vector3d logicalGeometry: Qt.vector3d(root.protectedCenterX, root.protectedWidth, root.centerHeight)
+    property bool immersive: root.immersive
+    onImmersiveChanged: if (visible) requestPaint()
+    onLogicalGeometryChanged: if (visible) requestPaint()
+    onBeatDriveChanged: if (visible) requestPaint()
+    onLowInputChanged: if (visible) requestPaint()
+    onHighInputChanged: if (visible) requestPaint()
+    Component.onCompleted: if (visible) loadImage(cloudUrl)
     onImageLoaded: requestPaint()
     onColorsChanged: if (visible) requestPaint()
     onDriveChanged: if (visible) requestPaint()
@@ -77,15 +109,33 @@ Item {
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
       if (!colors.length) return
-      const cH = Math.max(1, root.centerHeight)
-      const time = phase * 0.15
-      const strength = playing ? 1 : 0.30
+      const low = playing ? unit(drive.x) : 0
+      const mid = playing ? unit(drive.y) : 0
+      const high = playing ? unit(drive.z) : 0
+      const kick = playing ? unit(beatDrive.x) : 0
+      const age = unit(beatDrive.w)
+      const time = phase * 0.21
+      const strength = playing ? 1 : 0.41
+      const cH = Math.max(1, immersive ? height * 0.92 : Math.min(height * 0.76, logicalGeometry.z * 1.76))
+      const body = 0.62 + 0.36 * low + 0.22 * mid
+      function unit(x) { return Math.max(0, Math.min(1, x)) }
+      function smooth(x) { const c = unit(x); return c * c * (3 - 2 * c) }
+      const bands = [lowInput.x, lowInput.y, lowInput.z, lowInput.w,
+                     highInput.x, highInput.y, highInput.z, highInput.w]
+      function audioAt(u) {
+        const f = Math.min(6.999, 7 * u), i = Math.floor(f), m = smooth(f - i)
+        return playing ? unit(1.48 * (bands[i] * (1 - m) + bands[i + 1] * m)) : 0
+      }
       const lip = ctx.createLinearGradient(0, 0, width, 0)
+      const glint = kick > 0.05 ? ctx.createLinearGradient(0, 0, width, 0) : lip
       for (let i = 0; i < colors.length; i++) {
         const u = i / Math.max(1, colors.length - 1)
         const c = colors[i]
         const edge = Math.min(1, 10 * u, 10 * (1 - u))
-        lip.addColorStop(u, Qt.rgba(c.r, c.g, c.b, edge * edge * (3 - 2 * edge)))
+        const alpha = edge * edge * (3 - 2 * edge)
+        lip.addColorStop(u, Qt.rgba(c.r, c.g, c.b, alpha))
+        if (glint !== lip) glint.addColorStop(u, Qt.rgba(
+          c.r + (1 - c.r) * 0.45, c.g + (1 - c.g) * 0.45, c.b + (1 - c.b) * 0.45, alpha))
       }
       function hash(n) {
         const raw = Math.sin(n * 127.1 + 31.7) * 43758.5453
@@ -95,46 +145,45 @@ Item {
         const n = Math.floor(x), f = x - n, t = f * f * (3 - 2 * f)
         return hash(n) * (1 - t) + hash(n + 1) * t - 0.5
       }
-      const steps = Math.max(72, Math.min(224, Math.ceil(width / 5.5)))
+      const steps = Math.max(72, Math.min(192, Math.ceil(width / 6)))
       const points = []
       for (let i = 0; i <= steps; i++) {
-        const px = width * i / steps
-        const x = (px - root.targetCenterX) / (width * (0.83 + 0.24 * root.bass)) + 0.5
-        const fold = 0.25 + 0.16 * root.mid - 0.062 * Math.cos((x - 0.5) * 11.7)
-                   + 0.065 * Math.cos(time + 15.4 * x)
-                   + 0.038 * Math.sin(28 * x - time * 0.65) + 0.023 * Math.sin(47 * x + time * 0.47)
-        const billow = noise(x * 10 + time * 0.16) + 0.32 * noise(x * 23 - time * 0.23)
-        const detail = noise(x * 45 + time * 0.10) + 0.24 * noise(x * 99 - time * 0.15)
-        const blend = Math.min(1, Math.max(0, (Math.abs(x - 0.5) - 0.042) / 0.163))
-        const center = 1 - blend * blend * (3 - 2 * blend)
-        const trough = (x - 0.467 - 0.012 * Math.sin(time * 0.3)) / 0.079
-        const spine = 0.195 + 0.16 * root.mid + 0.122 * (1 - Math.exp(-trough * trough))
-                    + 0.018 * Math.sin((x - 0.51) * 62 - time * 0.29)
-                    + 0.006 * Math.sin((x - 0.49) * 109 + time * 0.52)
-        const near = height - cH * ((1 - 0.95 * center) * (fold + 0.21 * billow + 0.046 * detail)
-                                   + 0.95 * center * spine)
-        const left = (x - 0.28 - 0.018 * Math.sin(time * 0.29 + 1.2)) / 0.14
-        const right = (x - 0.70 - 0.018 * Math.sin(time * 0.29 + 3.7)) / 0.13
-        const lobes = Math.exp(-left * left) + Math.exp(-right * right)
-        const veil = lobes * Math.max(0, 0.55 + 1.44 * noise(x * 15 - time * 0.08))
-        const far = near - cH * (0.026 + 0.27 * lobes + 0.21 * noise(x * 11 + 6 + time * 0.14)
-                                   + 0.070 * noise(x * 29 - time * 0.17) + 0.11 * billow)
-        const curl = near - cH * (0.022 + 0.026 * Math.sin((x - 0.48) * 49 + time * 0.28))
-        points.push({x: px, near, center, curl,
-          far, veil, branch: far - cH * (0.035 + 0.084 * lobes + 0.10 * noise(x * 15 + time * 0.09)),
-          below: near + cH * (0.075 + 0.12 * noise(x * 8 - time * 0.13))})
+        const u = i / steps, px = width * u, x = u - 0.5
+        const mask = logicalGeometry.y > 0 && !immersive ?
+          1 - smooth((Math.abs(px - logicalGeometry.x) - logicalGeometry.y * 0.25) /
+                      (logicalGeometry.y * 0.49 + 1)) : 0
+        const span = Math.max(1, cH * (1 - mask) + logicalGeometry.z * 1.21 * mask)
+        const note = audioAt(u)
+        const offset = (Math.abs(x) - (0.04 + 0.49 * age)) / 0.118
+        const pressure = kick * (1 - age) * Math.exp(-offset * offset)
+        const lift = 0.345 + 0.09 * Math.sin(13.6 * x - time * 0.67)
+                   + 0.051 * Math.cos(28 * x + time * 0.44)
+                   + 0.019 * Math.sin(56 * x - time * 0.38)
+                   + 0.145 * low + 0.235 * note + 0.122 * pressure
+        const roll = noise(x * 12 + time * 0.19)
+        const rag = noise(x * 32 - time * 0.22)
+        const coil = noise(x * 71 + time * 0.09)
+        const near = height - span * (lift - 0.10 * roll - 0.043 * rag - 0.012 * coil)
+        const plume = Math.pow(0.52 + 0.48 * Math.sin(25 * x + time * 0.46 + roll * 2), 3.2)
+        const far = near - span * (0.092 + 0.129 * plume + 0.115 * mid + 0.065 * note + 0.056 * roll)
+        const power = unit(0.80 * note + 0.55 * kick + 0.20 * low)
+        points.push({x: px, near, span, power,
+          center: Math.exp(-x * x / 0.0324), curl: near - span * (0.047 + 0.024 * rag),
+          far, veil: 0.42 + 0.58 * plume,
+          branch: far - span * (0.058 + 0.041 * rag),
+          below: near + span * (0.073 + 0.031 * coil)})
       }
-      if (isImageLoaded(dustUrl)) {
-        // Register each part of the monochrome dust study to the moving
-        // bank. Local shear lets adjacent fragments meet along their edges.
-        const span = cH * 0.62
-        ctx.globalAlpha = strength * 0.81
+      if (isImageLoaded(cloudUrl)) {
+        // Shear overlapping columns of the same continuous density atlas with
+        // the animated crest. Tint only the resulting alpha with the palette.
         for (let i = 0; i < steps; i += 2) {
           const j = Math.min(i + 2, steps), a = points[i], b = points[j]
           const dx = b.x - a.x
+          const size = body * 1.22 * (a.span + b.span) / 2
+          ctx.globalAlpha = strength * (0.50 + 0.24 * (a.power + b.power) / 2)
           ctx.setTransform(1, (b.near - a.near) / dx, 0, 1, a.x, a.near)
-          ctx.drawImage(dustUrl, 727 * i / steps, 0, 727 * (j - i) / steps, 140,
-                        0, -0.65 * span, dx + 0.1, span)
+          ctx.drawImage(cloudUrl, 960 * i / steps, 0, 960 * (j - i) / steps, 512,
+                        0, -size * 0.5, dx + 1.05, size)
         }
         ctx.resetTransform()
         ctx.globalAlpha = 1
@@ -146,13 +195,13 @@ Item {
       // Overlapping smoke puffs provide a soft volume below the delicate
       // ridges. Their centers follow the cloud, so the haze and crest move
       // together even at a compact stage size.
-      for (let j = 0; j < 133; j++) {
-        const u = (j + 0.5) / 133
+      for (let j = 0; j < 96; j++) {
+        const u = (j + 0.5) / 96
         const p = points[Math.round(u * steps)]
         const size = 0.065 + 0.15 * hash(j + 47)
-        const r = Math.max(5, cH * size)
+        const r = Math.max(5, p.span * size * (0.86 + 0.28 * p.power))
         const depth = hash(j + 33)
-        const cy = p.far * depth + p.near * (1 - depth) + (hash(j + 3) - 0.54) * cH * 0.19
+        const cy = p.far * depth + p.near * (1 - depth) + (hash(j + 3) - 0.54) * p.span * 0.19
         const c = pigments[Math.min(pigments.length - 1, Math.floor(u * pigments.length))]
         const side = Math.min(1, 11 * u, 11 * (1 - u))
         const fog = ctx.createRadialGradient(p.x, cy, 0, p.x, cy, r)
@@ -165,13 +214,13 @@ Item {
       }
       // Taper both sides of each sheet. The openings between these folds
       // preserve the dark lanes when the scene is drawn over bright artwork.
-      function sheet(key, thickness, opacity) {
+      function sheet(key, thickness, opacity, pigment = lip) {
         ctx.beginPath()
         for (let i = 0; i <= steps; i++) {
           const p = points[i], u = i / steps
           const taper = (0.42 + 0.29 * Math.sin(u * 18 + time) + 0.31 * noise(u * 17 + time * 0.09))
                       * (key === "near" ? 1 - 0.32 * p.center : (key === "curl" ? p.center : p.veil))
-          const y = p[key] - cH * thickness * taper
+          const y = p[key] - p.span * thickness * taper * (0.84 + 0.30 * p.power)
           if (!i) ctx.moveTo(p.x, y)
           else ctx.lineTo(p.x, y)
         }
@@ -179,10 +228,10 @@ Item {
           const p = points[i], u = i / steps
           const taper = (0.35 + 0.28 * Math.sin(u * 9 - time) + 0.3 * noise(u * 23 + 4))
                       * (key === "near" ? 1 - 0.32 * p.center : (key === "curl" ? p.center : p.veil))
-          ctx.lineTo(p.x, p[key] + cH * thickness * taper)
+          ctx.lineTo(p.x, p[key] + p.span * thickness * taper * (0.84 + 0.30 * p.power))
         }
         ctx.closePath()
-        ctx.fillStyle = lip
+        ctx.fillStyle = pigment
         ctx.globalAlpha = strength * opacity
         ctx.fill()
       }
@@ -196,12 +245,13 @@ Item {
       sheet("near", 0.117, 0.075)
       sheet("near", 0.062, 0.135)
       sheet("near", 0.034, 0.205)
-      sheet("near", 0.015, 0.46)
+      sheet("near", 0.013 + 0.003 * low, 0.26 + 0.28 * kick + 0.11 * low)
       sheet("curl", 0.012, 0.30)
+      if (kick > 0.05) sheet("near", 0.004 + 0.002 * high, 0.54 * kick, glint)
       // Short strands gather in some folds and vanish in others. Each one
       // follows the bank between two local points and tapers at both ends.
       ctx.fillStyle = lip
-      for (let j = 0; j < 124; j++) {
+      for (let j = 0; j < 100; j++) {
         const a = Math.floor(hash(j + 312) * (steps - 3))
         const b = Math.min(steps, a + 2 + Math.floor((0.012 + 0.063 * hash(j + 85)) * steps))
         const near = points[a], far = points[b]
@@ -211,7 +261,8 @@ Item {
         const bow = (hash(j + 61) - 0.62) * cH * 0.135
         const arc = points[(a + b) >> 1][key] + 0.8 * drift + bow
         const thick = cH * (0.0015 + 0.011 * hash(j + 19))
-        ctx.globalAlpha = strength * (0.045 + 0.16 * hash(j + 17)) * (key === "near" ? 1 : near.veil)
+        ctx.globalAlpha = strength * (0.045 + 0.16 * hash(j + 17)) *
+          (key === "near" ? 0.55 + 0.60 * near.power + 0.13 * unit(beatDrive.y) : near.veil)
         ctx.beginPath()
         ctx.moveTo(near.x, start)
         ctx.quadraticCurveTo((near.x + far.x) / 2, arc - thick, far.x, end)
@@ -219,7 +270,7 @@ Item {
         ctx.fill()
       }
       // Pinpoint stars sit behind the cloud, with stable positions and intensity.
-      const count = Math.max(24, Math.min(100, Math.ceil(width / 11)))
+      const count = immersive ? Math.max(24, Math.min(100, Math.ceil(width / 11))) : 0
       for (let i = 0; i < count; i++) {
         const u = hash(i + 13), altitude = 0.10 + 0.91 * hash(i + 137)
         const point = points[Math.round(u * steps)]
@@ -232,10 +283,22 @@ Item {
         ctx.fillStyle = colors[Math.min(colors.length - 1, Math.floor(u * colors.length))]
         ctx.globalAlpha = strength * (0.26 + 0.49 * seed * seed) * (0.5 + 0.5 * clear) * edge * (1 - 0.7 * core)
         ctx.beginPath()
-        const ry = radius * (1.0 + 0.42 * root.high)
+        const ry = radius * (1.0 + 0.42 * high + 0.10 * unit(beatDrive.z))
         ctx.ellipse(width * u - radius, y - ry, 2 * radius, 2 * ry)
         ctx.fill()
       }
+      // The software target has hard item bounds; remove a visible edge on
+      // unusually loud peaks without taking their motion away.
+      const edgeFade = ctx.createLinearGradient(0, 0, 0, height)
+      edgeFade.addColorStop(0, "transparent")
+      edgeFade.addColorStop(0.14, "white")
+      edgeFade.addColorStop(0.92, "white")
+      edgeFade.addColorStop(1, "transparent")
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = "destination-in"
+      ctx.fillStyle = edgeFade
+      ctx.fillRect(0, 0, width, height)
+      ctx.globalCompositeOperation = "source-over"
     }
   }
 }
