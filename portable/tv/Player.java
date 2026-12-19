@@ -293,9 +293,7 @@ public class Player extends Activity {
                       release();
                       login();
                     } else if (signed && mode != 4) retryLibrary();
-                    if (signed && mode == 4 && cmd.equals("search"))
-                      status("Search unavailable. Add in Pandora, then choose Refresh saved.");
-                    else status(result.optString("error"));
+                    status(result.optString("error"));
                     return;
                   }
                   try {
