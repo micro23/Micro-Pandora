@@ -4,6 +4,47 @@ import os
 
 private let widgetLog = Logger(subsystem: "io.github.micro23.micro-pandora", category: "gallery")
 
+// Try full, wrapped text at progressively smaller sizes before the final
+// bounded fallback. Compact OS surfaces can be shorter than even a small two-
+// line layout; accessibility always exposes the original song and artist.
+private struct SongLabels: View {
+    let title: String
+    let artist: String
+    let color: Color
+    var compact = false
+    var rounded = false
+
+    private func labels(scale: CGFloat, fallback: Bool = false) -> some View {
+        let titleSize = (compact ? 14.0 : 17.0) * scale
+        let artistSize = (compact ? 12.0 : 14.0) * scale
+        return VStack(alignment: .leading, spacing: scale < 0.8 ? 0 : compact ? 1 : 2) {
+            Text(verbatim: title)
+                .font(.system(size: titleSize, weight: .semibold, design: rounded ? .rounded : .default))
+                .lineLimit(fallback ? 2 : nil)
+            if !artist.isEmpty && artist != title {
+                Text(verbatim: artist)
+                    .font(.system(size: artistSize, weight: rounded ? .medium : .regular))
+                    .foregroundStyle(color.opacity(0.8))
+                    .lineLimit(fallback ? 1 : nil)
+            }
+        }
+        .foregroundStyle(color)
+        .fixedSize(horizontal: false, vertical: !fallback)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            labels(scale: 1)
+            labels(scale: 0.86)
+            labels(scale: 0.71)
+            labels(scale: 0.71, fallback: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [title, artist].filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+}
+
 struct PlayerEntry: TimelineEntry {
     var date = Date()
     let state: Playback
@@ -215,14 +256,9 @@ private struct PlayerView: View {
     }
 
     private var song: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(state.title.isEmpty ? state.station : state.title)
-                .font(.headline.bold())
-            Text(state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist)
-                .font(.subheadline).foregroundStyle(palette.ink.opacity(0.86))
-        }
-        .lineLimit(1).minimumScaleFactor(0.78)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SongLabels(title: state.title.isEmpty ? state.station : state.title,
+                   artist: state.reconnecting ? "Waiting for service…" : state.artist.isEmpty ? state.station : state.artist,
+                   color: palette.ink, compact: family == .systemSmall)
     }
 
     @ViewBuilder private var progress: some View {
@@ -606,18 +642,10 @@ private struct WatchPlayerFace: View {
     private var song: some View {
         HStack(spacing: compact ? 7 : 11) {
             WatchCover(state: state, side: compact ? 33 : 52)
-            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
-                Text(state.title)
-                    .font(.system(size: compact ? 14 : 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(stale && state.playing ? "Open on iPhone" : state.subtitle)
-                    .font(.system(size: compact ? 12 : 14, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.76))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-            .privacySensitive()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            SongLabels(title: state.title, artist: stale && state.playing ? "Open on iPhone" : state.subtitle,
+                       color: .white, compact: compact, rounded: true)
+                .frame(maxHeight: compact ? 36 : 65)
+                .privacySensitive()
         }
     }
 

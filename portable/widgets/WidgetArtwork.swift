@@ -3,45 +3,73 @@ import ImageIO
 import UniformTypeIdentifiers
 
 extension Playback {
-    // One atomic record keeps an old song's artwork from appearing on a skip.
-    // The existing signing profiles share a Keychain group, not a file container.
-    func widgetRecord(coverURL: String, cached: Data? = nil) throws -> (bytes: Data, cover: Data?) {
+    // The shared Keychain (Home widgets) and ActivityKit (Watch) have different
+    // budgets. Do not shrink the Home cover just because Watch is enabled.
+    func widgetRecord(coverURL: String, cached: Data? = nil, cachedWatch: Data? = nil) throws
+        -> (bytes: Data, cover: Data?, watchCover: Data?) {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         var state = self
         state.artwork = nil
         let text = try encoder.encode(state)
         guard connected, !track.isEmpty || resumeStation != nil, let url = URL(string: coverURL), url.isFileURL else {
-            return (text, nil)
+            return (text, nil, nil)
         }
-        func record(_ image: Data) throws -> (Data, Data)? {
+        let needsWatch = watchPlayer == true && !track.isEmpty
+        var home: (Data, Data)?
+        var watch: Data?
+        func homeRecord(_ image: Data) throws -> (Data, Data)? {
             state.artwork = image
-            // When the Watch player is enabled, fit the base64 cover in the
-            // smaller JSON budget too. Fall through to the next thumbnail size.
-            if state.watchPlayer == true && !state.track.isEmpty && WatchSnapshot(state)?.cover == nil { return nil }
             let encoded = try encoder.encode(state)
             return encoded.count <= 4096 ? (encoded, image) : nil
         }
-        if let cached, let result = try record(cached) { return result }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return (text, nil) }
-        // Downsample at decode time. Try a detailed HEIF cover first, then
-        // JPEG for devices or background states without an HEIF encoder.
-        for (side, type, quality) in [(192, UTType.heic, 0.68), (128, .heic, 0.60),
-                                       (108, .jpeg, 0.66), (80, .jpeg, 0.60),
-                                       (56, .jpeg, 0.55), (36, .jpeg, 0.46)] {
-            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                            kCGImageSourceCreateThumbnailWithTransform: true,
-                                            kCGImageSourceThumbnailMaxPixelSize: side]
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-                return (text, nil)
+        func fitsWatch(_ image: Data) -> Bool {
+            var watchState = self
+            watchState.artwork = image
+            return WatchSnapshot(watchState)?.cover != nil
+        }
+        if let cached { home = try homeRecord(cached) }
+        if needsWatch {
+            if let cachedWatch, fitsWatch(cachedWatch) { watch = cachedWatch }
+            else if let cached, fitsWatch(cached) { watch = cached }
+        }
+        if home != nil && (!needsWatch || watch != nil) {
+            return (home?.0 ?? text, home?.1, watch)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return (home?.0 ?? text, home?.1, watch)
+        }
+        // Prefer more pixels with modest compression to a tiny thumbnail. The
+        // thumbnail is decoded from our existing on-disk song artwork only.
+        // HEIF is optional; JPEG still works when HEIF encoding is unavailable.
+        let variants: [(Int, UTType, Double)] = [
+            (192, .heic, 0.72), (160, .heic, 0.63), (144, .heic, 0.52),
+            (128, .heic, 0.5), (128, .jpeg, 0.60), (112, .jpeg, 0.54),
+            (96, .jpeg, 0.52), (80, .jpeg, 0.55), (56, .jpeg, 0.50), (36, .jpeg, 0.45)
+        ]
+        var lastSide = 0
+        var thumbnail: CGImage?
+        for (side, type, quality) in variants {
+            if side != lastSide {
+                lastSide = side
+                let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                kCGImageSourceCreateThumbnailWithTransform: true,
+                                                kCGImageSourceThumbnailMaxPixelSize: side]
+                thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
             }
+            guard let thumbnail else { continue }
             let bytes = NSMutableData()
             guard let dest = CGImageDestinationCreateWithData(bytes, type.identifier as CFString, 1, nil) else {
                 continue
             }
-            CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-            if CGImageDestinationFinalize(dest), let result = try record(bytes as Data) { return result }
+            CGImageDestinationAddImage(dest, thumbnail,
+                                       [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            guard CGImageDestinationFinalize(dest) else { continue }
+            let image = bytes as Data
+            if home == nil { home = try homeRecord(image) }
+            if needsWatch && watch == nil && fitsWatch(image) { watch = image }
+            if home != nil && (!needsWatch || watch != nil) { break }
         }
-        return (text, nil)
+        return (home?.0 ?? text, home?.1, watch)
     }
 }

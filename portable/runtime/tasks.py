@@ -30,6 +30,10 @@ from pins_store import set_pin
 from vault import vault
 
 
+def watch_player_preference(settings, platform):
+    return platform == "ios" and settings.value("watchPlayer", True, type=bool)
+
+
 def save_image(image, target):
     file = QSaveFile(str(target))
     if not file.open(QIODevice.WriteOnly) or not image.save(file, "PNG") or not file.commit():
@@ -169,7 +173,7 @@ class Platform(QObject):
         self._carplay_connected = False
         self._carplay_available = False
         self._widgets_enabled = False
-        self._watch_player = sys.platform == "ios" and QSettings().value("watchPlayer", False, type=bool)
+        self._watch_player = watch_player_preference(QSettings(), sys.platform)
         self._widget_lock = Lock()
         self._widget_preferences = None
         self._widget_track = None

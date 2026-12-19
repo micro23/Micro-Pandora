@@ -175,8 +175,8 @@ struct Playback: Codable, Equatable, Sendable {
             Station(path: station.path, name: label(station.name), pinned: station.pinned)
         }
         var copy = self
-        copy.title = label(title)
-        copy.artist = label(artist)
+        copy.title = boundedSongLabel(title)
+        copy.artist = boundedSongLabel(artist)
         copy.station = label(station)
         copy.album = album.map(label)
         copy.stations = stations.map(shortcut)
@@ -391,6 +391,16 @@ struct RadioTransportControl: Identifiable, Equatable {
     }
 }
 
+// Bound exceptional metadata without cutting a Unicode grapheme in half.
+func boundedSongLabel(_ text: String, maxBytes: Int = 320) -> String {
+    if text.utf8.count <= maxBytes { return text }
+    var length = 0
+    return String(text.prefix { character in
+        length += String(character).utf8.count
+        return length <= maxBytes
+    })
+}
+
 // The mirrored Live Activity has a 4 KB budget for static and dynamic data.
 // Share only the current song and opaque session token, never the station list.
 struct WatchSnapshot: Codable, Hashable, Sendable {
@@ -414,12 +424,9 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
     init?(_ state: Playback) {
         guard state.watchPlayer == true, state.connected, !state.track.isEmpty,
               let session = state.session, !session.isEmpty else { return nil }
-        func line(_ value: String) -> String {
-            String(decoding: value.utf8.prefix(96), as: UTF8.self)
-        }
-        title = line(state.title.isEmpty ? state.station : state.title)
+        title = boundedSongLabel(state.title.isEmpty ? state.station : state.title)
         subtitle = state.reconnecting ? "Reconnecting…" : state.starting == true ? "Starting…"
-            : line(state.artist.isEmpty ? state.station : state.artist)
+            : boundedSongLabel(state.artist.isEmpty ? state.station : state.artist)
         token = state.trackToken
         playing = state.canPause
         skip = state.canSkip

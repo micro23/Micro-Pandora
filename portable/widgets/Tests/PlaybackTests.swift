@@ -418,3 +418,46 @@ func previousRun(_ action: String) throws {
     s.duration = 0
     #expect(StationCard(s)?.progress == nil)
 }
+
+@Test func seasonalTitleStaysWholeOnHomeAndWatch() throws {
+    var state = try playing()
+    state.watchPlayer = true
+    state.title = "It’s the Most Wonderful Time of the Year"
+    state.artist = "Andy Williams and the Robert Mersey Orchestra"
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let file = root.appendingPathComponent("helpers/micro-pandora.png").absoluteString
+    let withWatch = try state.compact().widgetRecord(coverURL: file)
+    let home = try PropertyListDecoder().decode(Playback.self, from: withWatch.bytes)
+    #expect(home.title == state.title && home.artist == state.artist)
+    #expect(withWatch.bytes.count <= 4096)
+    let watchCover = try #require(withWatch.watchCover)
+    state.artwork = watchCover
+    let watch = try #require(WatchSnapshot(state))
+    #expect(watch.title == state.title && watch.subtitle == state.artist)
+    #expect(watch.cover == watchCover)
+    #expect(try JSONEncoder().encode(watch).count <= 3840)
+    let watchSource = try #require(CGImageSourceCreateWithData(watchCover as CFData, nil))
+    let watchImage = try #require(CGImageSourceCreateImageAtIndex(watchSource, 0, nil))
+    #expect(watchImage.width >= 80)
+    let homeCover = try #require(withWatch.cover)
+    let homeSource = try #require(CGImageSourceCreateWithData(homeCover as CFData, nil))
+    let homeImage = try #require(CGImageSourceCreateImageAtIndex(homeSource, 0, nil))
+    #expect(homeImage.width >= watchImage.width)
+
+    state.watchPlayer = false
+    let homeOnly = try state.compact().widgetRecord(coverURL: file)
+    #expect(homeOnly.cover == homeCover)
+    #expect(homeOnly.watchCover == nil)
+
+    state.watchPlayer = true
+    let reused = try state.compact().widgetRecord(coverURL: file, cached: homeCover, cachedWatch: watchCover)
+    #expect(reused.cover == homeCover && reused.watchCover == watchCover)
+}
+
+@Test func widgetBoundsExceptionalGraphemesWithoutReplacementCharacters() throws {
+    let joined = String(repeating: "👩🏽‍🎤", count: 1000)
+    let limited = boundedSongLabel(joined)
+    #expect(limited.utf8.count <= 320)
+    #expect(limited.allSatisfy { $0 == "👩🏽‍🎤" })
+}

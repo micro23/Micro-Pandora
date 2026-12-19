@@ -13,7 +13,7 @@ import time
 from unittest.mock import patch
 import wave
 
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QTimer, Qt, QUrl, QObject, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSettings, QTimer, Qt, QUrl, QObject, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
@@ -28,6 +28,7 @@ from media import AppleMedia, now_playing_fields
 from native_pandora import Item, PandoraError
 from native_pandora_rest import DirectPandora
 from native_pandora_session import KeyringAccessDenied
+from tasks import watch_player_preference
 from vault import AppleStore, MacStore
 
 
@@ -974,6 +975,15 @@ def verify(app, phone, store=None, unlock=None):
             js('service.themeMode = "album"')
             wait()
             assert widget_events[-1][0]["theme"] == widget["theme"]
+            with TemporaryDirectory() as preferences:
+                settings = QSettings(str(Path(preferences) / "fixture.ini"), QSettings.IniFormat)
+                assert watch_player_preference(settings, "ios")
+                assert not watch_player_preference(settings, "darwin")
+                settings.setValue("watchPlayer", False)
+                settings.sync()
+                saved = QSettings(settings.fileName(), QSettings.IniFormat)
+                assert not watch_player_preference(saved, "ios")
+            # The offscreen host is not iOS. Its own setting still starts off.
             assert not widget_events[-1][0]["watchPlayer"]
             host.watchPlayer = True
             assert widget_events[-1][0]["watchPlayer"]

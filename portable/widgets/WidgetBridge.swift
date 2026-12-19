@@ -18,6 +18,7 @@ enum WidgetBridge {
     private static var firstStation: String?
     private static var revision: UInt64 = 0
     private static var savedCover = ""
+    private static var savedWatchCover: Data?
     private static var lastCover = ""
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .utility)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
@@ -68,17 +69,19 @@ enum WidgetBridge {
         let coverURL = lastCover
         revision &+= 1
         let id = revision
-        let cached = savedCover == coverURL && saved?.trackToken == value.trackToken ? saved?.artwork : nil
+        let sameCover = savedCover == coverURL && saved?.trackToken == value.trackToken
+        let cached = sameCover ? saved?.artwork : nil
+        let cachedWatch = sameCover ? savedWatchCover : nil
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
         writer.async { [value] in
-            write(value, id: id, coverURL: coverURL, cached: cached, libraryChanged: libraryChanged)
+            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch, libraryChanged: libraryChanged)
         }
     }
 
-    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, libraryChanged: Bool) {
+    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, cachedWatch: Data?, libraryChanged: Bool) {
         do {
-            let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached)
+            let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached, cachedWatch: cachedWatch)
             guard save(snapshot, data: record.bytes) else {
                 log.error("Could not share playback with the widget")
                 return
@@ -87,6 +90,7 @@ enum WidgetBridge {
                 saved = snapshot
                 saved?.artwork = record.cover
                 savedCover = coverURL
+                savedWatchCover = record.watchCover
                 #if os(iOS)
                 if revision == id { refreshWatch() }
                 #endif
@@ -232,7 +236,7 @@ extension WidgetBridge {
             finishWatch()
             return
         }
-        if saved?.trackToken == state.trackToken { state.artwork = saved?.artwork }
+        if saved?.trackToken == state.trackToken && savedCover == lastCover { state.artwork = savedWatchCover }
         guard let next = WatchSnapshot(state) else {
             // Keep the same card during a brief gap between Pandora items.
             // Starting a replacement from the background isn't permitted.
