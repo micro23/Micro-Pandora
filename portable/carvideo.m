@@ -102,3 +102,12 @@ double carVideoClock(double start, bool paused, double volume) {
     if (CFAbsoluteTimeGetCurrent()-lastAdvance > 6) return -1;
     return position;
 }
+
+// The foreground iPhone visualizer samples the source audio at the active
+// transport clock even if the AVAudioPlayer was paused for parked playback.
+// This query cannot start or stop video, change routes, or seek the movie.
+double currentCarVideoPosition(void) {
+    if (!watching || !moviePlayer || !playing || finished) return -1;
+    double clock = CMTimeGetSeconds(moviePlayer.currentTime);
+    return isfinite(clock) ? MAX(position, clock) : position;
+}

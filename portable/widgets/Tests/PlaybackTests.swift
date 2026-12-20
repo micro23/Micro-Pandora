@@ -617,6 +617,36 @@ func previousRun(_ action: String) throws {
     #expect(items.isEmpty && PhoneCoverCache.load(idB, read: read) == nil)
 }
 
+@Test func firstTrackMetadataDoesNotWaitForArtwork() throws {
+    var song = try playing()
+    song.watchPlayer = true
+    let tiny = Data([1, 2, 3])
+    let payload = try song.widgetRecord(coverURL: "file:///unavailable-cover.jpg",
+                                        cached: tiny, cachedWatch: tiny, includeArtwork: false)
+    let first = try PropertyListDecoder().decode(Playback.self, from: payload.bytes)
+    #expect(first.title == song.title && first.playing && first.canPause)
+    #expect(first.trackToken == song.trackToken)
+    #expect(first.artwork == nil && payload.watchCover == nil)
+    #expect(first.watchSnapshot(coverURL: "file:///unavailable-cover.jpg", savedToken: nil,
+                                savedURL: "", savedCover: nil)?.title == song.title)
+}
+
+@Test func tinyArtworkNeverBecomesAFullCardPhoneCover() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let bitmap = try #require(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
+                                        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let image = try #require(bitmap.makeImage())
+    let writer = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(writer, image, nil)
+    try #require(CGImageDestinationFinalize(writer))
+    #expect(PhoneCoverCache.phoneImage(for: url.absoluteString) == nil)
+    var song = try playing()
+    song.watchPlayer = true
+    #expect(try song.widgetRecord(coverURL: url.absoluteString).watchCover != nil)
+}
+
 @Test func highResolutionCoverIsLocalAndMirrorKeepsTinyCover() throws {
     var song = try playing()
     song.watchPlayer = true

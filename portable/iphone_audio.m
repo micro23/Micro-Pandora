@@ -352,11 +352,22 @@ void radioCarVideo(uint64_t token, const char *action) {
 bool radioSpectrum(uint8_t *bars) {
 #if TARGET_OS_IOS
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return false;
-    if (radio.player.currentTime < 0.25) return false;
 #endif
-    if (!radio.player.isPlaying || !radio.player.data) return false;
-    if (!radio.visualizer) radio.visualizer = [[RadioSpectrum alloc] initWithData:radio.player.data];
-    return [radio.visualizer readAtTime:radio.player.currentTime bands:bars];
+    AVAudioPlayer *player = radio.player;
+    if (!player.data || radio.paused) return false;
+    double seconds = player.currentTime;
+#if MICROPANDORA_CARPLAY
+    if (radio.watching) {
+        seconds = currentCarVideoPosition();
+        if (seconds < 0) return false;
+    } else
+#endif
+    if (!player.isPlaying) return false;
+#if TARGET_OS_IOS
+    if (seconds < 0.25) return false;
+#endif
+    if (!radio.visualizer) radio.visualizer = [[RadioSpectrum alloc] initWithData:player.data];
+    return [radio.visualizer readAtTime:seconds bands:bars];
 }
 
 double radioOutput(int *channels) {

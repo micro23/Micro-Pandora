@@ -24,7 +24,8 @@ enum WidgetBridge {
     private static var lastCover = ""
     #if os(iOS)
     private static var phoneArtworkRequested: String?
-    private static var preparedPhoneArt: (token: String, cover: String, bytes: Data)?
+    private static var resolvedArtwork: (cover: String, token: String)?
+    private static var preparedPhoneArt: (token: String, cover: String, bytes: Data?)?
     private static let photoEncoder = DispatchQueue(label: "MicroPandora.phone-artwork", qos: .utility)
     #endif
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
@@ -76,7 +77,7 @@ enum WidgetBridge {
         enqueue(value, libraryChanged: libraryChanged)
     }
 
-    private static func enqueue(_ state: Playback, libraryChanged: Bool, preparedPhoneArtwork: Data? = nil) {
+    private static func enqueue(_ state: Playback, libraryChanged: Bool, preparedPhoneArtwork: Data? = nil, artworkPrepared: Bool = false) {
         let value = state.page(startingAt: firstStation).compact()
         let coverURL = lastCover
         revision &+= 1
@@ -88,18 +89,27 @@ enum WidgetBridge {
         let cached = sameCover ? saved?.artwork : nil
         let cachedWatch = sameCover ? savedWatchCover : nil
         let cachedPhoneID = sameCover ? savedPhoneCoverID : nil
-        // The same writer still serializes metadata and cache replacement.
-        // ImageIO's larger phone image never blocks a first playback stamp.
-        writer.async { [value] in
-            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
-                  cachedPhoneID: cachedPhoneID, preparedPhoneArtwork: preparedPhoneArtwork)
-        }
         #if os(iOS)
         if !state.connected || state.track.isEmpty {
             phoneArtworkRequested = nil
             preparedPhoneArt = nil
+            resolvedArtwork = nil
         }
-        if cachedPhoneID == nil && preparedPhoneArtwork == nil { preparePhoneArtwork(for: state, coverURL: coverURL) }
+        let artworkResolved = resolvedArtwork?.cover == coverURL && resolvedArtwork?.token == state.trackToken
+        // A new song must publish its titles and controls before either cover
+        // transcode runs. Cached art for the same album is cheap to reuse.
+        let deferArtwork = state.connected && !state.track.isEmpty && !coverURL.isEmpty &&
+            !artworkPrepared && !artworkResolved && cached == nil && cachedWatch == nil && cachedPhoneID == nil
+        #else
+        let deferArtwork = false
+        #endif
+        writer.async { [value] in
+            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
+                  cachedPhoneID: cachedPhoneID, preparedPhoneArtwork: preparedPhoneArtwork,
+                  includeArtwork: !deferArtwork, artworkPrepared: artworkPrepared)
+        }
+        #if os(iOS)
+        if cachedPhoneID == nil && !artworkPrepared && !artworkResolved { preparePhoneArtwork(for: state, coverURL: coverURL) }
         #endif
     }
 
@@ -111,7 +121,7 @@ enum WidgetBridge {
         guard request != phoneArtworkRequested else { return }
         phoneArtworkRequested = request
         photoEncoder.async {
-            guard let image = PhoneCoverCache.phoneImage(for: coverURL) else { return }
+            let image = PhoneCoverCache.phoneImage(for: coverURL)
             DispatchQueue.main.async {
                 guard let latest = current, latest.connected, latest.trackToken == token,
                       lastCover == coverURL, phoneArtworkRequested == request else { return }
@@ -132,12 +142,13 @@ enum WidgetBridge {
         // before the higher-quality photo is allowed to replace its timeline.
         guard saved?.trackToken == prepared.token, savedCover == prepared.cover else { return }
         preparedPhoneArt = nil
-        enqueue(latest, libraryChanged: false, preparedPhoneArtwork: prepared.bytes)
+        enqueue(latest, libraryChanged: false, preparedPhoneArtwork: prepared.bytes, artworkPrepared: true)
     }
     #endif
 
     private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?,
-                                          cachedWatch: Data?, cachedPhoneID: String?, preparedPhoneArtwork: Data?) {
+                                          cachedWatch: Data?, cachedPhoneID: String?, preparedPhoneArtwork: Data?,
+                                          includeArtwork: Bool, artworkPrepared: Bool) {
         do {
             #if os(iOS)
             let phoneCoverID: String?
@@ -153,7 +164,7 @@ enum WidgetBridge {
             let phoneCoverID: String? = nil
             #endif
             let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
-                                                   phoneCoverID: phoneCoverID)
+                                                   phoneCoverID: phoneCoverID, includeArtwork: includeArtwork)
             guard save(snapshot, data: record.bytes) else {
                 log.error("Could not share playback with the widget")
                 return
@@ -164,6 +175,18 @@ enum WidgetBridge {
                 savedCover = coverURL
                 savedWatchCover = record.watchCover
                 savedPhoneCoverID = phoneCoverID
+                #if os(iOS)
+                if artworkPrepared {
+                    resolvedArtwork = (coverURL, snapshot.trackToken)
+                    // A track update may have already queued metadata while
+                    // ImageIO was working. Reapply art to that newer snapshot
+                    // rather than letting it overwrite the just-written cover.
+                    if revision != id, let latest = current, latest.trackToken == snapshot.trackToken,
+                       lastCover == coverURL, phoneCoverID != nil || record.cover != nil || record.watchCover != nil {
+                        enqueue(latest, libraryChanged: false)
+                    }
+                }
+                #endif
                 // A newer snapshot is already queued. Spend the timeline
                 // refresh on that state, not the replaced blank/older card.
                 guard revision == id else { return }
@@ -294,6 +317,7 @@ extension WidgetBridge {
     private static var previous: WatchSnapshot?
     private static var ending: Task<Void, Never>?
     private static var pending: Task<Void, Never>?
+    private static var watchStateObserver: Task<Void, Never>?
     private static var watchLifecycle = WatchActivityLifecycle()
 
     // Activity is not Sendable in the iOS SDK. Pass only value types
@@ -326,6 +350,8 @@ extension WidgetBridge {
         watchLifecycle.playbackStopped()
         if let id = card?.id {
             card = nil
+            watchStateObserver?.cancel()
+            watchStateObserver = nil
             Task { await endCard(id) }
         }
     }
@@ -363,11 +389,9 @@ extension WidgetBridge {
         }
         ending?.cancel()
         ending = nil
-        if let active = card, active.activityState == .dismissed || active.activityState == .ended {
-            watchLifecycle.activityDisappeared(userDismissed: active.activityState == .dismissed)
-            pending?.cancel()
-            card = nil
-            previous = nil
+        if let active = card {
+            if active.activityState == .ended { return } // Let the observer distinguish End from removal.
+            handleWatchEnd(active.activityState, id: active.id)
         }
         guard !watchLifecycle.dismissed, previous != next else { return }
         if let id = card?.id {
@@ -383,12 +407,49 @@ extension WidgetBridge {
                                                     enabled: ActivityAuthorizationInfo().areActivitiesEnabled) {
             do {
                 let content = ActivityContent(state: next, staleDate: Date().addingTimeInterval(15 * 60))
-                card = try Card.request(attributes: WatchPlayerAttributes(), content: content, pushType: nil)
+                let active = try Card.request(attributes: WatchPlayerAttributes(), content: content, pushType: nil)
+                card = active
                 previous = next
+                observeWatchState(active)
+
             } catch {
                 log.notice("Could not start Watch player")
             }
         }
     }
+    private static func handleWatchEnd(_ state: ActivityState, id: String) {
+        guard card?.id == id, state == .dismissed || state == .ended else { return }
+        watchLifecycle.activityDisappeared(userDismissed: state == .dismissed)
+        pending?.cancel()
+        watchStateObserver?.cancel()
+        watchStateObserver = nil
+        card = nil
+        previous = nil
+    }
+
+    private static func observeWatchState(_ active: Card) {
+        watchStateObserver?.cancel()
+        watchStateObserver = Task { @MainActor in
+            for await state in active.activityStateUpdates {
+                guard !Task.isCancelled, card?.id == active.id else { return }
+                if state == .ended || state == .dismissed {
+                    if state == .ended {
+                        // An End can be followed by a removal; give ActivityKit
+                        // time to settle before replacing a still-ended card.
+                        try? await Task.sleep(for: .milliseconds(750))
+                        guard !Task.isCancelled, card?.id == active.id else { return }
+                    }
+                    let settled = active.activityState
+                    guard settled == .ended || settled == .dismissed else { continue }
+                    handleWatchEnd(settled, id: active.id)
+                    // A removal might be intentional; treat it as final until
+                    // playback restarts. Only replace a still-ended activity.
+                    if settled == .ended { refreshWatch() }
+                    return
+                }
+            }
+        }
+    }
+
 }
 #endif

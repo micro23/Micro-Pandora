@@ -30,6 +30,7 @@ static CPSessionConfiguration *session;
 typedef NS_ENUM(NSUInteger, StationFilter) { AllStations, PinnedStations, RecentStations, EditPins, StationListCount };
 static NSUInteger stationOffsets[StationListCount];
 extern UIImage *microPandoraCover(NSDictionary *state);
+extern void setCarPlayArtworkPolicy(BOOL active);
 
 static void sendAction(NSString *action, NSString *value) {
     if (actionHandler) actionHandler(action.UTF8String, (value ?: @"").UTF8String);
@@ -476,8 +477,7 @@ static NSString *styleName(void) {
 
 static NSString *styleDetail(void) {
     if ([playback[@"art"][@"style"] intValue] == 3) return @"Off";
-    NSString *surface = hasVideoHost() ? @"Parked video" :
-        [playback[@"frame"] boolValue] ? @"Cover art" : @"iPhone";
+    NSString *surface = hasVideoHost() ? @"Parked video" : @"On iPhone";
     return [NSString stringWithFormat:@"%@ · %@",styleName(),surface];
 }
 
@@ -487,9 +487,17 @@ void carVideoProgress(NSInteger percent) {
     [playerProgress setDetailText:status];
 }
 
+static NSArray *videoSelection(NSDictionary *source) {
+    if (!source) return nil;
+    return @[source[@"track"], source[@"stream"], source[@"art"][@"style"] ?: @0,
+             source[@"theme"] ?: @{}, source[@"artUrl"] ?: @""];
+}
+
 static CPListItem *videoControl(void) {
-    NSString *stream = carVideoSource()[@"stream"];
-    if (!stream.length) return nil;
+    NSDictionary *source = carVideoSource();
+    if (!source) return nil;
+    NSString *stream = source[@"stream"];
+    NSArray *selection = videoSelection(source);
     if (videoState == MPVideoPlaying || videoState == MPVideoRendering)
         return actionItem(videoState == MPVideoPlaying ? @"Audio only" : @"Preparing visualizer…",
             videoState == MPVideoPlaying ? @"Return to regular playback" : @"Tap to cancel", @"speaker.wave.2", ^{
@@ -499,7 +507,8 @@ static CPListItem *videoControl(void) {
     CPListItem *row = actionItem(ready ? @"Play visualizer" : @"Prepare visualizer",
         videoState == MPVideoFailed ? @"Try again" : [styleName() stringByAppendingString:@" · Video while parked"],
         ready ? @"play.rectangle.fill" : @"waveform", ^{
-            if ([carVideoSource()[@"stream"] isEqual:stream]) {
+            if ([videoSelection(carVideoSource()) isEqual:selection] &&
+                (ready ? videoState == MPVideoReady : videoState == MPVideoIdle || videoState == MPVideoFailed)) {
                 sendAction(ready ? @"watch" : @"render",stream);
                 if (ready && ![playback[@"playing"] boolValue]) sendAction(@"resume",playback[@"track"]);
             }
@@ -650,7 +659,9 @@ static void refreshPlayer(void) {
         NSString *title = [playback[@"title"] length] ? playback[@"title"] : station;
         NSString *artist = playback[@"artist"];
         NSString *album = playback[@"album"];
-        UIImage *cover = microPandoraCover(playback);
+        NSMutableDictionary *albumState = playback.mutableCopy;
+        albumState[@"frame"] = @NO;
+        UIImage *cover = microPandoraCover(albumState);
         NSMutableArray<CPButton *> *buttons = [NSMutableArray array];
         BOOL strip = phoneTransport(pause,loved,banned);
         if (!strip) {
@@ -953,6 +964,7 @@ static CPListTemplate *makePage(NSString *title, NSString *icon) {
 - (void)templateApplicationScene:(CPTemplateApplicationScene *)scene
          didConnectInterfaceController:(CPInterfaceController *)controller {
     interfaceController = controller;
+    setCarPlayArtworkPolicy(YES);
     navigating = NO;
     memset(stationOffsets, 0, sizeof stationOffsets);
     session = [[CPSessionConfiguration alloc] initWithDelegate:self];
@@ -1027,5 +1039,6 @@ static CPListTemplate *makePage(NSString *title, NSString *icon) {
     memset(stationOffsets, 0, sizeof stationOffsets);
     navigating = NO;
     sendAction(@"disconnected", nil);
+    setCarPlayArtworkPolicy(NO);
 }
 @end

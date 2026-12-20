@@ -10,7 +10,11 @@ UIImage *MPEffectPreview(NSInteger mode, NSDictionary *state, CGSize size, CGFlo
     return [UIImage imageNamed:[@(mode) stringValue]];
 }
 void MPReleaseStationImages(void) {}
+static BOOL albumArtworkPolicy;
+void setCarPlayArtworkPolicy(BOOL active) { albumArtworkPolicy = active; }
+
 UIImage *microPandoraCover(NSDictionary *state) {
+    NSCAssert(![state[@"frame"] boolValue], @"regular CarPlay surfaces must show static album art");
     // Match media.m, which renders a placeholder until album art is ready.
     return [UIImage imageNamed:[NSURL URLWithString:state[@"artUrl"]].path ?: @"fallback"];
 }
@@ -65,7 +69,7 @@ static void test(void) {
     if (rejectTabs)
         NSCAssert(!tabs && controller.rootTemplate == playerTemplate, @"fallback root");
     registerCarPlayActionHandler(feedback);
-    NSCAssert([lastAction isEqual:@"connected"], @"cold start");
+    NSCAssert([lastAction isEqual:@"connected"] && albumArtworkPolicy, @"cold start with static album artwork");
     NSCAssert(find(playerTemplate, @"Loading stations…"), @"initial view");
     updateCarPlayState("{\"connected\":false,\"loading\":false,\"track\":\"\"}");
     NSCAssert(find(playerTemplate, @"Sign in to Pandora"), @"signed out view");
@@ -131,7 +135,7 @@ static void test(void) {
     updateCarPlayState("{\"connected\":true,\"track\":\"T\",\"artUrl\":\"file:///"
                        "test.png\",\"stationPath\":\"ST:34\",\"stationName\":\"Station "
                        "34\",\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Record\",\"duration\":30,"
-                       "\"elapsed\":4,\"playing\":true,\"canSkip\":true,\"canToggle\":true,\"canRate\":true,"
+                       "\"frame\":true,\"elapsed\":4,\"playing\":true,\"canSkip\":true,\"canToggle\":true,\"canRate\":true,"
                        "\"canPin\":true,\"canSnooze\":true,\"completedStationPicks\":1}");
     if (legacy) {
         NSCAssert(find(playerTemplate, @"Song") && !playerTemplate.listHeader, @"song row");
@@ -202,6 +206,21 @@ static void test(void) {
         carVideoChanged(MPVideoPlaying);
         tap(find(playerTemplate,@"Audio only"));
         NSCAssert([lastAction isEqual:@"audioOnly"], @"restore audio");
+        carVideoChanged(MPVideoReady);
+        CPListItem *oldMovie = find(playerTemplate,@"Play visualizer");
+        NSMutableDictionary *newPreset = playback.mutableCopy;
+        newPreset[@"art"] = @{@"style":@7};
+        NSString *json = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:newPreset
+            options:0 error:NULL] encoding:NSUTF8StringEncoding];
+        updateCarPlayState(json.UTF8String);
+        NSCAssert([lastAction isEqual:@"audioOnly"] && videoState == MPVideoIdle,
+                  @"changing preset cancels the previous video");
+        lastAction = @"test sentinel";
+        tap(oldMovie);
+        NSCAssert([lastAction isEqual:@"test sentinel"], @"stale Play row must not start a different preset");
+        tap(find(playerTemplate,@"Prepare visualizer"));
+        NSCAssert([lastAction isEqual:@"render"] && [carVideoSource()[@"art"][@"style"] isEqual:@7],
+                  @"prepare the actual new preset for the same song");
         carVideoChanged(MPVideoIdle);
         rowLimit = 2;
         showStyles();
@@ -250,7 +269,7 @@ static void test(void) {
     [delegate templateApplicationScene:nil didDisconnectInterfaceController:controller];
     NSCAssert(!interfaceController && !session && !playerTemplate && !pinnedTemplate && !recentTemplate &&
                   !stations.count && !playback.count &&
-                  [lastAction isEqual:@"disconnected"] &&
+                  [lastAction isEqual:@"disconnected"] && !albumArtworkPolicy &&
                   !CPNowPlayingTemplate.sharedTemplate.upNextButtonEnabled,
               @"Teardown");
 }

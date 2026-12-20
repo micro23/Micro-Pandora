@@ -8,7 +8,7 @@ extension Playback {
     // The shared Keychain (Home widgets) and ActivityKit (Watch) have different
     // budgets. Do not shrink the Home cover just because Watch is enabled.
     func widgetRecord(coverURL: String, cached: Data? = nil, cachedWatch: Data? = nil,
-                      phoneCoverID: String? = nil) throws
+                      phoneCoverID: String? = nil, includeArtwork: Bool = true) throws
         -> (bytes: Data, cover: Data?, watchCover: Data?) {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -16,7 +16,7 @@ extension Playback {
         state.artwork = nil
         state.phoneCoverID = phoneCoverID
         let text = try encoder.encode(state)
-        guard connected, !track.isEmpty || resumeStation != nil, let url = URL(string: coverURL), url.isFileURL else {
+        guard includeArtwork, connected, !track.isEmpty || resumeStation != nil, let url = URL(string: coverURL), url.isFileURL else {
             return (text, nil, nil)
         }
         let needsWatch = watchPlayer == true && !track.isEmpty
@@ -88,6 +88,7 @@ struct PhoneCoverCache {
     static let chunkSize = 3_072
     static let chunkCount = 8
     static let maxBytes = chunkSize * chunkCount
+    private static let minimumPhoneShortEdge = 256
     static let header = "current-art"
     static let service = "Micro-Pandora.Widget.PhoneArtwork.v1"
 
@@ -191,6 +192,7 @@ struct PhoneCoverCache {
                                             kCGImageSourceCreateThumbnailWithTransform: true,
                                             kCGImageSourceThumbnailMaxPixelSize: side]
             guard let photo = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            guard min(photo.height, photo.width) >= minimumPhoneShortEdge else { continue }
             let data = NSMutableData()
             guard let encoder = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { continue }
             CGImageDestinationAddImage(encoder, photo, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)

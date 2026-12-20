@@ -11,4 +11,5 @@ void carVideoProgress(NSInteger percent);
 void prepareCarVideo(const void *bytes, size_t length);
 double carVideoClock(double start, bool paused, double volume);
 double stopCarVideo(void);
+double currentCarVideoPosition(void);
 void setVideoPresentation(BOOL active, double seconds);

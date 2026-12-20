@@ -656,7 +656,7 @@ private struct AlbumCoverBackdrop: View {
                 .clipped()
                 .overlay(palette.gradient.opacity(0.16))
                 .overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0),
+                    LinearGradient(stops: [.init(color: .black.opacity(0.22), location: 0),
                                            .init(color: .black.opacity(0.60), location: 0.45),
                                            .init(color: .black.opacity(0.82), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
@@ -686,7 +686,7 @@ private struct WidgetCard: View {
         // the Lock Screen accessory or certain CarPlay/StandBy presentations.
         let backdropLayout = playbackCard && homeSize && showsBackground && renderingMode != .vibrant && !state.track.isEmpty
         let cover = backdropLayout
-            ? (phoneArtwork ?? state.artwork).flatMap { UIImage(data: $0) } : nil
+            ? phoneArtwork.flatMap { UIImage(data: $0) } : nil
         let usesCover = cover != nil
         #else
         let usesCover = false
@@ -825,7 +825,7 @@ private struct WatchPlayerFace: View {
         // Reading shared artwork touches the Keychain; resolve once per face,
         // never once per label or transport control, and never on the Watch.
         cover = compact ? nil
-            : (PhoneCoverCache.sharedImage(state.phoneCoverID) ?? state.cover).flatMap { UIImage(data: $0) }
+            : PhoneCoverCache.sharedImage(state.phoneCoverID).flatMap { UIImage(data: $0) }
     }
 
     private var palette: WidgetPalette {

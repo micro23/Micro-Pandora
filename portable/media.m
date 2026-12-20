@@ -140,7 +140,7 @@ void updateNowPlaying(const char *title, const char *artist, const char *album, 
 // the exact first frame and the shared player clock.
 static MPMediaItemArtwork *phoneCover;
 static NSArray *coverKey;
-static BOOL videoPresentation;
+static BOOL videoPresentation, carPlayArtworkPolicy;
 static NSDictionary *lastPhoneState;
 static NSData *artworkSpectrum;
 static NSMutableDictionary<NSString *,MPMediaItemAnimatedArtwork *> *animations API_AVAILABLE(ios(26.0));
@@ -165,6 +165,8 @@ UIImage *microPandoraCover(NSDictionary *state) {
         NSString *source = state[@"artUrl"];
         NSURL *url = [NSURL URLWithString:source.length ? source : state[@"art"][@"fallback"] ?: @""];
         if (url.isFileURL) image = [UIImage imageWithContentsOfFile:url.path];
+        // Missing cover art is not a request to synthesize visualizer art.
+        if (!image) return [UIImage systemImageNamed:@"music.note"];
     }
     if (!image) {
         MPStage *stage = [[MPStage alloc] initWithState:state square:YES];
@@ -213,7 +215,7 @@ static void preparePhoneCover(NSDictionary *state) {
 
 static BOOL wantsArtwork(NSDictionary *state) {
     if (@available(iOS 26.0, *)) {
-        if (![state[@"stream"] length] || ![state[@"track"] length] || ![state[@"frame"] boolValue]
+        if (carPlayArtworkPolicy || ![state[@"stream"] length] || ![state[@"track"] length] || ![state[@"frame"] boolValue]
             || [state[@"art"][@"style"] intValue] == 3 || NSProcessInfo.processInfo.lowPowerModeEnabled
             || UIAccessibilityIsReduceMotionEnabled()) return NO;
         NSArray *keys = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys;
@@ -297,7 +299,13 @@ static void publishPhoneState(NSDictionary *state) {
     if ([state[@"album"] length]) metadata[MPMediaItemPropertyAlbumTitle] = state[@"album"];
     else if ([state[@"station"] length]) metadata[MPMediaItemPropertyAlbumTitle] = state[@"station"];
     if ([state[@"stationPath"] length]) metadata[MPNowPlayingInfoCollectionIdentifier] = state[@"stationPath"];
-    preparePhoneCover(state);
+    if (carPlayArtworkPolicy) {
+        NSMutableDictionary *album = state.mutableCopy;
+        album[@"frame"] = @NO;
+        preparePhoneCover(album);
+    } else {
+        preparePhoneCover(state);
+    }
     if (phoneCover) metadata[MPMediaItemPropertyArtwork] = phoneCover;
     if (@available(iOS 26.0, *)) {
         if (phoneCover && !videoPresentation && artworkSpectrum && wantsArtwork(state)) {
@@ -344,6 +352,14 @@ void updatePhoneSpectrum(const char *stream, const void *bytes, size_t count, do
         current[@"elapsed"] = @(elapsed);
         publishPhoneState(current);
     }
+}
+
+// CarPlay Now Playing shares this metadata with the phone. While its scene
+// is attached use static album art; the on-phone visualizer runs separately.
+void setCarPlayArtworkPolicy(BOOL active) {
+    if (carPlayArtworkPolicy == active) return;
+    carPlayArtworkPolicy = active;
+    if (lastPhoneState) publishPhoneState(lastPhoneState);
 }
 
 void setVideoPresentation(BOOL active, double seconds) {
