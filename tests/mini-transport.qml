@@ -132,7 +132,7 @@ ShellRoot {
         const ban = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Thumbs down"))
         const settings = root.find(content, item => item.tooltipText === "Pandora preferences")
         const expand = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Open full player"))
-        const close = root.find(content, item => item.tooltipText === "Close Micro-Pandora")
+        const close = root.find(content, item => item.objectName === "miniCloseWindow")
         for (const button of [play, snooze, next, love, ban, mute, volume, settings, expand, close])
           root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
                      "Missing or hidden mini player control")
@@ -243,8 +243,8 @@ ShellRoot {
         root.widget.wheelNext(120)
         root.widget.wheelNext(-120)
         root.click(close)
-        root.check(service.actions === "setup full next quit " && !root.widget.opened,
-                   "Mini settings, full player, scroll to skip and close")
+        root.check(service.actions === "setup full next " && !root.widget.opened,
+                   "Mini settings, full player, scroll to skip and window-only close")
         service.actions = ""
         service.canTogglePlayback = true
         root.click(root.widget, Qt.MiddleButton)

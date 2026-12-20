@@ -499,6 +499,7 @@ BarWidget {
           glyphSize: Style.font.icon * 1.26
           foreground: popup.muted
           accent: Commons.Color.urgent
+          objectName: "miniCloseWindow"
           tooltipText: "Close mini player without stopping playback"
           onClicked: root.close()
         }
