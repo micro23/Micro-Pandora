@@ -514,10 +514,23 @@ public class Player extends Activity {
       else if (ready) play();
       return;
     }
+    boolean firstTrack = track == null;
     pendingStationIndex = -1;
     changing = true;
     status("Opening " + name + "…");
     pause();
+    // A previous track may still be buffering/preparing and therefore
+    // impossible to pause. Invalidate that download/player before switching.
+    release();
+    index = -1;
+    track = null;
+    retry = false;
+    station = "";
+    stationId = "";
+    art = null;
+    artColors = AlbumPalette.DEFAULT;
+    lrc = new JSONArray();
+    now();
     request(
         "play",
         id,
@@ -535,12 +548,16 @@ public class Player extends Activity {
           }
           station = name;
           stationId = id;
-          accept(j);
+          accept(j, firstTrack);
           pendingStationIndex = index;
         });
   }
 
   void accept(JSONObject result) throws Exception {
+    accept(result, track == null);
+  }
+
+  void accept(JSONObject result, boolean firstTrack) throws Exception {
     changing = false;
     if (result.has("rating")) {
       track.put("rating", result.getString("rating"));
@@ -557,7 +574,6 @@ public class Player extends Activity {
       status("Pandora returned an item from a different station.");
       return;
     }
-    boolean firstTrack = track == null;
     release();
     track = next;
     index = track.getInt("index");
