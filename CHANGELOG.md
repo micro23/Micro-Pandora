@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.39
+
+- Restore Orbit's rings on older Linux graphics drivers and make the planet's end-over-end roll easier to see.
+- Use software rendering for visualizers when their graphics pipeline or textures cannot load. Keep pause and reduced-motion behavior.
+- Make the desktop mini player's X quit and stop playback. Escape and clicking away only dismiss the mini player.
+- Document the updated Omarchy Super+Q integration; stock shortcuts are unchanged outside Micro-Pandora.
+
 ## 1.4.38
 
 - Silence the old station when starting a different one; do not fall back to unrelated sound if the switch fails.
