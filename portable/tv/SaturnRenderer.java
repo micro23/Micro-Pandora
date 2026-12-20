@@ -11,9 +11,8 @@ import java.util.Scanner;
 /** A small globe pass between the two halves of one GPU-driven Saturn disc. */
 final class SaturnRenderer {
   private long lastDraw;
-  private float orbitSeconds;
   private int ring, globe, ringVao, globeVao, atmosphere;
-  private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSeconds, ringRise, ringTilt;
+  private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSecondsUniform, ringRise, ringTilt;
   private int globeDrive, globePixel, globeTurnsUniform;
   private final SaturnMotion motion = new SaturnMotion();
 
@@ -25,7 +24,7 @@ final class SaturnRenderer {
     ringBands = uniform(ring,"uBands[0]"); ringAspect = uniform(ring,"uAspect");
     globeDrive = uniform(globe,"uDrive"); globePixel = uniform(globe,"uPixel");
     globeTurnsUniform = uniform(globe,"globeTurns");
-    ringFace = uniform(ring,"uFace"); ringSeconds=uniform(ring,"uSeconds"); ringRise=uniform(ring,"uRise"); ringTilt=uniform(ring,"uTilt");
+    ringFace = uniform(ring,"uFace"); ringSecondsUniform=uniform(ring,"uSeconds"); ringRise=uniform(ring,"uRise"); ringTilt=uniform(ring,"uTilt");
     int[] obj = new int[2]; glGenVertexArrays(2,obj,0);
     ringVao=obj[0]; globeVao=obj[1]; glBindVertexArray(0);
     glGenTextures(1,obj,0); atmosphere=obj[0];
@@ -49,14 +48,13 @@ final class SaturnRenderer {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
 
-  void draw(Field.Frame f,float sx,float sy,float globeTurns) {
+  void draw(Field.Frame f,float sx,float sy,float ringSeconds,float globeTurns) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
     if (!layout.visible()) return;
     long now=android.os.SystemClock.elapsedRealtime();
     float elapsed=lastDraw==0 ? 1f/60f : (now-lastDraw)*.001f;
     if (elapsed>.5f) motion.reset();
     float dt=Math.min(.05f,Math.max(0,elapsed));
-    if (f.playing) orbitSeconds=(orbitSeconds+dt)%108f;
     lastDraw=now;
     float cy=layout.y, halfWidth=layout.halfWidth, radius=layout.radius;
     float ringHeight=layout.ringHeight*layout.ringGutter;
@@ -73,8 +71,8 @@ final class SaturnRenderer {
     glUniform2f(ringSize,.96f,.96f/layout.ringGutter);
     glUniform4f(ringDrive,phase,drive,age,f.playing?1:0);
     glUniform4fv(ringBands,14,motion.bands,0);
-    glUniform1f(ringTilt,SaturnLayout.tilt(orbitSeconds));
-    glUniform1f(ringSeconds,orbitSeconds); glUniform1f(ringRise,layout.lift);
+    glUniform1f(ringTilt,SaturnLayout.tilt(ringSeconds));
+    glUniform1f(ringSecondsUniform,ringSeconds); glUniform1f(ringRise,layout.lift);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
     glUniform1f(ringFace,0);
     glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);

@@ -62,6 +62,28 @@ ShellRoot {
           visualizer.nextMode()
           root.check(visualizer.modeName === name, "visualizer cycles to " + name)
         }
+        const orbitEnvelope = root.component("AudioEnvelope").createObject(null, {})
+        const orbitClock = root.component("OrbitBands").createObject(null, {
+          width: 720, height: 400, moving: true, envelope: orbitEnvelope, levels: [],
+          tones: [], litTones: [], paletteTexture: null
+        })
+        for (let frame=0;frame<450;frame++) orbitClock.advanceOrbit(.04)
+        root.check(Math.abs(orbitClock.seconds - 18) < 1e-6
+                   && Math.abs(orbitClock.outerRingTurns - .5) < 1e-6
+                   && Math.abs(orbitClock.globeTurns - .25) < 1e-6,
+                   "Globe moves exactly half the outer ring's angular distance")
+        orbitClock.elapsedOrbitSeconds = 108
+        root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === .5,
+                   "Globe preserves its phase across the ring clock wrap")
+        orbitClock.elapsedOrbitSeconds = 215.75
+        orbitClock.advanceOrbit(.25)
+        root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === 0, "Seamless common clock wrap")
+        orbitClock.advanceOrbit(.25)
+        orbitClock.moving = false
+        orbitClock.advanceOrbit(.25)
+        root.check(orbitClock.elapsedOrbitSeconds === .25, "Reduced motion or pause freezes both angles")
+        orbitClock.destroy()
+        orbitEnvelope.destroy()
         root.check(visualizer.heightLimit(12, 24) === 760, "room for high peaks at the edge")
         root.check(visualizer.heightLimit(800, 24) === 250, "protect the artwork at the center")
         visualizer.parseFrame("72;".repeat(55) + "100;")

@@ -20,10 +20,15 @@ void main(){
     vec3 lit=hue*(.47 + .50*top + .49*level)*shade;
     lit+=mix(hue,highlight,.36)*.68*top*(.16+.54*level);
     lit+=mix(highlight,hue,.38)*tracer*top*(.17+.32*level);
+    vec2 footprint=max(fwidth(facetUV),vec2(.001));
     vec2 edgeDist=min(facetUV,1.-facetUV);
     float rim=1.-smoothstep(0.,.086,min(edgeDist.x,edgeDist.y));
     vec3 prism=mix(hue,vec3(1.),.42);
     lit+=prism*rim*(.17+.25*level+.17*step(1.9,layer));
     float opacity=(.75+.12*nearSide+.085*level)*mix(.78,1.,wall);
-    color=vec4(lit*opacity,opacity);
+    // Fade exposed boundaries, never the joins between side, wall and top.
+    vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
+                     layer>1.5?1.-facetUV.y:facetUV.y);
+    vec2 aa=clamp(.5 + outside/min(.80*footprint,.22),0.,1.);
+    color=vec4(lit*opacity,opacity)*(aa.x*aa.y);
 }

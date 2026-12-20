@@ -17,6 +17,7 @@ layout(std140,binding=0) uniform buf {
 };
 
 void main() {
+    vec2 footprint=max(fwidth(facet),vec2(.001));
     if(bridge>.5) discard;
     vec3 mineral=pigment*.96+vec3(.025);
     float high=clamp(facet.y*2.,0.,1.);
@@ -26,5 +27,9 @@ void main() {
     vec3 shade=mineral*(.43+.49*high+.41*drive+.19*face);
     shade+=mix(mineral,vec3(1.),.34)*(.18*rim+.22*face+.12*drive*high);
     float alpha=(.69+.14*nearPass+.11*drive)*(.78+.22*high);
-    fragColor=vec4(shade*alpha,alpha)*qt_Opacity;
+    // The narrow bars remain solid inside; only fade their rasterized edges.
+    // Do not soften the interior crease at facet.y == .5.
+    vec2 edge=min(facet,1.-facet);
+    vec2 aa=clamp(.5 + edge/min(.80*footprint,.22),0.,1.);
+    fragColor=vec4(shade*alpha,alpha)*(qt_Opacity*aa.x*aa.y);
 }

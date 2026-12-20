@@ -4,21 +4,24 @@ import java.util.Arrays;
 
 /** Frame-rate independent envelopes. No peak-hold jumps or frame-dependent noise. */
 final class SaturnMotion {
-  /** One complete revolution every 84 visible playing seconds. */
-  static final class SurfaceSpin {
-    private static final long TURN = 84_000_000_000L;
+  /** A common phase for the outer ring, inner ring, tilt and globe. */
+  static final class OrbitClock {
+    private static final long CYCLE = 216_000_000_000L;
     private static final long PAUSE_GAP = 500_000_000L;
     private long lastNs = -1, elapsed;
     private boolean wasRotating;
 
-    float update(long nowNs, boolean rotating) {
+    void advance(long nowNs, boolean rotating) {
       long step = nowNs - lastNs;
       if (rotating && wasRotating && lastNs >= 0 && step > 0 && step <= PAUSE_GAP)
-        elapsed = (elapsed + step) % TURN;
+        elapsed = (elapsed + step) % CYCLE;
       lastNs = nowNs;
       wasRotating = rotating;
-      return (float)((double)elapsed / TURN);
     }
+
+    float ringSeconds() { return (float)((elapsed % 108_000_000_000L) / 1_000_000_000.0); }
+    float outerTurns() { return (float)((elapsed % 36_000_000_000L) / 36_000_000_000.0); }
+    float globeTurns() { return (float)((elapsed % 72_000_000_000L) / 72_000_000_000.0); }
   }
 
   final float[] bands = new float[56];

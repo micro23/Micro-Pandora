@@ -16,6 +16,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 b2;
     vec4 b3;
     float globeTurns;
+    float outerRingTurns;
 };
 
 vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
@@ -50,7 +51,9 @@ void main() {
     float outer = rim + 0.085;
     float q = r / outer;
     float wake = exp(-abs(r - (0.72 + pulse.x * 0.98)) / (0.030 + dw)) * pulse.y * (1.0 - pulse.x);
-    float phase = q + 0.003 * (amp + 0.6 * wake) * sin(3.0 * angle - motion.w * 0.37);
+    // The three dust ripples travel with the outer ring, while their amplitude
+    // still follows the audio. The separate moon and audio phase are unchanged.
+    float phase = q + 0.003 * (amp + 0.6 * wake) * sin(3.0 * (angle - outerRingTurns * 6.283185307));
     float density = texture(dustProfile, vec2(clamp((phase - 0.40) / 0.65, 0.0, 1.0), 0.5)).a;
     // Resolve subpixel ringlets by their projected width. Steep portions of
     // the ellipse retain a fine gleam without becoming wide glowing hoops.

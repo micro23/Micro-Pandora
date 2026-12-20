@@ -3,19 +3,25 @@ package org.micro23.micropandora.tv32;
 public final class SaturnMotionTest {
   static void check(boolean ok,String reason) {if(!ok) throw new AssertionError(reason);}
   public static void main(String[] args) {
-    SaturnMotion.SurfaceSpin fps25 = new SaturnMotion.SurfaceSpin(), fps50 = new SaturnMotion.SurfaceSpin();
-    float slow = 0, fast = 0;
-    for (int frame = 0; frame <= 525; frame++) slow = fps25.update(frame * 40_000_000L, true);
-    for (int frame = 0; frame <= 1050; frame++) fast = fps50.update(frame * 20_000_000L, true);
-    check(slow == .25f && slow == fast, "84-second rotation, independent of frame rate");
-    check(fps25.update(22_000_000_000L, true) == slow, "surface stalls do not jump");
-    check(fps25.update(22_040_000_000L, false) == slow, "pause/reduced motion freezes the surface");
-    check(fps25.update(22_080_000_000L, false) == slow, "animation remains frozen");
-    check(fps25.update(22_120_000_000L, true) == slow, "resume must not count paused time");
-    check(fps25.update(22_160_000_000L, true) > slow, "resume from the same angle");
-    float loop = fast;
-    for (int frame = 1051; frame <= 4200; frame++) loop = fps50.update(frame * 20_000_000L, true);
-    check(loop == 0, "rotation wraps at one complete turn");
+    SaturnMotion.OrbitClock fps25=new SaturnMotion.OrbitClock(), fps50=new SaturnMotion.OrbitClock();
+    for (int frame=0;frame<=450;frame++) fps25.advance(frame*40_000_000L,true);
+    for (int frame=0;frame<=900;frame++) fps50.advance(frame*20_000_000L,true);
+    check(fps25.ringSeconds()==18 && fps25.outerTurns()==.5f && fps25.globeTurns()==.25f
+          && fps25.globeTurns()==fps50.globeTurns(),"18 seconds gives half a ring turn and one quarter globe turn");
+    fps25.advance(19_000_000_000L,true);
+    check(fps25.ringSeconds()==18 && fps25.globeTurns()==.25f,"missed frames don't jump");
+    fps25.advance(19_040_000_000L,false); fps25.advance(19_080_000_000L,false);
+    check(fps25.ringSeconds()==18 && fps25.globeTurns()==.25f,"pause and Reduce Motion freeze ring and globe together");
+    fps25.advance(19_120_000_000L,true);
+    check(fps25.ringSeconds()==18,"resuming must not count inactive time");
+    fps25.advance(19_160_000_000L,true);
+    check(fps25.ringSeconds()>18 && fps25.globeTurns()>.25f,"resumes both from the same angles");
+    for(int frame=901;frame<=1800;frame++) fps50.advance(frame*20_000_000L,true);
+    check(fps50.outerTurns()==0 && fps50.globeTurns()==.5f,"outer ring wrap must not snap the planet");
+    for(int frame=1801;frame<=5400;frame++) fps50.advance(frame*20_000_000L,true);
+    check(fps50.ringSeconds()==0 && fps50.globeTurns()==.5f,"existing 108-second ring loop must not snap the planet");
+    for(int frame=5401;frame<=10800;frame++) fps50.advance(frame*20_000_000L,true);
+    check(fps50.ringSeconds()==0 && fps50.outerTurns()==0 && fps50.globeTurns()==0,"common cycle wraps without a jump");
 
     SaturnMotion a=new SaturnMotion(), b=new SaturnMotion();
     float[] sound=new float[56];

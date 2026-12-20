@@ -20,21 +20,27 @@ Item {
   readonly property real tilt: .261 * Math.cos(2 * Math.PI * seconds / 27)
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
-  property real seconds: 0
-  // Independent longitude clock: rings keep their existing audio/tilt loop.
-  property real globeTurns: 0
-  readonly property real globePeriod: 84
+  // 216 s is a common cycle of the 36 s outer and 54 s counter-rotating
+  // inner rings, the 27 s tilt, and the 72 s globe. Keep one clock so the
+  // globe's half-speed does not jump at a ring wrap.
+  property real elapsedOrbitSeconds: 0
+  readonly property real seconds: elapsedOrbitSeconds % 108
+  readonly property real outerRingTurns: (elapsedOrbitSeconds / 36) % 1
+  // In Qt's top-down coordinates the facing outer bars move left, so the
+  // globe samples progressively higher texture longitude to travel with them.
+  readonly property real globeTurns: (elapsedOrbitSeconds / 72) % 1
+
+  function advanceOrbit(delta) {
+    if (drawable && moving && delta > 0 && delta <= .5)
+      elapsedOrbitSeconds = (elapsedOrbitSeconds + delta) % 216
+  }
 
   function level(i) { return moving ? (levels[i] || 0) : 0 }
   function band4(i) { return Qt.vector4d(level(i), level(i+1), level(i+2), level(i+3)) }
 
   FrameAnimation {
     running: root.drawable && root.moving
-    onTriggered: {
-      const elapsed = Math.min(frameTime, .05)
-      root.seconds = (root.seconds + elapsed) % 108
-      root.globeTurns = (root.globeTurns + elapsed / root.globePeriod) % 1
-    }
+    onTriggered: root.advanceOrbit(frameTime)
   }
 
   Image {
@@ -96,6 +102,7 @@ Item {
   Canvas {
     id: disc
     anchors.fill: parent
+    antialiasing: true
     visible: root.drawable && root.software
     readonly property url atlasUrl: Qt.resolvedUrl("orbit-albedo.jpg")
     readonly property var lanes: [[68,1,.045,.21,0,53,1], [65,.94,.043,.62,136,49,.88],
@@ -108,6 +115,7 @@ Item {
     Connections {
       target: root
       function onSecondsChanged() { if (disc.visible) disc.requestPaint() }
+      function onGlobeTurnsChanged() { if (disc.visible) disc.requestPaint() }
       function onTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onMovingChanged() { if (disc.visible) disc.requestPaint() }

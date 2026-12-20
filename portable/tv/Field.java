@@ -94,7 +94,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile int width = 1920;
     final Contours contours = new Contours();
     SaturnRenderer saturn;
-    final SaturnMotion.SurfaceSpin planetSpin = new SaturnMotion.SurfaceSpin();
+    final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
     boolean saturnBad;
     final RenderBudget budget = new RenderBudget();
     final int[] programs = new int[8], textures = new int[7];
@@ -201,7 +201,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClearColor(0, 0, 0, 0);
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
-      float globeTurns = planetSpin.update(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing && a.animatePlanet);
+      orbit.advance(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing && a.animatePlanet);
       if (m == 3 || m == 7) return;
       if (!Contours.handles(m)) bindCover(a.visualColors);
       if (m == 2 && !saturnBad) {
@@ -211,7 +211,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          saturn.draw(a,sx,sy,globeTurns);
+          // Native GLES uses a bottom-up projection. The front of
+          // these unchanged outer rings moves right, unlike the fallback.
+          saturn.draw(a,sx,sy,orbit.ringSeconds(),-orbit.globeTurns());
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -270,7 +272,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           hit = a.beat;
       vec("geom", c, a.safe, sp, c);
       if (m == 2) {
-        glUniform1f(u("globeTurns"), globeTurns);
+        glUniform1f(u("outerRingTurns"), orbit.outerTurns());
+        glUniform1f(u("globeTurns"), orbit.globeTurns());
         vec("motion", b, mid, hi, phase);
         vec("attacks", a.flash, a.body, a.air, a.voice);
         glUniform2f(u("pulse"), a.age, hit);
