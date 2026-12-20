@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.36] - 2026-12-19
+
+- The iPhone widget publishes track details promptly; the Watch mirror recovers from system-ended cards without overriding dismissal.
+- CarPlay uses the system playback controls and static album artwork while connected.
+- A declined High Quality format on one stream path no longer suppresses High on other supported paths.
+- Orbit redraws cleanly when paused and after changes to its layout.
+- Omarchy has an optional window-scoped Super-Q binding example; no global shortcuts are changed automatically.
+
 ## [1.4.35] - 2026-12-19
 
 - Orbit rotates the whole globe in place, with visible surface landmarks and stationary lighting; the independent outer rings remain at twice its speed.
