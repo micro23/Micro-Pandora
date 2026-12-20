@@ -472,13 +472,47 @@ func boundedSongLabel(_ text: String, maxBytes: Int = 320) -> String {
 // Starting a widget action from the Lock Screen has a narrower system
 // permission than an ordinary update. Never bypass explicit disable/dismiss.
 struct WatchActivityLifecycle {
+    enum Phase { case active, stale, ended, dismissed }
+    enum Reaction { case ignore, update, settleEnd, replace, suppress }
+
     private(set) var dismissed = false
+    private var checkingEnd: String?
+
+    mutating func reconcile(id: String, phase: Phase, contentChanged: Bool = false) -> Reaction {
+        if dismissed { return .ignore }
+        switch phase {
+        case .active: return contentChanged ? .update : .ignore
+        case .stale: return .update
+        case .ended:
+            // Both a state read and an event can report the same End. Schedule
+            // the fallback exactly once, even if the event arrived too early.
+            guard checkingEnd != id else { return .ignore }
+            checkingEnd = id
+            return .settleEnd
+        case .dismissed:
+            activityDisappeared(userDismissed: true)
+            return .suppress
+        }
+    }
+
+    mutating func settledEnd(id: String, phase: Phase) -> Reaction {
+        guard checkingEnd == id else { return .ignore }
+        checkingEnd = nil
+        if phase == .dismissed { return reconcile(id: id, phase: phase) }
+        return phase == .ended && !dismissed ? .replace : .ignore
+    }
 
     mutating func activityDisappeared(userDismissed: Bool) {
-        // Natural expiry or OS termination is not an intentional dismissal.
+        checkingEnd = nil
+        // ActivityKit doesn't reveal why a card was removed. Don't interpret
+        // .dismissed as proof of a natural expiry or bring it straight back.
         if userDismissed { dismissed = true }
     }
-    mutating func playbackStopped() { dismissed = false }
+
+    mutating func playbackStopped() {
+        checkingEnd = nil
+        dismissed = false
+    }
 
     static func isConfirmedStop(_ state: Playback) -> Bool {
         state.track.isEmpty && !state.reconnecting && !state.loading

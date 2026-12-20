@@ -583,6 +583,41 @@ func previousRun(_ action: String) throws {
     #expect(WatchActivityAdmission.mayStart(foreground: false, fromLiveActivityIntent: true, enabled: true))
 }
 
+@Test func watchCanRecoverAnAlreadyEndedCardWithoutAnotherEvent() {
+    var lifecycle = WatchActivityLifecycle()
+    // The state stream might attach after this transition; a direct read
+    // must initiate the same one-shot reconciliation as a notification.
+    #expect(lifecycle.reconcile(id: "ended", phase: .ended) == .settleEnd)
+    #expect(lifecycle.reconcile(id: "ended", phase: .ended) == .ignore)
+    #expect(lifecycle.settledEnd(id: "another-card", phase: .ended) == .ignore)
+    #expect(lifecycle.settledEnd(id: "ended", phase: .ended) == .replace)
+    #expect(!lifecycle.dismissed)
+    #expect(lifecycle.reconcile(id: "replacement", phase: .active) == .ignore)
+}
+
+@Test func watchRenewsStaleContentAndDoesNotBringBackARemovedCard() {
+    var lifecycle = WatchActivityLifecycle()
+    #expect(lifecycle.reconcile(id: "one", phase: .active, contentChanged: true) == .update)
+    #expect(lifecycle.reconcile(id: "one", phase: .stale, contentChanged: false) == .update)
+    #expect(lifecycle.reconcile(id: "one", phase: .ended) == .settleEnd)
+    #expect(lifecycle.reconcile(id: "one", phase: .dismissed) == .suppress)
+    #expect(lifecycle.settledEnd(id: "one", phase: .ended) == .ignore)
+    #expect(lifecycle.dismissed)
+    #expect(lifecycle.reconcile(id: "one", phase: .stale) == .ignore)
+    lifecycle.playbackStopped()
+    #expect(lifecycle.reconcile(id: "new", phase: .active, contentChanged: true) == .update)
+}
+
+@Test func watchSettlementRechecksCurrentStateAndDoesNotLeakAcrossStop() {
+    var lifecycle = WatchActivityLifecycle()
+    #expect(lifecycle.reconcile(id: "old", phase: .ended) == .settleEnd)
+    lifecycle.playbackStopped()
+    #expect(lifecycle.settledEnd(id: "old", phase: .ended) == .ignore)
+    #expect(lifecycle.reconcile(id: "current", phase: .ended) == .settleEnd)
+    #expect(lifecycle.settledEnd(id: "current", phase: .dismissed) == .suppress)
+    #expect(lifecycle.dismissed)
+}
+
 @Test func phoneArtworkCacheRejectsMixedWritesAndClearsAllSlots() throws {
     var items = [String: Data]()
     func read(_ field: String) -> Data? { items[field] }

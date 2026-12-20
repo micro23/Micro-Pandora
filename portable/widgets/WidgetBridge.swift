@@ -317,6 +317,8 @@ extension WidgetBridge {
     private static var previous: WatchSnapshot?
     private static var ending: Task<Void, Never>?
     private static var pending: Task<Void, Never>?
+    private static var updateRevision: UInt64 = 0
+    private static var watchEndCheck: Task<Void, Never>?
     private static var watchStateObserver: Task<Void, Never>?
     private static var watchLifecycle = WatchActivityLifecycle()
 
@@ -345,15 +347,23 @@ extension WidgetBridge {
     }
 
     private static func finishWatch() {
-        pending?.cancel()
-        previous = nil
         watchLifecycle.playbackStopped()
         if let id = card?.id {
-            card = nil
-            watchStateObserver?.cancel()
-            watchStateObserver = nil
+            releaseWatchCard()
             Task { await endCard(id) }
         }
+    }
+
+    private static func releaseWatchCard() {
+        updateRevision &+= 1
+        pending?.cancel()
+        pending = nil
+        watchEndCheck?.cancel()
+        watchEndCheck = nil
+        watchStateObserver?.cancel()
+        watchStateObserver = nil
+        card = nil
+        previous = nil
     }
 
     static func refreshWatch(fromLiveActivityIntent: Bool = false) {
@@ -390,66 +400,100 @@ extension WidgetBridge {
         ending?.cancel()
         ending = nil
         if let active = card {
-            if active.activityState == .ended { return } // Let the observer distinguish End from removal.
-            handleWatchEnd(active.activityState, id: active.id)
-        }
-        guard !watchLifecycle.dismissed, previous != next else { return }
-        if let id = card?.id {
-            let prior = pending
-            pending = Task {
-                await prior?.value
-                guard !Task.isCancelled, card?.id == id, previous == next else { return }
-                await updateCard(id, with: next)
+            let id = active.id
+            let reaction = watchLifecycle.reconcile(id: id, phase: watchPhase(active.activityState),
+                                                    contentChanged: previous != next)
+            switch reaction {
+            case .ignore: return
+            case .settleEnd: settleWatchEnd(id); return
+            case .suppress: releaseWatchCard(); return
+            case .update: scheduleWatchUpdate(id, next)
+            case .replace: return  // Replacement happens after terminal reconciliation.
             }
-            previous = next
-        } else if WatchActivityAdmission.mayStart(foreground: UIApplication.shared.applicationState == .active,
-                                                    fromLiveActivityIntent: fromLiveActivityIntent,
-                                                    enabled: ActivityAuthorizationInfo().areActivitiesEnabled) {
+        } else if !watchLifecycle.dismissed,
+                  WatchActivityAdmission.mayStart(foreground: UIApplication.shared.applicationState == .active,
+                                                  fromLiveActivityIntent: fromLiveActivityIntent,
+                                                  enabled: ActivityAuthorizationInfo().areActivitiesEnabled) {
             do {
                 let content = ActivityContent(state: next, staleDate: Date().addingTimeInterval(15 * 60))
                 let active = try Card.request(attributes: WatchPlayerAttributes(), content: content, pushType: nil)
                 card = active
                 previous = next
                 observeWatchState(active)
-
             } catch {
-                log.notice("Could not start Watch player")
+                log.notice("Could not start Watch player: \(error.localizedDescription, privacy: .private)")
             }
         }
     }
-    private static func handleWatchEnd(_ state: ActivityState, id: String) {
-        guard card?.id == id, state == .dismissed || state == .ended else { return }
-        watchLifecycle.activityDisappeared(userDismissed: state == .dismissed)
-        pending?.cancel()
-        watchStateObserver?.cancel()
-        watchStateObserver = nil
-        card = nil
-        previous = nil
+    private static func watchPhase(_ phase: ActivityState) -> WatchActivityLifecycle.Phase {
+        switch phase {
+        case .stale: .stale
+        case .ended: .ended
+        case .dismissed: .dismissed
+        default: .active
+        }
+    }
+
+    private static func scheduleWatchUpdate(_ id: String, _ next: WatchSnapshot) {
+        // A stale activity with unchanged content still needs a fresh
+        // staleDate. Don't enqueue the same renewal while one is in flight.
+        guard pending == nil || previous != next else { return }
+        let prior = pending
+        updateRevision &+= 1
+        let revision = updateRevision
+        previous = next
+        pending = Task {
+            defer { if updateRevision == revision { pending = nil } }
+            await prior?.value
+            guard !Task.isCancelled, card?.id == id, previous == next else { return }
+            await updateCard(id, with: next)
+        }
+    }
+
+    private static func settleWatchEnd(_ id: String) {
+        // Reading a terminal status must be enough to initiate recovery.
+        // Don't depend on receiving another activityStateUpdates event.
+        watchEndCheck = Task {
+            try? await Task.sleep(for: .milliseconds(750))
+            guard !Task.isCancelled, let active = card, active.id == id else { return }
+            watchEndCheck = nil
+            let reaction = watchLifecycle.settledEnd(id: id, phase: watchPhase(active.activityState))
+            if reaction == .replace || reaction == .suppress {
+                releaseWatchCard()
+                if reaction == .replace { refreshWatch() }
+            }
+        }
     }
 
     private static func observeWatchState(_ active: Card) {
         watchStateObserver?.cancel()
         watchStateObserver = Task { @MainActor in
+            // The activity may already have ended before its stream is listening.
+            reconcileWatchTerminal(active)
             for await state in active.activityStateUpdates {
                 guard !Task.isCancelled, card?.id == active.id else { return }
-                if state == .ended || state == .dismissed {
-                    if state == .ended {
-                        // An End can be followed by a removal; give ActivityKit
-                        // time to settle before replacing a still-ended card.
-                        try? await Task.sleep(for: .milliseconds(750))
-                        guard !Task.isCancelled, card?.id == active.id else { return }
-                    }
-                    let settled = active.activityState
-                    guard settled == .ended || settled == .dismissed else { continue }
-                    handleWatchEnd(settled, id: active.id)
-                    // A removal might be intentional; treat it as final until
-                    // playback restarts. Only replace a still-ended activity.
-                    if settled == .ended { refreshWatch() }
-                    return
+                if state == .stale && UIApplication.shared.applicationState == .active {
+                    // Foreground uses the current player snapshot and can safely
+                    // renew an unchanged card, without waking the app in background.
+                    refreshWatch()
+                } else if state == .ended || state == .dismissed {
+                    // Read the latest state, rather than reviving a card that
+                    // advanced to .dismissed before this event was delivered.
+                    reconcileWatchTerminal(active)
                 }
             }
         }
     }
 
+    private static func reconcileWatchTerminal(_ active: Card) {
+        guard !Task.isCancelled, card?.id == active.id else { return }
+        let phase = watchPhase(active.activityState)
+        guard phase == .ended || phase == .dismissed else { return }
+        switch watchLifecycle.reconcile(id: active.id, phase: phase) {
+        case .settleEnd: settleWatchEnd(active.id)
+        case .suppress: releaseWatchCard()
+        default: break
+        }
+    }
 }
 #endif
