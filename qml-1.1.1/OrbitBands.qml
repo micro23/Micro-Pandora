@@ -11,7 +11,13 @@ Item {
   property bool moving: false
   property bool fullscreen: false
   property real originX: width / 2
+  // Some RHI drivers can paint the globe's simple quad while rejecting
+  // the custom bar mesh or a texture. Treat Orbit as a single scene: never
+  // leave a lone planet when one of its passes cannot be drawn.
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    || rear.status === ShaderEffect.Error || front.status === ShaderEffect.Error
+    || globe.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
+    || cloudAtlas.status === Image.Error
   readonly property real ringWidth: Math.max(0, Math.min(originX - 9, width - originX - 9, height * 1.6))
   readonly property real ringHeight: Math.min(ringWidth * .60, height * .49)
   readonly property real planetRadius: Math.min(ringWidth * .49, height * .438)
@@ -20,19 +26,20 @@ Item {
   readonly property real tilt: .261 * Math.cos(2 * Math.PI * seconds / 27)
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
-  // 216 s is a common cycle of the 36 s outer and 54 s counter-rotating
-  // inner rings, the 27 s tilt, and the 72 s globe. Keep one clock so the
-  // globe's half-speed does not jump at a ring wrap.
+  // The planet rolls like a ball around its own tilted axis. Keep a common
+  // clock for the 36 s and 54 s rings, 27 s tilt, and 48 s planet, so none
+  // of their phases jump at another part’s wrap. The ring pace is unchanged.
   property real elapsedOrbitSeconds: 0
   readonly property real seconds: elapsedOrbitSeconds % 108
   readonly property real outerRingTurns: (elapsedOrbitSeconds / 36) % 1
-  readonly property real globeTurns: (elapsedOrbitSeconds / 72) % 1
+  readonly property real globePeriod: 48
+  readonly property real globeTurns: (elapsedOrbitSeconds / globePeriod) % 1
   readonly property real globeAngle: 2 * Math.PI * globeTurns
   readonly property vector2d globeSpin: Qt.vector2d(Math.cos(globeAngle), Math.sin(globeAngle))
 
   function advanceOrbit(delta) {
-    if (drawable && moving && delta > 0 && delta <= .5)
-      elapsedOrbitSeconds = (elapsedOrbitSeconds + delta) % 216
+    if (drawable && moving && isFinite(delta) && delta > 0)
+      elapsedOrbitSeconds = (elapsedOrbitSeconds + Math.min(.125, delta)) % 432
   }
 
   function level(i) { return moving ? (levels[i] || 0) : 0 }
@@ -47,7 +54,7 @@ Item {
     id: cloudAtlas
     visible: false
     smooth: true
-    source: root.drawable && !root.software ? "orbit-spin-albedo.jpg" : ""
+    source: root.drawable && GraphicsInfo.api !== GraphicsInfo.Software ? "orbit-spin-albedo.jpg" : ""
   }
 
   component SaturnBars: ShaderEffect {
@@ -80,8 +87,9 @@ Item {
   Item {
     anchors.fill: parent
     visible: root.drawable && !root.software
-    SaturnBars { objectName: "orbitShader"; nearPass: 0 }
+    SaturnBars { id: rear; objectName: "orbitShader"; nearPass: 0 }
     ShaderEffect {
+      id: globe
       objectName: "orbitGlobeShader"
       width: 2.44 * root.planetRadius
       height: width
@@ -94,13 +102,14 @@ Item {
       property var paletteStrip: root.paletteTexture
       fragmentShader: "orbit-globe.frag.qsb"
     }
-    SaturnBars { objectName: "orbitFrontShader"; nearPass: 1 }
+    SaturnBars { id: front; objectName: "orbitFrontShader"; nearPass: 1 }
   }
 
-  // Preserve the same count, rotation, tilt and upright rises on Qt's software
-  // scene graph, which cannot consume ShaderEffects at all.
+  // Preserve the same count, rotation, tilt and upright rises when the
+  // scene graph or the selected graphics driver cannot consume ShaderEffects.
   Canvas {
     id: disc
+    objectName: "orbitCanvas"
     anchors.fill: parent
     antialiasing: true
     visible: root.drawable && root.software

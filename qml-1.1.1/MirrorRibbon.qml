@@ -34,11 +34,13 @@ Item {
   property vector4d bands3: Qt.vector4d(0, 0, 0, 0)
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
   readonly property real axis: height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
   readonly property real vocalDrive: Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
   readonly property real target: Math.min(0.9, Math.max(0.1, targetCenterX / Math.max(1, width)))
   readonly property real voiceCenter: target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * vocalDrive : 0)
   ShaderEffect {
+    id: driveShader
     objectName: "mirrorShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0

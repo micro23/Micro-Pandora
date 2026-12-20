@@ -26,28 +26,31 @@ Item {
   required property vector4d upperBands
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
+    || dust.status === Image.Error || lattice.status === Image.Error || clouds.status === Image.Error
 
   Image {
     id: dust
     visible: false
-    source: root.visible && !root.software ? "nebula-dust.png" : ""
+    source: root.visible && GraphicsInfo.api !== GraphicsInfo.Software ? "nebula-dust.png" : ""
     smooth: true
   }
 
   Image {
     id: lattice
     visible: false
-    source: root.visible && !root.software ? "nebula-noise.png" : ""
+    source: root.visible && GraphicsInfo.api !== GraphicsInfo.Software ? "nebula-noise.png" : ""
     smooth: true
   }
   Image {
     id: clouds
     visible: false
-    source: root.visible && !root.software ? "nebula-cloud.png" : ""
+    source: root.visible && GraphicsInfo.api !== GraphicsInfo.Software ? "nebula-cloud.png" : ""
     smooth: true
   }
 
   ShaderEffect {
+    id: driveShader
     objectName: "nebulaShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0

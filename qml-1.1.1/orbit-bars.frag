@@ -1,7 +1,7 @@
 #version 440
 
 layout(location=0) in vec2 facet;
-layout(location=1) in vec3 pigment;
+layout(location=1) in float pigmentU;
 layout(location=2) in float bridge;
 layout(location=3) in float drive;
 layout(location=0) out vec4 fragColor;
@@ -15,11 +15,14 @@ layout(std140,binding=0) uniform buf {
     vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
     vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
 };
+layout(binding=1) uniform sampler2D paletteStrip;
 
 void main() {
     vec2 footprint=max(fwidth(facet),vec2(.001));
     if(bridge>.5) discard;
-    vec3 mineral=pigment*.96+vec3(.025);
+    // Palette lookup stays in the fragment stage so even GL 2.1 / ES 2
+    // hardware without vertex texture fetch can draw the Orbit rings.
+    vec3 mineral=texture(paletteStrip,vec2(pigmentU,1./6.)).rgb*.96+vec3(.025);
     float high=clamp(facet.y*2.,0.,1.);
     float face=step(.5,facet.y);
     float side=min(facet.x,1.-facet.x);

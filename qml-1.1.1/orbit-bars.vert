@@ -4,7 +4,7 @@ layout(location=0) in vec4 qt_Vertex;
 layout(location=1) in vec2 qt_MultiTexCoord0;
 
 layout(location=0) out vec2 facet;
-layout(location=1) out vec3 pigment;
+layout(location=1) out float pigmentU;
 layout(location=2) out float bridge;
 layout(location=3) out float drive;
 
@@ -17,10 +17,12 @@ layout(std140,binding=0) uniform buf {
     vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
     vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
 };
-layout(binding=1) uniform sampler2D paletteStrip;
 
 float band(int i) {
-    int n=clamp(i,0,55), k=n%4;
+    // Qt also packages this shader as GLSL 1.20 and GLES 1.00.
+    // In those profiles integer remainder is unavailable; all these
+    // indices are small nonnegative integers, exact in float.
+    int n=int(clamp(float(i),0.,55.)), k=int(mod(float(n),4.));
     switch(n/4) {
         case 0:return b0[k]; case 1:return b1[k]; case 2:return b2[k]; case 3:return b3[k];
         case 4:return b4[k]; case 5:return b5[k]; case 6:return b6[k]; case 7:return b7[k];
@@ -37,8 +39,8 @@ void main() {
     // Each group of four mesh columns has a bar and two duplicate endpoints.
     // A connecting cell is ignored by the fragment shader (hint: bridge = 1).
     int column=int(floor(qt_MultiTexCoord0.x*999.+.5));
-    int role=column%4;
-    int bar=min(249,column/4+(role==3?1:0));
+    int role=int(mod(float(column),4.));
+    int bar=int(min(249.,float(column/4+(role==3?1:0))));
     bool right=role==1 || role==2;
     bridge=role>=2?1.:0.;
     int id, stride;
@@ -56,14 +58,14 @@ void main() {
     float march=1.-abs(2.*identity/(count*2.)-1.);
     float character=fract((identity+17.*lead)*.618033989);
     float frequency=clamp(march*55.+(character-.5)*4.,0.,55.);
-    int bin=min(54,int(frequency));
+    int bin=int(min(54.,frequency));
     float inputLevel=mix(band(bin),band(bin+1),frequency-float(bin));
     float detail=max(0.,inputLevel-.5*(band(bin-2)+band(bin+3)));
     float low=1.-march;
     float loud=clamp(1.19*inputLevel+.38*detail-.022,0.,1.);
     drive=clamp((loud+motion.w*(.035+.22*low*low))*mix(.64,1.23,character),0.,1.);
-    int rank=(int(identity)*stride)%int(count*2.);
-    pigment=textureLod(paletteStrip,vec2((area+float(rank)+.5)/1000.,1./6.),0.).rgb;
+    float rank=mod(identity*float(stride),count*2.);
+    pigmentU=(area+rank+.5)/1000.;
 
     // Geometry is tilted; bar extrusion remains vertical in screen space.
     float halfPitch=3.14159265/count*(inner?.374:.404);

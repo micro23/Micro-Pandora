@@ -25,11 +25,13 @@ PY
 # shaders too when the development tools are installed.
 qsb=$(command -v qsb || echo /usr/lib/qt6/bin/qsb)
 if [[ -x $qsb ]] && command -v glslangValidator >/dev/null; then
-  for shader in "$root/$ui"/*.frag.qsb; do
+  for shader in "$root/$ui"/*.frag.qsb "$root/$ui"/*.vert.qsb; do
+    original=${shader%.qsb}
+    stage=${original##*.}
     for profile in 100es 120; do
-      extracted="$scratch/$(basename "$shader").$profile.frag"
+      extracted="$scratch/$(basename "$original").$profile.$stage"
       "$qsb" -x "glsl,$profile" -o "$extracted" "$shader"
-      glslangValidator -S frag "$extracted"
+      glslangValidator -S "$stage" "$extracted"
     done
   done
 fi

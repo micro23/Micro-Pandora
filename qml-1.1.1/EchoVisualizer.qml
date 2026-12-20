@@ -22,6 +22,8 @@ Item {
   property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
+    || glassTexture.status === Image.Error
   readonly property int bands: 16
   readonly property int rearBands: 32
   readonly property real crownWidth: width * 0.78
@@ -81,12 +83,13 @@ Item {
 
   Image {
     id: glassTexture
-    source: root.software ? "" : "meter-glass.png"
+    source: root.visible && GraphicsInfo.api !== GraphicsInfo.Software ? "meter-glass.png" : ""
     visible: false
     smooth: true
   }
 
   ShaderEffect {
+    id: driveShader
     objectName: "echoShader"
     anchors.fill: parent
     anchors.topMargin: -root.skyPad

@@ -28,11 +28,11 @@ class OrbitBodyTests(unittest.TestCase):
         self.assertTrue(all(x==vectors[0][0] for x,_,_ in vectors))
 
     def test_four_seconds_at_release_speed_moves_near_side_landmarks(self):
-        angle=4*math.tau/72
+        angle=4*math.tau/48
         first=orbit.project(0,0,1,0)
         next_=orbit.project(0,0,1,angle)
         self.assertAlmostEqual(first[0],next_[0])
-        self.assertAlmostEqual(first[1]-next_[1],1/9)
+        self.assertAlmostEqual(first[1]-next_[1],1/6)
 
 
 if __name__ == "__main__":

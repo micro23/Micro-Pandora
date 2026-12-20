@@ -74,11 +74,15 @@ Item {
     transformOrigin: Item.Left
     rotation: Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI
 
+    readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+      || beamShader.status === ShaderEffect.Error
+
     ShaderEffect {
+      id: beamShader
       anchors.centerIn: parent
       width: beam.width
       height: beam.height * 5
-      visible: GraphicsInfo.api !== GraphicsInfo.Software
+      visible: !beam.software
       readonly property color pigment: beam.tint
       readonly property real strength: beam.strength
       readonly property real endLight: beam.taper
@@ -88,7 +92,7 @@ Item {
     }
     // The software scene graph uses the same along-ray falloff in three passes.
     Repeater {
-      model: GraphicsInfo.api === GraphicsInfo.Software ? 2 : 0
+      model: beam.software ? 2 : 0
       Rectangle {
         required property int index
         anchors.centerIn: parent
@@ -106,7 +110,7 @@ Item {
       }
     }
     Rectangle {
-      visible: GraphicsInfo.api === GraphicsInfo.Software
+      visible: beam.software
       anchors.fill: parent
       radius: height / 2
       opacity: 0.59 + 0.41 * beam.strength
@@ -119,7 +123,7 @@ Item {
       }
     }
     Rectangle {
-      visible: GraphicsInfo.api === GraphicsInfo.Software && beam.attack > 0 && beam.front < 1
+      visible: beam.software && beam.attack > 0 && beam.front < 1
       x: Math.max(0, (beam.width - width) * beam.front)
       anchors.verticalCenter: parent.verticalCenter
       width: Math.min(beam.width, Math.max(2, beam.width * 0.17))

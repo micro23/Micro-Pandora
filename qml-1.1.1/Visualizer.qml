@@ -147,7 +147,11 @@ Item {
   // honor their existing Quickshell Style setting.
   readonly property bool systemReduceMotion:
     Application.styleHints?.accessibility?.motionPreference === 1
-  readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && !systemReduceMotion && visualizing
+  // The planet can roll whenever playback is running. A temporarily unnamed
+  // or reconnecting capture route affects bar energy, not its mechanical roll.
+  readonly property bool motionAllowed: active && playing && visualizing
+    && !Commons.Style.reduceMotion && !systemReduceMotion
+  readonly property bool animateLevels: shouldCapture && motionAllowed
   readonly property bool trackPeaks: displayMode <= 1
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
@@ -555,7 +559,7 @@ Item {
       paletteTexture: strip
       objectName: "orbitVisualizer"
       originX: root.targetCenterX / root.canvasScale
-      moving: root.animateLevels && root.displayMode === 2
+      moving: root.motionAllowed && root.displayMode === 2
       fullscreen: root.Window.window && root.Window.window.visibility === Window.FullScreen
       anchors.left: parent.left
       anchors.right: parent.right

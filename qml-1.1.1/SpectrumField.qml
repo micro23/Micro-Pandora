@@ -31,6 +31,8 @@ Item {
   property real vocal: 0
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
+    || glassTexture.status === Image.Error
   readonly property int bands: b32.length
   readonly property real floorY: height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
   readonly property real pitch: width / Math.max(1, bands)
@@ -44,12 +46,13 @@ Item {
 
   Image {
     id: glassTexture
-    source: root.software ? "" : "meter-glass.png"
+    source: root.visible && GraphicsInfo.api !== GraphicsInfo.Software ? "meter-glass.png" : ""
     visible: false
     smooth: true
   }
 
   ShaderEffect {
+    id: driveShader
     objectName: "spectrumShader"
     anchors.fill: parent
     visible: !root.software && width > 0 && height > 0
