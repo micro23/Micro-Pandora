@@ -70,21 +70,24 @@ ShellRoot {
         for (let frame=0;frame<450;frame++) orbitClock.advanceOrbit(.04)
         root.check(Math.abs(orbitClock.seconds - 18) < 1e-6
                    && Math.abs(orbitClock.outerRingTurns - .5) < 1e-6
-                   && Math.abs(orbitClock.globeTurns - .25) < 1e-6,
-                   "Globe moves exactly half the outer ring's angular distance")
+                   && Math.abs(orbitClock.globeTurns - .375) < 1e-6,
+                   "The globe rolls perceptibly without changing outer-ring speed")
+        orbitClock.elapsedOrbitSeconds = 12
         root.check(Math.abs(orbitClock.globeSpin.x) < 1e-6
                    && Math.abs(orbitClock.globeSpin.y - 1) < 1e-6,
                    "A quarter turn sends (0,1) to the actual globe transform")
         orbitClock.elapsedOrbitSeconds = 108
-        root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === .5,
+        root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === .25,
                    "Globe preserves its phase across the ring clock wrap")
-        orbitClock.elapsedOrbitSeconds = 215.75
-        orbitClock.advanceOrbit(.25)
+        orbitClock.elapsedOrbitSeconds = 431.75
+        orbitClock.advanceOrbit(.125)
+        orbitClock.advanceOrbit(.125)
         root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === 0, "Seamless common clock wrap")
-        orbitClock.advanceOrbit(.25)
+        orbitClock.advanceOrbit(.6)
+        root.check(orbitClock.elapsedOrbitSeconds === .125, "A delayed frame moves instead of freezing or leaping")
         orbitClock.moving = false
-        orbitClock.advanceOrbit(.25)
-        root.check(orbitClock.elapsedOrbitSeconds === .25, "Reduced motion or pause freezes both angles")
+        orbitClock.advanceOrbit(.125)
+        root.check(orbitClock.elapsedOrbitSeconds === .125, "Reduced motion or pause freezes both angles")
         orbitClock.destroy()
         orbitEnvelope.destroy()
         root.check(visualizer.heightLimit(12, 24) === 760, "room for high peaks at the edge")
