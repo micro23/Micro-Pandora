@@ -132,7 +132,7 @@ ShellRoot {
         const ban = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Thumbs down"))
         const settings = root.find(content, item => item.tooltipText === "Pandora preferences")
         const expand = root.find(content, item => item.tooltipText && item.tooltipText.startsWith("Open full player"))
-        const close = root.find(content, item => item.objectName === "miniCloseWindow")
+        const close = root.find(content, item => item.objectName === "miniQuitPlayer")
         for (const button of [play, snooze, next, love, ban, mute, volume, settings, expand, close])
           root.check(button && button.visible && button.enabled && button.width > 0 && button.height > 0,
                      "Missing or hidden mini player control")
@@ -242,9 +242,13 @@ ShellRoot {
         root.click(expand)
         root.widget.wheelNext(120)
         root.widget.wheelNext(-120)
-        root.click(close)
+        root.check(pointer.keyClick(Qt.Key_Escape, Qt.NoModifier, 0), "Could not send Escape")
         root.check(service.actions === "setup full next " && !root.widget.opened,
-                   "Mini settings, full player, scroll to skip and window-only close")
+                   "Escape must dismiss the mini player without quitting")
+        root.widget.open()
+        root.click(close)
+        root.check(service.actions === "setup full next quit " && !root.widget.opened,
+                   "The mini player X must quit, not just dismiss")
         service.actions = ""
         service.canTogglePlayback = true
         root.click(root.widget, Qt.MiddleButton)
