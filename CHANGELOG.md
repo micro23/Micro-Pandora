@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.34] - 2026-12-19
+
+- Orbit’s planet follows the outer rings at half speed in the same direction. Cleaner planet and ring edges retain the visualizer’s detail and audio response.
+
 ## [1.4.33] - 2026-12-19
 
 - Orbit’s planet completes a slow surface rotation while the rings keep responding to music. The effect pauses with playback and respects Reduce Motion where the platform exposes it.
