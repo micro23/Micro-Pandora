@@ -56,7 +56,7 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards", "--transport-controls", "--visualizers"}.intersection(sys.argv):
+        if {"--restore", "--cards", "--transport-controls", "--visualizers", "--orbit-surface"}.intersection(sys.argv):
             self.session = "fixture"
             return True
         return False
@@ -336,6 +336,45 @@ def verify(app, phone, store=None, unlock=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--orbit-surface" in sys.argv:
+            from PIL import Image, ImageChops
+            expect("service.connected && service.stations.length > 0")
+            js('service.activateStation("ST:1")')
+            expect("service.playing && service.positionSeconds > 0")
+            js("service.visualizerMode = 2")
+            view = window.findChild(QQuickItem, "playerVisualizer")
+            view.setProperty("systemReduceMotion", False)
+            # Isolate the ball's own texture rotation: no spectrum, beat, or title changes.
+            view.setProperty("streamName", "")
+            wait(600)
+            orbit = view.findChild(QQuickItem, "orbitVisualizer")
+            assert orbit and orbit.property("appleSurface") and orbit.property("globePeriod") == 24
+            assert orbit.property("drawable") and not orbit.property("software"), "Metal shaders must draw"
+            def ball():
+                image = window.grabWindow().convertToFormat(QImage.Format_RGBA8888)
+                origin = orbit.mapToScene(QPoint(0, 0))
+                sx, sy = image.width() / window.width(), image.height() / window.height()
+                x, y, r = (origin.x() + orbit.property("originX"),
+                           origin.y() + orbit.property("centerY"), orbit.property("planetRadius"))
+                # Only the top of the sphere, above the passing rings.
+                crop = (int((x-r*.47)*sx), int((y-r*.83)*sy), int((x+r*.47)*sx), int((y-r*.5)*sy))
+                shot = Image.frombytes("RGBA", image.size().toTuple(), bytes(image.constBits())).convert("RGB")
+                return shot.crop(crop)
+            original = ball()
+            phase = orbit.property("globeTurns")
+            wait(1050)
+            shifted = ball()
+            changed = sum(ImageChops.difference(original, shifted).convert("L").histogram()[14:])
+            assert orbit.property("globeTurns") - phase > .022 and changed > 50, (changed, phase)
+            js("service.togglePlayback()")
+            expect("!service.playing")
+            wait(160)
+            stopped_phase, stopped_picture = orbit.property("globeTurns"), ball()
+            wait(530)
+            assert orbit.property("globeTurns") == stopped_phase
+            assert not ImageChops.difference(stopped_picture, ball()).getbbox(), "pausing changed the planet"
+            print(f"Orbit: {changed} independently moving sphere pixels; no motion after pause")
+            return
         if "--visualizers" in sys.argv:
             from PIL import Image, ImageChops
 

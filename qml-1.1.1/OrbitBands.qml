@@ -9,6 +9,12 @@ Item {
   required property var litTones
   required property var tones
   property bool moving: false
+  property bool selfClocked: true
+  property bool appleSurface: Qt.platform.os === "osx" || Qt.platform.os === "ios"
+  property real nativeTick: 0
+  property real previousNativeTick: -1
+  property bool calmAudio: false
+  readonly property real riseScale: calmAudio ? .23 : .76
   property bool fullscreen: false
   property real originX: width / 2
   // Some RHI drivers can paint the globe's simple quad while rejecting
@@ -27,12 +33,12 @@ Item {
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
   // The planet rolls like a ball around its own tilted axis. Keep a common
-  // clock for the 36 s and 54 s rings, 27 s tilt, and 48 s planet, so none
+  // clock for the 36 s and 54 s rings, 27 s tilt, and 24/48 s planet, so none
   // of their phases jump at another part’s wrap. The ring pace is unchanged.
   property real elapsedOrbitSeconds: 0
   readonly property real seconds: elapsedOrbitSeconds % 108
   readonly property real outerRingTurns: (elapsedOrbitSeconds / 36) % 1
-  readonly property real globePeriod: 48
+  readonly property real globePeriod: appleSurface ? 24 : 48
   readonly property real globeTurns: (elapsedOrbitSeconds / globePeriod) % 1
   readonly property real globeAngle: 2 * Math.PI * globeTurns
   readonly property vector2d globeSpin: Qt.vector2d(Math.cos(globeAngle), Math.sin(globeAngle))
@@ -42,12 +48,32 @@ Item {
       elapsedOrbitSeconds = (elapsedOrbitSeconds + Math.min(.125, delta)) % 432
   }
 
-  function level(i) { return moving ? (levels[i] || 0) : 0 }
+  function level(i) { return moving || calmAudio ? (levels[i] || 0) : 0 }
   function band4(i) { return Qt.vector4d(level(i), level(i+1), level(i+2), level(i+3)) }
 
   FrameAnimation {
-    running: root.drawable && root.moving
+    running: root.drawable && root.moving && root.selfClocked && !root.appleSurface
     onTriggered: root.advanceOrbit(frameTime)
+  }
+
+  // On Apple the native Qt animation itself schedules the next frame,
+  // even if the rest of the scene is still and audio capture has not arrived.
+  NumberAnimation {
+    id: orbitTicker
+    target: root
+    property: "nativeTick"
+    from: 0
+    to: 600
+    duration: 600000
+    loops: Animation.Infinite
+    running: root.drawable && root.moving && root.selfClocked && root.appleSurface
+    onStarted: root.previousNativeTick = -1
+  }
+  onNativeTickChanged: {
+    const previous = previousNativeTick
+    previousNativeTick = nativeTick
+    if (orbitTicker.running && previous >= 0 && nativeTick > previous)
+      advanceOrbit(Math.min(.064, nativeTick - previous))
   }
 
   Image {
@@ -64,7 +90,7 @@ Item {
     // 250 bars per hemisphere. Every fourth column starts an unfused bar.
     mesh: GridMesh { resolution: Qt.size(999, 2) }
     readonly property vector4d geometry: Qt.vector4d(root.originX, root.centerY, root.ringWidth, root.ringHeight)
-    readonly property vector4d motion: Qt.vector4d(root.seconds, root.tilt, .76, root.beat)
+    readonly property vector4d motion: Qt.vector4d(root.seconds, root.tilt, root.riseScale, root.beat)
     readonly property vector4d b0: root.band4(0)
     readonly property vector4d b1: root.band4(4)
     readonly property vector4d b2: root.band4(8)
@@ -95,7 +121,7 @@ Item {
       height: width
       x: root.originX - width / 2
       y: root.centerY - height / 2
-      readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, 0, 0)
+      readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, root.appleSurface ? 1 : 0, 0)
       readonly property vector2d globeSpin: root.globeSpin
       readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
       property var uAtmosphere: cloudAtlas
@@ -130,6 +156,8 @@ Item {
       function onTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onMovingChanged() { if (disc.visible) disc.requestPaint() }
+      function onCalmAudioChanged() { if (disc.visible) disc.requestPaint() }
+      function onLevelsChanged() { if (disc.visible && root.calmAudio) disc.requestPaint() }
       function onOriginXChanged() { if (disc.visible) disc.requestPaint() }
       // Fullscreen can shift the center even when Canvas dimensions do not
       // change. Paused or reduced-motion scenes have no animation to repaint.
@@ -148,7 +176,7 @@ Item {
       ctx.translate(root.originX, root.centerY)
       const hw = root.ringWidth, hh = root.ringHeight, r = root.planetRadius * (.935 + .024 * root.beat)
       const tilt = root.tilt, time = root.seconds, beat = root.beat, bank = root.tones
-      const motion = root.moving ? root.levels : []
+      const motion = root.moving || root.calmAudio ? root.levels : []
       const mix = (a, b, t) => a + (b - a) * t
       const unit = t => Math.max(0, Math.min(1,t))
       const band = i => motion[Math.max(0,Math.min(55,i))] || 0
@@ -170,7 +198,7 @@ Item {
             const detail = Math.max(0, note - .5 * (band(j-2) + band(j+3)))
             const loud = unit(1.19*note + .38*detail - .022)
             const peak = unit((loud + beat * (.035 + .22 * (1-bow)*(1-bow))) * mix(.64,1.23,person))
-            const lift = hh*(.009 + .76*peak*lane[6])
+            const lift = hh*(.009 + root.riseScale*peak*lane[6])
             const half = pitch * (inner ? .374 : .404)
             const a = theta - half, b = theta + half
             const ca = Math.cos(a), cb = Math.cos(b), sa = .29 * Math.sin(a) - tilt * ca
@@ -216,11 +244,11 @@ Item {
         const position = angle - nearest
         const tile = disc.tileSize
         const columns = disc.atlasColumns
-        ctx.globalAlpha = .65 * (1 - position)
+        ctx.globalAlpha = (root.appleSurface ? .84 : .65) * (1 - position)
         ctx.drawImage(atlasUrl, (nearest % columns) * tile, Math.floor(nearest / columns) * tile,
                       tile, tile, -r, -r, 2*r, 2*r)
         if (position > .001) {
-          ctx.globalAlpha = .65 * position
+          ctx.globalAlpha = (root.appleSurface ? .84 : .65) * position
           ctx.drawImage(atlasUrl, (second % columns) * tile, Math.floor(second / columns) * tile,
                         tile, tile, -r, -r, 2*r, 2*r)
         }

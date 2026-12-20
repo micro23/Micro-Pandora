@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.42
+
+- Orbit on Mac rolls visibly around its tilted axis without changing the independent ring rotation. Linux and Windows keep their existing visualizers.
+
 ## 1.4.39
 
 - Restore Orbit's rings on older Linux graphics drivers and make the planet's end-over-end roll easier to see.
