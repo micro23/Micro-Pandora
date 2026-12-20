@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.35] - 2026-12-19
+
+- Orbit rotates the whole globe in place, with visible surface landmarks and stationary lighting; the independent outer rings remain at twice its speed.
+- Desktop separates closing the player window from quitting the player and stopping playback. Stock Omarchy intercepts Super-Q, so Ctrl-Shift-Q quits the focused Micro-Pandora player without changing system shortcuts.
+
 ## [1.4.34] - 2026-12-19
 
 - Orbit’s planet follows the outer rings at half speed in the same direction. Cleaner planet and ring edges retain the visualizer’s detail and audio response.
