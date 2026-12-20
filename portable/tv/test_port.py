@@ -68,6 +68,22 @@ class Port(unittest.TestCase):
             self.assertFalse(engine.art(0))
             opener.return_value.open.assert_called_once()
 
+    def test_station_switch_rejects_explicit_other_station_without_parroting_selected_title(self):
+        engine.client.session = "fixture"
+        engine.client.station_ids = {"ST:1": "1", "ST:2": "2"}
+        song = dict(type="Track", index=9, trackToken="fixture", pandoraId="TR:1",
+                    audioUrl="https://audio.pandora.com/test", songName="Station fixture")
+        with patch.object(engine.client, "request", side_effect=[
+            {"item": {**song, "stationId": 1}},
+            {"item": {**song, "stationId": 2}, "source": {"pandoraId": "ST:0:2"}},
+        ]) as request:
+            result = call("play", "ST:2")
+            self.assertIn("different station", result["error"])
+            self.assertNotIn("track", result)
+            self.assertIsNone(engine.current)
+            self.assertEqual(call("play", "ST:2")["track"]["source"], "ST:2")
+        self.assertEqual([call.args[1]["sourceId"] for call in request.call_args_list], ["ST:0:2", "ST:0:2"])
+
     def test_station_art_pages(self):
         host = "https://cont-1.p-cdn.com/"
         sizes = [dict(size=n, url=host + str(n)) for n in (90, 500, 130)]

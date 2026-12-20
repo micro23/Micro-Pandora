@@ -107,6 +107,39 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(json.loads(self.http.request.call_args.kwargs["body"])["audioFormat"], "aacplus")
         self.assertFalse(item.can_skip)
 
+    def test_legacy_playlist_declines_mismatched_envelope_and_later_item(self):
+        self.player(NO_SOURCE, {"stationId": "456", "tracks": [TRACK]},
+                    NO_SOURCE, {"stationId": 123, "tracks": [TRACK, {**AD, "sourceId": "ST:0:456"}]})
+        with self.assertRaisesRegex(PandoraError, "different station"):
+            self.client.select("ST:123")
+        self.assertEqual(self.client.index, 0)
+        item = self.client.select("ST:123")
+        self.assertEqual(item.source, "ST:123")
+        with self.assertRaisesRegex(PandoraError, "different station"):
+            self.client.event("ended", item, 12000)
+        self.assertEqual(self.client.index, item.index)
+        self.assertEqual(self.client.current["trackToken"], item.track_token)
+
+    def test_station_catalog_does_not_overwrite_conflicting_backend_ids(self):
+        previous = {"stationId": "123", "pandoraId": "ST:0:123", "name": "Eminem Radio"}
+        changed = {**previous, "stationId": "456", "name": "Country Radio"}
+        with patch.object(self.client, "request", return_value={"stations": [previous]}):
+            self.assertEqual(self.client.stations(), [("ST:0:123", "Eminem Radio")])
+        with patch.object(self.client, "request", return_value={"stations": [previous, changed]}):
+            with self.assertRaisesRegex(PandoraError, "conflicting station identities"):
+                self.client.stations()
+        self.assertEqual(self.client.station_ids["ST:0:123"], "123")
+
+    def test_legacy_numeric_alias_matches_catalog_without_guessing_typed_source_ids(self):
+        with patch.object(self.client, "request", return_value={"stations": [
+            {"stationId": "456", "pandoraId": "ST:123", "name": "Conflicting Radio"}]}):
+            with self.assertRaisesRegex(PandoraError, "conflicting station identities"):
+                self.client.stations()
+        with patch.object(self.client, "request", return_value={"stations": [
+            {"stationId": "456", "pandoraId": "ST:shared:123", "name": "Shared Radio"}]}):
+            self.assertEqual(self.client.stations(), [("ST:shared:123", "Shared Radio")])
+        self.assertEqual(self.client.station_ids["ST:shared:123"], "456")
+
     def test_queue_keeps_ads_and_honors_track_permissions_and_receipts(self):
         self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {"tracks": [{**TRACK, "allowSkip": False}]})
         item = self.client.select("ST:123")

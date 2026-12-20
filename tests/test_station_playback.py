@@ -420,6 +420,86 @@ class StationPlaybackTests(TestCase):
         self.assertEqual(self.paths()[-2:], ["/api/v1/action/skip", "/api/v1/playback/current"])
         self.assertEqual(self.bridge.item.name, NEXT["songName"])
 
+    def test_cold_widget_station_pick_does_not_play_mismatched_provider_track(self):
+        radio = [{"stationId": "123", "name": "Country Radio"},
+                 {"stationId": "456", "name": "Eminem Radio"}]
+        wrong = {**TRACK, "sourceId": "ST:0:456", "songName": "Different station",
+                 "stationId": "123"}
+        self.http.return_value.getresponse.side_effect = [
+            head(), login(), response({"stations": radio}),
+            response({"item": wrong, "source": {"pandoraId": "ST:0:456"}}),
+        ]
+        self.bridge.command("login", {"email": EMAIL, "password": PASSWORD})
+        with patch.object(self.bridge, "_start_renderer") as render:
+            self.bridge.dispatch("widget", 0, ("play", "ST:456"))
+        self.assertEqual(json.loads(self.requests()[3].kwargs["body"])["sourceId"], "ST:0:456")
+        render.assert_not_called()
+        self.assertIsNone(self.bridge.item)
+        self.assertIn("different station", self.events[-1][1]["message"])
+
+    def test_explicit_phone_station_change_stops_previous_audio_even_on_failure(self):
+        self.play()
+        original = self.bridge.audio
+        self.bridge.stations["ST:456"] = "Eminem Radio"
+
+        def response_from_other_station(station):
+            self.assertEqual(station, "ST:456")
+            # This is checked while the selection request is still in flight.
+            self.assertTrue(original.cancelled)
+            self.bridge.snapshot()
+            self.assertEqual(self.events[-1][1]["trackId"], "")
+            raise PandoraError("Pandora returned an item from a different station.")
+
+        with patch.object(self.client, "select", side_effect=response_from_other_station):
+            self.bridge.dispatch("input", 0, '{"action":"play","value":"ST:456"}')
+        self.assertIsNone(self.bridge.item)
+        self.assertEqual(self.bridge.stopped_station, "ST:456")
+        self.assertIn("different station", self.events[-1][1]["message"])
+
+    def test_rapid_phone_and_carplay_picks_keep_latest_exact_path_after_rejection(self):
+        self.play()
+        old_art = {"artUrl": "file:///country.png"}
+        old_generation = self.bridge.generation
+        self.bridge.audio_event("cover", old_generation, old_art)
+        self.bridge.stations.update({"ST:456": "Eminem Radio", "ST:789": "Another Radio"})
+        self.client.station_ids.update({"ST:456": "456", "ST:789": "789"})
+        bad = {"item": {**NEXT, "sourceId": "ST:123"}}
+        match = {"source": {"pandoraId": "ST:789", "stationId": "789"},
+                 "item": {**NEXT, "sourceId": "ST:0:789", "songName": "Actual third station"}}
+        initial_events = len(self.events)
+        with patch.object(self.client, "request", side_effect=[bad, match]) as request:
+            self.bridge.inbox.put(("input", 0, '{"action":"play","value":"ST:456"}'))
+            self.bridge.inbox.put(("input", 0, '{"action":"play","value":"ST:789"}'))
+            self.bridge.inbox.put(("cover", old_generation, old_art))
+            while not self.bridge.inbox.empty():
+                self.bridge.dispatch(*self.bridge.inbox.get_nowait())
+        self.assertEqual([call.args[1]["sourceId"] for call in request.call_args_list], ["ST:0:456", "ST:0:789"])
+        states = [data for kind, data in self.events[initial_events:] if kind == "state"]
+        self.assertEqual([(state["stationPath"], state["title"]) for state in states],
+                         [("ST:456", ""), ("ST:456", ""), ("ST:789", "Actual third station")])
+        self.assertFalse(any(state.get("artwork") == old_art for state in states))
+
+    def test_matching_station_does_not_filter_mix_or_compare_opaque_track_tokens(self):
+        self.http.return_value.getresponse.side_effect = [
+            head(), login(), response({"stations": [{"stationId": "456", "name": "Eminem Radio"}]}),
+            response({"source": {"pandoraId": "ST:456", "stationId": "456"},
+                      "item": {**TRACK, "stationId": "opaque-token", "sourceId": "ST:0:456",
+                               "artistName": "Country Artist", "genre": "Country"}}),
+        ]
+        self.bridge.command("login", {"email": EMAIL, "password": PASSWORD})
+        self.bridge.command("play", "ST:456")
+        self.assertEqual(self.bridge.item.source, "ST:456")
+        self.assertEqual(self.bridge.item.artist, "Country Artist")
+
+    def test_recovery_does_not_send_ended_again_on_numeric_source_mismatch(self):
+        self.play()
+        result = {"item": {**TRACK, "stationId": "456"}}
+        with patch.object(self.client, "request", return_value=result) as request:
+            with self.assertRaisesRegex(PandoraError, "different station"):
+                self.client.recover_end(self.bridge.item, self.bridge.position)
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[0], "/v1/playback/current")
+
     def test_denials_stale_ack_and_wrong_station_do_not_replace_audio(self):
         key = self.play(response({"errorString": "SKIP_LIMIT_REACHED"}, 403),
                         response({"success": False}), response({"errors": ["private"]}),

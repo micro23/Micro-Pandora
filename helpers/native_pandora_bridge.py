@@ -302,7 +302,7 @@ class PlaybackBridge:
         operation = self.retry
         try:
             if operation == "select":
-                self._start(self.client.select(self.stopped_station))
+                self._start_selected_station(self.stopped_station)
                 return
             if operation == "ended":
                 self._start(self.client.recover_end(self.item, self.position))
@@ -458,13 +458,27 @@ class PlaybackBridge:
             results.append(result)
         return {"results": results}
 
+    def _start_selected_station(self, station, *, refresh_collection=False):
+        if self.item is not None:
+            # A station switch is explicit: silence the previous stream before
+            # asking the provider. Errors must not leave it playing under the
+            # user's new selection, and queued old audio events are stale.
+            self.close(stopped_station=station)
+            self.snapshot()
+        else:
+            self.stopped_station = station
+        item = self.client.select(station)
+        if item is not None and item.source != station:
+            raise PandoraError("Pandora returned an item from a different station.")
+        self._start(item, refresh_collection=refresh_collection)
+
     def _play_station(self, station):
         if self.item is not None and self.item.source == station:
             self._transport("resume")
             return
         if not self.offline:
             try:
-                self._start(self.client.select(station))
+                self._start_selected_station(station)
                 return
             except ConnectionUnavailable:
                 pass
@@ -494,7 +508,7 @@ class PlaybackBridge:
                 if self.item is not None and self.item.source == key:
                     self._transport("resume")
                 else:
-                    self._start(self.client.select(key), refresh_collection=True)
+                    self._start_selected_station(key, refresh_collection=True)
             except (PandoraError, OSError, ValueError, HTTPException):
                 result["playbackError"] = "Station saved. Choose it in Stations to retry playback."
         return result

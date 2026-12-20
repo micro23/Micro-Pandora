@@ -528,8 +528,13 @@ public class Player extends Activity {
             accept(j);
             return;
           }
+          if (!id.equals(j.getJSONObject("track").optString("source"))) {
+            changing = false;
+            status("Pandora returned an item from a different station.");
+            return;
+          }
           station = name;
-          stationId = j.getJSONObject("track").getString("source");
+          stationId = id;
           accept(j);
           pendingStationIndex = index;
         });
@@ -546,9 +551,15 @@ public class Player extends Activity {
       status(result.optString("message"));
       return;
     }
+    JSONObject next = result.getJSONObject("track");
+    if (!stationId.equals(next.optString("source"))) {
+      release();
+      status("Pandora returned an item from a different station.");
+      return;
+    }
     boolean firstTrack = track == null;
     release();
-    track = result.getJSONObject("track");
+    track = next;
     index = track.getInt("index");
     art = null;
     artColors=AlbumPalette.DEFAULT;

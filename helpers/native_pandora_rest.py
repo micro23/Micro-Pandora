@@ -64,6 +64,13 @@ def _station(row):
     key = row.get("pandoraId")
     if not isinstance(key, str) or not STATION_ID.fullmatch(key):
         key = "ST:" + number
+    else:
+        short = re.fullmatch(r"ST:([0-9]{1,32})", key)
+        # Our legacy two-part key is specifically an alias of stationId.
+        # Leave explicit subtype/source IDs alone: their identity may differ
+        # from the numeric route the legacy endpoint expects.
+        if short and int(short[1]) != int(number):
+            raise PandoraError("Pandora returned conflicting station identities. Refresh your stations.")
     return key, number, _text(row.get("name"), 256) or "Pandora station"
 
 
@@ -276,6 +283,8 @@ class DirectPandora(RestSession):
                 station = _station(row)
                 if station:
                     key, number, name = station
+                    if key in ids and ids[key] != number:
+                        raise PandoraError("Pandora returned conflicting station identities. Refresh your stations.")
                     ids[key], names[key] = number, name
                     images[key] = thumbnail(row)
                     if name.casefold() in ("quickmix", "shuffle", "shuffle stations") or row.get("isQuickMix") or row.get("isShuffle"):
@@ -391,6 +400,36 @@ class DirectPandora(RestSession):
                 self._standard_only_routes.add(endpoint)
         return self.request(endpoint, payload)
 
+    def _verify_station(self, station, source, result, row=None):
+        # Numeric station IDs and canonical ST source IDs are distinct
+        # namespaces. Compare only recognizable identities in the same one.
+        # Some valid songs/ads omit identity metadata; never infer identity
+        # from genre, title, track ID, or an opaque station/track token.
+        number = self.station_ids.get(station)
+        accepted_sources = {station, source}
+        if number is not None:
+            accepted_sources.add("ST:" + number)
+        envelope_source = result.get("source")
+        info = envelope_source if isinstance(envelope_source, dict) else {}
+        row = row if isinstance(row, dict) else {}
+        for fields in (result, info, row):
+            reported = fields.get("stationId")
+            if type(reported) in (str, int) and number is not None:
+                text = str(reported)
+                if re.fullmatch(r"[0-9]{1,32}", text) and int(text) != int(number):
+                    raise PandoraError("Pandora returned an item from a different station.")
+            reported = fields.get("sourceId")
+            if isinstance(reported, str) and STATION_ID.fullmatch(reported) and reported not in accepted_sources:
+                raise PandoraError("Pandora returned an item from a different station.")
+        for reported in (envelope_source, info.get("pandoraId")):
+            if isinstance(reported, str) and STATION_ID.fullmatch(reported) and reported not in accepted_sources:
+                raise PandoraError("Pandora returned an item from a different station.")
+
+    def _source_id(self, station):
+        # The collection may have only a numeric station ID. Preserve any
+        # explicit Pandora source subtype, otherwise use the known fallback.
+        return station if station.count(":") >= 2 else "ST:0:" + self.station_ids[station]
+
     def _fragment(self, station, start):
         if station not in self.station_ids:
             raise PandoraError("Choose a station from your Pandora library.")
@@ -400,6 +439,7 @@ class DirectPandora(RestSession):
             "startingAtTrackId": None, "onDemandArtistMessageArtistUidHex": None,
             "onDemandArtistMessageIdHex": None,
         })
+        self._verify_station(station, self._source_id(station), result)
         rows = result.get("tracks")
         if not isinstance(rows, list) or not 0 < len(rows) <= 100:
             raise PandoraError("Pandora did not return any playable audio for this station.")
@@ -409,6 +449,7 @@ class DirectPandora(RestSession):
         # Preserve the current queue if changing stations fails. Never filter out
         # or silently skip unknown items in a playlist.
         queue = self._fragment(station, start) if start or not self.queue else self.queue
+        self._verify_station(station, self._source_id(station), {}, queue[0])
         item = _track(station, self.index + 1, queue[0])
         self.index = item.index
         self.current = queue.popleft()
@@ -430,10 +471,7 @@ class DirectPandora(RestSession):
         row = result.get("item")
         if not isinstance(row, dict):
             raise PandoraError("Pandora did not return a playable item.")
-        info = result.get("source")
-        reported = info.get("pandoraId") if isinstance(info, dict) else None
-        if any(value and value not in (source, station) for value in (reported, row.get("sourceId"))):
-            raise PandoraError("Pandora returned an item from a different station.")
+        self._verify_station(station, source, result, row)
         item = _playback_item(station, self.index + 1, row)
         if advancing and row["index"] == self.current["index"] and (
                 row.get("trackToken") == self.current.get("trackToken")
@@ -475,9 +513,7 @@ class DirectPandora(RestSession):
             station, _ = self.create_station(station)
         if station not in self.station_ids:
             raise PandoraError("Choose a station from your Pandora library.")
-        # The collection may have only a numeric station ID. Playback uses
-        # a Pandora source ID, including its station subtype.
-        source = station if station.count(":") >= 2 else "ST:0:" + self.station_ids[station]
+        source = self._source_id(station)
         try:
             result = self._station_audio(self._SOURCE, {
                 "sourceId": source, "deviceUuid": self._device, "index": 0,
@@ -497,6 +533,7 @@ class DirectPandora(RestSession):
             row = result.get("item")
             if not isinstance(row, dict) or "index" not in row:
                 raise PandoraError("Pandora did not confirm the current track.")
+            self._verify_station(item.source, self.playback_source, result, row)
             if (row["index"] != self.current["index"] or
                     any(row.get(key) and row[key] != self.current.get(key)
                         for key in ("sourceId", "trackToken", "pandoraId"))):
