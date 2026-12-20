@@ -56,7 +56,7 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards", "--transport-controls"}.intersection(sys.argv):
+        if {"--restore", "--cards", "--transport-controls", "--visualizers"}.intersection(sys.argv):
             self.session = "fixture"
             return True
         return False
@@ -169,9 +169,14 @@ def tone():
     raw = io.BytesIO()
     with wave.open(raw, "wb") as file:
         file.setparams((2, 2, 32000, 0, "NONE", ""))
-        second = b"".join(struct.pack("<hh", *([int(8000 * math.sin(math.tau * 440 * i / 32000))] * 2))
-                          for i in range(32000))
-        file.writeframes(second * (60 if "--rotation-test" in sys.argv else 30))
+        def tone_sample(i):
+            t = i / 32000
+            if "--visualizers" in sys.argv:
+                frequency = 125 if t < 0.5 else 6100
+                return int(16000 * math.sin(math.tau * frequency * t) * math.sin(math.tau * t) ** 2)
+            return int(8000 * math.sin(math.tau * 440 * t))
+        second = b"".join(struct.pack("<hh", v, v) for v in map(tone_sample, range(32000)))
+        file.writeframes(second * (60 if "--rotation-test" in sys.argv or "--visualizers" in sys.argv else 30))
     return raw.getvalue()
 
 
@@ -331,6 +336,58 @@ def verify(app, phone, store=None, unlock=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--visualizers" in sys.argv:
+            from PIL import Image, ImageChops
+
+            expect("service.connected && service.stations.length > 0")
+            js('service.activateStation("ST:1")')
+            expect("service.playing && service.positionSeconds > 0")
+            view = window.findChild(QQuickItem, "playerVisualizer")
+            assert view is not None and view.isVisible(), window.objectName()
+            print("Visualizer renderer and surface:", window.rendererInterface().graphicsApi(), window.objectName())
+
+            def snapshot():
+                shot = window.grabWindow()
+                assert not shot.isNull(), "Could not capture the active Qt renderer"
+                q = shot.convertToFormat(QImage.Format_RGBA8888)
+                im = Image.frombytes("RGBA", q.size().toTuple(), bytes(q.constBits())).convert("RGB")
+                origin = view.mapToScene(QPoint(0, 0))
+                sx, sy = q.width() / window.width(), q.height() / window.height()
+                return im.crop((max(0, int(origin.x() * sx)), max(0, int(origin.y() * sy)),
+                                min(q.width(), int((origin.x() + view.width()) * sx)),
+                                min(q.height(), int((origin.y() + view.height()) * sy))))
+
+            def difference(a, b):
+                return sum(ImageChops.difference(a, b).convert("L").histogram()[16:])
+
+            js("service.visualizerMode = 3")
+            wait(300)
+            assert not view.property("animateLevels"), "Off must leave spectrum capture idle"
+            off = snapshot()
+            modes = {0: "Spectrum", 1: "Mirror", 2: "Orbit", 4: "Starling",
+                     5: "Echo", 6: "Nebula", 7: "Prism"}
+            for ident, name in modes.items():
+                js(f"service.visualizerMode = {ident}")
+                wait(700)
+                assert view.property("animateLevels"), name
+                peak = 0
+                pictures = []
+                for _ in range(6):
+                    peak = max(peak, max(view.property("displayLevels").toVariant()))
+                    pictures.append(snapshot())
+                    wait(105)
+                ink = max(difference(off, picture) for picture in pictures)
+                motion = max(difference(pictures[0], picture) for picture in pictures[1:])
+                assert peak > 0.12 and ink > 100 and motion > 100, (name, peak, ink, motion)
+                print(f"{name}: audio {peak:.2f}, drawn {ink} pixels, changing {motion} pixels", flush=True)
+            js("service.visualizerMode = 8")
+            seen = []
+            for _ in modes:
+                seen.append(view.property("displayMode"))
+                view.advanceRandom()
+            assert set(seen) == set(modes), seen
+            print("All seven visualizers received audio and drew changing frames; Random and Off passed")
+            return
         if phone and "--cold-first-track" in sys.argv:
             # Reproduce the visualizer's start→stop before Qt.callLater has
             # started the helper, then immediately request the replacement.
