@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.33] - 2026-12-19
+
+- Orbit’s planet completes a slow surface rotation while the rings keep responding to music. The effect pauses with playback and respects Reduce Motion where the platform exposes it.
+- The iPhone widgets use higher-resolution local artwork without increasing the Watch mirror’s artwork size. Watch activity recovery distinguishes a system-ended card from a dismissed card.
+
 ## [1.4.32] - 2026-12-19
 
 - On Omarchy, Update app installs the exact stable release on a clean, user-owned official checkout and reloads the plugin without a terminal review.
