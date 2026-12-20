@@ -112,6 +112,7 @@ struct Playback: Codable, Equatable, Sendable {
     var theme: Theme?
     var albumColors: [AlbumSwatch]?
     var artwork: Data?
+    var phoneCoverID: String?
     var session: String?
 
     var trackToken: String { (session ?? "") + ":" + track }
@@ -463,6 +464,20 @@ func boundedSongLabel(_ text: String, maxBytes: Int = 320) -> String {
 
 // Starting a widget action from the Lock Screen has a narrower system
 // permission than an ordinary update. Never bypass explicit disable/dismiss.
+struct WatchActivityLifecycle {
+    private(set) var dismissed = false
+
+    mutating func activityDisappeared(userDismissed: Bool) {
+        // Natural expiry or OS termination is not an intentional dismissal.
+        if userDismissed { dismissed = true }
+    }
+    mutating func playbackStopped() { dismissed = false }
+
+    static func isConfirmedStop(_ state: Playback) -> Bool {
+        state.track.isEmpty && !state.reconnecting && !state.loading
+    }
+}
+
 enum WatchActivityAdmission {
     static func mayStart(foreground: Bool, fromLiveActivityIntent: Bool, enabled: Bool) -> Bool {
         enabled && (foreground || fromLiveActivityIntent)
@@ -470,11 +485,14 @@ enum WatchActivityAdmission {
 }
 
 extension Playback {
-    func watchSnapshot(coverURL: String, savedToken: String?, savedURL: String, savedCover: Data?) -> WatchSnapshot? {
+    func watchSnapshot(coverURL: String, savedToken: String?, savedURL: String, savedCover: Data?,
+                       savedPhoneCoverID: String? = nil) -> WatchSnapshot? {
         var state = self
         // Old and in-flight artwork must never delay or visually overwrite a
         // new song, even when the same station stays selected.
-        state.artwork = !coverURL.isEmpty && savedToken == trackToken && savedURL == coverURL ? savedCover : nil
+        let matches = !coverURL.isEmpty && savedToken == trackToken && savedURL == coverURL
+        state.artwork = matches ? savedCover : nil
+        state.phoneCoverID = matches ? savedPhoneCoverID : nil
         return WatchSnapshot(state)
     }
 }
@@ -493,6 +511,7 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
     let snooze: Bool?
     let reconnecting: Bool?
     var cover: Data?
+    var phoneCoverID: String?
     var albumColors: [AlbumSwatch]?
 
     var transport: [RadioTransportControl] {
@@ -514,6 +533,7 @@ struct WatchSnapshot: Codable, Hashable, Sendable {
         snooze = state.canSnooze
         reconnecting = state.reconnecting
         cover = state.artwork
+        phoneCoverID = state.phoneCoverID
         albumColors = state.albumColors
         let encoder = JSONEncoder()
         guard let bytes = try? encoder.encode(self) else { return nil }

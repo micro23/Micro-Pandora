@@ -664,7 +664,8 @@ private struct WidgetCard: View {
         // Do not draw over a system-removed or vibrant background, such as
         // the Lock Screen accessory or certain CarPlay/StandBy presentations.
         let backdropLayout = playbackCard && homeSize && showsBackground && renderingMode != .vibrant && !state.track.isEmpty
-        let cover = backdropLayout ? state.artwork.flatMap { UIImage(data: $0) } : nil
+        let cover = backdropLayout
+            ? (PhoneCoverCache.sharedImage(state.phoneCoverID) ?? state.artwork).flatMap { UIImage(data: $0) } : nil
         let usesCover = cover != nil
         #else
         let usesCover = false
@@ -791,10 +792,18 @@ private struct WatchPlayerFace: View {
     let state: WatchSnapshot
     let compact: Bool
     let stale: Bool
-    private var cover: UIImage? {
-        guard !compact else { return nil }
-        return state.cover.flatMap { UIImage(data: $0) }
+    private let cover: UIImage?
+
+    init(state: WatchSnapshot, compact: Bool, stale: Bool) {
+        self.state = state
+        self.compact = compact
+        self.stale = stale
+        // Reading shared artwork touches the Keychain; resolve once per face,
+        // never once per label or transport control, and never on the Watch.
+        cover = compact ? nil
+            : (PhoneCoverCache.sharedImage(state.phoneCoverID) ?? state.cover).flatMap { UIImage(data: $0) }
     }
+
     private var palette: WidgetPalette {
         WidgetPalette(.init(background: 0x11121e, foreground: 0xffffff, accent: 0x8ef0d8),
                       swatches: state.albumColors, hasBackground: true, fullColor: true, dark: true,

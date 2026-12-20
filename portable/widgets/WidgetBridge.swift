@@ -20,6 +20,7 @@ enum WidgetBridge {
     private static var savedCover = ""
     private static var libraryReloadNeeded = false
     private static var savedWatchCover: Data?
+    private static var savedPhoneCoverID: String?
     private static var lastCover = ""
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
@@ -81,16 +82,33 @@ enum WidgetBridge {
         let sameCover = !coverURL.isEmpty && savedCover == coverURL
         let cached = sameCover ? saved?.artwork : nil
         let cachedWatch = sameCover ? savedWatchCover : nil
+        let cachedPhoneID = sameCover ? savedPhoneCoverID : nil
         // Serialize cover decoding and Keychain writes off the playback/UI thread.
         // This also keeps a late artwork update from racing a subsequent sign-out.
         writer.async { [value] in
-            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch)
+            write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
+                  cachedPhoneID: cachedPhoneID)
         }
     }
 
-    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?, cachedWatch: Data?) {
+    private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?,
+                                          cachedWatch: Data?, cachedPhoneID: String?) {
         do {
-            let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached, cachedWatch: cachedWatch)
+            #if os(iOS)
+            let phoneCoverID: String?
+            if !snapshot.connected {
+                PhoneCoverCache.clearShared()
+                phoneCoverID = nil
+            } else if snapshot.track.isEmpty || coverURL.isEmpty {
+                phoneCoverID = nil
+            } else {
+                phoneCoverID = cachedPhoneID ?? PhoneCoverCache.phoneImage(for: coverURL).flatMap(PhoneCoverCache.storeShared)
+            }
+            #else
+            let phoneCoverID: String? = nil
+            #endif
+            let record = try snapshot.widgetRecord(coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
+                                                   phoneCoverID: phoneCoverID)
             guard save(snapshot, data: record.bytes) else {
                 log.error("Could not share playback with the widget")
                 return
@@ -100,6 +118,7 @@ enum WidgetBridge {
                 saved?.artwork = record.cover
                 savedCover = coverURL
                 savedWatchCover = record.watchCover
+                savedPhoneCoverID = phoneCoverID
                 // A newer snapshot is already queued. Spend the timeline
                 // refresh on that state, not the replaced blank/older card.
                 guard revision == id else { return }
@@ -149,7 +168,21 @@ enum WidgetBridge {
                         // not just for an unrelated change to the current song.
                         let expected = name == "play" ? value : state.trackToken
                         var acknowledged = false
+                        #if os(iOS)
+                        var startedByIntent = false
+                        #endif
                         for _ in 0..<(name == "play" ? 100 : 50) {
+                            #if os(iOS)
+                            // Start from the accepted command's own live track
+                            // while we still have the LiveActivityIntent context.
+                            // Don't make activity creation depend on saving art.
+                            if !startedByIntent, let live = current, live.watchPlayer == true, !live.track.isEmpty,
+                               (name == "play" && live.stationPath == expected && live.canPause)
+                                || (name == "resume" && live.trackToken == expected && live.canPause) {
+                                startedByIntent = true
+                                refreshWatch(fromLiveActivityIntent: true)
+                            }
+                            #endif
                             if let saved, saved.trackToken == current?.trackToken,
                                saved.reflects(name == "play" ? "station" : name, target: expected),
                                name != "play" || saved.liveStation != true || saved.watchPlayer == true || saved.playing {
@@ -209,7 +242,7 @@ extension WidgetBridge {
     private static var previous: WatchSnapshot?
     private static var ending: Task<Void, Never>?
     private static var pending: Task<Void, Never>?
-    private static var dismissed = false
+    private static var watchLifecycle = WatchActivityLifecycle()
 
     // Activity is not Sendable in the iOS SDK. Pass only value types
     // across executors and resolve the live instance where it is used.
@@ -238,7 +271,7 @@ extension WidgetBridge {
     private static func finishWatch() {
         pending?.cancel()
         previous = nil
-        dismissed = false
+        watchLifecycle.playbackStopped()
         if let id = card?.id {
             card = nil
             Task { await endCard(id) }
@@ -253,11 +286,20 @@ extension WidgetBridge {
             finishWatch()
             return
         }
+        if WatchActivityLifecycle.isConfirmedStop(state) {
+            // A confirmed stop must reset suppression even if ActivityKit
+            // already removed the old handle. A reconnect keeps the card.
+            ending?.cancel()
+            ending = nil
+            finishWatch()
+            return
+        }
         guard let next = state.watchSnapshot(coverURL: lastCover, savedToken: saved?.trackToken,
-                                             savedURL: savedCover, savedCover: savedWatchCover) else {
+                                             savedURL: savedCover, savedCover: savedWatchCover,
+                                             savedPhoneCoverID: savedPhoneCoverID) else {
             // Keep the same card during a brief gap between Pandora items.
             // Starting a replacement from the background isn't permitted.
-            if card != nil && ending == nil {
+            if (card != nil || watchLifecycle.dismissed) && ending == nil {
                 ending = Task {
                     try? await Task.sleep(for: .seconds(12))
                     guard !Task.isCancelled else { return }
@@ -270,10 +312,12 @@ extension WidgetBridge {
         ending?.cancel()
         ending = nil
         if let active = card, active.activityState == .dismissed || active.activityState == .ended {
-            dismissed = true
+            watchLifecycle.activityDisappeared(userDismissed: active.activityState == .dismissed)
+            pending?.cancel()
             card = nil
+            previous = nil
         }
-        guard !dismissed, previous != next else { return }
+        guard !watchLifecycle.dismissed, previous != next else { return }
         if let id = card?.id {
             let prior = pending
             pending = Task {

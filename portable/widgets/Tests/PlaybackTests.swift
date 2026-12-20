@@ -559,3 +559,103 @@ func previousRun(_ action: String) throws {
     #expect(!WatchActivityAdmission.mayStart(foreground: false, fromLiveActivityIntent: false, enabled: true))
     #expect(!WatchActivityAdmission.mayStart(foreground: true, fromLiveActivityIntent: true, enabled: false))
 }
+
+@Test func watchLifecycleDistinguishesOSExpiryDismissalAndStop() throws {
+    var song = try playing()
+    song.watchPlayer = true
+    var lifecycle = WatchActivityLifecycle()
+    #expect(!WatchActivityLifecycle.isConfirmedStop(song))
+    lifecycle.activityDisappeared(userDismissed: false)
+    #expect(!lifecycle.dismissed)
+
+    lifecycle.activityDisappeared(userDismissed: true)
+    #expect(lifecycle.dismissed)
+    song.track = ""
+    song.reconnecting = true
+    #expect(!WatchActivityLifecycle.isConfirmedStop(song))
+    #expect(lifecycle.dismissed)
+    song.reconnecting = false
+    #expect(WatchActivityLifecycle.isConfirmedStop(song))
+    lifecycle.playbackStopped()
+
+    song.track = "next-session-track"
+    #expect(WatchSnapshot(song) != nil && !lifecycle.dismissed)
+    #expect(WatchActivityAdmission.mayStart(foreground: false, fromLiveActivityIntent: true, enabled: true))
+}
+
+@Test func phoneArtworkCacheRejectsMixedWritesAndClearsAllSlots() throws {
+    var items = [String: Data]()
+    func read(_ field: String) -> Data? { items[field] }
+    func remove(_ field: String) { items.removeValue(forKey: field) }
+    func write(_ field: String, _ data: Data) -> Bool {
+        #expect(data.count <= 3_072)
+        items[field] = data
+        return true
+    }
+
+    let a = Data(repeating: 35, count: 12_102)
+    let b = Data(repeating: 75, count: 19_500)
+    let idA = try #require(PhoneCoverCache.store(a, read: read, write: write, remove: remove))
+    #expect(PhoneCoverCache.load(idA, read: read) == a)
+    items["2"]?[0] = 12
+    #expect(PhoneCoverCache.load(idA, read: read) == nil)
+    #expect(PhoneCoverCache.store(a, read: read, write: write, remove: remove) == idA)
+
+    let failed = PhoneCoverCache.store(b, read: read, write: { key, data in
+        if key == "1" {
+            #expect(PhoneCoverCache.load(idA, read: read) == nil)
+            return false
+        }
+        return write(key, data)
+    }, remove: remove)
+    #expect(failed == nil && items.isEmpty)
+    let idB = try #require(PhoneCoverCache.store(b, read: read, write: write, remove: remove))
+    #expect(PhoneCoverCache.load(idA, read: read) == nil)
+    #expect(PhoneCoverCache.load(idB, read: read) == b)
+    #expect(items.count <= PhoneCoverCache.chunkCount + 1)
+    PhoneCoverCache.clear(remove: remove)
+    #expect(items.isEmpty && PhoneCoverCache.load(idB, read: read) == nil)
+}
+
+@Test func highResolutionCoverIsLocalAndMirrorKeepsTinyCover() throws {
+    var song = try playing()
+    song.watchPlayer = true
+    // A generated 620 px sleeve keeps this test independent of the
+    // repository's much smaller logo and never makes a network request.
+    let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    defer { try? FileManager.default.removeItem(at: sourceURL) }
+    let context = try #require(CGContext(data: nil, width: 620, height: 620, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    for y in 0..<10 {
+        for x in 0..<10 {
+            context.setFillColor(red: Double(x) / 9, green: Double(y) / 9,
+                                 blue: Double((x * 7 + y * 3) % 10) / 9, alpha: 1)
+            context.fill(CGRect(x: x * 62, y: y * 62, width: 62, height: 62))
+        }
+    }
+    let image = try #require(context.makeImage())
+    let writer = try #require(CGImageDestinationCreateWithURL(sourceURL as CFURL, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(writer, image, nil)
+    try #require(CGImageDestinationFinalize(writer))
+    let url = sourceURL.absoluteString
+    let hd = try #require(PhoneCoverCache.phoneImage(for: url))
+    let ref = PhoneCoverCache.coverID(hd)
+    let record = try song.widgetRecord(coverURL: url, phoneCoverID: ref)
+    let thumbnail = try #require(record.watchCover)
+    let home = try PropertyListDecoder().decode(Playback.self, from: record.bytes)
+    #expect(home.phoneCoverID == ref && record.bytes.count <= 4_096)
+    let mirror = try #require(song.watchSnapshot(coverURL: url, savedToken: song.trackToken, savedURL: url,
+                                                 savedCover: thumbnail, savedPhoneCoverID: ref))
+    #expect(mirror.cover == thumbnail && mirror.phoneCoverID == ref)
+    #expect(try JSONEncoder().encode(mirror).count <= 3_840)
+    let hdSource = try #require(CGImageSourceCreateWithData(hd as CFData, nil))
+    let hdImage = try #require(CGImageSourceCreateImageAtIndex(hdSource, 0, nil))
+    let thumbSource = try #require(CGImageSourceCreateWithData(thumbnail as CFData, nil))
+    let thumbImage = try #require(CGImageSourceCreateImageAtIndex(thumbSource, 0, nil))
+    #expect(hdImage.width >= max(256, thumbImage.width * 2))
+    #expect(hd.count <= PhoneCoverCache.maxBytes)
+    song.track = "different"
+    #expect(song.watchSnapshot(coverURL: url, savedToken: mirror.token, savedURL: url,
+                              savedCover: thumbnail, savedPhoneCoverID: ref)?.phoneCoverID == nil)
+}

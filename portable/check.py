@@ -1027,7 +1027,15 @@ def verify(app, phone, store=None, unlock=None):
                 gates[1].set()
                 second_with_cover, _ = snapshot("Second song", True)
                 assert second_with_cover["track"] == second["track"]
-                print("Passed widget cold first track, delayed cover, and clean next-track transition")
+                assert host.widget_action("stop", second["track"])
+                expect("!service.status.trackId && !service.playing")
+                paused, cover = snapshots[-1]
+                assert paused["connected"] and not paused["track"] and not paused["playing"]
+                snapshots.clear()
+                assert host.widget_action("play", "ST:1")
+                resumed, path = snapshot("After the Rain", True)
+                assert resumed["track"] != second["track"] and path.startswith("file:")
+                print("Passed widget first track, delayed cover, next track, stop, and fresh playback")
             finally:
                 for gate in gates:
                     gate.set()
