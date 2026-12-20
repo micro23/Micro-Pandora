@@ -143,7 +143,11 @@ Item {
   property var peakLevels: blankLevels()
   property var heldLevels: []
   property bool settling: false
-  readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && visualizing
+  // Qt 6.12 reports the host motion preference; older plugin hosts still
+  // honor their existing Quickshell Style setting.
+  readonly property bool systemReduceMotion:
+    Application.styleHints?.accessibility?.motionPreference === 1
+  readonly property bool animateLevels: shouldCapture && !Commons.Style.reduceMotion && !systemReduceMotion && visualizing
   readonly property bool trackPeaks: displayMode <= 1
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software

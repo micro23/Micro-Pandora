@@ -15,6 +15,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 b1;
     vec4 b2;
     vec4 b3;
+    float globeTurns;
 };
 
 vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
@@ -93,8 +94,8 @@ void main() {
     vec2 xy = p / radius;
     vec3 normal = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
     float latitude = clamp(xy.y + 0.095 * xy.x + normal.z * 0.025, -1.0, 1.0);
-    float longitude = atan(normal.x, max(0.001, normal.z));
-    vec2 uv = vec2(fract(0.451 + motion.w * 0.019 + longitude * 0.214),
+    float longitude = atan(normal.x - 0.095 * normal.y, max(0.001, normal.z));
+    vec2 uv = vec2(fract(0.451 + globeTurns + longitude * 0.159154943),
                    0.50 + asin(latitude) / 3.141593);
     // The wrapped chart contains only cloud density. Every surface pigment,
     // including the spiral storm and its fine filaments, comes from the cover.

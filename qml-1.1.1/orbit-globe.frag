@@ -6,6 +6,7 @@ layout(std140,binding=0) uniform buf {
   float qt_Opacity;
   vec4 uDrive;
   float uPixel;
+  float globeTurns;
 };
 layout(binding=1) uniform sampler2D uAtmosphere;
 layout(binding=2) uniform sampler2D paletteStrip;
@@ -28,9 +29,9 @@ void main(){
   float z=sqrt(max(0.,1.-dot(v,v)));
   vec3 n=vec3(v,z);
   float latt=asin(clamp(n.y*.924-n.x*.383,-1.,1.));
-  float longi=atan(n.x,max(.001,n.z));
+  float longi=atan(n.x*.924+n.y*.383,max(.001,n.z));
   float storm=sin(longi*4.5+uDrive.x*.16)*uDrive.y*.021;
-  vec2 uv=vec2(fract(.50+longi*.178+uDrive.x*.016),.5-latt*.3183+storm);
+  vec2 uv=vec2(fract(.50+longi*.159154943+globeTurns),.5-latt*.3183+storm);
   vec3 cloud=texture(uAtmosphere,uv).rgb;
   float day=clamp(dot(n,vec3(-.66,.55,.51)),0.,1.);
   float ember=clamp(dot(n,vec3(.30,-.35,.15)),0.,1.);

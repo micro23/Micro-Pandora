@@ -21,13 +21,20 @@ Item {
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
   property real seconds: 0
+  // Independent longitude clock: rings keep their existing audio/tilt loop.
+  property real globeTurns: 0
+  readonly property real globePeriod: 84
 
   function level(i) { return moving ? (levels[i] || 0) : 0 }
   function band4(i) { return Qt.vector4d(level(i), level(i+1), level(i+2), level(i+3)) }
 
   FrameAnimation {
     running: root.drawable && root.moving
-    onTriggered: root.seconds = (root.seconds + Math.min(frameTime, .05)) % 108
+    onTriggered: {
+      const elapsed = Math.min(frameTime, .05)
+      root.seconds = (root.seconds + elapsed) % 108
+      root.globeTurns = (root.globeTurns + elapsed / root.globePeriod) % 1
+    }
   }
 
   Image {
@@ -75,6 +82,7 @@ Item {
       x: root.originX - width / 2
       y: root.centerY - height / 2
       readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, 0, 0)
+      readonly property real globeTurns: root.globeTurns
       readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
       property var uAtmosphere: cloudAtlas
       property var paletteStrip: root.paletteTexture
@@ -176,7 +184,7 @@ Item {
         ctx.globalAlpha = .65
         ctx.globalCompositeOperation = "soft-light"
         ctx.rotate(-.39)
-        const offset = (root.envelope.phase*.021)%1
+        const offset = root.globeTurns
         const span = r*4.8
         for (const wrap of [-1,0,1]) ctx.drawImage(atlasUrl,(wrap-offset)*span-r*1.80,-1.16*r,span,2.32*r)
         ctx.rotate(.39)
