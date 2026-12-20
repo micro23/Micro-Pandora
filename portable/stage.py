@@ -80,7 +80,8 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     for name in ("Service", "UpdateController", "NativePandoraController"):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])
     if build_mac_media and sys.platform == "darwin":
-        subprocess.run(["clang", "-dynamiclib", "-mmacosx-version-min=26.0", "-fobjc-arc", "-framework", "Foundation",
+        subprocess.run(["clang", "-dynamiclib", "-O2", "-mmacosx-version-min=26.0", "-fobjc-arc", "-framework", "Foundation",
+                        "-framework", "Accelerate", "-framework", "ImageIO", str(HERE / "mac_spectrum.c"),
                         "-framework", "MediaPlayer", "-framework", "AppKit", str(HERE / "media.m"), str(HERE / "status.m"),
                         "-o", str(destination / "media.dylib")], check=True)
     return destination

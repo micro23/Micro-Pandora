@@ -1,6 +1,6 @@
 #import "visualizer.h"
 #import <CoreText/CoreText.h>
-#import <ImageIO/ImageIO.h>
+#import "apple_artwork.h"
 #import <math.h>
 
 typedef struct { CGFloat r, g, b; } Tone;
@@ -23,19 +23,6 @@ static void roundRect(CGContextRef c, CGRect rect, CGFloat radius) {
     CGPathRef p = CGPathCreateWithRoundedRect(rect, radius, radius, NULL);
     CGContextAddPath(c, p);
     CGPathRelease(p);
-}
-
-static CGImageRef photo(NSString *address) {
-    NSURL *url = address.length ? [NSURL URLWithString:address] : nil;
-    if (!url.isFileURL) return nil;
-    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
-    if (!source) return nil;
-    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)@{
-        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceThumbnailMaxPixelSize: @1024,
-        (id)kCGImageSourceCreateThumbnailWithTransform: @YES
-    });
-    CFRelease(source);
-    return image;
 }
 
 static void drawPhoto(CGContextRef c, CGImageRef image, CGRect rect, BOOL crop) {
@@ -102,7 +89,7 @@ static const Tone white = {1,1,1};
     CGRect bounds = CGRectMake(0, 0, MPWidth, _height);
     ink(c, base, 1);
     CGContextFillRect(c, bounds);
-    CGImageRef wall = photo(art[@"backdrop"]);
+    CGImageRef wall = MPCopyArtwork(art[@"backdrop"]);
     if (wall) {
         drawPhoto(c, wall, bounds, YES);
         CGImageRelease(wall);
@@ -126,7 +113,7 @@ static const Tone white = {1,1,1};
     CGFloat side = square ? MPWidth : 288;
     CGRect frame = square ? CGRectMake(0,_height-side,side,side) : CGRectMake(20, 124, side, side);
     CGFloat radius = square ? 0 : 15;
-    CGImageRef cover = photo(state[@"artUrl"]) ?: photo(art[@"fallback"]);
+    CGImageRef cover = MPCopyArtwork(state[@"artUrl"]) ?: MPCopyArtwork(art[@"fallback"]);
     CGContextSaveGState(c);
     CGContextSetShadow(c, CGSizeMake(0,-3), 18);
     ink(c, base, 1);

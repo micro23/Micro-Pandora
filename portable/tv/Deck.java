@@ -1174,7 +1174,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   Field.Frame layoutFrame;
   boolean scheduled;
-  long lastTick, lastDraw;
+  long lastDraw;
 
   // Keep the player display list cached between progress/lyrics changes.
   // Only the birds and prism also animate Canvas content.
@@ -1254,22 +1254,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
   public void doFrame(long ns) {
     scheduled = false;
     if (!p.foreground || !isAttachedToWindow() || launchGrid()) return;
-    // Orbit in the panel, Starling and Prism have smaller GPU workloads.
-    boolean light = viz == 2 || viz == 3 || viz == 6;
-    if (ns - lastTick >= (light ? 15000000L : 31000000L)) {
-      lastTick = ns;
-      int old = viz;
-      boolean active = running;
-      meter();
-      if (old != viz
-          || active != running
-          || viz == 3
-          || viz == 6
-          || layoutFrame.mode != viz
-          || SystemClock.uptimeMillis() - lastDraw >= (lyrics && p.lrc.length() > 0 ? 65 : 160)) {
-        invalidate();
-      } else if (running && viz != 7) publish();
-    }
+    // Choreographer already follows the active display cadence.
+    int old = viz;
+    boolean active = running;
+    meter();
+    if (old != viz
+        || active != running
+        || viz == 3
+        || viz == 6
+        || layoutFrame.mode != viz
+        || SystemClock.uptimeMillis() - lastDraw >= (lyrics && p.lrc.length() > 0 ? 65 : 160)) {
+      invalidate();
+    } else if (running && viz != 7) publish();
     schedule();
   }
 

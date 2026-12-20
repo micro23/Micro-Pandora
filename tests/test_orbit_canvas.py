@@ -78,7 +78,9 @@ class OrbitCanvasTest(unittest.TestCase):
             window.setProperty("orbitSeconds", 4.0)
             after = planet_landmarks()
             planet = window.findChild(QQuickItem, "fixtureOrbit")
-            self.assertAlmostEqual(planet.property("globeTurns"), 1/12)
+            period = 72 if planet.property("appleSurface") else 48
+            self.assertEqual(planet.property("globePeriod"), period)
+            self.assertAlmostEqual(planet.property("globeTurns"), 4 / period)
             changes = sum(abs(before.pixelColor(x, y).lightness() - after.pixelColor(x, y).lightness()) >= 4
                           for y in range(before.height()) for x in range(before.width()))
             self.assertGreater(changes, 0.15 * before.width() * before.height(),

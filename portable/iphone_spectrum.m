@@ -1,8 +1,8 @@
 #import "iphone_spectrum.h"
-#import <Accelerate/Accelerate.h>
+#import "apple_spectrum.h"
 #import <AudioToolbox/AudioToolbox.h>
 
-enum { LogWindow = 11, Window = 1 << LogWindow, Bands = 56 };
+enum { Window = MPWindow, Bands = MPSpectrumBands };
 
 static SInt64 dataSize(void *context) {
     return ((__bridge NSData *)context).length;
@@ -24,8 +24,8 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
     double _rate;
     UInt32 _channels;
     SInt64 _next;
-    FFTSetup _fft;
-    float _hann[Window], _samples[Window * 2];
+    MPSpectrumPlan _plan;
+    float _samples[Window * 2];
     uint8_t _bars[Bands], _computed[Bands];
     BOOL _pending, _ready;
     NSUInteger _failures;
@@ -40,10 +40,9 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
 - (void)closeReader {
     if (_reader) ExtAudioFileDispose(_reader);
     if (_file) AudioFileClose(_file);
-    if (_fft) vDSP_destroy_fftsetup(_fft);
+    MPDestroySpectrumPlan(&_plan);
     _reader = NULL;
     _file = NULL;
-    _fft = NULL;
     _next = 0;
 }
 
@@ -66,9 +65,7 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
         .mChannelsPerFrame = _channels, .mBitsPerChannel = 32,
     };
     if (ExtAudioFileSetProperty(_reader, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm), &pcm)) return NO;
-    _fft = vDSP_create_fftsetup(LogWindow, kFFTRadix2);
-    vDSP_hann_window(_hann, Window, vDSP_HANN_DENORM);
-    return _fft != NULL;
+    return MPCreateSpectrumPlan(&_plan, _rate);
 }
 
 - (BOOL)analyze:(NSTimeInterval)time {
@@ -91,29 +88,7 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
     _next = start + overlap + frames;
     memset(_samples + (overlap + frames) * _channels, 0, (Window - overlap - frames) * _channels * sizeof(float));
 
-    // Pack both channels into one complex FFT as in helpers/spectrum-feed.
-    // A mono downmix would erase opposite-phase stereo content.
-    float real[Window], imag[Window], power[Window];
-    DSPSplitComplex split = { real, imag };
-    vDSP_vmul(_samples, _channels, _hann, 1, real, 1, Window);
-    vDSP_vmul(_samples + _channels - 1, _channels, _hann, 1, imag, 1, Window);
-    vDSP_fft_zip(_fft, &split, 1, LogWindow, FFT_FORWARD);
-    vDSP_zvmags(&split, 1, power, 1, Window);
-    double low = 30;
-    for (int band = 0; band < Bands; ++band) {
-        double high = 30 * pow(14000.0 / 30, (band + 1.0) / Bands);
-        int first = (int)ceil(low * Window / _rate);
-        int end = (int)ceil(high * Window / _rate);
-        if (first == end) {
-            first = (int)round(sqrt(low * high) * Window / _rate);
-            end = first + 1;
-        }
-        float peak = 0;
-        for (int k = MAX(1, first); k < MIN(Window / 2, end); ++k)
-            peak = fmaxf(peak, fmaxf(power[k], power[Window - k]));
-        _computed[band] = (uint8_t)lroundf(100 * fminf(1, cbrtf(sqrtf(peak) * (4.0 / (Window * M_SQRT2)))));
-        low = high;
-    }
+    MPAnalyzeSpectrum(&_plan, _samples, _channels, _computed);
     return YES;
 }
 

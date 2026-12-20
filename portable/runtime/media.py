@@ -100,7 +100,7 @@ class AppleMedia(QObject):
             host.audio.artworkReady.connect(self.update_spectrum)
             host.phoneMediaChanged.connect(self.update_phone)
         else:
-            self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 2
+            self.api.updateNowPlaying.argtypes = [ct.c_char_p] * 4 + [ct.c_double] * 2 + [ct.c_bool] * 5
             self.api.updateNowPlaying.restype = None
         # iOS copies the snapshot on the worker and posts to Apple's main
         # dispatch queue. A locked phone may not service Qt's event loop.
@@ -218,9 +218,11 @@ class AppleMedia(QObject):
                     view = {key: view[key] for key in ("canPin", "pinned") if key in view}
                 self._publish_phone({**view, **track})
             return
+        self.rate_track = data["trackId"] if data["canRate"] else ""
         self.api.updateNowPlaying(*(field.encode() for field in now_playing_fields(data)), data["artUrl"].encode(),
                                   data["lengthMs"] / 1000, data["positionMs"] / 1000,
-                                  data["status"] == "Playing", data["canGoNext"])
+                                  data["status"] == "Playing", data["canGoNext"], bool(self.rate_track),
+                                  data["loved"], data["thumbedDown"])
 
 
 class WindowsKeys(QAbstractNativeEventFilter):

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.45
+
+- Keep station browsing open when automatic dismissal is off, including during Add & play.
+- Keep pause, skip and headset controls responsive during slow server replies by combining consecutive playback position updates.
+- Share Accelerate spectrum analysis across Mac and iPhone. Reuse frequency ranges and preserve opposite-phase stereo.
+- Load Mac artwork off the main thread and share it between the menu bar and Now Playing. Support thumbs up and down on compatible Mac media controls.
+- Use local Image I/O thumbnails on Apple platforms and fall back to station art when album art fails.
+- Bring the full-motion Fire TV and Android TV renderer into the same source tree as the desktop player.
+
 ## 1.4.44
 
 - Keep desktop visualizers at full motion and drawable size while playing. Pause and Off still stop them.

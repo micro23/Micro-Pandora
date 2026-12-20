@@ -26,9 +26,13 @@ On iPhone, a network route change leaves buffered music playing. When a download
 
 On iPhone, AVAudioPlayer prepares each validated track in memory. The playback session uses the system's long-form music route, including stereo Bluetooth when available. Headphone disconnection pauses the player. A call can resume only the interrupted track and only if iOS recommends resuming and the listener hasn't pressed Pause. A finite UIKit background task covers the end event and next download. Pandora still determines the next song or ad. Extended outages can outlast the time iOS grants.
 
-On a Mac with FFmpeg, run `python portable/stage.py` and `python portable/check_iphone_audio.py` to test the native player, spectrum analysis, track changes and widget pause during a delayed server response with the Qt event loop stopped. Run `swift test --package-path portable/widgets` for widget routing and artwork checks. On a provisioned phone, listen through dimming, locking, several complete tracks and waking. Test Next and Pause from the Lock Screen and disconnect and reconnect headphones. Check resumption after a call both with and without pressing Pause.
+Mac and iPhone share a 56-band Accelerate analyzer. It reads a separate copy of the decoded samples and leaves the playback signal unchanged. Other desktop platforms retain the portable analyzer. Mac Now Playing and the menu bar share a local cover decode. Compatible macOS media controls can send thumbs up and down while the current item allows ratings.
+
+On a Mac with FFmpeg, run `python portable/stage.py` and `python portable/check_iphone_audio.py` to test the native player, spectrum analysis, track changes and both widget pause and headset toggle during a delayed server response with the Qt event loop stopped. Run `swift test --package-path portable/widgets` for widget routing and artwork checks. On a provisioned phone, listen through dimming, locking, several complete tracks and waking. Test Next and Pause from the Lock Screen and disconnect and reconnect headphones. Check resumption after a call both with and without pressing Pause.
 
 ## Build locally
+
+The public iPhone project is a reference implementation. Device builds have their own build number and are maintained separately. Use the desktop and TV version in `manifest.json` when building those platforms.
 
 Run these commands from the repository root on a Mac with Python 3.12 and the Apple command line tools. The preview and Mac build use `build/app`. The Windows and iOS scripts stage the app separately and cache target runtimes locally.
 
@@ -137,6 +141,8 @@ The phone's **Preferences → Station list** setting controls the return to **Pl
 With the applicable CarPlay video authorization and when [the CarPlay session supports video](https://developer.apple.com/documentation/carplay/cpsessionconfiguration/supportsvideoplayback), park and choose **Player → Prepare visualizer** for the current song. Audio continues during preparation. Choose **Play visualizer** to watch the effect follow the song's audio, or **Audio only** to return to ordinary playback. The temporary movie is for one eligible track up to ten minutes long. Changing tracks or disconnecting discards it. The car and iOS control video availability. For video testing, use the **Hardware → CarPlay Simulator** app in [Additional Tools for Xcode](https://developer.apple.com/download/all/?q=additional%20tools%20for%20xcode) with **Standard Video Playback**. The standalone Xcode 27.3 tool reported video support in testing here. Device Hub’s identically named profile reported audio only. Check the Visualizer row for the current session’s capability.
 
 ## Verify
+
+On macOS, run `python portable/check_apple_media.py` after staging to compare Accelerate with the portable analyzer and check track-specific feedback commands. Run the Orbit surface tests in a graphical session with Metal enabled. For a quick menu bar check, compile and run `tests/mac_status.m` with the command in its header.
 
 ```sh
 python portable/stage.py

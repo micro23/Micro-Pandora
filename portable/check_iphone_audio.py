@@ -97,12 +97,9 @@ def verify(api):
     print("Native handoffs passed without Qt events", station.events, len(spectra), "spectrum frames")
 
     # Block a server acknowledgement longer than the remaining audio. A direct
-    # widget pause must take effect even while the worker cannot drain its inbox.
+    # widget pause or headset toggle must work while the worker cannot drain its inbox.
     phone = LockedPhone()
     phone.bridge = bridge
-    reporting, unblock, paused = Event(), Event(), Event()
-    station.ended = False
-    station.events.clear()
 
     def delayed(name, item, milliseconds):
         station.events.append(name)
@@ -120,28 +117,35 @@ def verify(api):
             cf.CFRunLoopRunInMode(mode, 0.02, False)
         assert condition(), station.events
 
-    with patch("iphone_audio.download", return_value=tracks["1"]), patch.object(station, "event", delayed):
-        thread = Thread(target=worker, daemon=True)
-        thread.start()
-        until(reporting.is_set)
-        track = engine.track
-        try:
-            phone.media("network-lost")
-            assert phone.widget_action("pause", "stale-track")
-            cf.CFRunLoopRunInMode(mode, 0.05, False)
-            assert phone.widget_action("pause", bridge.track_key)
-            cf.CFRunLoopRunInMode(mode, 1.35, False)
-            assert not track.done.is_set() and not bridge.paused
-        finally:
-            unblock.set()
-        until(paused.is_set)
-        assert bridge.paused and engine.track is track
-        phone.enqueue("input", '{"action":"resume"}')
-        until(lambda: not thread.is_alive())
-        assert station.events == ["started", "paused", "started", "ended"], station.events
-        assert not errors and not engine.track
-        cf.CFRunLoopRunInMode(mode, 0.1, False)
-    print("Widget pause during delayed server response and phone resume passed without Qt events")
+    for trigger in ("widget", "headset"):
+        reporting, unblock, paused = Event(), Event(), Event()
+        station.ended = False
+        station.events.clear()
+        with patch("iphone_audio.download", return_value=tracks["1"]), patch.object(station, "event", delayed):
+            thread = Thread(target=worker, daemon=True)
+            thread.start()
+            until(reporting.is_set)
+            track = engine.track
+            try:
+                phone.media("network-lost")
+                assert phone.widget_action("pause", "stale-track")
+                cf.CFRunLoopRunInMode(mode, 0.05, False)
+                if trigger == "widget":
+                    assert phone.widget_action("pause", bridge.track_key)
+                else:
+                    phone.media("toggle")
+                cf.CFRunLoopRunInMode(mode, 1.35, False)
+                assert not track.done.is_set() and not bridge.paused
+            finally:
+                unblock.set()
+            until(paused.is_set)
+            assert bridge.paused and engine.track is track
+            phone.enqueue("input", '{"action":"resume"}')
+            until(lambda: not thread.is_alive())
+            assert station.events == ["started", "paused", "started", "ended"], station.events
+            assert not errors and not engine.track
+            cf.CFRunLoopRunInMode(mode, 0.1, False)
+    print("Widget pause, headset toggle during delayed server response and phone resume passed without Qt events")
 
 
 if __name__ == "__main__":
