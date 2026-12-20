@@ -49,9 +49,23 @@ struct SongLabels: View {
 struct PlayerEntry: TimelineEntry {
     var date = Date()
     let state: Playback
+    var phoneArtwork: Data?
 }
 
 struct PlayerProvider: TimelineProvider {
+    var loadsPhoneArtwork = false
+
+    private func entry(for state: Playback, at date: Date, context: Context) -> PlayerEntry {
+        #if os(iOS)
+        let isHomeSize = [.systemSmall, .systemMedium, .systemLarge].contains(context.family)
+        let image = loadsPhoneArtwork && isHomeSize && !state.track.isEmpty
+            ? PhoneCoverCache.sharedImage(state.phoneCoverID) : nil
+        return PlayerEntry(date: date, state: state, phoneArtwork: image)
+        #else
+        return PlayerEntry(date: date, state: state)
+        #endif
+    }
+
     func placeholder(in context: Context) -> PlayerEntry {
         var sample = Playback()
         sample.connected = true
@@ -81,14 +95,15 @@ struct PlayerProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (PlayerEntry) -> Void) {
         if context.isPreview { widgetLog.notice("Micro-Pandora widget gallery requested a preview") }
-        completion(context.isPreview ? placeholder(in: context) : PlayerEntry(state: Playback.load().widgetSnapshot(at: Date())))
+        let now = Date()
+        completion(context.isPreview ? placeholder(in: context) : entry(for: Playback.load().widgetSnapshot(at: now), at: now, context: context))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PlayerEntry>) -> Void) {
         widgetLog.debug("Micro-Pandora widget timeline requested")
         let now = Date()
         let state = Playback.load().widgetSnapshot(at: now)
-        var entries = [PlayerEntry(date: now, state: state)]
+        var entries = [entry(for: state, at: now, context: context)]
         if let expiry = state.widgetExpiry {
             // Use one future entry if the host stops publishing. When iOS
             // reloads, read the latest song instead of polling on a timer.
@@ -229,7 +244,6 @@ private struct PlayerView: View {
                 }.buttonStyle(.plain)
             }
         }
-        .invalidatableContent()
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.38)
         .accessibilityLabel(name)
@@ -508,7 +522,7 @@ private struct PlayerView: View {
                     Label(state.lastStation == nil ? "Play" : "Resume", systemImage: "play.fill")
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                         .background(palette.accent, in: Capsule()).foregroundStyle(palette.base)
-                }.buttonStyle(.plain).invalidatableContent().accessibilityLabel("Play " + station.name)
+                }.buttonStyle(.plain).accessibilityLabel("Play " + station.name)
             } else {
                 Text(state.emptyMessage).font(.subheadline)
             }
@@ -555,7 +569,14 @@ private struct PlayerView: View {
 
 private extension Playback {
     var emptyMessage: String {
-        loading ? "Loading stations…" : connected ? "Add a station on iPhone" : "Open Micro-Pandora on iPhone to sign in"
+        if loading {
+            #if os(iOS)
+            return "Tap to open Micro-Pandora and restore playback"
+            #else
+            return "Loading stations…"
+            #endif
+        }
+        return connected ? "Add a station on iPhone" : "Open Micro-Pandora on iPhone to sign in"
     }
 }
 
@@ -615,7 +636,6 @@ private struct StationsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .invalidatableContent()
                     .accessibilityLabel((active ? "Playing " : "Play ") + station.name)
                 }
             }
@@ -655,6 +675,7 @@ private struct WidgetCard: View {
     @Environment(\.widgetFamily) private var family
     let state: Playback
     let kind: String
+    var phoneArtwork: Data?
 
     var body: some View {
         let fullColor = renderingMode == .fullColor
@@ -665,7 +686,7 @@ private struct WidgetCard: View {
         // the Lock Screen accessory or certain CarPlay/StandBy presentations.
         let backdropLayout = playbackCard && homeSize && showsBackground && renderingMode != .vibrant && !state.track.isEmpty
         let cover = backdropLayout
-            ? (PhoneCoverCache.sharedImage(state.phoneCoverID) ?? state.artwork).flatMap { UIImage(data: $0) } : nil
+            ? (phoneArtwork ?? state.artwork).flatMap { UIImage(data: $0) } : nil
         let usesCover = cover != nil
         #else
         let usesCover = false
@@ -682,6 +703,9 @@ private struct WidgetCard: View {
             }
         }
         .foregroundStyle(palette.ink)
+        #if os(iOS)
+        .widgetURL(state.widgetRestoreURL)
+        #endif
         .containerBackground(for: .widget) {
             #if os(iOS)
             if let cover { AlbumCoverBackdrop(cover: cover, palette: palette) }
@@ -695,8 +719,8 @@ private struct WidgetCard: View {
 
 private struct DialWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: Playback.dialKind, provider: PlayerProvider()) { entry in
-            WidgetCard(state: entry.state, kind: Playback.dialKind)
+        StaticConfiguration(kind: Playback.dialKind, provider: PlayerProvider(loadsPhoneArtwork: true)) { entry in
+            WidgetCard(state: entry.state, kind: Playback.dialKind, phoneArtwork: entry.phoneArtwork)
         }
         .configurationDisplayName("Station Dial")
         .description("Switch stations, play or pause, and see what’s on in CarPlay or on your Home Screen.")
@@ -708,8 +732,8 @@ private struct DialWidget: Widget {
 
 private struct PlayerWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: Playback.playerKind, provider: PlayerProvider()) { entry in
-            WidgetCard(state: entry.state, kind: Playback.playerKind)
+        StaticConfiguration(kind: Playback.playerKind, provider: PlayerProvider(loadsPhoneArtwork: true)) { entry in
+            WidgetCard(state: entry.state, kind: Playback.playerKind, phoneArtwork: entry.phoneArtwork)
         }
         .configurationDisplayName("Player")
         .description("Play, pause, skip and rate songs. Add a larger player for station pins and snooze.")
@@ -748,8 +772,8 @@ private struct RecentsWidget: Widget {
 
 private struct DriveWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: Playback.driveKind, provider: PlayerProvider()) { entry in
-            WidgetCard(state: entry.state, kind: Playback.driveKind)
+        StaticConfiguration(kind: Playback.driveKind, provider: PlayerProvider(loadsPhoneArtwork: true)) { entry in
+            WidgetCard(state: entry.state, kind: Playback.driveKind, phoneArtwork: entry.phoneArtwork)
         }
         .configurationDisplayName("Drive")
         .description("Resume your last station, pin it, snooze a song or skip ahead.")

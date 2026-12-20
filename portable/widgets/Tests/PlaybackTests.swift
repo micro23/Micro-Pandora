@@ -659,3 +659,18 @@ func previousRun(_ action: String) throws {
     #expect(song.watchSnapshot(coverURL: url, savedToken: mirror.token, savedURL: url,
                               savedCover: thumbnail, savedPhoneCoverID: ref)?.phoneCoverID == nil)
 }
+
+@Test func widgetRestoreLinkDoesNotReplaceLegitimatePlaybackControls() throws {
+    var state = Playback()
+    #expect(state.widgetRestoreURL?.absoluteString == "micro-pandora://open")
+    state.connected = true
+    state.loading = true
+    #expect(state.widgetRestoreURL != nil)
+    state = try playing()
+    #expect(state.widgetRestoreURL == nil)
+    state.loading = true
+    #expect(state.widgetRestoreURL == nil)
+    state.track = ""
+    state.loading = false
+    #expect(state.widgetRestoreURL == nil) // An idle saved station still uses its button.
+}

@@ -154,6 +154,13 @@ struct Playback: Codable, Equatable, Sendable {
         return captured.addingTimeInterval(playing ? 30 * 60 : 2 * 60 * 60)
     }
 
+    var widgetRestoreURL: URL? {
+        // Let native controls keep their AppIntents. Only a cold, disconnected,
+        // or restoring card offers a whole-card hop to the host app.
+        guard !connected || (loading && track.isEmpty) else { return nil }
+        return URL(string: "micro-pandora://open")
+    }
+
     func widgetSnapshot(at date: Date) -> Self {
         guard let expiry = widgetExpiry, date >= expiry else { return self }
         var idle = Playback()

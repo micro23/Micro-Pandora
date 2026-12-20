@@ -22,6 +22,11 @@ enum WidgetBridge {
     private static var savedWatchCover: Data?
     private static var savedPhoneCoverID: String?
     private static var lastCover = ""
+    #if os(iOS)
+    private static var phoneArtworkRequested: String?
+    private static var preparedPhoneArt: (token: String, cover: String, bytes: Data)?
+    private static let photoEncoder = DispatchQueue(label: "MicroPandora.phone-artwork", qos: .utility)
+    #endif
     private static let writer = DispatchQueue(label: "MicroPandora.widget-state", qos: .userInitiated)
     private nonisolated static let log = Logger(subsystem: "io.github.micro23.micro-pandora", category: "widgets")
 
@@ -71,7 +76,7 @@ enum WidgetBridge {
         enqueue(value, libraryChanged: libraryChanged)
     }
 
-    private static func enqueue(_ state: Playback, libraryChanged: Bool) {
+    private static func enqueue(_ state: Playback, libraryChanged: Bool, preparedPhoneArtwork: Data? = nil) {
         let value = state.page(startingAt: firstStation).compact()
         let coverURL = lastCover
         revision &+= 1
@@ -83,16 +88,56 @@ enum WidgetBridge {
         let cached = sameCover ? saved?.artwork : nil
         let cachedWatch = sameCover ? savedWatchCover : nil
         let cachedPhoneID = sameCover ? savedPhoneCoverID : nil
-        // Serialize cover decoding and Keychain writes off the playback/UI thread.
-        // This also keeps a late artwork update from racing a subsequent sign-out.
+        // The same writer still serializes metadata and cache replacement.
+        // ImageIO's larger phone image never blocks a first playback stamp.
         writer.async { [value] in
             write(value, id: id, coverURL: coverURL, cached: cached, cachedWatch: cachedWatch,
-                  cachedPhoneID: cachedPhoneID)
+                  cachedPhoneID: cachedPhoneID, preparedPhoneArtwork: preparedPhoneArtwork)
+        }
+        #if os(iOS)
+        if !state.connected || state.track.isEmpty {
+            phoneArtworkRequested = nil
+            preparedPhoneArt = nil
+        }
+        if cachedPhoneID == nil && preparedPhoneArtwork == nil { preparePhoneArtwork(for: state, coverURL: coverURL) }
+        #endif
+    }
+
+    #if os(iOS)
+    private static func preparePhoneArtwork(for state: Playback, coverURL: String) {
+        guard state.connected && !state.track.isEmpty && !coverURL.isEmpty else { return }
+        let token = state.trackToken
+        let request = token + "|" + coverURL
+        guard request != phoneArtworkRequested else { return }
+        phoneArtworkRequested = request
+        photoEncoder.async {
+            guard let image = PhoneCoverCache.phoneImage(for: coverURL) else { return }
+            DispatchQueue.main.async {
+                guard let latest = current, latest.connected, latest.trackToken == token,
+                      lastCover == coverURL, phoneArtworkRequested == request else { return }
+                preparedPhoneArt = (token, coverURL, image)
+                publishPreparedPhoneArt()
+            }
         }
     }
 
+    private static func publishPreparedPhoneArt() {
+        guard let prepared = preparedPhoneArt else { return }
+        guard let latest = current, latest.connected, latest.trackToken == prepared.token,
+              lastCover == prepared.cover else {
+            preparedPhoneArt = nil
+            return
+        }
+        // Let the plain metadata write acknowledge the newly playing track
+        // before the higher-quality photo is allowed to replace its timeline.
+        guard saved?.trackToken == prepared.token, savedCover == prepared.cover else { return }
+        preparedPhoneArt = nil
+        enqueue(latest, libraryChanged: false, preparedPhoneArtwork: prepared.bytes)
+    }
+    #endif
+
     private nonisolated static func write(_ snapshot: Playback, id: UInt64, coverURL: String, cached: Data?,
-                                          cachedWatch: Data?, cachedPhoneID: String?) {
+                                          cachedWatch: Data?, cachedPhoneID: String?, preparedPhoneArtwork: Data?) {
         do {
             #if os(iOS)
             let phoneCoverID: String?
@@ -102,7 +147,7 @@ enum WidgetBridge {
             } else if snapshot.track.isEmpty || coverURL.isEmpty {
                 phoneCoverID = nil
             } else {
-                phoneCoverID = cachedPhoneID ?? PhoneCoverCache.phoneImage(for: coverURL).flatMap(PhoneCoverCache.storeShared)
+                phoneCoverID = cachedPhoneID ?? preparedPhoneArtwork.flatMap(PhoneCoverCache.storeShared)
             }
             #else
             let phoneCoverID: String? = nil
@@ -133,6 +178,9 @@ enum WidgetBridge {
                     WidgetCenter.shared.reloadTimelines(ofKind: Playback.stationsKind)
                     WidgetCenter.shared.reloadTimelines(ofKind: Playback.recentsKind)
                 }
+                #if os(iOS)
+                publishPreparedPhoneArt()
+                #endif
             }
         } catch {
             log.error("Unable to update widget state: \(error.localizedDescription, privacy: .private)")
@@ -206,7 +254,11 @@ enum WidgetBridge {
                     }
                     #endif
                 }
-                await withCheckedContinuation { done in writer.async { done.resume() } }
+                if action == "page" {
+                    await withCheckedContinuation { done in writer.async { done.resume() } }
+                }
+                // Playback already acknowledged its snapshot above. Do not
+                // hold the AppIntent/UI until unrelated queued writes drain.
                 return
             }
             try await Task.sleep(for: .milliseconds(100))

@@ -384,6 +384,14 @@ def generate(*, carplay=False, widgets=False, profile=None):
     if widgets:
         values["WidgetAccessGroup"] = WIDGET_GROUP
         values["NSSupportsLiveActivities"] = True
+        restore_link = manifest["id"] + ".widget-restore"
+        url_types = [entry for entry in values.get("CFBundleURLTypes", [])
+                     if entry.get("CFBundleURLName") != restore_link]
+        values["CFBundleURLTypes"] = url_types + [{
+            "CFBundleURLRole": "Editor",
+            "CFBundleURLName": restore_link,
+            "CFBundleURLSchemes": ["micro-pandora"],
+        }]
     if carplay:
         scenes = values.setdefault("UIApplicationSceneManifest", {})
         scenes["UIApplicationSupportsMultipleScenes"] = True
