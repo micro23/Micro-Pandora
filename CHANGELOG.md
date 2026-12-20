@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.37
+
+- Recover first-track spectrum data if capture starts during the audio handoff.
+- Load a supported full-size cover for the phone background, with bounded same-song fallback.
+- Recover ended ActivityKit player cards and renew stale Watch card data without resetting an explicit dismissal.
+- Keep station art current across restarts and use the compatible desktop Orbit shader bundle format.
+
 ## [1.4.36] - 2026-12-19
 
 - The iPhone widget publishes track details promptly; the Watch mirror recovers from system-ended cards without overriding dismissal.

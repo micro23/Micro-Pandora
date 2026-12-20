@@ -27,7 +27,7 @@ CARPLAY_DELEGATE = "MicroPandoraCarPlaySceneDelegate"
 WIDGET_SYMBOLS = ("registerWidgetHandler", "updateWidgetState")
 WIDGET_GROUP = "$(AppIdentifierPrefix)io.github.micro23.micro-pandora.widget-state"
 # Keep the app and extension on the same build in every device configuration.
-IOS_BUILD = "36"
+IOS_BUILD = "37"
 
 
 def check_carplay_bundle(app):
