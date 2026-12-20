@@ -95,8 +95,9 @@ for p in (s / "portable/fonts").iterdir():
 for p in qml.glob("*.png"):
     put(p, out / "assets" / p.name)
 put(P("contours.frag"), out / "assets/contours.frag")
-for name in ("saturn-disc.vert", "saturn-disc.frag", "saturn-globe.frag", "saturn-albedo.jpg"):
+for name in ("saturn-disc.vert", "saturn-disc.frag", "saturn-globe.frag"):
     put(P(name), out / "assets" / name)
+put(qml / "orbit-spin-albedo.jpg", out / "assets/saturn-albedo.jpg")
 put(P("nebula-tv.frag"),out / "assets/nebula.frag")
 put(P("nebula-density.jpg"),out / "assets/nebula-density.jpg")
 for p in qml.glob("*.frag"):

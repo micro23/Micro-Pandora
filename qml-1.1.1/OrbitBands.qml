@@ -26,9 +26,9 @@ Item {
   property real elapsedOrbitSeconds: 0
   readonly property real seconds: elapsedOrbitSeconds % 108
   readonly property real outerRingTurns: (elapsedOrbitSeconds / 36) % 1
-  // In Qt's top-down coordinates the facing outer bars move left, so the
-  // globe samples progressively higher texture longitude to travel with them.
   readonly property real globeTurns: (elapsedOrbitSeconds / 72) % 1
+  readonly property real globeAngle: 2 * Math.PI * globeTurns
+  readonly property vector2d globeSpin: Qt.vector2d(Math.cos(globeAngle), Math.sin(globeAngle))
 
   function advanceOrbit(delta) {
     if (drawable && moving && delta > 0 && delta <= .5)
@@ -47,7 +47,7 @@ Item {
     id: cloudAtlas
     visible: false
     smooth: true
-    source: root.drawable && !root.software ? "orbit-albedo.jpg" : ""
+    source: root.drawable && !root.software ? "orbit-spin-albedo.jpg" : ""
   }
 
   component SaturnBars: ShaderEffect {
@@ -88,7 +88,7 @@ Item {
       x: root.originX - width / 2
       y: root.centerY - height / 2
       readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, 0, 0)
-      readonly property real globeTurns: root.globeTurns
+      readonly property vector2d globeSpin: root.globeSpin
       readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
       property var uAtmosphere: cloudAtlas
       property var paletteStrip: root.paletteTexture
@@ -104,7 +104,10 @@ Item {
     anchors.fill: parent
     antialiasing: true
     visible: root.drawable && root.software
-    readonly property url atlasUrl: Qt.resolvedUrl("orbit-albedo.jpg")
+    readonly property url atlasUrl: Qt.resolvedUrl("orbit-roll-atlas.jpg")
+    readonly property int tileSize: 192
+    readonly property int atlasColumns: 12
+    readonly property int rotations: 96
     readonly property var lanes: [[68,1,.045,.21,0,53,1], [65,.94,.043,.62,136,49,.88],
                                    [61,.828,.044,.37,266,47,.82], [56,.766,.044,.77,388,43,.72]]
     onVisibleChanged: if (visible) { loadImage(atlasUrl); requestPaint() }
@@ -189,13 +192,23 @@ Item {
       ctx.fillStyle = gas
       ctx.fillRect(-r,-r,2*r,2*r)
       if (isImageLoaded(atlasUrl)) {
-        ctx.globalAlpha = .65
+        // Preprojected local-X rotation from the identical 3D atlas. Blend
+        // adjacent samples rather than projecting a scrolling flat texture.
         ctx.globalCompositeOperation = "soft-light"
-        ctx.rotate(-.39)
-        const offset = root.globeTurns
-        const span = r*4.8
-        for (const wrap of [-1,0,1]) ctx.drawImage(atlasUrl,(wrap-offset)*span-r*1.80,-1.16*r,span,2.32*r)
-        ctx.rotate(.39)
+        const angle = root.globeTurns * disc.rotations
+        const nearest = Math.floor(angle)
+        const second = (nearest + 1) % disc.rotations
+        const position = angle - nearest
+        const tile = disc.tileSize
+        const columns = disc.atlasColumns
+        ctx.globalAlpha = .65 * (1 - position)
+        ctx.drawImage(atlasUrl, (nearest % columns) * tile, Math.floor(nearest / columns) * tile,
+                      tile, tile, -r, -r, 2*r, 2*r)
+        if (position > .001) {
+          ctx.globalAlpha = .65 * position
+          ctx.drawImage(atlasUrl, (second % columns) * tile, Math.floor(second / columns) * tile,
+                        tile, tile, -r, -r, 2*r, 2*r)
+        }
         ctx.globalCompositeOperation = "source-over"
       }
       ctx.globalAlpha = 1

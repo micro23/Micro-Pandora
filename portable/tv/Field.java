@@ -171,7 +171,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       int wrap = i >= 1 && i < 5 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+      // The globe chart repeats at longitude ±pi but ends at its poles.
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, i == 2 ? GL_CLAMP_TO_EDGE : wrap);
       GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
       b.recycle();
     }
@@ -202,6 +203,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
       orbit.advance(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing && a.animatePlanet);
+      double tiltRoll = m == 2 ? orbit.globeTurns() * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
       if (!Contours.handles(m)) bindCover(a.visualColors);
       if (m == 2 && !saturnBad) {
@@ -211,9 +213,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          // Native GLES uses a bottom-up projection. The front of
-          // these unchanged outer rings moves right, unlike the fallback.
-          saturn.draw(a,sx,sy,orbit.ringSeconds(),-orbit.globeTurns());
+          saturn.draw(a,sx,sy,orbit.ringSeconds(),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -273,7 +273,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       vec("geom", c, a.safe, sp, c);
       if (m == 2) {
         glUniform1f(u("outerRingTurns"), orbit.outerTurns());
-        glUniform1f(u("globeTurns"), orbit.globeTurns());
+        glUniform2f(u("globeSpin"), (float)Math.cos(tiltRoll), (float)Math.sin(tiltRoll));
         vec("motion", b, mid, hi, phase);
         vec("attacks", a.flash, a.body, a.air, a.voice);
         glUniform2f(u("pulse"), a.age, hit);
@@ -418,9 +418,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         new Random(931).nextBytes(data);
         lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
         texture(1, lattice);
-        int k = 2;
-        for (String name :
-            new String[] {"orbit-clouds", "orbit-dust", "nebula-dust", "prism-glass"})
+        try (InputStream in = getContext().getAssets().open("saturn-albedo.jpg")) {
+          texture(2, BitmapFactory.decodeStream(in));
+        }
+        int k = 3;
+        for (String name : new String[] {"orbit-dust", "nebula-dust", "prism-glass"})
           try (InputStream in = getContext().getAssets().open(name + ".png")) {
             texture(k++, BitmapFactory.decodeStream(in));
           }

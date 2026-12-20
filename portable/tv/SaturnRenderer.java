@@ -2,18 +2,15 @@ package org.micro23.micropandora.tv32;
 
 import static android.opengl.GLES30.*;
 import android.content.res.AssetManager;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.opengl.GLUtils;
 import java.io.InputStream;
 import java.util.Scanner;
 
 /** A small globe pass between the two halves of one GPU-driven Saturn disc. */
 final class SaturnRenderer {
   private long lastDraw;
-  private int ring, globe, ringVao, globeVao, atmosphere;
+  private int ring, globe, ringVao, globeVao;
   private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSecondsUniform, ringRise, ringTilt;
-  private int globeDrive, globePixel, globeTurnsUniform;
+  private int globeDrive, globePixel, globeSpinUniform;
   private final SaturnMotion motion = new SaturnMotion();
 
   void init(AssetManager assets) throws Exception {
@@ -23,18 +20,12 @@ final class SaturnRenderer {
     ringSize = uniform(ring,"uSize"); ringDrive = uniform(ring,"uDrive");
     ringBands = uniform(ring,"uBands[0]"); ringAspect = uniform(ring,"uAspect");
     globeDrive = uniform(globe,"uDrive"); globePixel = uniform(globe,"uPixel");
-    globeTurnsUniform = uniform(globe,"globeTurns");
+    globeSpinUniform = uniform(globe,"globeSpin");
     ringFace = uniform(ring,"uFace"); ringSecondsUniform=uniform(ring,"uSeconds"); ringRise=uniform(ring,"uRise"); ringTilt=uniform(ring,"uTilt");
     int[] obj = new int[2]; glGenVertexArrays(2,obj,0);
     ringVao=obj[0]; globeVao=obj[1]; glBindVertexArray(0);
-    glGenTextures(1,obj,0); atmosphere=obj[0];
-    glActiveTexture(GL_TEXTURE7); glBindTexture(GL_TEXTURE_2D,atmosphere); filter(true);
-    try(InputStream in=assets.open("saturn-albedo.jpg")){
-      Bitmap b=BitmapFactory.decodeStream(in);
-      if (b==null) throw new IllegalStateException("Saturn atmosphere asset");
-      GLUtils.texImage2D(GL_TEXTURE_2D,0,b,0); b.recycle();
-    }
-    glUseProgram(globe); glUniform1i(uniform(globe,"uAtmosphere"),7);
+    // Field binds the same world atlas for this renderer and its fallback.
+    glUseProgram(globe); glUniform1i(uniform(globe,"uAtmosphere"),2);
     glUniform1i(uniform(globe,"paletteStrip"),0);
     glUseProgram(ring); glUniform1i(uniform(ring,"paletteStrip"),0);
     glUniform1f(ringAspect,.29f);
@@ -48,7 +39,7 @@ final class SaturnRenderer {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
 
-  void draw(Field.Frame f,float sx,float sy,float ringSeconds,float globeTurns) {
+  void draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
     if (!layout.visible()) return;
     long now=android.os.SystemClock.elapsedRealtime();
@@ -78,7 +69,7 @@ final class SaturnRenderer {
     glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
     glUseProgram(globe); glBindVertexArray(globeVao);
     glUniform4f(globeDrive,phase,drive,age,f.playing?1:0);
-    glUniform1f(globeTurnsUniform,globeTurns);
+    glUniform2f(globeSpinUniform,rollCos,rollSin);
     glUniform1f(globePixel,Math.max(.006f,1.35f/(radius*sy)));
     viewport(f.center,cy,radius*1.22f,radius*1.22f,sx,sy);
     glDrawArrays(GL_TRIANGLES,0,3);

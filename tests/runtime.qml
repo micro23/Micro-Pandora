@@ -72,6 +72,9 @@ ShellRoot {
                    && Math.abs(orbitClock.outerRingTurns - .5) < 1e-6
                    && Math.abs(orbitClock.globeTurns - .25) < 1e-6,
                    "Globe moves exactly half the outer ring's angular distance")
+        root.check(Math.abs(orbitClock.globeSpin.x) < 1e-6
+                   && Math.abs(orbitClock.globeSpin.y - 1) < 1e-6,
+                   "A quarter turn sends (0,1) to the actual globe transform")
         orbitClock.elapsedOrbitSeconds = 108
         root.check(orbitClock.seconds === 0 && orbitClock.globeTurns === .5,
                    "Globe preserves its phase across the ring clock wrap")

@@ -5,7 +5,7 @@ out vec4 color;
 uniform sampler2D uAtmosphere;
 uniform vec4 uDrive;
 uniform float uPixel;
-uniform highp float globeTurns;
+uniform highp vec2 globeSpin;
 uniform sampler2D paletteStrip;
 void main(){
   vec2 p=localUV*1.22;
@@ -28,11 +28,15 @@ void main(){
   vec3 n=vec3(v,z);
   // Spin only the spherical surface chart around its tilted axis. The
   // original fixed light, silhouette and audio-driven rings do not rotate.
-  highp float latt=asin(clamp(n.y*.924-n.x*.383,-1.,1.));
-  highp float longi=atan(n.x*.924+n.y*.383,max(.001,n.z));
-  highp float u=.50+longi*.15915494+globeTurns;
-  float storm=sin(u*25.13274123)*beat*.021;
-  highp vec2 uv=vec2(u,.5-latt*.31830989+storm);
+  // Camera-space lighting stays on n. Only the atlas normal rolls
+  // about the tilted local X axis at the center of this 3D sphere.
+  vec3 local = vec3(.923879533*n.x+.382683432*n.y, .923879533*n.y-.382683432*n.x, n.z);
+  vec3 surface = vec3(local.x, globeSpin.x*local.y+globeSpin.y*local.z,
+                               globeSpin.x*local.z-globeSpin.y*local.y);
+  float longitude = atan(surface.x, surface.z + 1e-7);
+  float latitude = asin(clamp(surface.y,-1.,1.));
+  float u = .50 + longitude*.159154943;
+  vec2 uv = vec2(fract(u),.5-latitude*.318309886);
   vec3 cloud=texture(uAtmosphere,uv).rgb;
   float day=clamp(dot(n,vec3(-.66,.55,.51)),0.,1.);
   float ember=clamp(dot(n,vec3(.30,-.35,.15)),0.,1.);

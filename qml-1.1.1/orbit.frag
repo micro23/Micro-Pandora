@@ -15,7 +15,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 b1;
     vec4 b2;
     vec4 b3;
-    float globeTurns;
+    vec2 globeSpin;
     float outerRingTurns;
 };
 
@@ -96,13 +96,17 @@ void main() {
     float body = 1.0 - smoothstep(radius - aa, radius + aa, dist);
     vec2 xy = p / radius;
     vec3 normal = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-    float latitude = clamp(xy.y + 0.095 * xy.x + normal.z * 0.025, -1.0, 1.0);
-    float longitude = atan(normal.x - 0.095 * normal.y, max(0.001, normal.z));
-    vec2 uv = vec2(fract(0.451 + globeTurns + longitude * 0.159154943),
-                   0.50 + asin(latitude) / 3.141593);
-    // The wrapped chart contains only cloud density. Every surface pigment,
-    // including the spiral storm and its fine filaments, comes from the cover.
-    float cloud = 1.0 - texture(weatherMap, uv).a;
+    // The low-cost TV fallback uses the same fixed-center local-X roll.
+    vec3 camera = vec3(normal.x,-normal.y,normal.z);
+    vec3 local = vec3(.923879533*camera.x+.382683432*camera.y, .923879533*camera.y-.382683432*camera.x, camera.z);
+    vec3 surface = vec3(local.x, globeSpin.x*local.y+globeSpin.y*local.z,
+                                 globeSpin.x*local.z-globeSpin.y*local.y);
+    float latitude = asin(clamp(surface.y,-1.,1.));
+    float longitude = atan(surface.x, surface.z + 1e-7);
+    vec2 uv = vec2(fract(0.451 + longitude*0.159154943),
+                   0.50 - latitude*0.318309886);
+    // Chart landmarks are neutral luminance, with color coming from the album.
+    float cloud = texture(weatherMap, uv).r;
     // A slight broadening of the albedo transition keeps the storm ribbons
     // continuous where a very dominant album swatch meets a narrow accent.
     float materialU = 0.09 + 0.40 * cloud;
@@ -110,7 +114,7 @@ void main() {
                        + paletteAt(materialU + 0.025).rgb) * 0.25;
     vec3 mineral = mix(pigmentBands, inkAt(materialU).rgb, 0.34);
     mineral *= 0.75 + 0.31 * cloud;
-    float ridge = clamp((cloud - (1.0 - texture(weatherMap, uv - vec2(0.0013, 0.0035)).a)) * 2.2, 0.0, 0.24);
+    float ridge = clamp((cloud - texture(weatherMap, uv - vec2(0.0013, 0.0035)).r) * 2.2, 0.0, 0.24);
     mineral = mix(mineral, shineAt(materialU).rgb, ridge);
     float day = dot(normal, sunDir);
     float diffuse = smoothstep(-0.37, 0.75, day);
