@@ -370,7 +370,13 @@ private struct PlayerView: View {
                             .lineLimit(1).minimumScaleFactor(0.76).widgetAccentable()
                     }
                     #if os(iOS)
-                    if !idle {
+                    if usesCoverBackdrop {
+                        Label(station.isEmpty ? "Micro-Pandora" : station, systemImage: pinned ? "pin.fill" : "radio")
+                            .font(.caption2.bold()).foregroundStyle(palette.ink)
+                            .lineLimit(1).minimumScaleFactor(0.72)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityValue(pinned ? "Pinned" : "")
+                    } else if !idle {
                         artwork(side: side)
                             .frame(maxWidth: .infinity)
                             .overlay(alignment: .trailing) {
@@ -625,7 +631,7 @@ private struct AlbumCoverBackdrop: View {
 
     var body: some View {
         GeometryReader { bounds in
-            Image(uiImage: cover).resizable().scaledToFill()
+            Image(uiImage: cover).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
                 .frame(width: bounds.size.width, height: bounds.size.height)
                 .clipped()
                 .overlay(palette.gradient.opacity(0.16))
@@ -653,13 +659,16 @@ private struct WidgetCard: View {
     var body: some View {
         let fullColor = renderingMode == .fullColor
         #if os(iOS)
-        let playbackCard = kind == Playback.playerKind || kind == Playback.driveKind
+        let playbackCard = kind == Playback.playerKind || kind == Playback.driveKind || kind == Playback.dialKind
         let homeSize = family == .systemSmall || family == .systemMedium || family == .systemLarge
-        let cover = playbackCard && homeSize && showsBackground && fullColor && !state.track.isEmpty
-            ? state.artwork.flatMap { UIImage(data: $0) } : nil
+        // Do not draw over a system-removed or vibrant background, such as
+        // the Lock Screen accessory or certain CarPlay/StandBy presentations.
+        let backdropLayout = playbackCard && homeSize && showsBackground && renderingMode != .vibrant && !state.track.isEmpty
+        let cover = backdropLayout ? state.artwork.flatMap { UIImage(data: $0) } : nil
         let usesCover = cover != nil
         #else
         let usesCover = false
+        let backdropLayout = false
         #endif
         let palette = WidgetPalette(state.theme, swatches: state.albumColors, hasBackground: showsBackground && fullColor,
                                     fullColor: fullColor, dark: colorScheme == .dark, overArtwork: usesCover)
@@ -667,7 +676,7 @@ private struct WidgetCard: View {
             if kind == Playback.stationsKind { StationsView(palette: palette, state: state) }
             else if kind == Playback.recentsKind { StationsView(palette: palette, state: state, recent: true) }
             else {
-                PlayerView(palette: palette, state: state, usesCoverBackdrop: usesCover,
+                PlayerView(palette: palette, state: state, usesCoverBackdrop: backdropLayout,
                            drive: kind == Playback.driveKind, dial: kind == Playback.dialKind)
             }
         }
@@ -782,9 +791,14 @@ private struct WatchPlayerFace: View {
     let state: WatchSnapshot
     let compact: Bool
     let stale: Bool
+    private var cover: UIImage? {
+        guard !compact else { return nil }
+        return state.cover.flatMap { UIImage(data: $0) }
+    }
     private var palette: WidgetPalette {
         WidgetPalette(.init(background: 0x11121e, foreground: 0xffffff, accent: 0x8ef0d8),
-                      swatches: state.albumColors, hasBackground: true, fullColor: true, dark: true)
+                      swatches: state.albumColors, hasBackground: true, fullColor: true, dark: true,
+                      overArtwork: cover != nil)
     }
 
     private var labels: some View {
@@ -811,10 +825,10 @@ private struct WatchPlayerFace: View {
                 .frame(maxWidth: .infinity)
             }
         } else {
-            VStack(spacing: 3) {
-                WatchCover(state: state, side: 42, palette: palette)
-                labels
-            }
+            // The iPhone Lock Screen and expanded Island share the full
+            // backdrop. No empty cover tile while the first photo is arriving.
+            labels
+                .padding(.top, 24)
         }
     }
 
@@ -862,7 +876,13 @@ private struct WatchPlayerFace: View {
         .padding(.horizontal, compact ? 6 : 14)
         .padding(.vertical, compact ? 3 : 12)
         .frame(maxWidth: .infinity, maxHeight: compact ? .infinity : nil)
-        .background(palette.gradient.background(palette.base))
+        .background {
+            if let cover {
+                AlbumCoverBackdrop(cover: cover, palette: palette)
+            } else {
+                palette.gradient.background(palette.base)
+            }
+        }
     }
 }
 

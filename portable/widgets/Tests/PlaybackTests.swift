@@ -521,3 +521,41 @@ func previousRun(_ action: String) throws {
     #expect(try JSONEncoder().encode(watch).count <= 3840)
     #expect(watch.title == state.title && watch.subtitle == state.artist)
 }
+
+@Test func firstWatchActivityHasMetadataThenOnlyMatchingCover() throws {
+    var state = try playing()
+    state.watchPlayer = true
+    state.playing = false
+    state.starting = true
+    state.title = "First Song on a Cold Start"
+    let firstURL = "file:///fixtures/first.png"
+    let firstArt = Data(repeating: 7, count: 1200)
+    let previousArt = Data(repeating: 5, count: 1200)
+    let opening = try #require(state.watchSnapshot(coverURL: "", savedToken: "old:track",
+                                                   savedURL: "file:///fixtures/old.png", savedCover: previousArt))
+    #expect(opening.title == state.title && opening.subtitle == "Starting…" && opening.cover == nil)
+    let staleWrite = try #require(state.watchSnapshot(coverURL: firstURL, savedToken: "old:track",
+                                                      savedURL: firstURL, savedCover: previousArt))
+    #expect(staleWrite.cover == nil)
+    state.playing = true
+    state.starting = false
+    let first = try #require(state.watchSnapshot(coverURL: firstURL, savedToken: state.trackToken,
+                                                 savedURL: firstURL, savedCover: firstArt))
+    #expect(first.cover == firstArt && first.title == opening.title && first.subtitle == state.artist)
+    #expect(try JSONEncoder().encode(first).count <= 3840)
+    let oldToken = state.trackToken
+    state.track = "native:second-song"
+    state.title = "Second Song"
+    let second = try #require(state.watchSnapshot(coverURL: "file:///fixtures/second.png", savedToken: oldToken,
+                                                  savedURL: firstURL, savedCover: firstArt))
+    #expect(second.title == state.title && second.cover == nil)
+    state.watchPlayer = false
+    #expect(state.watchSnapshot(coverURL: firstURL, savedToken: oldToken, savedURL: firstURL, savedCover: firstArt) == nil)
+}
+
+@Test func watchActivityStartsOnlyInAuthorizedForegroundOrIntent() {
+    #expect(WatchActivityAdmission.mayStart(foreground: true, fromLiveActivityIntent: false, enabled: true))
+    #expect(WatchActivityAdmission.mayStart(foreground: false, fromLiveActivityIntent: true, enabled: true))
+    #expect(!WatchActivityAdmission.mayStart(foreground: false, fromLiveActivityIntent: false, enabled: true))
+    #expect(!WatchActivityAdmission.mayStart(foreground: true, fromLiveActivityIntent: true, enabled: false))
+}

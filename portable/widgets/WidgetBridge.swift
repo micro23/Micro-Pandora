@@ -58,6 +58,11 @@ enum WidgetBridge {
         let old = current
         current = value
         lastCover = coverURL
+        #if os(iOS)
+        // Start/update with real track text immediately, without waiting for
+        // a cover conversion or a Keychain write. The writer supplies artwork.
+        refreshWatch()
+        #endif
         if !value.connected || value.stations != old?.stations { firstStation = nil }
         let libraryChanged = old?.theme != value.theme || old?.stations != value.stations || old?.stationPath != value.stationPath ||
             old?.recentStations != value.recentStations || old?.track != value.track ||
@@ -160,7 +165,11 @@ enum WidgetBridge {
                     #if os(iOS)
                     if request?.0 == "play" || request?.0 == "resume" ||
                         (action == "radio" && target == RadioAction.listen.rawValue) {
-                        await StationActivityController.startFromIntent { current }
+                        if current?.watchPlayer == true {
+                            refreshWatch(fromLiveActivityIntent: true)
+                        } else {
+                            await StationActivityController.startFromIntent { current }
+                        }
                     }
                     #endif
                 }
@@ -236,16 +245,16 @@ extension WidgetBridge {
         }
     }
 
-    static func refreshWatch() {
-        guard var state = current else { return }
+    static func refreshWatch(fromLiveActivityIntent: Bool = false) {
+        guard let state = current else { return }
         guard state.watchPlayer == true, state.connected else {
             ending?.cancel()
             ending = nil
             finishWatch()
             return
         }
-        if saved?.trackToken == state.trackToken && savedCover == lastCover { state.artwork = savedWatchCover }
-        guard let next = WatchSnapshot(state) else {
+        guard let next = state.watchSnapshot(coverURL: lastCover, savedToken: saved?.trackToken,
+                                             savedURL: savedCover, savedCover: savedWatchCover) else {
             // Keep the same card during a brief gap between Pandora items.
             // Starting a replacement from the background isn't permitted.
             if card != nil && ending == nil {
@@ -273,7 +282,9 @@ extension WidgetBridge {
                 await updateCard(id, with: next)
             }
             previous = next
-        } else if UIApplication.shared.applicationState == .active && ActivityAuthorizationInfo().areActivitiesEnabled {
+        } else if WatchActivityAdmission.mayStart(foreground: UIApplication.shared.applicationState == .active,
+                                                    fromLiveActivityIntent: fromLiveActivityIntent,
+                                                    enabled: ActivityAuthorizationInfo().areActivitiesEnabled) {
             do {
                 let content = ActivityContent(state: next, staleDate: Date().addingTimeInterval(15 * 60))
                 card = try Card.request(attributes: WatchPlayerAttributes(), content: content, pushType: nil)

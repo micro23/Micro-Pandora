@@ -461,6 +461,24 @@ func boundedSongLabel(_ text: String, maxBytes: Int = 320) -> String {
     })
 }
 
+// Starting a widget action from the Lock Screen has a narrower system
+// permission than an ordinary update. Never bypass explicit disable/dismiss.
+enum WatchActivityAdmission {
+    static func mayStart(foreground: Bool, fromLiveActivityIntent: Bool, enabled: Bool) -> Bool {
+        enabled && (foreground || fromLiveActivityIntent)
+    }
+}
+
+extension Playback {
+    func watchSnapshot(coverURL: String, savedToken: String?, savedURL: String, savedCover: Data?) -> WatchSnapshot? {
+        var state = self
+        // Old and in-flight artwork must never delay or visually overwrite a
+        // new song, even when the same station stays selected.
+        state.artwork = !coverURL.isEmpty && savedToken == trackToken && savedURL == coverURL ? savedCover : nil
+        return WatchSnapshot(state)
+    }
+}
+
 // The mirrored Live Activity has a 4 KB budget for static and dynamic data.
 // Share only the current song and opaque session token, never the station list.
 struct WatchSnapshot: Codable, Hashable, Sendable {

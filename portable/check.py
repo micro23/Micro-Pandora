@@ -8,6 +8,7 @@ import subprocess
 import struct
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
 import time
 from unittest.mock import patch
@@ -986,6 +987,51 @@ def verify(app, phone, store=None, unlock=None):
         expect('service.pinnedStations[0].thumbnail === "fixture://art/2"')
         wait()
         assert host.pins.exists()
+        if phone and "--widget-first-track" in sys.argv:
+            # Drive the same worker entry point as a real widget play intent.
+            # Hold both cover downloads deterministically, not with a timer.
+            gates, snapshots = [Event(), Event()], []
+            load_artwork = host.bridge.load_artwork
+            request = 0
+
+            def hold_artwork(url):
+                nonlocal request
+                index = request
+                request += 1
+                if index < len(gates) and not gates[index].wait(15):
+                    return {}
+                return load_artwork(url)
+
+            def snapshot(title, with_cover):
+                for _ in range(60):
+                    for data, cover in snapshots:
+                        if data["title"] == title and bool(cover) == with_cover:
+                            return data, cover
+                    wait(50)
+                raise AssertionError((title, with_cover, snapshots))
+
+            host.bridge.load_artwork = hold_artwork
+            host.widgetStateChanged.connect(lambda data, cover: snapshots.append((json.loads(data), cover)))
+            host.enable_widgets()
+            expect("!!widgetState")
+            try:
+                assert host.widget_action("play", "ST:1")
+                first, _ = snapshot("After the Rain", False)
+                expect("service.playing")
+                gates[0].set()
+                with_cover, path = snapshot("After the Rain", True)
+                assert with_cover["track"] == first["track"] and path.startswith("file:")
+                assert host.widget_action("next", first["track"])
+                second, _ = snapshot("Second song", False)
+                assert second["track"] != first["track"]
+                gates[1].set()
+                second_with_cover, _ = snapshot("Second song", True)
+                assert second_with_cover["track"] == second["track"]
+                print("Passed widget cold first track, delayed cover, and clean next-track transition")
+            finally:
+                for gate in gates:
+                    gate.set()
+            return
         js('service.activateStation("ST:1")')
         expect("service.playing && service.positionSeconds > 0 && service.volumeSupported")
         expect('page === "player"' if phone else 'panel.currentTab === "nowplaying" && panel.sidebarCollapsed')
