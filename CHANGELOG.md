@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.38
+
+- Silence the old station when starting a different one; do not fall back to unrelated sound if the switch fails.
+- Reject explicitly mismatched station identities in track and playlist responses while keeping valid same-station programming.
+- Keep the selected station identity aligned across desktop, iPhone and Android TV.
+
 ## 1.4.37
 
 - Recover first-track spectrum data if capture starts during the audio handoff.
