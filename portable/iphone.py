@@ -163,7 +163,7 @@ def add_widgets(project, config, add, manifest):
     host_sources = next(objects[k] for k in host["buildPhases"] if objects[k]["isa"] == "PBXSourcesBuildPhase")
     for file in (*shared, "WidgetArtwork.swift", "WidgetBridge.swift"):
         host_sources["files"].append(add("PBXBuildFile", fileRef=files[file]))
-    sources = [add("PBXBuildFile", fileRef=files[file]) for file in (*shared, "Widgets.swift")]
+    sources = [add("PBXBuildFile", fileRef=files[file]) for file in (*shared, "WidgetArtwork.swift", "Widgets.swift")]
     phases = [add(kind, buildActionMask="2147483647", files=items, runOnlyForDeploymentPostprocessing="0")
               for kind, items in (("PBXSourcesBuildPhase", sources), ("PBXFrameworksBuildPhase", []),
                                   ("PBXResourcesBuildPhase", []))]
