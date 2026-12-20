@@ -36,7 +36,7 @@ def tray_icon(app, host, icon):
                           ("Next", "next"), ("Stop", "stop"), ("Preferences", "settings")):
         menu.addAction(label, lambda checked=False, key=action: host.trayAction.emit(key))
     menu.addSeparator()
-    menu.addAction("Quit Micro-Pandora", app.quit)
+    menu.addAction("Quit Micro-Pandora", host.requestQuit)
     tray.menu = menu
 
     def activate(reason):

@@ -17,11 +17,14 @@ Window {
     autoRepeat: false
     onActivated: if (playerWindow.visibility !== Window.FullScreen) playerWindow.showMinimized()
   }
-  Shortcut {
-    enabled: playerWindow.cocoa
-    sequence: "Ctrl+W"
-    autoRepeat: false
-    onActivated: playerWindow.close()
+  // A compositor close (including either stock Super close binding) must
+  // not quit playback. If no system tray can restore us, minimize instead.
+  onClosing: function(event) {
+    if (!cocoa && !AppPlatform.mobile && !AppPlatform.tv
+        && !AppPlatform.trayAvailable && !AppPlatform.quitInProgress) {
+      event.accepted = false
+      showMinimized()
+    }
   }
   property real implicitWidth: 1440
   property real implicitHeight: 900

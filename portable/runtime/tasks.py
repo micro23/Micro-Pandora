@@ -158,6 +158,15 @@ class Platform(QObject):
     themeModeChanged = Signal()
 
     @Property(bool)
+    def quitInProgress(self):
+        return self._quit_in_progress
+
+    @Slot()
+    def requestQuit(self):
+        self._quit_in_progress = True
+        self.quitRequested.emit()
+
+    @Property(bool)
     def trayAvailable(self):
         return getattr(self, "tray", None) is not None
 
@@ -167,6 +176,7 @@ class Platform(QObject):
 
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()
+        self._quit_in_progress = False
         self.directory = state
         self.update_cache = cache / "updates"
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -695,7 +705,7 @@ class PortableTask(QObject):
                 self.completed.emit(serial, *response)
                 if (response[0] == 0 and action == "release-update" and options[:1] == ["install"]
                         and (sys.platform in ("darwin", "win32") or self.platform.nativeLinuxUpdateAvailable)):
-                    self.platform.quitRequested.emit()
+                    self.platform.requestQuit()
 
         Thread(target=run, daemon=True).start()
 

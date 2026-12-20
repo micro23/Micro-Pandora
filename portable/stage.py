@@ -50,12 +50,8 @@ def assemble(*, build_mac_media=True, destination=STAGE):
             text = text.replace(before, after)
         file.write_text(text,encoding="utf-8",newline="\n")
 
-    adapt("NativePandoraController", [("backend.signal(15)", "backend.running = false"),
-                                      ("signal(15)", "running = false")])
     adapt("BarWidget", [("root.QsWindow.window", "root.Window.window"),
                         ("root.QsWindow ?", "root.Window.window ?"),
-                        ('tooltipText: "Close Micro-Pandora"', 'tooltipText: Qt.platform.os === "osx" ? "Hide mini player" : "Close Micro-Pandora"'),
-                        ('onClicked: root.stopAndClose()', 'onClicked: if (Qt.platform.os === "osx") root.close(); else root.stopAndClose()'),
                         ("id: popup", "id: popup\n    cardColor: surface")])
     adapt("ModePicker", [("width: Style.space(329)", "width: AppPlatform.mobile ? Math.min(329, root.Window.window.width - 26) : Style.space(329)"),
                          ("x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)",
@@ -80,8 +76,6 @@ def assemble(*, build_mac_media=True, destination=STAGE):
         ('if (root.service && typeof root.service.pinWindowToPreferredScreen',
          'if (!window.cocoa && !window.windowsDesktop && root.service && typeof root.service.pinWindowToPreferredScreen'),
         ('enabled: window.cocoa', 'enabled: (window.cocoa || window.windowsDesktop)'),
-        ('tooltipText: "Close Micro-Pandora"', 'tooltipText: window.cocoa ? "Hide player" : "Close Micro-Pandora"'),
-        ('onClicked: root.stopAndClose()', 'onClicked: if (window.cocoa) root.requestClose(); else root.stopAndClose()'),
     ])
     for name in ("Service", "UpdateController", "NativePandoraController"):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])

@@ -109,6 +109,7 @@ Item {
     function togglePlayback() { root.togglePlayback() }
     function stopPlayback() { root.stopPlayback() }
     function stopAndQuit() { root.stopAndQuit() }
+    function activatePlayer() { root.activatePlayer() }
     function next() { root.next() }
     function snooze() { root.snooze() }
     function toggleLove() { root.toggleLove() }
@@ -687,8 +688,11 @@ Item {
     if (!pinSaver.running) pinSaver.running = true
   }
 
+  function activatePlayer() { player.activate() }
+
   function stopAndQuit() {
-    if (connected) player.stop()
+    if (shell && typeof shell.quitPlayer === "function") shell.quitPlayer()
+    else player.quitPlayer()
   }
 
   function focusedScreenName() {
@@ -825,6 +829,12 @@ Item {
     function stop(): string {
       if (!root.canStop) return "unavailable"
       root.stopPlayback()
+      return "ok"
+    }
+    function quitPlayer(): string {
+      root.stopAndQuit()
+      for (var surface of root.playerSurfaces) if (surface && surface.opened) surface.close()
+      if (root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
       return "ok"
     }
     function next(): string { root.next(); return "ok" }

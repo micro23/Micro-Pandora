@@ -183,7 +183,7 @@ class PlayerSession:
                     pass
         return request, response
 
-    def receive(self, inbox, max_command):
+    def receive(self, inbox, max_command, request_quit=None):
         reader = None
         pending = b""
         deadline = time.monotonic() + self.timeout
@@ -201,6 +201,9 @@ class PlayerSession:
                     del chunk
                     while b"\n" in pending:
                         line, pending = pending.split(b"\n", 1)
+                        if request_quit is not None and line == b'{"action":"quit"}':
+                            request_quit()
+                            return
                         if len(line) < max_command:
                             inbox.put(("input", 0, line.decode("utf-8", "replace")))
                         del line

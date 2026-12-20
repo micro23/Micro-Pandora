@@ -986,8 +986,15 @@ ShellRoot {
         root.check(!root.testedBackdrop.silhouetteReady && frontCover.requestedSource === originalArtUrl,
                    "Omarchy mode removes the cover backdrop and keeps the track cover")
         root.checkInputs(root.testedBackdrop.parent, modePicker, visualizer)
-        root.testedPanel.close()
+        root.key(Qt.Key_W, Qt.MetaModifier)
+        root.check(!root.testedPanel.opened && !root.testedService.nativeBackend.shuttingDown,
+                   "Super+W closes only the panel, not the playback backend")
         root.check(!root.testedBackdrop.silhouetteReady, "closing releases the backdrop")
+        root.testedPanel.open("{}")
+        root.check(root.testedPanel.opened, "the bar can reopen a closed player")
+        root.key(Qt.Key_Q, Qt.ControlModifier | Qt.ShiftModifier)
+        root.check(!root.testedPanel.opened && root.testedService.nativeBackend.shuttingDown,
+                   "the focused Quit shortcut stops the plugin instead of closing the shell")
         root.testedPanel.destroy()
         root.testedService.destroy()
         console.log("MICRO_PANDORA_RUNTIME_OK")

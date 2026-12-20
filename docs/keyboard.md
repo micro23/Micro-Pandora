@@ -37,7 +37,11 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 | `L` | Toggle synced lyrics |
 | `[` / `]` / `\` | Delay or advance lyrics by 50 ms, or reset timing for the track |
 | `Ctrl+/` | Shortcut list |
+| `Command+W` on Mac / `Ctrl+W` or `Super+W` elsewhere | Close the player window and keep listening |
+| `Command+Q` on Mac / `Ctrl+Shift+Q` or `Super+Q` elsewhere | Quit Micro-Pandora and stop playback, if the shortcut reaches the player |
 | `Esc` | Return from station search, or close the player and keep listening |
+
+Stock Omarchy uses both `Super+Q` and `Super+W` to close the focused window before the app receives the key. Use **Ctrl+Shift+Q** while Micro-Pandora is focused to quit the player without restarting the Omarchy shell. You can also run `omarchy-shell io.github.micro23.micro-pandora.player quitPlayer`. Reopen from the bar or app launcher when ready. Micro-Pandora does not change any system shortcuts.
 
 Use **F** to filter your library by words in any order. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
 

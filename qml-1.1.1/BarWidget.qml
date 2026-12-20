@@ -93,6 +93,7 @@ BarWidget {
   }
 
   function openMiniPopup() {
+    if (pandora && typeof pandora.activatePlayer === "function") pandora.activatePlayer()
     hideFullPanel()
     popupOpen = true
   }
@@ -363,6 +364,11 @@ BarWidget {
 
       // Reopening the card starts in shortcut mode, even after tabbing to a control.
       Item { id: shortcutFocus; focus: true }
+      DesktopWindowKeys {
+        enabled: root.popupOpen
+        onCloseWindow: root.close()
+        onQuitPlayer: root.stopAndClose()
+      }
 
       Keys.onPressed: function(event) {
         if (popup.picking && stations.count && event.modifiers === Qt.NoModifier
@@ -493,8 +499,8 @@ BarWidget {
           glyphSize: Style.font.icon * 1.26
           foreground: popup.muted
           accent: Commons.Color.urgent
-          tooltipText: "Close Micro-Pandora"
-          onClicked: root.stopAndClose()
+          tooltipText: "Close mini player without stopping playback"
+          onClicked: root.close()
         }
       }
 

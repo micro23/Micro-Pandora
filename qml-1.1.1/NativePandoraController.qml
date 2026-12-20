@@ -9,6 +9,7 @@ Item {
 
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/native_pandora_link.py"))
   property bool shuttingDown: false
+  property bool reopenAfterQuit: false
   readonly property bool ready: backend.readyForCommands && !shuttingDown
   property var snapshot: ({})
   property var cover: ({ artUrl: "", backdropUrl: "", artPalette: ({}) })
@@ -96,7 +97,43 @@ Item {
     return signingOut
   }
 
-  // Only the UI link belongs to this shell. The player waits for a new link.
+  function stopLink() {
+    if (backend && backend.running) {
+      if (typeof backend.signal === "function") backend.signal(15)
+      else backend.running = false
+    }
+  }
+
+  function quitPlayer() {
+    if (shuttingDown) return
+    if (!backend.readyForCommands) { shutdown(); return }
+    // Stop is also understood by a helper retained across a shell upgrade.
+    // The new helper recognizes the exact, private session quit command.
+    backend.write('{"action":"stop"}\n{"action":"quit"}\n')
+    shuttingDown = true
+    restoreRetryTimer.stop()
+    stationRetryTimer.stop()
+    backendRestartTimer.stop()
+    volumeUpdate.stop()
+    quitDeadline.start()
+  }
+
+  function activate() {
+    if (!shuttingDown) return
+    if (backend.running) { reopenAfterQuit = true; return }
+    shuttingDown = false
+    reopenAfterQuit = false
+    backend.running = true
+  }
+
+  Timer {
+    id: quitDeadline
+    interval: 2400
+    onTriggered: root.stopLink()
+  }
+
+  // Only the UI link belongs to a shell shutdown/reload. The player waits
+  // for a new link. Explicit Quit, above, instead stops the native player.
   function shutdown() {
     if (shuttingDown) return
     shuttingDown = true
@@ -104,7 +141,7 @@ Item {
     stationRetryTimer.stop()
     backendRestartTimer.stop()
     volumeUpdate.stop()
-    if (backend && backend.running) backend.signal(15)
+    stopLink()
   }
   Component.onDestruction: shutdown()
 
@@ -256,7 +293,7 @@ Item {
     }
     onStarted: {
       if (root.shuttingDown) {
-        signal(15)
+        root.stopLink()
         return
       }
       root.initialRestorePending = root.resumeAllowed
@@ -277,7 +314,12 @@ Item {
       root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
       root.snapshot = Object.assign({ connected: false, stations: [] }, root.cover)
       root.pairing = false
-      if (code !== 0) root.error = "The native Pandora backend stopped."
+      quitDeadline.stop()
+      if (root.reopenAfterQuit) {
+        root.reopenAfterQuit = false
+        root.shuttingDown = false
+      }
+      if (code !== 0 && !root.shuttingDown) root.error = "The native Pandora backend stopped."
       if (!root.shuttingDown && !backendRestartTimer.running) backendRestartTimer.start()
     }
   }

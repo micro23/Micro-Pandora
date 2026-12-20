@@ -178,6 +178,7 @@ Item {
 
   function open(payloadJson) {
     closingFromHost = false
+    if (service && typeof service.activatePlayer === "function") service.activatePlayer()
     preferencesReturnTab = "nowplaying"
     applyPreferredScreen()
     var options = Api.parseStatus(payloadJson)
@@ -220,6 +221,11 @@ Item {
     if (shell && typeof shell.hide === "function")
       shell.hide(pluginId)
     else close()
+  }
+
+  function closeWindowOnly() {
+    if (shell && typeof shell.hideToTray === "function") shell.hideToTray()
+    else requestClose()
   }
 
   function toggleFullscreen() {
@@ -600,6 +606,12 @@ Item {
     onVisibleChanged: {
       if (!visible && root.opened && !root.closingFromHost && !root.movingScreen)
         root.requestClose()
+    }
+
+    DesktopWindowKeys {
+      enabled: root.opened && !root.tv
+      onCloseWindow: root.closeWindowOnly()
+      onQuitPlayer: root.stopAndClose()
     }
 
     FocusScope {
@@ -1512,8 +1524,8 @@ Item {
                     foreground: root.foreground
                     accent: Commons.Color.urgent
                     objectName: "closePlayerButton"
-                    tooltipText: "Close Micro-Pandora"
-                    onClicked: root.stopAndClose()
+                    tooltipText: root.tv ? "Close Micro-Pandora" : "Close window without stopping playback"
+                    onClicked: if (root.tv) root.stopAndClose(); else root.closeWindowOnly()
                   }
                 }
               }

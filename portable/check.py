@@ -1505,7 +1505,11 @@ def verify(app, phone, store=None, unlock=None):
                 wait()
                 assert full.width() == full.minimumWidth() + 10
             full.close()
-            expect("!panel.opened")
+            if full.property("cocoa") or host.trayAvailable:
+                expect("!panel.opened")
+            else:
+                assert full.windowState() == Qt.WindowMinimized
+            assert js("service.playing")
             host.trayAction.emit("full")
             expect("panel.opened")
             assert full.isVisible()
@@ -1514,6 +1518,30 @@ def verify(app, phone, store=None, unlock=None):
             host.trayAction.emit("full")
             wait()
             assert full.windowState() != Qt.WindowMinimized
+            if "--desktop-quit" in sys.argv:
+                full.requestActivate()
+                wait(100)
+                QTest.keyClick(full, Qt.Key_W, Qt.ControlModifier if full.property("cocoa") else Qt.MetaModifier)
+                wait(120)
+                assert not host.stopping.is_set() and host.worker.is_alive()
+                assert js("service.playing") and (not js("panel.opened") or full.windowState() == Qt.WindowMinimized)
+                host.trayAction.emit("full")
+                expect("panel.opened && service.playing")
+                assert full.isVisible() and full.windowState() != Qt.WindowMinimized
+                timed_out = []
+                def quit_key():
+                    mod = Qt.ControlModifier if full.property("cocoa") else Qt.ControlModifier | Qt.ShiftModifier
+                    QTest.keyClick(full, Qt.Key_Q, mod)
+                watchdog = QTimer()
+                watchdog.setSingleShot(True)
+                watchdog.timeout.connect(lambda: (timed_out.append(True), app.exit(1)))
+                watchdog.start(3000)
+                QTimer.singleShot(0, quit_key)
+                assert app.exec() == 0
+                watchdog.stop()
+                assert not timed_out and host.stopping.is_set() and not host.worker.is_alive()
+                print("Passed desktop close, reopen, and bounded application quit with keyboard")
+                return
         js("service.nativeBackend.signOut()")
         expect("!service.connected && !service.stations.length")
         expect(setup)

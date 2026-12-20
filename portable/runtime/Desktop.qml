@@ -13,8 +13,9 @@ Item {
   function isPluginOpen(id) { return panel.opened }
   readonly property bool miniActive: mini.opened && !panel.opened
   function hide(id) { panel.close() }
+  function quitPlayer() { AppPlatform.requestQuit() }
   function hideToTray() {
-    if (AppPlatform.trayAvailable) panel.close()
+    if (AppPlatform.trayAvailable || panel.playerWindow.cocoa) panel.close()
     else {
       // Without a tray there must still be a way to restore the player.
       const win = panel.playerWindow

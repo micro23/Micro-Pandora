@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from queue import Empty, Full, Queue
 import signal
-from threading import Thread, Timer
+from threading import Event, Thread, Timer
 from time import monotonic
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, PandoraError, render_audio
@@ -794,7 +794,20 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
         finally:
             bridge.inbox.put(("exit", 0, None))
 
+    quitting = Event()
+
+    class PlayerQuit(BaseException):
+        pass
+
+    def request_quit():
+        # Private session input asks this exact process to exit. Interrupt a
+        # pending network call rather than waiting behind it in the inbox.
+        quitting.set()
+        os.kill(os.getpid(), signal.SIGTERM)
+
     def interrupt(_signal, _frame):
+        if quitting.is_set():
+            raise PlayerQuit
         raise KeyboardInterrupt
 
     station_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -804,7 +817,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
     if session is None:
         Thread(target=receive, daemon=True).start()
     else:
-        Thread(target=session.receive, args=(bridge.inbox, MAX_COMMAND), daemon=True).start()
+        Thread(target=session.receive, args=(bridge.inbox, MAX_COMMAND, request_quit), daemon=True).start()
     try:
         if session is None:
             bridge.snapshot()
@@ -824,6 +837,8 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
             finally:
                 # A login command contains a password. Drop it before waiting for more input.
                 value = None
+    except PlayerQuit:
+        pass
     finally:
         bridge.close()
         if session is not None:

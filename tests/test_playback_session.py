@@ -105,6 +105,28 @@ class PlaybackSessionTests(unittest.TestCase):
             received += chunk
         self.assertEqual(received.splitlines(), [b"initial", str(times[-1][0]).encode(), b"complete"])
 
+    def test_explicit_quit_releases_the_real_detached_player_and_can_reopen(self):
+        first = self.link()
+        self.assertEqual(self.read(first)["type"], "state")
+        first.stdin.write(b'{"action":"quit"}\n')
+        self.assertEqual(first.wait(timeout=3), 0)
+        fd = open_pipe(runtime_dir() / "attach", os.O_RDWR)
+        try:
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), deadline, "Quit left the detached playback process running")
+                    time.sleep(0.02)
+        finally:
+            os.close(fd)
+        second = self.link()
+        self.assertEqual(self.read(second)["type"], "state")
+        second.stdin.write(b'{"action":"quit"}\n')
+        self.assertEqual(second.wait(timeout=3), 0)
+
     def test_overlapping_links_then_unexpected_disconnect_and_expiry(self):
         session = self.make_session()
         directory = session.directory
