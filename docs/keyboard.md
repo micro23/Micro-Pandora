@@ -50,7 +50,8 @@ preserves stock Super+Q for other apps and leaves Super+W alone.
 1. Open the full Micro-Pandora player and find its exact window class:
    `hyprctl -j clients | jq -r '.[] | select(.title == "Micro-Pandora") | .class'`.
    If this doesn't identify a single class, don't guess; use Ctrl+Shift+Q.
-2. Save [the example Lua module](examples/omarchy-super-q.lua) as
+2. Update the Omarchy plugin first so that its `quitPlayer` action is available.
+   Save [the Lua module](examples/omarchy-super-q.lua) as
    `~/.config/hypr/micro-pandora-super-q.lua`. At the end of your personal
    `~/.config/hypr/bindings.lua`, after the stock bindings, load it with the
    class from step 1:

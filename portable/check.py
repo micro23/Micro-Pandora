@@ -449,7 +449,16 @@ def verify(app, phone, store=None, unlock=None):
             mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
             assert mini.isVisible()
             check_routing(mini, "mini")
-            print("Desktop and mini transport ordering, fit, capability gates, and distinct routing passed")
+            QTest.keyClick(mini, Qt.Key_Escape)
+            expect("!mini.opened && service.playing")
+            assert not host.quitInProgress
+            js('mini.open()')
+            expect("mini.opened")
+            assert mini.isVisible()
+            click("miniQuitPlayer", mini)
+            expect("!mini.opened")
+            assert host.quitInProgress, "The mini X must request app shutdown"
+            print("Desktop and mini transport passed; Escape kept playing and the mini X requested app quit")
             return
         if unlock is not None:
             expect(setup + " && service.nativeBackend.snapshot.restoreRetryable === true")

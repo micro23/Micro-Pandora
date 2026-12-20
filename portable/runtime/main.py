@@ -120,6 +120,8 @@ def mac_windows(app, host, root):
 def create(app, mobile, client=None):
     app.setOrganizationName("micro23")
     app.setApplicationName("Micro-Pandora")
+    if sys.platform == "linux" and not (mobile or is_tv()):
+        app.setDesktopFileName("io.github.micro23.MicroPandora")
     QQuickStyle.setStyle("Basic")
     for font in (ASSETS / "fonts").glob("*.ttf"):
         if QFontDatabase.addApplicationFont(str(font)) < 0:
