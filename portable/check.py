@@ -350,6 +350,9 @@ def verify(app, phone, store=None, unlock=None):
             orbit = view.findChild(QQuickItem, "orbitVisualizer")
             assert orbit and orbit.property("appleSurface") and orbit.property("globePeriod") == 24
             assert orbit.property("drawable") and not orbit.property("software"), "Metal shaders must draw"
+            sphere = orbit.findChild(QQuickItem, "orbitSphereMesh")
+            assert sphere is not None and sphere.isVisible(), "Use the rotating 3D sphere mesh"
+
             def ball():
                 image = window.grabWindow().convertToFormat(QImage.Format_RGBA8888)
                 origin = orbit.mapToScene(QPoint(0, 0))

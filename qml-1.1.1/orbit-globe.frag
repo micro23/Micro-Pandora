@@ -26,6 +26,12 @@ void main(){
     fragColor=vec4(rim,halo)*qt_Opacity;
     return;
   }
+  if (uDrive.w > .5) {
+    // The true 3D mesh provides the Apple planet. This pass is only its rim.
+    float shell = halo * smoothstep(radius - edgeWidth, radius + edgeWidth, distance);
+    fragColor = vec4(rimTone * shell, shell) * qt_Opacity;
+    return;
+  }
   vec2 v=p/radius;
   float z=sqrt(max(0.,1.-dot(v,v)));
   vec3 n=vec3(v,z);
@@ -49,19 +55,6 @@ void main(){
   vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
   vec3 dusk=mineral*(.065+.18*atlas);
   vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
-  // A few broad, asymmetric surface contours give small Apple displays a
-  // clear rotational landmark. They are painted on the curving sphere, not
-  // on the viewport, so they travel over the limb and emerge on the far side.
-  if (uDrive.z > .5) {
-    float seam = abs(surface.y + .14 * sin(longitude * 2. + .45) - .14);
-    float seam2 = abs(dot(surface, normalize(vec3(.81,.22,.38))) + .18);
-    float fine = 1. - smoothstep(.014,.062,min(seam,seam2));
-    float band = smoothstep(.46,.75,atlas) - .34;
-    float facing = .38 + .62 * smoothstep(0.,.65,n.z);
-    vec3 cloudLight = mix(mineral, vec3(.85,.91,.99), .47);
-    base *= 1. + .37 * band;
-    base += cloudLight * fine * (.14 + .22 * day) * facing;
-  }
   base+=rimTone*shoulder*(.13+.42*litEdge+.15*beat);
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   fragColor=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque))*qt_Opacity;

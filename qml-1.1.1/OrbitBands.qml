@@ -22,7 +22,7 @@ Item {
   // leave a lone planet when one of its passes cannot be drawn.
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     || rear.status === ShaderEffect.Error || front.status === ShaderEffect.Error
-    || globe.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
+    || globe.status === ShaderEffect.Error || (appleSurface && sphere.status === ShaderEffect.Error) || paletteTexture?.status === Image.Error
     || cloudAtlas.status === Image.Error
   readonly property real ringWidth: Math.max(0, Math.min(originX - 9, width - originX - 9, height * 1.6))
   readonly property real ringHeight: Math.min(ringWidth * .60, height * .49)
@@ -121,12 +121,27 @@ Item {
       height: width
       x: root.originX - width / 2
       y: root.centerY - height / 2
-      readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, root.appleSurface ? 1 : 0, 0)
+      readonly property vector4d uDrive: Qt.vector4d(root.envelope.phase, root.beat, 0, root.appleSurface ? 1 : 0)
       readonly property vector2d globeSpin: root.globeSpin
       readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
       property var uAtmosphere: cloudAtlas
       property var paletteStrip: root.paletteTexture
       fragmentShader: "orbit-globe.frag.qsb"
+    }
+    ShaderEffect {
+      id: sphere
+      objectName: "orbitSphereMesh"
+      visible: root.appleSurface
+      anchors.fill: globe
+      blending: true
+      mesh: GridMesh { resolution: Qt.size(96, 48) }
+      readonly property vector4d sphereGeometry: Qt.vector4d(width/2, height/2,
+        root.planetRadius * (.935 + .024 * root.beat), 0)
+      readonly property vector2d globeSpin: root.globeSpin
+      property var uAtmosphere: cloudAtlas
+      property var paletteStrip: root.paletteTexture
+      vertexShader: "orbit-sphere.vert.qsb"
+      fragmentShader: "orbit-sphere.frag.qsb"
     }
     SaturnBars { id: front; objectName: "orbitFrontShader"; nearPass: 1 }
   }
