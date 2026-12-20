@@ -43,6 +43,30 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 
 Stock Omarchy uses both `Super+Q` and `Super+W` to close the focused window before the app receives the key. Use **Ctrl+Shift+Q** while Micro-Pandora is focused to quit the player without restarting the Omarchy shell. You can also run `omarchy-shell io.github.micro23.micro-pandora.player quitPlayer`. Reopen from the bar or app launcher when ready. Micro-Pandora does not change any system shortcuts.
 
+**Optional: use Super+Q for Quit on Omarchy with Lua-based Hyprland.** This is a
+compositor setting, not something an app update can enable by itself. It
+preserves stock Super+Q for other apps and leaves Super+W alone.
+
+1. Open the full Micro-Pandora player and find its exact window class:
+   `hyprctl -j clients | jq -r '.[] | select(.title == "Micro-Pandora") | .class'`.
+   If this doesn't identify a single class, don't guess; use Ctrl+Shift+Q.
+2. Save [the example Lua module](examples/omarchy-super-q.lua) as
+   `~/.config/hypr/micro-pandora-super-q.lua`. At the end of your personal
+   `~/.config/hypr/bindings.lua`, after the stock bindings, load it with the
+   class from step 1:
+
+   ```lua
+   dofile(os.getenv("HOME") .. "/.config/hypr/micro-pandora-super-q.lua")("EXACT_WINDOW_CLASS")
+   ```
+3. Run `hyprctl reload` and check `hyprctl configerrors`. With Micro-Pandora
+   playing, test that Super+W closes only the window; reopen it and test that
+   Super+Q stops playback and quits. On the Omarchy panel plugin, quitting the
+   player does not quit the shell. To undo this, remove the `dofile` line and
+   reload. On older Omarchy without Lua bindings, keep using Ctrl+Shift+Q.
+
+The example uses Hyprland's [conditional bindings](https://wiki.hypr.land/configuring/core/binds/)
+and [window dispatchers](https://wiki.hypr.land/configuring/core/dispatchers/).
+
 Use **F** to filter your library by words in any order. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
 
 ## Tab groups
