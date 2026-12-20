@@ -29,6 +29,17 @@ def check():
                         "-framework", "Foundation", "-framework", "CoreMedia", "-framework", "CoreGraphics",
                         HERE / "main.m", "-o", binary], check=True)
         subprocess.run([binary], check=True)
+        waveform = work / "cold-start.wav"
+        with wave.open(str(waveform), "wb") as output:
+            output.setparams((2, 2, 32000, 0, "NONE", ""))
+            samples = (int(12000 * math.sin(2 * math.pi * 440 * i / 32000)) for i in range(64000))
+            output.writeframes(b"".join(struct.pack("<hh", sample, -sample) for sample in samples))
+        subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-fobjc-arc",
+                        "-I", SOURCE.parent, "-framework", "Foundation",
+                        "-framework", "AudioToolbox", "-framework", "Accelerate",
+                        HERE / "cold_spectrum.m", SOURCE.parent / "iphone_spectrum.m",
+                        "-o", binary], check=True)
+        subprocess.run([binary, waveform], check=True, timeout=5)
         if "--movies" in sys.argv:
             # The hardware encoder needs access to the host's video service.
             frameworks = ["Foundation", "CoreMedia", "CoreGraphics", "CoreText", "Accelerate",

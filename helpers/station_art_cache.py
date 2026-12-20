@@ -64,6 +64,7 @@ class StationArtCache:
         self.max_bytes = max_bytes
         self.allowed = {}
         self.generation = 0
+        self.needs_prune = True
         self.lock = Lock()
 
     @staticmethod
@@ -118,14 +119,17 @@ class StationArtCache:
             if url:
                 allowed[url] = hashlib.sha256(url.encode("ascii")).hexdigest() + ".station-image"
         with self.lock:
-            if self.allowed != allowed or (not allowed and self.generation == 0):
+            if self.allowed != allowed or self.generation == 0:
                 self.generation += 1
-            self.allowed = allowed
-            try:
-                self._directory()
-                self._prune()
-            except OSError:
-                pass
+                self.allowed = allowed
+                self.needs_prune = True
+            if self.needs_prune:
+                try:
+                    self._directory()
+                    self._prune()
+                    self.needs_prune = False
+                except OSError:
+                    pass
             return self.generation
 
     def current(self, generation):
@@ -163,9 +167,13 @@ class StationArtCache:
                 with cached.open("rb") as source:
                     data = source.read(MAX_IMAGE + 1)
                 if is_image(data):
-                    return data
+                    # A reader can still hold an open file after sign-out has
+                    # pruned it. Check the library once more before serving bytes.
+                    return data if self.current(revision) else b""
             except OSError:
                 pass
+        if not self.current(revision):
+            return b""
         data = download(url)
         if not is_image(data):
             return b""
@@ -180,7 +188,9 @@ class StationArtCache:
                     handle.write(data)
                 os.replace(tmp, self.directory / self.allowed[url])
                 tmp = None
+                self.needs_prune = True
                 self._prune()
+                self.needs_prune = False
             except OSError:
                 pass
             finally:

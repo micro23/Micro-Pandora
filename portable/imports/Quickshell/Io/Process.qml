@@ -11,6 +11,7 @@ QtObject {
   signal started()
   signal exited(int code)
   property bool initialized: false
+  property bool startPending: false
   property PortableTask task: PortableTask {
     onStarted: root.started()
     onLine: function(line) {
@@ -24,7 +25,15 @@ QtObject {
     }
   }
 
+  function scheduleStart() {
+    if (startPending) return
+    startPending = true
+    Qt.callLater(start)
+  }
+
   function start() {
+    if (!startPending) return
+    startPending = false
     if (!running || task.active) return
     if (stdout && stdout.text !== undefined) stdout.text = ""
     if (stderr && stderr.text !== undefined) stderr.text = ""
@@ -38,11 +47,16 @@ QtObject {
   function write(data) { task.write(data) }
   onRunningChanged: {
     if (!initialized) return
-    if (running) Qt.callLater(start)
-    else if (task) task.cancel()
+    if (running) scheduleStart()
+    else if (startPending) {
+      // A stop before the deferred start never reached PortableTask.
+      // Acknowledge it so consumers can clear their stopping state.
+      startPending = false
+      root.exited(1)
+    } else if (task) task.cancel()
   }
   Component.onCompleted: {
     initialized = true
-    if (running) Qt.callLater(start)
+    if (running) scheduleStart()
   }
 }

@@ -47,6 +47,27 @@ class Port(unittest.TestCase):
         engine.station_cache = None
         self.assertFalse(call("boot", self.v)["signed"])
 
+    def test_first_song_cover_fallback_is_bounded_to_the_current_track(self):
+        url = "https://cont-1.p-cdn.com/"
+        row = dict(trackType="Track", songTitle="First song", trackToken="fixture",
+                   audioURL="https://audio.pandora.com/track",
+                   albumArt=[dict(size=n,url=url + str(n)) for n in (640, 960)])
+        engine.current = _track("ST:1", 0, row)
+        with patch("engine.build_opener") as opener:
+            opener.return_value.open.side_effect = [OSError("preferred cover unavailable"), BytesIO(PHOTO)]
+            self.assertEqual(engine.art(0), PHOTO)
+            self.assertEqual([c.args[0] for c in opener.return_value.open.call_args_list],
+                             [url + "960", url + "640"])
+
+        def switch(*args, **kwargs):
+            engine.current = replace(engine.current, source="ST:2")
+            return BytesIO(PHOTO)
+
+        with patch("engine.build_opener") as opener:
+            opener.return_value.open.side_effect = switch
+            self.assertFalse(engine.art(0))
+            opener.return_value.open.assert_called_once()
+
     def test_station_art_pages(self):
         host = "https://cont-1.p-cdn.com/"
         sizes = [dict(size=n, url=host + str(n)) for n in (90, 500, 130)]

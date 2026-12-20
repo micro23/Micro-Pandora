@@ -1,3 +1,4 @@
+from http.client import HTTPException
 import json
 import os
 import tempfile
@@ -9,7 +10,8 @@ from urllib.request import build_opener
 
 import lyrics
 from native_pandora import MediaRedirects, PandoraError, media_url
-from native_pandora_art import CoverRedirects, supported_url
+from cover_art import cover_decoder
+from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
 from native_pandora_session import KeyringError, KeyringSessionStore
 from station_art_cache import StationArtCache, fetch_image
@@ -213,15 +215,23 @@ def audio(idx, folder):
 
 def art(idx):
     item = current
-    if item and item.index == idx and item.cover_url:
+    if not item or item.index != idx:
+        return b""
+
+    def current_song():
+        latest = current
+        return latest and (latest.source, latest.index, latest.track_token) == (item.source, idx, item.track_token)
+
+    for url in (item.cover_url, *item.cover_fallbacks):
+        if not url or not current_song():
+            break
         try:
-            with build_opener(CoverRedirects()).open(
-                supported_url(item.cover_url), timeout=6
-            ) as r:
-                data = r.read(4194305)
-                if len(data) <= 4194304:
-                    return data
-        except Exception:
+            with build_opener(CoverRedirects()).open(supported_url(url), timeout=6) as r:
+                data = r.read(MAX_COVER_BYTES + 1)
+            if len(data) <= MAX_COVER_BYTES:
+                cover_decoder(data)
+                return data if current_song() else b""
+        except (OSError, ValueError, HTTPException):
             pass
     return b""
 

@@ -27,7 +27,9 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
     FFTSetup _fft;
     float _hann[Window], _samples[Window * 2];
     uint8_t _bars[Bands], _computed[Bands];
-    BOOL _pending, _ready, _unavailable;
+    BOOL _pending, _ready;
+    NSUInteger _failures;
+    NSTimeInterval _retryAt;
 }
 
 - (instancetype)initWithData:(NSData *)data {
@@ -35,10 +37,18 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
     return self;
 }
 
-- (void)dealloc {
+- (void)closeReader {
     if (_reader) ExtAudioFileDispose(_reader);
     if (_file) AudioFileClose(_file);
     if (_fft) vDSP_destroy_fftsetup(_fft);
+    _reader = NULL;
+    _file = NULL;
+    _fft = NULL;
+    _next = 0;
+}
+
+- (void)dealloc {
+    [self closeReader];
 }
 
 - (BOOL)open {
@@ -110,15 +120,24 @@ static OSStatus readData(void *context, SInt64 position, UInt32 count, void *buf
 - (BOOL)readAtTime:(NSTimeInterval)time bands:(uint8_t *)bands {
     // Only one analysis in flight. A slow display drops frames without
     // stalling the player, queuing PCM, or invoking Python from an audio tap.
-    if (!_pending && !_unavailable) {
+    if (!_pending && _failures < 3 && NSProcessInfo.processInfo.systemUptime >= _retryAt) {
         _pending = YES;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             BOOL ok = [self analyze:time];
+            if (!ok) [self closeReader];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_pending = NO;
-                self->_unavailable = !ok;
                 self->_ready = ok;
-                if (ok) memcpy(self->_bars, self->_computed, Bands);
+                if (ok) {
+                    self->_failures = 0;
+                    memcpy(self->_bars, self->_computed, Bands);
+                } else {
+                    // An initial decoder/seek failure must not freeze the
+                    // entire first song. Reopen at the next playback position
+                    // with bounded retries, without touching AVAudioPlayer.
+                    self->_failures++;
+                    self->_retryAt = NSProcessInfo.processInfo.systemUptime + 0.1 * self->_failures;
+                }
             });
         });
     }

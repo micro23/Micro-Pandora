@@ -11,6 +11,7 @@ Rectangle {
   property string backdropSource: ""
   property string failedBackdrop: ""
   property bool fullWindow: false
+  property bool holdArtworkDuringGap: true
   property bool showArtwork: true
   readonly property string silhouetteSource: backdropSource && backdropSource !== failedBackdrop
     ? backdropSource : artSource
@@ -43,7 +44,7 @@ Rectangle {
       fillMode: Image.PreserveAspectCrop
       clip: true
       artworkOpacity: 0.93
-      holdUntilReplaced: true
+      holdUntilReplaced: root.holdArtworkDuringGap
       requestedSource: root.silhouetteSource
       onSourceFailed: function(source) {
         if (source === root.backdropSource) root.failedBackdrop = source

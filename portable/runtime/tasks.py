@@ -85,7 +85,7 @@ def artwork(cache, url, *, mobile=False):
         cache.mkdir(parents=True, exist_ok=True)
         cover = cache / (key + ".cover.png")
         # Reuse the original download but never display an old 65px thumbnail.
-        style = "phone-gaussian-384:" if mobile else "gaussian-v2:"
+        style = "phone-gaussian-640:" if mobile else "gaussian-v2:"
         backdrop = cache / (sha256((style + key).encode()).hexdigest() + ".backdrop.png")
         image = QImage(str(cover)) if cover.is_file() else QImage()
         if image.isNull():
@@ -109,8 +109,8 @@ def artwork(cache, url, *, mobile=False):
         if not backdrop.exists():
             # Only the blurred background needs a smaller working surface.
             # Keep the original sharp for the player, widgets and lock screen.
-            if mobile and max(image.size().toTuple()) > 384:
-                image = image.scaled(384, 384, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            if mobile and max(image.size().toTuple()) > 640:
+                image = image.scaled(640, 640, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             save_image(smooth_backdrop(image), backdrop)
             prune_cache(cache, ".backdrop.png", 23, backdrop)
         result["backdropUrl"] = backdrop.as_uri()
@@ -192,7 +192,7 @@ class Platform(QObject):
         self._widget_lock = Lock()
         self._widget_preferences = None
         self._widget_track = None
-        self._widget_swatches = []
+        self.media_swatches = []
         self._widget_position = ("", 0)
         self._last_widget = None
         self.last_metadata = None
@@ -459,7 +459,7 @@ class Platform(QObject):
     def _publish_widget(self):
         if self._widget_preferences is None or self._widget_track is None:
             return
-        data, cover = self._widget_track
+        data, cover, swatches = self._widget_track
         prefs = self._widget_preferences
         stations = prefs["stations"] if data["connected"] else []
         current = next((s for s in stations if s["path"] == data["stationPath"]), None)
@@ -469,7 +469,7 @@ class Platform(QObject):
         if not data["track"] and stations:
             cover = prefs.get("idleCover", "")
         state = dict(data, theme=prefs["theme"], watchPlayer=self._watch_player,
-                     albumColors=self._widget_swatches if data["connected"] and data["track"] else [],
+                     albumColors=swatches if data["connected"] and data["track"] else [],
                      liveStation=prefs["liveStation"], stations=stations, recentStations=recent,
                      lastStation=recent[0] if recent else None,
                      canPin=current is not None and prefs["canEditPins"], pinned=bool(current and current["pinned"]),
@@ -482,7 +482,11 @@ class Platform(QObject):
             elapsed = position / 1000 if track == state["track"] else 0
             self.widgetStateChanged.emit(json.dumps(dict(state, elapsed=elapsed)), cover)
 
-    def _widget_metadata(self, data):
+    def _widget_metadata(self, data, changed):
+        if not changed:
+            with self._widget_lock:
+                self._widget_position = self.media_track, data["positionMs"]
+            return
         # No Qt timers, animated colors, remote URLs or per-tick progress.
         state = {k: data[k] for k in ("connected", "title", "artist", "stationPath", "reconnecting",
                                       "canRate", "canSnooze", "loved", "thumbedDown")}
@@ -495,7 +499,10 @@ class Platform(QObject):
         if state["artist"].strip().casefold() == state["title"].strip().casefold():
             state["artist"] = ""
         with self._widget_lock:
-            self._widget_track = state, self.art_url
+            # The GUI may publish changed pins/preferences at this moment.
+            # Expose track, cover, palette and position as one coherent update.
+            self._widget_position = self.media_track, data["positionMs"]
+            self._widget_track = state, self.art_url, self.media_swatches
             self._publish_widget()
 
     @Slot(str)
@@ -548,22 +555,21 @@ class Platform(QObject):
                         # Reuse the exact local cover swatches the visualizer uses.
                         swatches = art.get("artPalette", {}).get("swatches", [])[:5]
                         total = sum(s["weight"] for s in swatches)
-                        self._widget_swatches = [
+                        self.media_swatches = [
                             {"rgb": int(s["color"][1:], 16), "weight": max(1, round(100 * s["weight"] / total))}
                             for s in swatches
                         ] if self.art_url and total else []
                 self.media_track = data["trackId"]
-                if self.is_mobile:
-                    self._widget_position = self.media_track, data["positionMs"]
                 identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
                             data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
                             data["canRate"], data["loved"], data["thumbedDown"], data["connected"],
                             data["stationsPending"], data["stationName"], data["reconnecting"], data["canSnooze"],
-                            self._widget_swatches)
-                if self.last_metadata != identity:
+                            self.media_swatches)
+                changed = self.last_metadata != identity
+                if self.is_mobile:
+                    self._widget_metadata(data, changed)
+                if changed:
                     self.last_metadata = identity
-                    if self.is_mobile:
-                        self._widget_metadata(data)
                     self.metadata.emit({**data, "artUrl": self.art_url})
             self.backend.line.emit(json.dumps({"type": kind, **data}))
 
@@ -583,7 +589,7 @@ class Platform(QObject):
                     self.bridge.dispatch("network", 0, online)
                 del entry
         finally:
-            self.bridge.close()
+            self.bridge.shutdown()
 
     @Slot()
     def shutdown(self):

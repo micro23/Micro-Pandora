@@ -15,8 +15,8 @@ from unittest.mock import patch
 import wave
 
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSettings, QTimer, Qt, QUrl, QObject, Slot
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlEngine, QQmlExpression
+from PySide6.QtGui import QColor, QDesktopServices, QImage
+from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -331,6 +331,71 @@ def verify(app, phone, store=None, unlock=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if phone and "--cold-first-track" in sys.argv:
+            # Reproduce the visualizer's start→stop before Qt.callLater has
+            # started the helper, then immediately request the replacement.
+            component = QQmlComponent(engine)
+            component.setData(b"""
+                import QtQml
+                import Quickshell.Io
+                QtObject {
+                  property var exits: []
+                  property Process monitor: Process {
+                    command: ["audio-monitor", "--stream-monitor", "fixture"]
+                    onExited: (code) => exits = exits.concat([code])
+                  }
+                  function churn() {
+                    monitor.running = true
+                    monitor.running = false
+                    monitor.running = true
+                  }
+                }
+            """, QUrl())
+            probe = component.create()
+            assert probe is not None, component.errors()
+            probe.churn()
+            wait(120)
+            assert list(probe.property("exits").toVariant()) == [1, 0]
+            probe.deleteLater()
+
+            expect("service.connected && service.stations.length > 0")
+            missing = "https://fixture.p-cdn.com/missing-cover.png"
+            fallback = "https://fixture.p-cdn.com/full-cover.png"
+            image = QImage(1400, 1400, QImage.Format_RGB32)
+            image.fill(QColor("#3d579b"))
+            source = host.directory / "cover-fixture.png"
+            assert image.save(str(source))
+            attempted = []
+
+            def fetch(url, **kwargs):
+                attempted.append(url)
+                if url == missing:
+                    raise OSError("fixture preferred artwork unavailable")
+                assert url == fallback
+                return io.BytesIO(source.read_bytes())
+
+            select = client.select
+
+            def fixture(station, create=False):
+                return replace(select(station, create=create), cover_url=missing, cover_fallbacks=(fallback,))
+
+            with patch.object(client, "select", fixture), patch("tasks.build_opener") as opener:
+                opener.return_value.open.side_effect = fetch
+                js("service.visualizerMode = 0")
+                js('service.activateStation("ST:1")')
+                expect('page === "player" && service.playing && service.positionSeconds > 0')
+                expect("visualizer.shouldCapture && visualizer.levels.some(level => level > 0.01)")
+                expect('cover.hasArtwork && backdrop.silhouetteReady && service.artUrl !== "" && service.backdropUrl !== ""')
+                assert len(frames) >= 1 and attempted == [missing, fallback], (len(frames), attempted)
+                cover_image = QImage(QUrl(js("service.artUrl")).toLocalFile())
+                backdrop_image = QImage(QUrl(js("service.backdropUrl")).toLocalFile())
+                assert cover_image.size().toTuple() == (960, 960), cover_image.size()
+                assert backdrop_image.size().toTuple() == (640, 640), backdrop_image.size()
+                assert js("service.status.trackId")
+                js("service.nativeBackend.stop()")
+                expect('!service.status.trackId && !cover.hasArtwork && !backdrop.silhouetteReady')
+            print("Passed fresh phone first-track spectrum, high-resolution cover fallback, background and stop")
+            return
         if "--transport-controls" in sys.argv:
             assert not phone
             expect("service.connected && service.stations.length === 2")

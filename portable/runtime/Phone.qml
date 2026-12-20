@@ -372,6 +372,7 @@ Window {
     id: backdrop
     anchors.fill: parent
     fullWindow: true
+    holdArtworkDuringGap: false
     baseColor: phone.base
     secondaryColor: phone.paletteColors.backgroundAlt || phone.base
     artSource: player.artUrl

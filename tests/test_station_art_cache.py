@@ -1,5 +1,6 @@
 import base64
 from pathlib import Path
+from queue import Queue
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import sys
@@ -101,6 +102,92 @@ class StationArtTests(unittest.TestCase):
             worker.join(2)
             self.assertFalse(worker.is_alive())
             self.assertFalse(list(cache.directory.iterdir()))
+
+    def test_cached_read_cannot_return_an_old_library_after_signout(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            target = cache.path(SAVED)
+            opened, proceed = Event(), Event()
+            original_open = Path.open
+            offline = Mock(side_effect=AssertionError("must not download an old library image"))
+
+            class DelayedRead:
+                def __init__(self, file):
+                    self.file = file
+                def __enter__(self):
+                    return self
+                def __exit__(self, *_):
+                    self.file.close()
+                def read(self, limit):
+                    if limit > MAX_IMAGE:  # Ignore the initial 12-byte header probe.
+                        opened.set()
+                        proceed.wait(2)
+                    return self.file.read(limit)
+
+            def delayed_open(path, *args, **kwargs):
+                file = original_open(path, *args, **kwargs)
+                return DelayedRead(file) if path == target else file
+
+            result = []
+            with patch.object(Path, "open", delayed_open):
+                worker = Thread(target=lambda: result.append(cache.get(SAVED, download=offline)))
+                worker.start()
+                try:
+                    self.assertTrue(opened.wait(2))
+                    cache.set_library(())
+                finally:
+                    proceed.set()
+                    worker.join(2)
+            self.assertEqual(result, [b""])
+            offline.assert_not_called()
+
+    def test_unchanged_libraries_do_not_repeat_prune_but_retry_failed_sweep(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            prune = Mock(side_effect=[OSError("temporary"), None, None])
+            with patch.object(cache, "_prune", prune):
+                revision = cache.set_library([SAVED])
+                self.assertEqual(cache.set_library([SAVED]), revision)
+                self.assertEqual(cache.set_library([SAVED, SAVED]), revision)
+                self.assertEqual(prune.call_count, 2)
+                self.assertGreater(cache.set_library([REMOVED]), revision)
+                self.assertEqual(prune.call_count, 3)
+
+    def test_artwork_workers_exit_even_when_inbox_is_full(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            revision = cache.set_library([SAVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            bridge = PlaybackBridge(SimpleNamespace(), lambda *_: None, artwork=lambda _: {"cover": "complete"},
+                                    station_art_cache=cache)
+            publish = Event()
+            base = Queue.put
+
+            class ObservedQueue(Queue):
+                def put(self, entry, *args, **kwargs):
+                    if entry[0] in ("cover", "station-art"):
+                        publish.set()
+                    return base(self, entry, *args, **kwargs)
+
+            bridge.inbox = ObservedQueue(maxsize=1)
+            bridge.inbox.put(("existing-command",))
+            workers = [Thread(target=bridge._load_covers, daemon=True),
+                       Thread(target=bridge._load_station_art, daemon=True)]
+            bridge.cover_requests.put((bridge.generation, (SAVED,)))
+            bridge.station_art_requests.put((revision, [SAVED]))
+            for worker in workers:
+                worker.start()
+            try:
+                self.assertTrue(publish.wait(2))
+            finally:
+                bridge.shutdown()
+                for worker in workers:
+                    worker.join(2)
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            self.assertEqual(bridge.inbox.get_nowait(), ("existing-command",))
+            self.assertTrue(bridge.inbox.empty())
 
     def test_size_limit_and_expected_image_type(self):
         with TemporaryDirectory() as tmp:

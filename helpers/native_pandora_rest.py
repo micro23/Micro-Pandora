@@ -67,24 +67,31 @@ def _station(row):
     return key, number, _text(row.get("name"), 256) or "Pandora station"
 
 
-def _cover(row):
+def _album_covers(row):
+    # Prefer sized art over the unsized playback thumbnail, and retain at
+    # most two same-track alternatives if the preferred size never arrives.
     art = row.get("albumArt")
-    if not isinstance(art, list):
-        return ""
-    # Sizes can come from different hosts. Rank only covers the loader accepts.
     sizes = []
-    for entry in art:
+    for entry in art if isinstance(art, list) else ():
         if not isinstance(entry, dict) or type(entry.get("size")) is not int or entry["size"] <= 0:
             continue
         try:
             url = supported_art_url(entry.get("url"))
         except ValueError:
             continue
-        # Prefer the smallest size that fills our 960px texture, or the
-        # highest resolution offered if all available versions are smaller.
         size = entry["size"]
         sizes.append((size < 960, size if size >= 960 else -size, url))
-    return min(sizes)[2] if sizes else ""
+    urls = [url for _, _, url in sorted(sizes)]
+    try:
+        urls.append(supported_art_url(_https(row.get("artUrl"))))
+    except ValueError:
+        pass
+    return tuple(dict.fromkeys(urls))[:3]
+
+
+def _album_fields(row):
+    covers = _album_covers(row)
+    return dict(cover_url=covers[0], cover_fallbacks=covers[1:]) if covers else {}
 
 
 def _enabled(value):
@@ -158,7 +165,7 @@ def _track(source, index, row):
                 can_rate=not ad and _enabled(row.get("allowFeedback")),
                 can_snooze=not ad and _enabled(row.get("allowTiredOfTrack")),
                 rating="UP" if rating == 1 else "DOWN" if rating == -1 else "",
-                album=_text(row.get("albumTitle")), cover_url=_cover(row), bitrate_kbps=bitrate)
+                album=_text(row.get("albumTitle")), bitrate_kbps=bitrate, **_album_fields(row))
 
 
 def _https(url):
@@ -190,10 +197,6 @@ def _playback_item(station, generation, row):
     rate = (_enabled(row.get("allowFeedback", True))
             and any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN")))
     snooze = _enabled(row.get("allowTiredOfTrack", "SNOOZE" in actions or (rate and skip)))
-    try:
-        cover = supported_art_url(_https(row.get("artUrl")))
-    except ValueError:
-        cover = _cover(row)
     rating = row.get("feedbackValue")
     url, bitrate = _audio_source(row, ad)
     return Item(station, generation, url,
@@ -203,7 +206,7 @@ def _playback_item(station, generation, row):
                 can_rate=not ad and rate and bool(token and _text(row.get("pandoraId"))),
                 can_snooze=not ad and bool(token) and snooze,
                 rating=rating if rating in ("UP", "DOWN") else "",
-                album=_text(row.get("albumName")), cover_url=cover, bitrate_kbps=bitrate)
+                album=_text(row.get("albumName")), bitrate_kbps=bitrate, **_album_fields(row))
 
 
 def _receipt(url):

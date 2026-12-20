@@ -1,10 +1,12 @@
 """Exercise the native player from listener sign-in to decoded audio without a network."""
 
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -13,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "helpers"))
 from native_pandora import PandoraError, render_audio
 from native_pandora_bridge import PlaybackBridge, serve
-from native_pandora_rest import DirectPandora, SourceUnavailable, _track, _receipt
+from native_pandora_rest import DirectPandora, SourceUnavailable, _playback_item, _track, _receipt
 from test_native_pandora import fixture_audio
 from test_rest_session import head, login, response, PASSWORD, EMAIL, TOKEN
 
@@ -224,6 +226,60 @@ class DirectTests(unittest.TestCase):
             self.assertEqual(self.client.select("ST:123").cover_url, fallback)
             self.assertEqual(self.client.select("ST:123").cover_url, "")
             opener.assert_not_called()
+
+    def test_first_song_prefers_sized_cover_over_unsized_art_and_retries_same_song(self):
+        small = "https://cont-1.p-cdn.com/thumb.jpg"
+        middle = "https://cont-1.p-cdn.com/backup.jpg"
+        best = "https://cont-1.p-cdn.com/display.jpg"
+        row = {"type": "Track", "index": 0, "duration": 30, "audioUrl": TRACK["audioURL"],
+               "artUrl": small,
+               "albumArt": [{"size": 1600, "url": "https://other.example/forged.jpg"},
+                            {"size": 640, "url": middle}, {"size": 960, "url": best},
+                            {"size": 800, "url": best}]}
+        item = _playback_item("ST:123", 1, row)
+        self.assertEqual((item.cover_url, item.cover_fallbacks), (best, (middle, small)))
+
+        artwork = Mock(side_effect=[OSError("missing cover"), {"artUrl": "file:///album.png"}])
+        bridge = PlaybackBridge(self.client, self.emit, render=lambda *a, **k: None, artwork=artwork)
+        self.addCleanup(bridge.shutdown)
+        bridge._start(item)
+        while True:
+            kind, generation, data = bridge.inbox.get(timeout=2)
+            if kind == "cover":
+                break
+        self.assertEqual((generation, data), (bridge.generation, {"artUrl": "file:///album.png"}))
+        self.assertEqual([c.args[0] for c in artwork.call_args_list], [best, middle])
+
+    def test_old_song_cover_failure_does_not_retry_after_new_selection(self):
+        ready, finished = Event(), Event()
+        older_source = "https://cont-1.p-cdn.com/first-song.jpg"
+        old_alternate = "https://cont-1.p-cdn.com/old-backup.jpg"
+        newer_source = "https://cont-1.p-cdn.com/second-song.jpg"
+
+        def get_art(url):
+            if url == older_source:
+                ready.set()
+                finished.wait(2)
+                return {}
+            self.assertEqual(url, newer_source)
+            return {"artUrl": "file:///new-song.png"}
+
+        artwork = Mock(side_effect=get_art)
+        bridge = PlaybackBridge(self.client, self.emit, render=lambda *a, **k: None, artwork=artwork)
+        self.addCleanup(bridge.shutdown)
+        item = _track("ST:123", 1, TRACK)
+        bridge._start(replace(item, cover_url=older_source, cover_fallbacks=(old_alternate,)))
+        try:
+            self.assertTrue(ready.wait(2))
+            bridge._start(replace(item, cover_url=newer_source, cover_fallbacks=()))
+        finally:
+            finished.set()
+        while True:
+            kind, generation, data = bridge.inbox.get(timeout=2)
+            if kind == "cover":
+                break
+        self.assertEqual((generation, data), (bridge.generation, {"artUrl": "file:///new-song.png"}))
+        self.assertEqual([c.args[0] for c in artwork.call_args_list], [older_source, newer_source])
 
     def test_pause_resume_and_feedback(self):
         self.player(NO_SOURCE, {"tracks": [TRACK, AD]}, {}, {}, {}, {"feedbackId": "456"}, {})

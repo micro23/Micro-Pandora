@@ -31,6 +31,7 @@ class PlaybackBridge:
         self.update_volume = volume
         self.audio_control = audio_control
         self.inbox = Queue(maxsize=64)
+        self.artwork_stopped = Event()
         self.cover_requests = Queue(maxsize=1)
         self.cover_worker = None
         self.station_art_cache = station_art_cache
@@ -103,18 +104,44 @@ class PlaybackBridge:
     def _load_station_art(self):
         cache = self.station_art_cache
         while True:
-            generation, urls = self.station_art_requests.get()
+            request = self.station_art_requests.get()
+            if request is None or self.artwork_stopped.is_set():
+                return
+            generation, urls = request
             paths = {}
             for url in urls:
+                if self.artwork_stopped.is_set():
+                    return
                 if not cache.current(generation):
                     break
                 if cache.get(url, generation=generation) and (path := cache.path(url)) is not None:
                     paths[url] = path.as_uri()
                     if len(paths) >= 4:
-                        self.inbox.put(("station-art", generation, paths))
+                        self._publish_artwork(("station-art", generation, paths),
+                                              lambda: cache.current(generation))
                         paths = {}
             if paths:
-                self.inbox.put(("station-art", generation, paths))
+                self._publish_artwork(("station-art", generation, paths),
+                                      lambda: cache.current(generation))
+
+    def _publish_artwork(self, entry, current):
+        # A busy or closed consumer must not leave artwork workers blocked on
+        # a full inbox. Current results still arrive in order during playback.
+        while not self.artwork_stopped.is_set() and current():
+            try:
+                self.inbox.put(entry, timeout=0.1)
+                return
+            except Full:
+                pass
+
+    def shutdown(self):
+        """Retire this bridge rather than just close the current track."""
+        self.artwork_stopped.set()
+        self.close()
+        for requests in (self.cover_requests, self.station_art_requests):
+            with suppress(Empty):
+                requests.get_nowait()
+            requests.put_nowait(None)
 
     @property
     def track_key(self):
@@ -211,8 +238,20 @@ class PlaybackBridge:
 
     def _load_covers(self):
         while True:
-            generation, url = self.cover_requests.get()
-            self.inbox.put(("cover", generation, self.load_artwork(url)))
+            request = self.cover_requests.get()
+            if request is None or self.artwork_stopped.is_set():
+                return
+            generation, urls = request
+            for url in urls:
+                if generation != self.generation or self.artwork_stopped.is_set():
+                    break
+                # Missing, purged, or unreadable artwork is not a playback error.
+                with suppress(OSError, ValueError, HTTPException):
+                    art = self.load_artwork(url)
+                    if art:
+                        self._publish_artwork(("cover", generation, art),
+                                              lambda: generation == self.generation)
+                        break
 
     def _volume_job(self):
         if not self.audio or self.volume_pending or self.volume_failures >= 3:
@@ -350,7 +389,7 @@ class PlaybackBridge:
             else:
                 self._start_renderer()
             if item.cover_url:
-                self.cover_requests.put_nowait((self.generation, item.cover_url))
+                self.cover_requests.put_nowait((self.generation, (item.cover_url, *item.cover_fallbacks)))
                 if self.cover_worker is None:
                     self.cover_worker = Thread(target=self._load_covers, daemon=True)
                     self.cover_worker.start()
@@ -840,7 +879,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
     except PlayerQuit:
         pass
     finally:
-        bridge.close()
+        bridge.shutdown()
         if session is not None:
             session.attach(None)
         if desktop:
