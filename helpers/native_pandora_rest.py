@@ -227,9 +227,12 @@ def _receipt(url):
 
 
 class DirectPandora(RestSession):
+    _SOURCE = "/v1/playback/source"
+    _FRAGMENT = "/v1/playlist/getFragment"
     def __init__(self, *, receipt=_receipt, **kwargs):
         super().__init__(**kwargs)
         self.receipt = receipt
+        self._standard_only_routes = set()
         self.station_ids = {}
         self.locked_stations = set()
         self.station_images = {}
@@ -244,6 +247,7 @@ class DirectPandora(RestSession):
         self.started = False
 
     def _forget(self):
+        self._standard_only_routes.clear()
         self.station_ids.clear()
         self.locked_stations.clear()
         self.station_images.clear()
@@ -374,19 +378,20 @@ class DirectPandora(RestSession):
         return station, name
 
     def _station_audio(self, endpoint, payload):
-        # Restored sessions have no login flags. Request the preferred format
-        # and let Pandora enforce the listener's plan. Never replay an action.
-        if self.high_quality_available is not False:
+        # The account capability and one endpoint's format support are separate.
+        # Keep an explicit format refusal scoped to that endpoint for this
+        # session; another established playback path can still offer High.
+        if self.high_quality_available is not False and endpoint not in self._standard_only_routes:
             try:
                 return self.request(endpoint, {**payload, "audioFormat": "mp3-hifi"})
             except FormatUnavailable:
-                self.high_quality_available = False
+                self._standard_only_routes.add(endpoint)
         return self.request(endpoint, payload)
 
     def _fragment(self, station, start):
         if station not in self.station_ids:
             raise PandoraError("Choose a station from your Pandora library.")
-        result = self._station_audio("/v1/playlist/getFragment", {
+        result = self._station_audio(self._FRAGMENT, {
             "stationId": self.station_ids[station], "isStationStart": start,
             "fragmentRequestReason": "Normal", "audioFormat": "aacplus",
             "startingAtTrackId": None, "onDemandArtistMessageArtistUidHex": None,
@@ -471,7 +476,7 @@ class DirectPandora(RestSession):
         # a Pandora source ID, including its station subtype.
         source = station if station.count(":") >= 2 else "ST:0:" + self.station_ids[station]
         try:
-            result = self._station_audio("/v1/playback/source", {
+            result = self._station_audio(self._SOURCE, {
                 "sourceId": source, "deviceUuid": self._device, "index": 0,
                 "includeItem": True, "includeSource": True,
             })

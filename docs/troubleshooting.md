@@ -16,7 +16,7 @@ This requires the private runtime directory that Omarchy creates for your login.
 
 Open **Preferences** during a song. **Current song** shows the bitrate from Pandora, or an estimate marked **≈** when the player knows the file size and duration. **Output** reports the active device’s sample rate and Bluetooth codec when available. Reopen Preferences after switching devices to refresh it.
 
-Micro-Pandora requests high quality when available. Pandora decides which stream it sends. If the account has high quality switched off, check [Pandora’s audio quality settings](https://help.pandora.com/s/article/Audio-quality) and start a new song.
+Micro-Pandora prefers High for Pandora playback by default on desktop, iPhone (including CarPlay audio), and Android/Fire TV. Pandora chooses the stream your plan and device can receive; playback uses the supported lower quality when High isn’t offered. Requesting High selects a source stream, not an upsampling mode, and it does not change your Pandora account settings. If High is off in Pandora, turn it on in [Pandora’s audio quality settings](https://help.pandora.com/s/article/Audio-quality), then start a new song. Standalone Apple Watch and the offline Samsung preview do not stream Pandora independently.
 
 If a song cuts out and resumes, check Preferences before the track changes. **Longest decoder update gap** appears if FFmpeg went at least 0.8 seconds between progress reports during playback. The measurement ignores pauses and resets on each song. It can help narrow down where playback stalled, but it cannot detect every audible dropout. If the sound cuts out while progress stays steady, try the same song on another output.
 

@@ -319,7 +319,37 @@ class StationPlaybackTests(TestCase):
         requests = [json.loads(call.kwargs["body"]) for call in self.requests()[3:]]
         self.assertEqual(requests[0], {**requests[1], "audioFormat": "mp3-hifi"})
         self.assertNotIn("audioFormat", requests[1])
-        self.assertFalse(self.events[-1][1]["highQualityAvailable"])
+        # One refused request format does not change account availability.
+        self.assertTrue(self.events[-1][1]["highQualityAvailable"])
+
+    def test_high_quality_format_refusal_is_scoped_to_each_playback_route(self):
+        high = {"audioUrl": "https://audio.pandora.com/hifi", "bitrate": "192"}
+        self.http.return_value.getresponse.side_effect = [
+            head(), response({"authToken": TOKEN, "highQualityStreamingEnabled": True}),
+            response({"stations": [{"stationId": "123", "name": "Example"}]}),
+            response({"errorString": "INVALID_AUDIO_FORMAT"}, 400),
+            response({"item": TRACK}),
+            response({"item": {**NEXT, "audioUrlMap": {"highQuality": high}}}),
+            response({"item": TRACK}),
+        ]
+        self.client.login(EMAIL, PASSWORD)
+        self.client.stations()
+        first = self.client.select("ST:123")
+        self.assertEqual(first.url, TRACK["audioUrl"])
+        self.assertTrue(self.client.high_quality_available)
+
+        # An acknowledgement-only update already uses this read; it should
+        # still ask for High after the selection route refused that format.
+        item = self.client._accept_playback(first.source, self.client.playback_source, {})
+        self.assertEqual(item.url, high["audioUrl"])
+        self.assertEqual(item.bitrate_kbps, 192)
+        self.client.select("ST:123")
+        self.assertEqual(self.paths()[3:], [
+            "/api/v1/playback/source", "/api/v1/playback/source",
+            "/api/v1/playback/current", "/api/v1/playback/source",
+        ])
+        requests = [json.loads(call.kwargs["body"]) for call in self.requests()[3:]]
+        self.assertEqual([r.get("audioFormat") for r in requests], ["mp3-hifi", None, "mp3-hifi", None])
 
     def test_skip_uses_authenticated_action_and_preserves_song_on_403(self):
         key = self.play(response(b"forbidden private data", 403), response({"item": NEXT}))
