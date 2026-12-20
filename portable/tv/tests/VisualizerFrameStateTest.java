@@ -12,27 +12,25 @@ public final class VisualizerFrameStateTest {
     VisualizerFrameState current = new VisualizerFrameState();
     prior.mode = current.mode = 2;
     change.accept(current);
-    check(current.needsRedraw(prior, false), label);
+    check(current.needsRedraw(prior), label);
   }
 
   public static void main(String[] args) {
     VisualizerFrameState current = new VisualizerFrameState(), prior = new VisualizerFrameState();
     prior.mode = current.mode = 2;
-    check(current.needsRedraw(null, false), "draw first frame");
-    check(!current.needsRedraw(prior, false), "no redraw when paused and unchanged");
-    check(current.needsRedraw(prior, true), "complete in-progress buffer resize while paused");
-    redrawAfter("fullscreen can change with otherwise identical geometry", f -> f.full = true);
+    check(current.needsRedraw(null), "draw first frame");
+    check(!current.needsRedraw(prior), "no redraw when paused and unchanged");
     redrawAfter("top changed", f -> f.top = 18);
     redrawAfter("right changed", f -> f.right = 960);
     redrawAfter("center changed", f -> f.center = 480);
     redrawAfter("protected content width changed", f -> f.safe = 240);
-    redrawAfter("new playing frame", f -> f.playing = true);
+    redrawAfter("playing frames draw at the supplied native cadence", f -> f.playing = true);
     prior.playing = true;
-    check(current.needsRedraw(prior, false), "draw first paused frame");
+    check(current.needsRedraw(prior), "draw first paused frame");
     current.mode = 7;
-    check(current.needsRedraw(prior, false), "clear stale GLES scene when turned off");
+    check(current.needsRedraw(prior), "clear stale GLES scene when turned off");
     prior.mode = 7;
-    check(!current.needsRedraw(prior, true), "no redundant swaps in Canvas-only mode");
-    System.out.println("TV visualizer redraws correctly for paused layout and buffer changes");
+    check(!current.needsRedraw(prior), "unchanged Off stays idle");
+    System.out.println("Active TV frames draw without a cadence cap; paused layout and Off behave correctly");
   }
 }

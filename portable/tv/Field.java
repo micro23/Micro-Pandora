@@ -3,11 +3,8 @@ package org.micro23.micropandora.tv32;
 import static android.opengl.EGL14.*;
 import static android.opengl.GLES30.*;
 
-import android.animation.ValueAnimator;
 import android.graphics.*;
-import android.os.Build;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.opengl.*;
 import android.util.Log;
 import android.view.*;
@@ -18,26 +15,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   volatile Renderer renderer;
   volatile Frame frame;
-  private long lastMotionCheck = -1000;
-  private boolean animateSurface = true;
-
-  private boolean orbitMotionAllowed() {
-    if (Build.VERSION.SDK_INT >= 26) return ValueAnimator.areAnimatorsEnabled();
-    // Android 7 does not expose areAnimatorsEnabled. Use the system-wide
-    // animation scale, with a short cache off the GLES thread.
-    long now = SystemClock.uptimeMillis();
-    if (now - lastMotionCheck >= 1000) {
-      lastMotionCheck = now;
-      animateSurface = Settings.Global.getFloat(getContext().getContentResolver(),
-          Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
-    }
-    return animateSurface;
-  }
-
   synchronized void submit(Frame next) {
 
     if ((next.mode == 3 || next.mode == 7) && frame != null && frame.mode == next.mode) return;
-    next.animatePlanet = next.mode == 2 && orbitMotionAllowed();
     frame = next;
     notifyAll();
   }
@@ -45,7 +25,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   static class Frame extends VisualizerFrameState {
     int position;
     float phase, beat, age, bass, mid, high, voice;
-    boolean animatePlanet;
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
 
@@ -62,7 +41,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
-    surface.setDefaultBufferSize(1920, 1080);
     renderer = new Renderer(surface);
     renderer.start();
   }
@@ -70,9 +48,14 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   public void onSurfaceTextureUpdated(SurfaceTexture s) {}
 
   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
-    Renderer r = renderer;
-    int width = r == null ? 1920 : r.width;
-    s.setDefaultBufferSize(width, width * 9 / 16);
+    // TextureView has already resized this buffer to its actual drawable size.
+    // Pick up the new EGL viewport even when paused or Off.
+    synchronized (this) {
+      if (renderer != null && s == renderer.surface) {
+        renderer.sizeChanges++;
+        notifyAll();
+      }
+    }
   }
 
   public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
@@ -90,12 +73,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile boolean done;
     int program;
     float sx, sy;
-    volatile int width = 1920;
+    int sizeChanges; // Guarded by Field.this.
     final Contours contours = new Contours();
     SaturnRenderer saturn;
     final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
     boolean saturnBad;
-    final RenderBudget budget = new RenderBudget();
     final int[] programs = new int[8], textures = new int[7];
     final Map<String, Integer> locs = new HashMap<>();
     AlbumPalette last;
@@ -201,7 +183,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClearColor(0, 0, 0, 0);
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
-      orbit.advance(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing && a.animatePlanet);
+      orbit.advance(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing);
       double tiltRoll = m == 2 ? orbit.globeTurns() * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
       if (!Contours.handles(m)) bindCover(a.visualColors);
@@ -429,18 +411,24 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           texture(6, BitmapFactory.decodeStream(in));
         }
         Frame prior = null;
-        int settling = 0, vizFrames = 0;
+        int observedSizeChanges = 0, settling = 0, vizFrames = 0;
         long vizStart = 0;
         String vizView = "";
         while (!done) {
           Frame current;
           synchronized (Field.this) {
-            while (!done && (frame == null || frame == prior)) Field.this.wait();
+            while (!done && (frame == null ||
+                (frame == prior && settling == 0 && sizeChanges == observedSizeChanges))) {
+              Field.this.wait();
+            }
             if (done) break;
+            if (sizeChanges != observedSizeChanges) {
+              observedSizeChanges = sizeChanges;
+              settling = 4;
+            }
             current = frame;
           }
-          boolean idle = current.canvasOnly();
-          boolean redraw = current.needsRedraw(prior, settling > 0);
+          boolean redraw = settling > 0 || current.needsRedraw(prior);
           prior = current;
           if (redraw) {
             paint(current);
@@ -473,18 +461,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               vizFrames = 0;
               vizStart = 0;
             }
-            int next =
-                budget.width(
-                    current.mode,
-                    current.full,
-                    current.playing,
-                    android.os.SystemClock.elapsedRealtime());
-            if (!idle && next != width) {
-              width = next;
-              surface.setDefaultBufferSize(width, width * 9 / 16);
-              settling = 4;
-            }
-            // A BufferQueue resize becomes visible after the next dequeue.
+            // The compositor's drawable size can take a few buffer swaps to settle.
             if (settling > 0) {
               eglQuerySurface(d, surf, EGL_WIDTH, info, 0);
               eglQuerySurface(d, surf, EGL_HEIGHT, info, 1);
