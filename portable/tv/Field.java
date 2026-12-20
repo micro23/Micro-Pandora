@@ -42,14 +42,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     notifyAll();
   }
 
-  static class Frame {
-    int mode, position;
-    float left, top, right, bottom, center, space, safe, phase, beat, age, bass, mid, high, voice;
-    boolean playing, full, animatePlanet;
+  static class Frame extends VisualizerFrameState {
+    int position;
+    float phase, beat, age, bass, mid, high, voice;
+    boolean animatePlanet;
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
 
-    AlbumPalette visualColors;
     float[][] history;
     float[] latest;
     float[] orbitAttack;
@@ -440,17 +439,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             if (done) break;
             current = frame;
           }
-          boolean idle = current.mode == 7 || current.mode == 3;
-          boolean redraw =
-              prior == null
-                  || current.mode != prior.mode
-                  || (!idle
-                      && (current.playing
-                          || prior.playing
-                          || current.bottom != prior.bottom
-                          || current.left != prior.left
-                          || current.visualColors != prior.visualColors
-                          || current.space != prior.space));
+          boolean idle = current.canvasOnly();
+          boolean redraw = current.needsRedraw(prior, settling > 0);
           prior = current;
           if (redraw) {
             paint(current);

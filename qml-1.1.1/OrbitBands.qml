@@ -117,19 +117,25 @@ Item {
     onHeightChanged: if (visible) requestPaint()
     Connections {
       target: root
-      function onSecondsChanged() { if (disc.visible) disc.requestPaint() }
-      function onGlobeTurnsChanged() { if (disc.visible) disc.requestPaint() }
+      function onElapsedOrbitSecondsChanged() { if (disc.visible) disc.requestPaint() }
       function onTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onMovingChanged() { if (disc.visible) disc.requestPaint() }
       function onOriginXChanged() { if (disc.visible) disc.requestPaint() }
+      // Fullscreen can shift the center even when Canvas dimensions do not
+      // change. Paused or reduced-motion scenes have no animation to repaint.
+      function onCenterYChanged() { if (disc.visible) disc.requestPaint() }
+      function onRingWidthChanged() { if (disc.visible) disc.requestPaint() }
+      function onRingHeightChanged() { if (disc.visible) disc.requestPaint() }
+      function onPlanetRadiusChanged() { if (disc.visible) disc.requestPaint() }
     }
 
     onPaint: {
       const ctx = getContext("2d")
-      if (!ctx || !root.tones.length || !root.drawable) return
+      if (!ctx) return
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
+      if (!root.tones.length || !root.drawable) return
       ctx.translate(root.originX, root.centerY)
       const hw = root.ringWidth, hh = root.ringHeight, r = root.planetRadius * (.935 + .024 * root.beat)
       const tilt = root.tilt, time = root.seconds, beat = root.beat, bank = root.tones
