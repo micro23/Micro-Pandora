@@ -143,19 +143,14 @@ Item {
   property var peakLevels: blankLevels()
   property var heldLevels: []
   property bool settling: false
-  // Qt 6.12 reports the host motion preference; older plugin hosts still
-  // honor their existing Quickshell Style setting.
-  readonly property bool systemReduceMotion:
-    Application.styleHints?.accessibility?.motionPreference === 1
-  // The planet can roll whenever playback is running. A temporarily unnamed
-  // or reconnecting capture route affects bar energy, not its mechanical roll.
+  // The selected visualizer runs at full motion during active playback.
+  // Audio-route startup affects reactive bars, not Orbit's mechanical roll.
   readonly property bool motionAllowed: active && playing && visualizing
-    && !Commons.Style.reduceMotion && !systemReduceMotion
   readonly property bool animateLevels: shouldCapture && motionAllowed
   readonly property bool trackPeaks: displayMode <= 1
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-  readonly property real canvasScale: software ? Math.max(1, width / 1536, height / 864) : 1
+  readonly property real canvasScale: 1
   readonly property real stageEnergy: animateLevels ? audioEnv.energy : 0
 
   readonly property string runner: Api.helperPath(Qt.resolvedUrl("../helpers/audio-monitor"))
@@ -689,7 +684,7 @@ Item {
         paletteTexture: strip
         tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "terrain")
         crestTones: root.canvasGlints
-        running: root.shouldCapture && !Commons.Style.reduceMotion
+        running: root.animateLevels
         phase: audioEnv.phase
         flash: audioEnv.flash
         waveAge: audioEnv.pulseAge

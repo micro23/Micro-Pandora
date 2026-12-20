@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.44
+
+- Keep desktop visualizers at full motion and drawable size while playing. Pause and Off still stop them.
+
 ## 1.4.43
 
 - Mac Orbit matches the Fire TV Saturn scene: the same storm shading, globe cadence, raised ring faces, and opposing directions. Other desktop visualizers and Fire TV are unchanged.

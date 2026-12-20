@@ -343,7 +343,6 @@ def verify(app, phone, store=None, unlock=None):
             expect("service.playing && service.positionSeconds > 0")
             js("service.visualizerMode = 2")
             view = window.findChild(QQuickItem, "playerVisualizer")
-            view.setProperty("systemReduceMotion", False)
             # Isolate the ball's own texture rotation: no spectrum, beat, or title changes.
             view.setProperty("streamName", "")
             wait(600)
@@ -428,7 +427,14 @@ def verify(app, phone, store=None, unlock=None):
                 seen.append(view.property("displayMode"))
                 view.advanceRandom()
             assert set(seen) == set(modes), seen
-            print("All seven visualizers received audio and drew changing frames; Random and Off passed")
+            js("service.visualizerMode = 2")
+            wait(100)
+            assert view.property("motionAllowed")
+            js("service.togglePlayback()")
+            expect("!service.playing")
+            assert not view.property("motionAllowed") and not view.property("animateLevels")
+            assert view.property("canvasScale") == 1, "Keep the renderer at full logical size"
+            print("All seven visualizers received audio and drew changing frames; Random, Pause and Off passed")
             return
         if phone and "--cold-first-track" in sys.argv:
             # Reproduce the visualizer's start→stop before Qt.callLater has
