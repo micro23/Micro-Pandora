@@ -4,6 +4,7 @@ import QtQuick
 Item {
   id: root
   required property var paletteTexture
+  property var firePaletteTexture: paletteTexture
   required property AudioEnvelope envelope
   required property var levels
   required property var litTones
@@ -14,7 +15,7 @@ Item {
   property real nativeTick: 0
   property real previousNativeTick: -1
   property bool calmAudio: false
-  readonly property real riseScale: calmAudio ? .23 : .76
+  readonly property real riseScale: calmAudio ? .23 : appleSurface ? (fullscreen ? .78 : .62) : .76
   property bool fullscreen: false
   property real originX: width / 2
   // Some RHI drivers can paint the globe's simple quad while rejecting
@@ -24,21 +25,26 @@ Item {
     || rear.status === ShaderEffect.Error || front.status === ShaderEffect.Error
     || globe.status === ShaderEffect.Error || (appleSurface && sphere.status === ShaderEffect.Error) || paletteTexture?.status === Image.Error
     || cloudAtlas.status === Image.Error
-  readonly property real ringWidth: Math.max(0, Math.min(originX - 9, width - originX - 9, height * 1.6))
-  readonly property real ringHeight: Math.min(ringWidth * .60, height * .49)
-  readonly property real planetRadius: Math.min(ringWidth * .49, height * .438)
+  readonly property real ringWidth: {
+    const pad = appleSurface && fullscreen ? 13 : 9
+    return Math.max(0, Math.min(originX - pad, width - originX - pad,
+      height * (appleSurface ? (fullscreen ? 1.27 : 1.82) : 1.6)))
+  }
+  readonly property real ringHeight: Math.min(ringWidth * .60, height * (appleSurface ? (fullscreen ? .465 : .57) : .49))
+  readonly property real planetRadius: Math.min(ringWidth * (appleSurface ? (fullscreen ? .487 : .503) : .49),
+    height * (appleSurface ? (fullscreen ? .455 : .402) : .438))
   readonly property real centerY: Math.min(height - planetRadius - 3,
     height * .53 + (fullscreen ? Math.min(16, height * .047) : 0))
   readonly property real tilt: .261 * Math.cos(2 * Math.PI * seconds / 27)
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
   // The planet rolls like a ball around its own tilted axis. Keep a common
-  // clock for the 36 s and 54 s rings, 27 s tilt, and 24/48 s planet, so none
+  // clock for the 36 s and 54 s rings, 27 s tilt, and 72/48 s planet, so none
   // of their phases jump at another part’s wrap. The ring pace is unchanged.
   property real elapsedOrbitSeconds: 0
   readonly property real seconds: elapsedOrbitSeconds % 108
   readonly property real outerRingTurns: (elapsedOrbitSeconds / 36) % 1
-  readonly property real globePeriod: appleSurface ? 24 : 48
+  readonly property real globePeriod: appleSurface ? 72 : 48
   readonly property real globeTurns: (elapsedOrbitSeconds / globePeriod) % 1
   readonly property real globeAngle: 2 * Math.PI * globeTurns
   readonly property vector2d globeSpin: Qt.vector2d(Math.cos(globeAngle), Math.sin(globeAngle))
@@ -88,8 +94,9 @@ Item {
     anchors.fill: parent
     blending: true
     // 250 bars per hemisphere. Every fourth column starts an unfused bar.
-    mesh: GridMesh { resolution: Qt.size(999, 2) }
-    readonly property vector4d geometry: Qt.vector4d(root.originX, root.centerY, root.ringWidth, root.ringHeight)
+    mesh: GridMesh { resolution: root.appleSurface ? Qt.size(2999, 1) : Qt.size(999, 2) }
+    readonly property vector4d geometry: Qt.vector4d(root.originX, root.centerY,
+      root.ringWidth * (root.appleSurface ? .96 : 1), root.ringHeight * (root.appleSurface ? .96 : 1))
     readonly property vector4d motion: Qt.vector4d(root.seconds, root.tilt, root.riseScale, root.beat)
     readonly property vector4d b0: root.band4(0)
     readonly property vector4d b1: root.band4(4)
@@ -105,9 +112,9 @@ Item {
     readonly property vector4d b11: root.band4(44)
     readonly property vector4d b12: root.band4(48)
     readonly property vector4d b13: root.band4(52)
-    property var paletteStrip: root.paletteTexture
-    vertexShader: "orbit-bars.vert.qsb"
-    fragmentShader: "orbit-bars.frag.qsb"
+    property var paletteStrip: root.appleSurface ? root.firePaletteTexture : root.paletteTexture
+    vertexShader: root.appleSurface ? "orbit-fire-ring.vert.qsb" : "orbit-bars.vert.qsb"
+    fragmentShader: root.appleSurface ? "orbit-fire-ring.frag.qsb" : "orbit-bars.frag.qsb"
   }
 
   Item {
@@ -125,7 +132,7 @@ Item {
       readonly property vector2d globeSpin: root.globeSpin
       readonly property real uPixel: Math.max(.004, 1.35 / root.planetRadius)
       property var uAtmosphere: cloudAtlas
-      property var paletteStrip: root.paletteTexture
+      property var paletteStrip: root.appleSurface ? root.firePaletteTexture : root.paletteTexture
       fragmentShader: "orbit-globe.frag.qsb"
     }
     ShaderEffect {
@@ -136,10 +143,10 @@ Item {
       blending: true
       mesh: GridMesh { resolution: Qt.size(96, 48) }
       readonly property vector4d sphereGeometry: Qt.vector4d(width/2, height/2,
-        root.planetRadius * (.935 + .024 * root.beat), 0)
+        root.planetRadius * (.935 + .024 * root.beat), root.beat)
       readonly property vector2d globeSpin: root.globeSpin
       property var uAtmosphere: cloudAtlas
-      property var paletteStrip: root.paletteTexture
+      property var paletteStrip: root.firePaletteTexture
       vertexShader: "orbit-sphere.vert.qsb"
       fragmentShader: "orbit-sphere.frag.qsb"
     }
@@ -204,7 +211,8 @@ Item {
           const travel = .5 + lead + time * (inner ? -1/54 : 1/36) * count * 2
           const whole = Math.floor(travel), fraction = travel - whole
           for (let i = 0; i < count; i++) {
-            const slot = i + (near ? 0 : count), theta = (slot + fraction) * pitch
+            const slot = i + ((root.appleSurface ? !near : near) ? 0 : count)
+            const theta = (slot + fraction) * pitch
             const id = (slot - whole + count * 144) % (count * 2)
             const bow = 1 - Math.abs(2 * id / (count * 2) - 1)
             const w = (id + 17 * lead) * .618033989, person = w - Math.floor(w)
@@ -216,8 +224,9 @@ Item {
             const lift = hh*(.009 + root.riseScale*peak*lane[6])
             const half = pitch * (inner ? .374 : .404)
             const a = theta - half, b = theta + half
-            const ca = Math.cos(a), cb = Math.cos(b), sa = .29 * Math.sin(a) - tilt * ca
-            const sb = .29 * Math.sin(b) - tilt * cb
+            const axis = root.appleSurface ? -1 : 1
+            const ca = Math.cos(a), cb = Math.cos(b), sa = axis * .29 * Math.sin(a) - tilt * ca
+            const sb = axis * .29 * Math.sin(b) - tilt * cb
             const xa = hw*radius*ca, xb = hw*radius*cb, ya = hh*radius*sa, yb = hh*radius*sb
             const dye = tone((lane[4] + (id * lane[5] % (count * 2)) + .5) / 1000)
             ctx.globalAlpha = (near ? .84 : .70) + peak*.11

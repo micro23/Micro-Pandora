@@ -3,7 +3,6 @@ layout(location=0) in vec4 qt_Vertex;
 layout(location=1) in vec2 qt_MultiTexCoord0;
 layout(location=0) out vec2 materialUV;
 layout(location=1) out vec3 cameraNormal;
-layout(location=2) out vec3 planetNormal;
 
 layout(std140,binding=0) uniform buf {
   mat4 qt_Matrix;
@@ -24,9 +23,9 @@ void main() {
                       globeSpin.y * point.y + globeSpin.x * point.z);
   vec3 view = vec3(.923879533 * rolled.x - .382683432 * rolled.y,
                    .382683432 * rolled.x + .923879533 * rolled.y, rolled.z);
-  vec2 screen = sphereGeometry.xy + sphereGeometry.z * vec2(view.x, -view.y);
+  vec2 center = qt_Vertex.xy + sphereGeometry.xy * (1. - 2. * qt_MultiTexCoord0);
+  vec2 screen = center + sphereGeometry.z * vec2(view.x, -view.y);
   gl_Position = qt_Matrix * vec4(screen, 0., 1.);
   materialUV = qt_MultiTexCoord0;
   cameraNormal = view;
-  planetNormal = point;
 }

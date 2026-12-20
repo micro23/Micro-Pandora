@@ -19,7 +19,7 @@ void main(){
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)), vec2(-.64,.77)));
   float halo=exp(-abs(distance-radius)*27.)*(.14+.23*litEdge+.10*beat);
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
-  vec3 mineral=texture(paletteStrip,vec2(area,.5)).rgb+vec3(.025);
+  vec3 mineral=texture(paletteStrip,vec2(area,uDrive.w > .5 ? .875 : .5)).rgb+vec3(.025);
   vec3 rimTone=mix(mineral,vec3(1.),.12);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;

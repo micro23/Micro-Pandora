@@ -348,7 +348,7 @@ def verify(app, phone, store=None, unlock=None):
             view.setProperty("streamName", "")
             wait(600)
             orbit = view.findChild(QQuickItem, "orbitVisualizer")
-            assert orbit and orbit.property("appleSurface") and orbit.property("globePeriod") == 24
+            assert orbit and orbit.property("appleSurface") and orbit.property("globePeriod") == 72
             assert orbit.property("drawable") and not orbit.property("software"), "Metal shaders must draw"
             sphere = orbit.findChild(QQuickItem, "orbitSphereMesh")
             assert sphere is not None and sphere.isVisible(), "Use the rotating 3D sphere mesh"
@@ -368,7 +368,7 @@ def verify(app, phone, store=None, unlock=None):
             wait(1050)
             shifted = ball()
             changed = sum(ImageChops.difference(original, shifted).convert("L").histogram()[14:])
-            assert orbit.property("globeTurns") - phase > .022 and changed > 50, (changed, phase)
+            assert orbit.property("globeTurns") - phase > .009 and changed > 50, (changed, phase)
             js("service.togglePlayback()")
             expect("!service.playing")
             wait(160)

@@ -448,6 +448,26 @@ Item {
     }
   }
 
+  // Native Fire Stick's 512×4 palette layout, restricted to Orbit.
+  Image {
+    id: fireOrbitStrip
+    visible: false
+    cache: false
+    smooth: true
+    source: {
+      if (!orbit.appleSurface || root.displayMode !== 2 || root.software || !root.colorStops.length)
+        return ""
+      const width = 512
+      const tones = Api.gradientSamples(root.colorStops, width, "color")
+      const edge = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.08)))
+      const shine = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.43)))
+      const sky = Api.diffuseSamples(tones, .28)
+      const pixels = tones.concat(edge, shine, sky).map(c =>
+        [c.r,c.g,c.b].map(v => Math.round(v*255)).join(" "))
+      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n512 4\n255\n" + pixels.join("\n") + "\n")
+    }
+  }
+
   Image {
     id: diffuseStrip
     visible: false
@@ -557,6 +577,7 @@ Item {
     OrbitBands {
       id: orbit
       paletteTexture: strip
+      firePaletteTexture: fireOrbitStrip
       objectName: "orbitVisualizer"
       originX: root.targetCenterX / root.canvasScale
       moving: root.motionAllowed && root.displayMode === 2

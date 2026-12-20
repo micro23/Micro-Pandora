@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.43
+
+- Mac Orbit matches the Fire TV Saturn scene: the same storm shading, globe cadence, raised ring faces, and opposing directions. Other desktop visualizers and Fire TV are unchanged.
+
 ## 1.4.42
 
 - Orbit on Mac rolls visibly around its tilted axis without changing the independent ring rotation. Linux and Windows keep their existing visualizers.
