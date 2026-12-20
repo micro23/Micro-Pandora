@@ -5,6 +5,7 @@ out vec4 color;
 uniform sampler2D uAtmosphere;
 uniform vec4 uDrive;
 uniform float uPixel;
+uniform highp float globeTurns;
 uniform sampler2D paletteStrip;
 void main(){
   vec2 p=localUV*1.22;
@@ -24,10 +25,13 @@ void main(){
   vec2 v=p/radius;
   float z=sqrt(max(0.,1.-dot(v,v)));
   vec3 n=vec3(v,z);
-  float latt=asin(clamp(n.y*.924-n.x*.383,-1.,1.));
-  float longi=atan(n.x,max(.001,n.z));
-  float storm=sin(longi*4.5+uDrive.x*.16)*uDrive.y*.021;
-  vec2 uv=vec2(fract(.50+longi*.178+uDrive.x*.016),.5-latt*.3183+storm);
+  // Spin only the spherical surface chart around its tilted axis. The
+  // original fixed light, silhouette and audio-driven rings do not rotate.
+  highp float latt=asin(clamp(n.y*.924-n.x*.383,-1.,1.));
+  highp float longi=atan(n.x*.924+n.y*.383,max(.001,n.z));
+  highp float u=.50+longi*.15915494+globeTurns;
+  float storm=sin(u*25.13274123)*beat*.021;
+  highp vec2 uv=vec2(u,.5-latt*.31830989+storm);
   vec3 cloud=texture(uAtmosphere,uv).rgb;
   float day=clamp(dot(n,vec3(-.66,.55,.51)),0.,1.);
   float ember=clamp(dot(n,vec3(.30,-.35,.15)),0.,1.);

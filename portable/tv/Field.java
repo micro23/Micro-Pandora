@@ -3,7 +3,11 @@ package org.micro23.micropandora.tv32;
 import static android.opengl.EGL14.*;
 import static android.opengl.GLES30.*;
 
+import android.animation.ValueAnimator;
 import android.graphics.*;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.opengl.*;
 import android.util.Log;
 import android.view.*;
@@ -14,10 +18,26 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   volatile Renderer renderer;
   volatile Frame frame;
+  private long lastMotionCheck = -1000;
+  private boolean animateSurface = true;
+
+  private boolean orbitMotionAllowed() {
+    if (Build.VERSION.SDK_INT >= 26) return ValueAnimator.areAnimatorsEnabled();
+    // Android 7 does not expose areAnimatorsEnabled. Use the system-wide
+    // animation scale, with a short cache off the GLES thread.
+    long now = SystemClock.uptimeMillis();
+    if (now - lastMotionCheck >= 1000) {
+      lastMotionCheck = now;
+      animateSurface = Settings.Global.getFloat(getContext().getContentResolver(),
+          Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
+    }
+    return animateSurface;
+  }
 
   synchronized void submit(Frame next) {
 
     if ((next.mode == 3 || next.mode == 7) && frame != null && frame.mode == next.mode) return;
+    next.animatePlanet = next.mode == 2 && orbitMotionAllowed();
     frame = next;
     notifyAll();
   }
@@ -25,7 +45,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   static class Frame {
     int mode, position;
     float left, top, right, bottom, center, space, safe, phase, beat, age, bass, mid, high, voice;
-    boolean playing, full;
+    boolean playing, full, animatePlanet;
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
 
@@ -74,6 +94,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     volatile int width = 1920;
     final Contours contours = new Contours();
     SaturnRenderer saturn;
+    final SaturnMotion.SurfaceSpin planetSpin = new SaturnMotion.SurfaceSpin();
     boolean saturnBad;
     final RenderBudget budget = new RenderBudget();
     final int[] programs = new int[8], textures = new int[7];
@@ -180,6 +201,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClearColor(0, 0, 0, 0);
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
+      float globeTurns = planetSpin.update(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing && a.animatePlanet);
       if (m == 3 || m == 7) return;
       if (!Contours.handles(m)) bindCover(a.visualColors);
       if (m == 2 && !saturnBad) {
@@ -189,7 +211,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          saturn.draw(a,sx,sy);
+          saturn.draw(a,sx,sy,globeTurns);
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -248,6 +270,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           hit = a.beat;
       vec("geom", c, a.safe, sp, c);
       if (m == 2) {
+        glUniform1f(u("globeTurns"), globeTurns);
         vec("motion", b, mid, hi, phase);
         vec("attacks", a.flash, a.body, a.air, a.voice);
         glUniform2f(u("pulse"), a.age, hit);

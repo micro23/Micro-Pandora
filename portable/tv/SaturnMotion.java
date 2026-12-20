@@ -4,6 +4,23 @@ import java.util.Arrays;
 
 /** Frame-rate independent envelopes. No peak-hold jumps or frame-dependent noise. */
 final class SaturnMotion {
+  /** One complete revolution every 84 visible playing seconds. */
+  static final class SurfaceSpin {
+    private static final long TURN = 84_000_000_000L;
+    private static final long PAUSE_GAP = 500_000_000L;
+    private long lastNs = -1, elapsed;
+    private boolean wasRotating;
+
+    float update(long nowNs, boolean rotating) {
+      long step = nowNs - lastNs;
+      if (rotating && wasRotating && lastNs >= 0 && step > 0 && step <= PAUSE_GAP)
+        elapsed = (elapsed + step) % TURN;
+      lastNs = nowNs;
+      wasRotating = rotating;
+      return (float)((double)elapsed / TURN);
+    }
+  }
+
   final float[] bands = new float[56];
   float beat;
 

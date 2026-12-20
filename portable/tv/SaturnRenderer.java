@@ -14,7 +14,7 @@ final class SaturnRenderer {
   private float orbitSeconds;
   private int ring, globe, ringVao, globeVao, atmosphere;
   private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSeconds, ringRise, ringTilt;
-  private int globeDrive, globePixel;
+  private int globeDrive, globePixel, globeTurnsUniform;
   private final SaturnMotion motion = new SaturnMotion();
 
   void init(AssetManager assets) throws Exception {
@@ -24,6 +24,7 @@ final class SaturnRenderer {
     ringSize = uniform(ring,"uSize"); ringDrive = uniform(ring,"uDrive");
     ringBands = uniform(ring,"uBands[0]"); ringAspect = uniform(ring,"uAspect");
     globeDrive = uniform(globe,"uDrive"); globePixel = uniform(globe,"uPixel");
+    globeTurnsUniform = uniform(globe,"globeTurns");
     ringFace = uniform(ring,"uFace"); ringSeconds=uniform(ring,"uSeconds"); ringRise=uniform(ring,"uRise"); ringTilt=uniform(ring,"uTilt");
     int[] obj = new int[2]; glGenVertexArrays(2,obj,0);
     ringVao=obj[0]; globeVao=obj[1]; glBindVertexArray(0);
@@ -48,7 +49,7 @@ final class SaturnRenderer {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
 
-  void draw(Field.Frame f,float sx,float sy) {
+  void draw(Field.Frame f,float sx,float sy,float globeTurns) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
     if (!layout.visible()) return;
     long now=android.os.SystemClock.elapsedRealtime();
@@ -79,6 +80,7 @@ final class SaturnRenderer {
     glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
     glUseProgram(globe); glBindVertexArray(globeVao);
     glUniform4f(globeDrive,phase,drive,age,f.playing?1:0);
+    glUniform1f(globeTurnsUniform,globeTurns);
     glUniform1f(globePixel,Math.max(.006f,1.35f/(radius*sy)));
     viewport(f.center,cy,radius*1.22f,radius*1.22f,sx,sy);
     glDrawArrays(GL_TRIANGLES,0,3);
