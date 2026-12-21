@@ -66,9 +66,11 @@ Right-click the music note or open Micro-Pandora from the app launcher. The full
 
 ### Synced lyrics
 
-The background fits the two phrases so you can see the artwork around them. The last line clears after the vocals end. Changing tracks clears both phrases immediately, even when the next track has no synced lyrics. Read the upcoming phrase during a rest. As the singing starts, the current phrase holds its position. Recordings with word timestamps highlight each word. When only line timestamps are available, the player groups quick lines and estimates page turns within longer passages. Press **[** or **]** to adjust a recording in 50 ms steps. [Watch the singalong demo](screenshots/singalong.mp4)
+The main phrase stays still as each word is sung. The next phrase appears below it in smaller type. The shading fits the widest visible line and shrinks as the words change, keeping the visualizer and playback controls in place.
 
-[![Current phrase, word highlight and next phrase above the play button](screenshots/lyrics.webp)](screenshots/lyrics.webp)
+The player groups rapid lines and splits longer verses at natural breaks. When the recording has word timing, the player uses it to turn the page. With line timing alone, it estimates the turn within that line. The lyrics clear at the end of the vocals and when you change tracks. Press **[** or **]** to adjust a recording in 50 ms steps.
+
+The [older screenshot](screenshots/lyrics.webp) and [timing demo](screenshots/singalong.mp4) show the previous word highlighting.
 
 ### Spectrum
 

@@ -14,7 +14,7 @@ Tap a station to play, hold a station to pin or unpin it, and swipe vertically t
 
 When signed in, launch into a centered grid of up to 16 station covers. Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations, add a station or open Settings.
 
-During playback, press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. In full screen, the track, artist and album appear along the bottom. Press Left to show or hide synced lyrics. The current line appears above the upcoming line, with word highlights when timing is available. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
+During playback, press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. In full screen, the track, artist and album appear along the bottom. Press Left to show or hide synced lyrics. The current phrase stays in one color with a smaller preview below it. Fast lines stay together, long lines fit the available space, and the shading follows the width of the text. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
 
 From Play, press Left once for **Snooze (Tired of this song)**, again for **Thumbs down**, and once more to open **Stations**. Press Right from Play for Skip and again for **Thumbs up**. Press Select to use the highlighted button.
 
@@ -49,7 +49,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java tests/*.java
+javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done

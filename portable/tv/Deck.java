@@ -72,6 +72,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   int pos, duration;
   Envelope env = new Envelope();
   final FullScreen immersive = new FullScreen();
+  final LyricStrip lyricStrip = new LyricStrip();
   final Flight flight = new Flight();
   int lastTrack = -1;
   float[] levels = env.display;
@@ -768,10 +769,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void stage(float left) {
     float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
-    boolean singing = lyrics && p.lrc.length() > 0;
-    float bottom = singing ? 401 : 467;
+    float reserve = lyrics && p.lrc.length() > 0 ? lyricStrip.prepare(this,full ? 928 : available) : 0;
+    boolean singing = reserve > 0;
+    float bottom = singing ? 459 - reserve : 467;
     float size = STAGE_SIZES[viz];
-    if (singing) size -= viz == 4 ? 19 : 52;
+    if (singing) size -= (viz == 4 ? 19 : 52) + max(0,reserve-70)*.55f;
     if (p.track == null) size = 155;
     float title = min(37, 20 + size * .077f), y = 54 + size;
     String name = p.track == null ? "Nothing playing" : val("name");
@@ -798,7 +800,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.center = 480;
       a.top = 2;
       // Orbit extends its ring below the stage. Leave it clear of the captions.
-      a.bottom = (singing ? 344 : 454) - (viz == 2 ? 10 : 0);
+      a.bottom = (singing ? 449 - reserve : 454) - (viz == 2 ? 10 : 0);
       a.space = a.bottom - a.top;
       a.safe = 0;
       if (viz == 6) prism(480, a.bottom - a.space / 2, 478, a.space);
@@ -843,53 +845,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     target(3,0,cx-sw/2,sy-14,sw,28);
     text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
     icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
-    if (singing) {
-      int i = FullScreen.current(p.lrc,pos+100)+1;
-      String cur = i > 0 ? p.lrc.optJSONArray(i - 1).optString(1) : "";
-      String next = i < p.lrc.length() ? p.lrc.optJSONArray(i).optString(1) : "";
-      brush.setTypeface(sans);
-      brush.setFakeBoldText(true);
-      brush.setTextSize(20);
-      float tw = brush.measureText(cur), lyricSize = min(20, 20 * available / max(1, tw));
-      brush.setTextSize(lyricSize);
-      tw = brush.measureText(cur);
-      brush.setFakeBoldText(false);
-      brush.setTextSize(13);
-      float w = min(available + 15, max(tw, brush.measureText(next)) + 19);
-      if (w > 20) round(cx - w / 2, 407, w, 48, 6, alpha(shell, 202));
-      if (i > 0 && !cur.isEmpty()) {
-        JSONArray row = p.lrc.optJSONArray(i - 1);
-        int begin = row.optInt(0),
-            end = i < p.lrc.length() ? p.lrc.optJSONArray(i).optInt(0) : duration;
-        int ix =
-            min(
-                cur.length() - 1,
-                (int) (max(0, pos - begin) * (long) cur.length() / max(1, end - begin)));
-        int from = cur.lastIndexOf(' ', ix) + 1, to = cur.indexOf(' ', ix + 1);
-        if (to < 0) to = cur.length();
-        JSONArray spans = row.optJSONArray(2);
-        if (spans != null)
-          for (int k = 0; k < spans.length(); k++) {
-            JSONArray seg = spans.optJSONArray(k);
-            if (seg.optInt(0) > pos) break;
-            from = seg.optInt(1);
-            to = seg.optInt(2);
-          }
-        brush.setFakeBoldText(true);
-        brush.setTextSize(lyricSize);
-        if (to > from && to <= cur.length())
-          round(
-              cx - tw / 2 + brush.measureText(cur, 0, from) - 1,
-              410,
-              brush.measureText(cur, from, to) + 2,
-              23,
-              2,
-              alpha(accent, 80));
-        text(cur, cx, 421, lyricSize, ink, available + 2, true, true, false);
-        a.voice = max(0, 1 - (pos - begin) / 400f);
-      }
-      center(next, cx, 444, 13, muted, available);
-    }
+    if (singing) lyricStrip.draw(this, a, cx, 462, ink, muted);
   }
 
   void prism(float x, float y, float span, float h) {

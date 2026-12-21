@@ -236,61 +236,84 @@ def art(idx):
     return b""
 
 
+def lyric_rows(lrc):
+    """Keep Android's UTF-16 offsets and shift repeated choruses as a unit."""
+    def stamp(tag):
+        return round(lyrics.cue_seconds(tag) * 1000)
+
+    def units(text):
+        return len(text.encode("utf-16-le")) // 2
+
+    lines = [line[:4096] for line in lrc[:lyrics.MAX_LYRICS].splitlines()[:1200]]
+    offset = 0
+    for line in lines:
+        match = lyrics.OFFSET.fullmatch(line.strip())
+        if match:
+            offset = int(match[1])
+
+    groups = {}
+    count = 0
+    for line in lines:
+        tags = lyrics.LINE_TAG.findall(line)[:8]
+        if not tags:
+            continue
+        first = stamp(tags[0])
+        raw = lyrics.LINE_TAG.sub("", line).strip()
+        parts = lyrics.WORDS.split(raw)
+        text = "".join(parts[::2]).strip()[:4096]
+        spans = []
+        stop = None
+        cursor = units(parts[0].lstrip())
+        if len(parts) <= 257:
+            for time, chunk in zip(parts[1::2], parts[2::2]):
+                t = stamp(time)
+                if t < (spans[-1][0] if spans else first):
+                    spans = []
+                    break
+                clean = chunk.lstrip()
+                if cursor:
+                    cursor += units(chunk) - units(clean)
+                if clean:
+                    spans.append([t, cursor, cursor + units(clean.rstrip())])
+                cursor += units(clean)
+            if spans and not parts[-1].strip() and stamp(parts[-2]) > spans[-1][0]:
+                stop = stamp(parts[-2])
+
+        for tag in tags:
+            start = max(0, stamp(tag) - offset)
+            delta = start - first
+            group = groups.setdefault(start, {})
+            row = [start, text]
+            if spans:
+                row.append([[max(0, t + delta), a, b] for t, a, b in spans])
+                if stop is not None:
+                    row.append(stop + delta)
+            if len(row) > len(group.get(text, [])):
+                group[text] = row
+            count += 1
+            if count >= 1200:
+                break
+        if count >= 1200:
+            break
+
+    result = []
+    for time in sorted(groups):
+        group = groups[time]
+        if len(group) > 1:
+            group.pop("", None)
+        if len(group) > 1:
+            result.append([time, " ".join(group)[:4096]])
+        else:
+            result.extend(group.values())
+    return result
+
+
 def lines(idx, seconds):
     item = current
-    pairs = []
     if item and item.index == idx and item.kind == "TrackItem":
         try:
             record = lyrics.lookup(item.artist, item.name, item.album, str(seconds))
-            offset = 0
-            for line in record["syncedLyrics"].splitlines():
-                m = lyrics.OFFSET.match(line.strip())
-                if m:
-                    offset = int(m[1])
-                raw = lyrics.LINE_TAG.sub("", line).strip()
-                text = lyrics.WORDS.sub("", raw).strip()
-                spans = []
-                tags = list(lyrics.WORDS.finditer(raw))
-                for i, word in enumerate(tags):
-                    mins, secs = word[1].split(":", 1)
-                    prefix = lyrics.WORDS.sub("", raw[: word.start()]).lstrip()
-                    part = raw[
-                        word.end() : tags[i + 1].start()
-                        if i + 1 < len(tags)
-                        else len(raw)
-                    ]
-                    a = len(prefix.encode("utf-16-le")) // 2
-                    b = a + len(part.rstrip().encode("utf-16-le")) // 2
-                    if b > a:
-                        spans.append(
-                            [
-                                int(
-                                    (int(mins) * 60 + float(secs.replace(":", ".")))
-                                    * 1000
-                                ),
-                                a,
-                                b,
-                            ]
-                        )
-                for tag in lyrics.LINE_TAG.findall(line):
-                    minutes, sec = tag.split(":", 1)
-                    pairs.append(
-                        [
-                            int(
-                                (int(minutes) * 60 + float(sec.replace(":", ".")))
-                                * 1000
-                            ),
-                            text,
-                            spans,
-                        ]
-                    )
-            return json.dumps(
-                [
-                    [t - offset, s]
-                    + ([[[v - offset, a, b] for v, a, b in spans]] if spans else [])
-                    for t, s, spans in sorted(pairs)
-                ]
-            )
+            return json.dumps(lyric_rows(record["syncedLyrics"]))
         except Exception:
             pass
     return "[]"

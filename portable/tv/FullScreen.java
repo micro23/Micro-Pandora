@@ -3,23 +3,16 @@ package org.micro23.micropandora.tv32;
 import static java.lang.Math.*;
 
 import android.graphics.*;
-import android.text.*;
-import org.json.JSONArray;
 
 /** Native-resolution type over the visualizer. All coordinates use the player's 960x540 stage. */
 final class FullScreen {
   final Paint paint =
       new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG | Paint.FILTER_BITMAP_FLAG);
-  final TextPaint words = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-  final Path highlight = new Path(), sleeve = new Path();
+  final Path sleeve = new Path();
   final RectF jacket = new RectF(38, 459, 83, 504);
   int[] palette;
   int theme = -1, primary, secondary, tint;
-  Shader plain, singing;
-  JSONArray source;
-  int index = -2;
-  StaticLayout line;
-  String preview = "";
+  Shader plain;
   int second = -1, length;
   String clock = "";
 
@@ -39,98 +32,15 @@ final class FullScreen {
     int[] stops = {d.alpha(base, 0), d.alpha(base, 145), d.alpha(base, 223), d.alpha(base, 248)};
     float[] positions = {0, .47f, .78f, 1};
     plain = new LinearGradient(0, 377, 0, 540, stops, positions, Shader.TileMode.CLAMP);
-    singing = new LinearGradient(0, 254, 0, 540, stops, positions, Shader.TileMode.CLAMP);
-    words.setTypeface(d.sans);
-    words.setFakeBoldText(true);
-  }
-
-  // Find the last line that has started, including after seek or track change.
-  static int current(JSONArray rows, int ms) {
-    int lo = 0, hi = rows.length();
-    while (lo < hi) {
-      int mid = (lo + hi) >>> 1;
-      if (rows.optJSONArray(mid).optInt(0) <= ms) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo - 1;
-  }
-
-  void lyrics(Deck d, Field.Frame frame) {
-    JSONArray rows = d.p.lrc;
-    int next = current(rows, d.pos);
-    JSONArray row = rows.optJSONArray(next);
-    if (source != rows || index != next) {
-      source = rows;
-      index = next;
-      String text = row == null ? "" : row.optString(1);
-      JSONArray after = rows.optJSONArray(index + 1);
-      preview = after == null ? "" : after.optString(1);
-      line = null;
-      if (!text.isEmpty()) {
-        words.setTextSize(29);
-        float width = words.measureText(text);
-        if (width > 826) words.setTextSize(max(21, 29 * 826 / width));
-        line =
-            StaticLayout.Builder.obtain(text, 0, text.length(), words, 832)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setIncludePad(false)
-                .setMaxLines(2)
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
-                .build();
-      }
-    }
-    Canvas c = d.c;
-    if (line != null) {
-      int age = max(0, d.pos - row.optInt(0));
-      float enter = min(1, age / 260f), lift = (1 - enter) * (1 - enter);
-      frame.voice = max(0, 1 - age / 400f);
-      float y = preview.isEmpty() ? 391 : 378;
-      c.save();
-      c.translate(64, y - line.getHeight() * .5f + lift * 7);
-      words.setColor(primary);
-      words.setAlpha((int) (255 - 80 * lift));
-      if (theme != 2) words.setShadowLayer(4, 0, 1.5f, 0xc0000000);
-      line.draw(c);
-      words.clearShadowLayer();
-      // Enhanced LRC supplies UTF-16 offsets. Preserve Android's shaping and
-      // bidirectional layout when emphasizing a word, even across a line break.
-      JSONArray spans = row.optJSONArray(2);
-      if (spans != null) {
-        JSONArray seg = spans.optJSONArray(current(spans, d.pos));
-        if (seg != null) {
-          int from = seg.optInt(1), to = seg.optInt(2);
-          if (from >= 0 && from < to && to <= line.getText().length()) {
-            highlight.rewind();
-            line.getSelectionPath(from, to, highlight);
-            c.clipPath(highlight);
-            words.setColor(Deck.mix(d.accent, primary, theme == 2 ? .55f : .08f));
-            line.draw(c);
-          }
-        }
-      }
-      c.restore();
-    }
-    if (!preview.isEmpty()) {
-      if (theme != 2) d.brush.setShadowLayer(3, 0, 1, 0xaa000000);
-      d.center(
-          preview,
-          480,
-          line == null ? 390 : 427,
-          line == null ? 20 : 16,
-          d.alpha(secondary, 220),
-          790);
-      d.brush.clearShadowLayer();
-    }
   }
 
   void draw(Deck d, Field.Frame frame, boolean synced) {
     theme(d);
     Canvas c = d.c;
-    paint.setShader(synced ? singing : plain);
-    c.drawRect(0, synced ? 254 : 377, 960, 540, paint);
+    paint.setShader(plain);
+    c.drawRect(0, 377, 960, 540, paint);
     paint.setShader(null);
-    if (synced) lyrics(d, frame);
+    if (synced) d.lyricStrip.draw(d, frame, 480, 452, primary, secondary);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
     float left = 38;
     if (d.cover != null) {

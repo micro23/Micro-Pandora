@@ -61,11 +61,9 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 
 ## Lyrics and visualizers
 
-Press **L** to toggle lyrics. A small shaded background fits the current phrase and the next one. Word-timed songs highlight each word as you sing. Line-timed songs group short lines and split long passages at phrase breaks. The words clear after the last cue and whenever the track changes.
+Press **L** to toggle lyrics. Read the current phrase in one color with a smaller preview underneath. Fast lines stay together, and long verses break into phrases that fit your screen. The shading hugs the words and disappears when the lyrics end.
 
-Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it. [Watch the singalong demo](https://micro23.github.io/Micro-Pandora/#demos)
-
-[![Echo’s live bars above two lines of lyrics with the current word highlighted](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp)
+Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correction for that recording. Press `\` to reset it.
 
 Press **V** to cycle through the options or **Alt+V** to pick one. Choose **Random** to shuffle all seven visualizers, switching every 30 seconds of playback. Each one appears once before the next shuffle. **Off** stops visualizer capture while the station keeps playing.
 

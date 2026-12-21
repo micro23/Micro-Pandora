@@ -716,8 +716,8 @@ ShellRoot {
                    "simultaneous words stay together and the next phrase is shown ahead")
         lyricsStageStandalone.smooth = 0.32
         root.check(lyricsStageStandalone.page === currentPage && lyricsStageStandalone.cue.text === "three"
-                   && currentPage.text.slice(lyricsStageStandalone.cue.from, lyricsStageStandalone.cue.to) === "three",
-                   "the highlight moves on its source timestamp without moving the phrase")
+                   && root.findVisualChild(lyricsStageStandalone, "lyricPhrase").text === currentPage.text,
+                   "recorded word times do not alter any of the visible text")
         lyricsStageStandalone.smooth = -0.1
         root.check(!lyricsStageStandalone.singingNow && lyricsStageStandalone.preview === currentPage.text,
                    "the first lyric is ready to read before the singer enters")
@@ -741,6 +741,37 @@ ShellRoot {
         root.check(groups.length > 2 && groups[0].time === 12 && groups[groups.length - 1].time === 20
                    && groups.slice(0, -1).map(g => g.text).join(" ") === lyricsStageStandalone.timedLines[0].text,
                    "long line-timed passages use readable pages inside their original interval")
+        var ls = lyricsStageStandalone
+        ls.playing = false
+        ls.touchLayout = true
+        ls.width = 310
+        var verse = "one two three four five six, seven eight nine ten eleven twelve"
+        ls.timedLines = [{time: 1, text: verse, wordTimes: [
+          {time: 1, text: "one"}, {time: 5.25, text: "seven"}]}, {time: 8, text: "Go"}]
+        ls.smooth = 5.249
+        var compactPanel = root.findVisualChild(ls, "lyricBackdrop")
+        var compactLabel = root.findVisualChild(ls, "lyricPhrase")
+        var nextLabel = root.findVisualChild(ls, "nextLyricPhrase")
+        var reservedHeight = ls.height
+        root.check(ls.page.text === "one two three four five six,"
+                   && ls.upcoming.time === 5.25 && ls.score.pages.length === 3,
+                   "measured pages turn on recorded times")
+        ls.smooth = 5.25
+        root.check(ls.page.text === "seven eight nine ten eleven twelve"
+                   && ls.preview === "Go" && compactLabel.contentWidth <= compactLabel.width
+                   && compactPanel.width === Math.ceil(Math.max(compactLabel.contentWidth,
+                      nextLabel.contentWidth)) + 2 * compactPanel.horizontalPad,
+                   "a compact phone fits a long phrase and shades its exact text bounds")
+        var widePanel = compactPanel.width
+        ls.smooth = 8
+        root.check(compactPanel.width < widePanel / 2 && compactPanel.width < 60
+                   && compactPanel.height <= compactLabel.contentHeight + 2 * compactPanel.verticalPad + 1
+                   && ls.height === reservedHeight, "short endings shrink only the background")
+        ls.timedLines = [{time: 1, text: "風が吹く夜の空🌙静かな海の歌を聴いて".repeat(5)}]
+        var pieces = ls.score.pages
+        root.check(pieces.length > 1 && pieces.every(p => p.rows <= 2 && p.end > p.time)
+                   && pieces.map(p => p.display.replace(/\n/g, "")).join("") === ls.timedLines[0].text,
+                   "unspaced lyrics keep every character on a small display")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
@@ -962,8 +993,8 @@ ShellRoot {
                    "the backdrop hugs short lyrics at the phrase center")
         lyrics.smooth = lyrics.words[cueIndex + 1].time
         root.check(lyrics.current === cueIndex + 1 && activePhrase.text === shownText
-                   && activePhrase.selectedText === lyrics.cue.text,
-                   "the active word changes on time without shifting the text")
+                   && activePhrase.selectedText === undefined && activePhrase.color === lyrics.foreground,
+                   "word cues drive audio effects without selecting or recoloring syllables")
         root.check(!root.findVisualChild(root.testedBackdrop.parent, "stationSearchField").activeFocus,
                    "A delayed search focus request cannot swallow player shortcuts")
         root.key(Qt.Key_BracketRight)

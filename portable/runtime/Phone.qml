@@ -1020,7 +1020,8 @@ Window {
         Player.LyricsStage {
           id: words
           active: visible && phone.showingPlayer
-          visible: !phone.expandedVisualizer && player.lyricsOn && player.lyricLines.length > 0
+          touchLayout: true
+          visible: player.lyricsOn && player.lyricLines.length > 0
           Layout.fillWidth: true
           timedLines: player.lyricLines
           position: player.lyricPositionSeconds

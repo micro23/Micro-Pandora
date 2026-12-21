@@ -10,7 +10,7 @@ Item {
   property bool playing: false
   property bool active: visible
   property bool touchLayout: false
-  readonly property real previewSize: touchLayout ? 15 : Commons.Style.space(20)
+  readonly property real previewSize: Math.round(typeSize * (touchLayout ? .83 : .78))
   property color background: "#10121a"
   property color foreground: "white"
   property color accent: "white"
@@ -22,33 +22,33 @@ Item {
   signal nudgeRequested(real delta)
   signal resetRequested()
 
-  readonly property real sidePad: Commons.Style.space(14)
-  readonly property real phraseWidth: Math.max(1, Math.min(width - 2 * sidePad, Commons.Style.space(820)))
+  readonly property real sidePad: touchLayout ? 8 : Commons.Style.space(14)
+  readonly property real phraseWidth: Math.max(1, Math.min(width - 2 * sidePad, Commons.Style.space(1100)))
   readonly property real phraseCenter: Math.max(sidePad + phraseWidth / 2,
     Math.min(width - sidePad - phraseWidth / 2, targetCenterX))
-  readonly property real typeSize: touchLayout ? (width < 350 ? 17 : 19) : Commons.Style.space(width < Commons.Style.space(550) ? 23 : 31)
+  readonly property real typeSize: touchLayout ? (width < 340 ? 17 : width < 400 ? 19 : 21)
+    : Math.round(Commons.Style.space(1) * Math.max(21, Math.min(34, 17 + phraseWidth / Commons.Style.space(62))))
   FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: Font.DemiBold }
-  readonly property int layoutWidth: Math.max(96, Math.floor(phraseWidth / 24) * 24)
+  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize; font.weight: Font.Medium }
+  readonly property int layoutWidth: Math.max(64, Math.floor((phraseWidth - 4) / 8) * 8)
   readonly property var score: Phrases.build(timedLines, trackDuration, layoutWidth,
-    text => metrics.advanceWidth(text))
+    text => metrics.advanceWidth(text), text => previewMetrics.advanceWidth(text))
   readonly property var words: score.words
   readonly property var cue: current >= 0 ? words[current] : null
-  // A recording can end with a long instrumental and no explicit closing timestamp.
-  readonly property bool finished: !!cue && current === words.length - 1
-    && (cue.rest || lyricTime - cue.time >= Math.max(2.4, cue.text.length * 0.12))
-  readonly property var page: cue && !finished && cue.page >= 0 ? score.pages[cue.page] : null
-  readonly property int nextPage: !cue ? 0 : cue.rest ? cue.nextPage : cue.page + 1
-  readonly property string preview: nextPage >= 0 && nextPage < score.pages.length ? score.pages[nextPage].text : ""
+  readonly property int pageIndex: Phrases.indexAt(score.pages, lyricTime)
+  readonly property var page: pageIndex >= 0 && lyricTime < score.pages[pageIndex].end ? score.pages[pageIndex] : null
+  readonly property var upcoming: score.pages[pageIndex + 1] || null
+  readonly property string preview: upcoming ? upcoming.text : ""
   readonly property bool singingNow: active && playing && !!page
-  readonly property bool highlight: !!page && page.first !== page.last
+  readonly property int secondsUntilEntry: upcoming ? Math.ceil(upcoming.time - lyricTime) : 0
+  readonly property bool showNext: !!upcoming && (!!page || secondsUntilEntry <= 5)
   readonly property real lineHeight: Math.ceil(metrics.height)
-  readonly property int singingRows: Math.min(4, Math.max(2, Math.ceil(score.widest / (layoutWidth * 0.92))))
-  readonly property int previewRows: score.widest > layoutWidth ? 2 : 1
-  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize }
-  readonly property int secondsUntilEntry: !page && nextPage >= 0 && nextPage < score.pages.length
-    ? Math.ceil(score.pages[nextPage].time - lyricTime) : 0
-  // Reserve space once per track, so wrapping a line never shifts the album or transport.
-  implicitHeight: singingRows * lineHeight + previewRows * Math.ceil(previewMetrics.height) + Commons.Style.space(15)
+  readonly property int singingRows: score.rows
+  readonly property int previewRows: score.previewRows
+  readonly property real rowGap: touchLayout ? 3 : Commons.Style.space(4)
+  // Use the actual row counts for this recording. Changing a cue must never
+  // move the album, transport or visualizer.
+  implicitHeight: singingRows * lineHeight + previewRows * Math.ceil(previewMetrics.height) + rowGap + 12
   height: implicitHeight
   clip: true
 
@@ -91,28 +91,14 @@ Item {
 
   readonly property real lyricTime: smooth + syncOffset
   readonly property int current: wordIndexAt(lyricTime)
-  function wordIndexAt(target) {
-    var list = words
-    var count = list.length
-    if (!count) return -1
-    if (list[0].time > target) return -1
-    var lo = 0
-    var hi = count - 1
-    while (lo < hi) {
-      var mid = (lo + hi + 1) >> 1
-      if (list[mid].time <= target) lo = mid
-      else hi = mid - 1
-    }
-    return lo
-  }
-
+  function wordIndexAt(target) { return Phrases.indexAt(words, target) }
 
   Rectangle {
     objectName: "lyricBackdrop"
-    readonly property real horizontalPad: Commons.Style.space(12)
-    readonly property real verticalPad: Commons.Style.space(5)
+    readonly property real horizontalPad: stage.touchLayout ? 9 : Commons.Style.space(10)
+    readonly property real verticalPad: stage.touchLayout ? 4 : Commons.Style.space(5)
     // Measure the laid-out lines so the backdrop also fits wrapped lyrics.
-    visible: !!stage.page || stage.preview.length > 0
+    visible: !!stage.page || stage.showNext
     width: Math.min(stage.width, Math.ceil(Math.max(phrase.contentWidth, previewLabel.contentWidth))
                     + 2 * horizontalPad)
     x: stage.phraseCenter - width / 2
@@ -126,44 +112,22 @@ Item {
     }
   }
 
-  TextEdit {
+  Text {
     id: phrase
     objectName: "lyricPhrase"
     x: stage.phraseCenter - width / 2
     width: stage.phraseWidth
-    y: Math.max(0, (stage.height - height
-                    - (previewLabel.text ? previewLabel.implicitHeight + Commons.Style.space(2) : 0)) / 2)
-    height: Math.min(stage.singingRows * stage.lineHeight, Math.max(stage.lineHeight, contentHeight))
-    text: stage.page ? stage.page.text : stage.preview
-    textFormat: TextEdit.PlainText
-    readOnly: true
-    activeFocusOnPress: false
-    selectByMouse: false
-    selectByKeyboard: false
-    persistentSelection: true
-    cursorVisible: false
-    wrapMode: TextEdit.Wrap
-    horizontalAlignment: TextEdit.AlignHCenter
-    verticalAlignment: TextEdit.AlignVCenter
+    y: Math.max(0, (stage.height - implicitHeight
+                    - (previewLabel.text ? previewLabel.implicitHeight + stage.rowGap : 0)) / 2)
+    text: stage.page ? stage.page.display : stage.showNext ? stage.upcoming.display : ""
+    textFormat: Text.PlainText
+    horizontalAlignment: Text.AlignHCenter
     font.family: stage.fontFamily
     font.weight: Font.DemiBold
     font.pixelSize: stage.typeSize
-    color: stage.page ? stage.foreground : stage.accentAlt
-    selectionColor: Qt.tint(stage.background, Commons.Util.alpha(stage.accentAlt, 0.46))
-    selectedTextColor: stage.foreground
+    color: stage.foreground
     Accessible.role: Accessible.StaticText
     Accessible.name: text
-
-    function markCue() {
-      if (stage.highlight) select(stage.cue.from, stage.cue.to)
-      else deselect()
-    }
-    onTextChanged: Qt.callLater(markCue)
-    Connections {
-      target: stage
-      function onCueChanged() { phrase.markCue() }
-      function onHighlightChanged() { phrase.markCue() }
-    }
   }
 
   Text {
@@ -171,20 +135,16 @@ Item {
     objectName: "nextLyricPhrase"
     x: stage.phraseCenter - width / 2
     anchors.top: phrase.bottom
-    anchors.topMargin: Commons.Style.space(2)
+    anchors.topMargin: stage.rowGap
     width: stage.phraseWidth
-    text: stage.page ? stage.preview : !stage.preview ? ""
-      : stage.secondsUntilEntry > 0 && stage.secondsUntilEntry <= 5 ? "♪  " + stage.secondsUntilEntry : "♪"
+    text: !stage.showNext ? "" : stage.page ? stage.upcoming.preview : "♪  " + stage.secondsUntilEntry
     textFormat: Text.PlainText
     font.family: stage.fontFamily
     font.pixelSize: stage.previewSize
     font.weight: Font.Medium
-    color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.34))
-    opacity: 0.91
+    color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.26))
+    opacity: 0.88
     horizontalAlignment: Text.AlignHCenter
-    wrapMode: Text.Wrap
-    maximumLineCount: stage.previewRows
-    elide: Text.ElideRight
   }
 
   HoverHandler { id: stageHover }
