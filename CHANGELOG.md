@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.46
+
+- Tap or click a visualizer to expand it. Tap again to return. Song, artist and album stay visible alongside optional synced lyrics.
+- Give the effects more space on desktop, Android TV and Fire TV. Restore the desktop station drawer when leaving fullscreen.
+- Use the music note to switch lyrics on touchscreens in the TV player. TV remotes still use Left for lyrics, Right for effects and Back to return.
+
 ## 1.4.45
 
 - Keep station browsing open when automatic dismissal is off, including during Add & play.
