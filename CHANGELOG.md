@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.48
+
+- Keep the player visible while a station change loads. Selecting from the full station list opens the player with the drawer already hidden when automatic closing is enabled.
+- Keep Mac media keys active while the camera-area player is visible. Command-H now hides the fullscreen player without stopping playback. Linux also accepts Super-H when the desktop passes it through.
+- Keep the Android TV and Fire TV player on screen while switching stations. A failed switch returns to the station picker.
+
 ## 1.4.47
 
 - Read the current lyric phrase in one color, with a smaller preview of the next phrase. The background fits the widest visible line and shrinks with the words.
