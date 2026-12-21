@@ -11,11 +11,12 @@ Item {
   property var coverTones: []
   // The player reserves the same space above and below the fan.
   property real fanClearance: 0
+  property bool immersive: false
   property bool motionEnabled: false
   property var previousBands: []
   onMotionEnabledChanged: if (!motionEnabled) previousBands = []
 
-  readonly property real size: Math.min(width * 0.25, height * 0.94)
+  readonly property real size: Math.min(width * (immersive ? (height > width ? 0.58 : 0.41) : 0.25), height * 0.94)
   readonly property real cx: width * 0.5
   readonly property real apexY: (height - size * 0.83) / 2
   readonly property real baseY: apexY + size * 0.83

@@ -141,7 +141,10 @@ final class FullScreen {
       d.outline(38, 459, 45, 45, 5, false);
       left = 96;
     }
-    float width = 788 - left;
+    float width = 736 - left;
+    d.target(9, 0, 880, 456, 56, 54);
+    d.round(886, 464, 36, 36, 18, d.alpha(tint, d.lyrics ? 65 : 22));
+    d.icon("󰎈", 904, 482, 20, d.lyrics ? tint : secondary);
     boolean details = !artist.isEmpty() || !album.isEmpty();
     d.text(title, left, details ? 470 : 481, 20, primary, width, false, true, false);
     if (details) {
@@ -162,7 +165,7 @@ final class FullScreen {
         length = d.duration;
         clock = d.p.stamp(d.pos) + "   /   " + d.p.stamp(length);
       }
-      d.center(clock, 858, 484, 13, secondary, 133);
+      d.center(clock, 810, 484, 13, secondary, 132);
       float progress = min(1, d.pos / (float) d.duration);
       d.round(38, 514, 884, 1.6f, .8f, d.alpha(primary, 53));
       d.round(38, 514, 884 * progress, 1.6f, .8f, tint);

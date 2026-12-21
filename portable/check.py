@@ -962,10 +962,24 @@ def verify(app, phone, store=None, unlock=None):
                            if item.objectName().endswith("Button") and item.isVisible()]
                 assert buttons == ["headerPreferencesButton", "showShortcutsButton", "fullscreenButton",
                                    "showMiniButton", "closePlayerButton"], buttons
-            click("fullscreenButton")
-            assert window.windowState() == Qt.WindowFullScreen
-            click("fullscreenButton")
-            assert window.windowState() != Qt.WindowFullScreen
+            # macOS completes the transition asynchronously after windowState changes.
+            js("service.visualizerMode = 0")
+            wait(400)
+            def tap_effect():
+                pane = locate("playerVisualizer", window.contentItem())
+                point = pane.mapToScene(QPoint(round(pane.width()/2), round(pane.height() - 12)))
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
+            for toggle in (lambda: click("fullscreenButton"), tap_effect):
+                toggle()
+                expect("panel.fullscreen && panel.immersive && panel.sidebarCollapsed")
+                wait(900 if sys.platform == "darwin" else 380)
+                pane = locate("playerVisualizer", window.contentItem())
+                assert pane.property("immersive") and pane.width() > window.width() * .86
+                assert pane.property("centerHeight") > pane.height() * .94
+                toggle()
+                expect("!panel.fullscreen && !panel.immersive")
+                wait(900 if sys.platform == "darwin" else 380)
+                assert window.windowState() != Qt.WindowFullScreen
             js("panel.focusSearch()")
             wait()
             click("manageStations")

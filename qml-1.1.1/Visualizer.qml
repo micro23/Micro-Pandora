@@ -12,6 +12,7 @@ Item {
   property bool playing: false
   property bool active: visible
   property string streamName: ""
+  property bool immersive: false
   property bool lyricsBelow: false
   clip: lyricsBelow
   property var swatches: [{color: String(Commons.Color.accent), weight: 1}]
@@ -576,7 +577,7 @@ Item {
       objectName: "orbitVisualizer"
       originX: root.targetCenterX / root.canvasScale
       moving: root.motionAllowed && root.displayMode === 2
-      fullscreen: root.Window.window && root.Window.window.visibility === Window.FullScreen
+      fullscreen: root.immersive || root.Window.window && root.Window.window.visibility === Window.FullScreen
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
@@ -612,7 +613,7 @@ Item {
       voice: audioEnv.vocal
       treble: audioEnv.highAccent
       beatAge: audioEnv.pulseAge
-      immersive: root.Window.window && root.Window.window.visibility === Window.FullScreen
+      immersive: root.immersive || root.Window.window && root.Window.window.visibility === Window.FullScreen
         && !root.lyricsBelow
       lowerBands: audioEnv.lowerBands
       upperBands: audioEnv.upperBands
@@ -626,6 +627,7 @@ Item {
 
     PrismVisualizer {
       id: prism
+      immersive: root.immersive
       coverTones: Api.gradientSamples(root.materialStops, 8, "edge")
       fanClearance: Math.max(0, Math.min(height * 0.20,
         (renderLayer.height - height) / 2))
@@ -655,9 +657,9 @@ Item {
       Math.max(height * 0.15, y - Commons.Style.space(168)))
     x: root.targetCenterX - width / 2
     width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
-    height: Math.min(root.height, root.centerHeight, width * 0.34)
+    height: root.immersive ? root.height : Math.min(root.height, root.centerHeight, width * 0.34)
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
+    anchors.bottomMargin: root.immersive ? 0 : root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
     visible: renderLayer.visible && (root.displayMode === 4 || root.displayMode === 5)
 
     Loader {
