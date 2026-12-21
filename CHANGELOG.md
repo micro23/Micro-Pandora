@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.47
+
+- Read the current lyric phrase in one color, with a smaller preview of the next phrase. The background fits the widest visible line and shrinks with the words.
+- Keep rapid lines together and split long verses at natural breaks using the screen width and available timing. Resizing the player recalculates line breaks without moving the controls between phrases.
+- Use the same lyric layout in the regular and fullscreen TV players. Repeated choruses now follow their own timestamps.
+
 ## 1.4.46
 
 - Tap or click a visualizer to expand it. Tap again to return. Song, artist and album stay visible alongside optional synced lyrics.

@@ -351,6 +351,17 @@ class Port(unittest.TestCase):
             )
             self.assertEqual(json.loads(engine.lines(8, 60)), [])
 
+    def test_lyric_repeats_and_stops(self):
+        rows = engine.lyric_rows(
+            "[00:02][00:12]<00:02>One <00:02.72>two<00:03.4>\n"
+            "[00:12]\n[00:12]One two\n[00:04]\n[offset:100]"
+        )
+        self.assertEqual(rows, [
+            [1900, "One two", [[1900, 0, 3], [2620, 4, 7]], 3300],
+            [3900, ""],
+            [11900, "One two", [[11900, 0, 3], [12620, 4, 7]], 13300],
+        ])
+
     def test_track(self):
         item = _track(
             "ST:1",
