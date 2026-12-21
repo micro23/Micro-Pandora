@@ -31,8 +31,13 @@ Item {
   FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: Font.DemiBold }
   FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize; font.weight: Font.Medium }
   readonly property int layoutWidth: Math.max(64, Math.floor((phraseWidth - 4) / 8) * 8)
-  readonly property var score: Phrases.build(timedLines, trackDuration, layoutWidth,
-    text => metrics.advanceWidth(text), text => previewMetrics.advanceWidth(text))
+  readonly property var score: {
+    // advanceWidth() alone doesn't tell the binding when the underlying fonts
+    // change. Observe both fonts, including a size change in the same width bucket.
+    const ready = metrics.font.pixelSize > 0 && previewMetrics.font.pixelSize > 0
+    return Phrases.build(ready ? timedLines : [], trackDuration, layoutWidth,
+      text => metrics.advanceWidth(text), text => previewMetrics.advanceWidth(text))
+  }
   readonly property var words: score.words
   readonly property var cue: current >= 0 ? words[current] : null
   readonly property int pageIndex: Phrases.indexAt(score.pages, lyricTime)
@@ -122,9 +127,7 @@ Item {
     text: stage.page ? stage.page.display : stage.showNext ? stage.upcoming.display : ""
     textFormat: Text.PlainText
     horizontalAlignment: Text.AlignHCenter
-    font.family: stage.fontFamily
-    font.weight: Font.DemiBold
-    font.pixelSize: stage.typeSize
+    font: metrics.font
     color: stage.foreground
     Accessible.role: Accessible.StaticText
     Accessible.name: text
@@ -139,9 +142,7 @@ Item {
     width: stage.phraseWidth
     text: !stage.showNext ? "" : stage.page ? stage.upcoming.preview : "♪  " + stage.secondsUntilEntry
     textFormat: Text.PlainText
-    font.family: stage.fontFamily
-    font.pixelSize: stage.previewSize
-    font.weight: Font.Medium
+    font: previewMetrics.font
     color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.26))
     opacity: 0.88
     horizontalAlignment: Text.AlignHCenter

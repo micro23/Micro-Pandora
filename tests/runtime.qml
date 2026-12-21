@@ -772,6 +772,11 @@ ShellRoot {
         root.check(pieces.length > 1 && pieces.every(p => p.rows <= 2 && p.end > p.time)
                    && pieces.map(p => p.display.replace(/\n/g, "")).join("") === ls.timedLines[0].text,
                    "unspaced lyrics keep every character on a small display")
+        ls.width = 399
+        var oldScore = ls.score, oldLimit = ls.layoutWidth, oldType = ls.typeSize
+        ls.width = 400
+        root.check(ls.typeSize > oldType && oldLimit === ls.layoutWidth && ls.score !== oldScore,
+                   "a change of font size remeasures a loaded song even within one width bucket")
         lyricsStageStandalone.destroy()
 
         service.applyStatus({ connected: true, title: "Offset Track", artist: "Artist" })
