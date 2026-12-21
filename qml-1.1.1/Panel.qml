@@ -56,7 +56,7 @@ Item {
         visualizer.selectMode(root.service.visualizerMode)
     }
     function onStationPickPlaying() {
-      root.closedAfterStationPick = true
+      root.hidePickedStationDrawer()
       if (root.currentTab === "setup" || root.stationMode === "manage" && root.currentTab === "stations") return
       if (root.opened) root.closeSearch()
       else root.currentTab = "nowplaying"
@@ -64,14 +64,16 @@ Item {
   }
   property bool returnAfterNativeSignIn: false
   // A remembered station can outlive its track. Pausing keeps the title.
-  readonly property bool hasTrack: !!(service && service.title)
+  readonly property bool hasTrack: !!(service && (service.playerAvailable === undefined
+    ? service.title : service.playerAvailable))
   readonly property bool launchStations: !hasTrack
+  readonly property string idleTitle: service && service.status && service.status.switchingStation
+    ? "Opening station…" : sessionPending ? "Connecting to Pandora…" : "Nothing playing"
   readonly property bool personalStations: !!(service && service.personalActive === true)
   onHasTrackChanged: {
     if (!opened || currentTab === "setup") return
     if (!hasTrack && currentTab === "nowplaying") focusSearch()
-    // Replacing a stream can clear the old title before the new one arrives.
-    // Respect the same dismissal preference as an explicit station pick.
+    // Only a real stop or a failed handoff returns to the launch grid.
     else if (hasTrack && currentTab === "stations" && stationMode === "library"
              && service.autoHideStations !== false) closeSearch()
   }
@@ -88,7 +90,7 @@ Item {
   // Quickshell wraps the Qt window in a FloatingWindow.
   readonly property bool fullscreen: keyRoot.Window.visibility === Window.FullScreen
   readonly property bool immersive: fullscreen && currentTab === "nowplaying"
-    && visualizer.visualizing && !!(service && service.title)
+    && visualizer.visualizing && hasTrack
   property bool showFullscreenSidebar: false
   onFullscreenChanged: showFullscreenSidebar = false
   property int fullscreenRestoreVisibility: Window.Windowed
@@ -440,9 +442,18 @@ Item {
     playStation(list[index].path)
   }
 
+  function hidePickedStationDrawer() {
+    closedAfterStationPick = true
+    showFullscreenSidebar = false
+  }
+
   function playStation(path) {
     if (!service || !path) return
     service.activateStation(path)
+    // The first title can reveal the player before audio starts. A pick
+    // from the library must already have a closed drawer on that frame.
+    if (currentTab === "stations" && service.autoHideStations !== false && service.pendingStationPick)
+      hidePickedStationDrawer()
   }
 
   function focusStationField() {
@@ -953,7 +964,7 @@ Item {
             height: parent.height
             clip: true
             Behavior on width {
-              enabled: !root.launchStations
+              enabled: !root.launchStations && root.currentTab !== "stations"
               NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic }
             }
 
@@ -1748,7 +1759,7 @@ Item {
                         width: parent.width
                         textFormat: Text.PlainText
                         text: root.service && root.service.title
-                          ? root.service.title : root.sessionPending ? "Connecting to Pandora…" : "Nothing playing"
+                          ? root.service.title : root.idleTitle
                         onTextChanged: heroStage.contentY = 0
                         color: root.foreground
                         style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
@@ -2427,7 +2438,7 @@ Item {
                   ElidedLabel {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: root.service && root.service.title ? root.service.title : root.sessionPending ? "Connecting to Pandora…" : "Nothing playing"
+                    text: root.service && root.service.title ? root.service.title : root.idleTitle
                     color: root.foreground
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.title * 1.28

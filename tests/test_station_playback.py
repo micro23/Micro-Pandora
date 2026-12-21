@@ -446,6 +446,7 @@ class StationPlaybackTests(TestCase):
             self.assertEqual(station, "ST:456")
             # This is checked while the selection request is still in flight.
             self.assertTrue(original.cancelled)
+            self.assertTrue(self.events[-1][1]["switchingStation"])
             self.bridge.snapshot()
             self.assertEqual(self.events[-1][1]["trackId"], "")
             raise PandoraError("Pandora returned an item from a different station.")
@@ -454,6 +455,8 @@ class StationPlaybackTests(TestCase):
             self.bridge.dispatch("input", 0, '{"action":"play","value":"ST:456"}')
         self.assertIsNone(self.bridge.item)
         self.assertEqual(self.bridge.stopped_station, "ST:456")
+        self.assertEqual(self.events[-2][0], "state")
+        self.assertFalse(self.events[-2][1]["switchingStation"])
         self.assertIn("different station", self.events[-1][1]["message"])
 
     def test_rapid_phone_and_carplay_picks_keep_latest_exact_path_after_rejection(self):

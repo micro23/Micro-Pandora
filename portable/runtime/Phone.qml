@@ -17,10 +17,10 @@ Window {
   property string page: "loading"
   property bool expandedVisualizer: false
   onPageChanged: if (page !== "player") expandedVisualizer = false
-  readonly property bool hasTrack: !!player.title
+  readonly property bool hasTrack: player.playerAvailable
   onHasTrackChanged: {
     if (!hasTrack && page === "player") openPage("stations")
-    else if (hasTrack && page === "stations") openPage("player")
+    else if (hasTrack && page === "stations" && player.autoHideStations) openPage("player")
   }
   readonly property bool showCards: page === "stations" && !hasTrack && !query.text.trim()
   QtObject {

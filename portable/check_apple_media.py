@@ -61,6 +61,11 @@ def check_feedback():
                  loved=False, thumbedDown=False)
     host.metadata.emit(state)
     assert media.api.updateNowPlaying.call_args.args[-3:] == (True, False, False)
+    for action in ("resume", "pause", "toggle", "next", "stop"):
+        host.media.reset_mock()
+        media.handler(action.encode())
+        host.media.assert_called_once_with(action)
+    print("Mac play, pause, toggle, next and stop each reached the playback queue once")
     for command, rating in ((b"like", "UP"), (b"dislike", "DOWN"), (b"unrate", "")):
         media.handler(command)
         host.media.assert_called_with("rate", {"track": "native-1", "rating": rating})

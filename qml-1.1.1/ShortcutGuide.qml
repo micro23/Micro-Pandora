@@ -23,7 +23,8 @@ FocusScope {
       ["V  /  Alt + V", "Cycle visualizers or open the chooser"], ["L", "Toggle synced lyrics"],
       ["[  /  ]", "Shift lyric timing by 50 ms"], ["\\", "Reset lyric timing"],
       [primaryModifier + " + F", "Toggle full screen"],
-      [primaryModifier + " + W", "Close the window and keep playing"],
+      [Qt.platform.os === "osx" ? "⌘ + H  /  ⌘ + W" : Qt.platform.os === "linux" ? "Super + H  /  Ctrl + W" : "Ctrl + W",
+       "Hide the player and keep playing"],
       [Qt.platform.os === "osx" ? "⌘ + Q" : "Ctrl + Shift + Q", "Quit Micro-Pandora and stop playback"],
       ["Esc", "Close the active view"], [primaryModifier + " + /", "Open or close shortcuts"]
     ] },

@@ -73,6 +73,7 @@ Item {
     readonly property alias playing: root.playing
     readonly property alias reconnecting: root.reconnecting
     readonly property alias hasMedia: root.hasMedia
+    readonly property alias playerAvailable: root.playerAvailable
     readonly property alias canRate: root.canRate
     readonly property alias canSnooze: root.canSnooze
     readonly property alias thumbedDown: root.thumbedDown
@@ -172,6 +173,10 @@ Item {
     && !player.error && (player.initialRestorePending || !player.ready || player.restoring || player.snapshot.connected === undefined)
   readonly property bool playing: status.status === "Playing"
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
+  // Read one snapshot so clearing the old title and starting the handoff
+  // cannot briefly route any of the player surfaces to the launch grid.
+  readonly property bool playerAvailable: !!status.connected
+    && (!!status.switchingStation || !!status.trackId || cleanTrackTitle(status.title) !== "")
   readonly property bool canRate: connected && !!status.canRate
   readonly property bool canSnooze: connected && !!status.canSnooze
   readonly property bool thumbedDown: !!status.thumbedDown

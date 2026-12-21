@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.micro23.micro-pandora",
   "name": "Micro-Pandora",
-  "version": "1.4.47",
+  "version": "1.4.48",
   "author": "micro23",
   "license": "MIT",
   "description": "Play Pandora from the Omarchy bar. Left-click for a mini player with play, skip, thumbs and a sleeping note to snooze a song. Right-click to search, create and pin stations. Follow synced lyrics in whole phrases with a preview of the next line. Switch among seven music visualizers, from Echo’s live bars to Prism’s rainbow. Use album colors or your Omarchy theme. Keyboard media controls work with the player hidden. Sign in directly on stock Omarchy with no extra packages.",

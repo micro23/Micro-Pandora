@@ -2,8 +2,6 @@
 #import "notch.h"
 #import "apple_artwork.h"
 
-extern void setIslandVisible(BOOL visible, BOOL active);
-
 typedef void (*StatusAction)(const char *);
 
 @interface MPStatusController : NSObject
@@ -11,13 +9,12 @@ typedef void (*StatusAction)(const char *);
 @property NSImage *logo;
 @property MPNotch *notch;
 @property StatusAction action;
+@property (strong) id fullscreenShortcut;
 @end
 
 @implementation MPStatusController
 - (void)refresh {
-    BOOL wasVisible = self.notch.panel.visible;
     [self.notch layout];
-    if (wasVisible != self.notch.panel.visible) setIslandVisible(self.notch.panel.visible, self.notch.active);
     // Keep one entry point when playback stops or the camera screen goes away.
     self.item.visible = !self.notch.panel.visible;
 }
@@ -62,6 +59,19 @@ void installStatusItem(StatusAction action, const char *iconPath) {
     player = [MPStatusController new];
     player.notch = [MPNotch new];
     player.action = action;
+    // AppKit handles the Hide menu equivalent before Qt, even when Hide
+    // is unavailable in a fullscreen Space. Only handle this app's keys.
+    player.fullscreenShortcut = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            NSEventModifierFlags modifiers = event.modifierFlags &
+                (NSEventModifierFlagCommand | NSEventModifierFlagOption |
+                 NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagFunction);
+            if (modifiers != NSEventModifierFlagCommand ||
+                !(NSApp.keyWindow.styleMask & NSWindowStyleMaskFullScreen) ||
+                ![event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"h"]) return event;
+            if (!event.isARepeat) action("hide");
+            return nil;
+        }];
     player.item = [NSStatusBar.systemStatusBar statusItemWithLength:26];
     player.item.autosaveName = @"Micro-Pandora";
     NSStatusBarButton *button = player.item.button;
@@ -103,6 +113,7 @@ void placeMiniPlayer(void *view) {
 }
 
 void removeStatusItem(void) {
+    if (player.fullscreenShortcut) [NSEvent removeMonitor:player.fullscreenShortcut];
     [player.notch hide];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:player];
     [NSNotificationCenter.defaultCenter removeObserver:player];

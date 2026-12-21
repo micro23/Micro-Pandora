@@ -173,7 +173,7 @@ def create(app, mobile, client=None):
         mac_windows(app, host, engine.rootObjects()[0])
     else:
         host.trayAction.connect(show_player)
-    # Decide island visibility before publishing the same track to macOS.
+    # The menu bar view and system playback session are independent.
     if client is None and sys.platform in ("ios", "darwin"):
         host.commands = AppleMedia(host)
     return engine, host
