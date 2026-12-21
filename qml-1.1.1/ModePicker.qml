@@ -15,6 +15,8 @@ Item {
   property color controlSurface: "#05070a"
   property real slotWidth: Style.space(74)
   property bool compactStyle: false
+  property bool touchLayout: false
+  readonly property real rowHeight: touchLayout ? 44 : Style.space(39)
   property bool menuOpen: false
   property bool returnToTrigger: false
   property int highlighted: current
@@ -86,7 +88,7 @@ Item {
     Keys.onSpacePressed: root.openMenu(true)
     Keys.onDownPressed: root.openMenu(true)
     anchors.fill: parent
-    radius: Style.space(root.compactStyle ? 8 : 12)
+    radius: root.touchLayout ? 18 : Style.space(root.compactStyle ? 8 : 12)
     readonly property color surface: root.compactStyle
       ? Util.alpha(root.foreground, 0.07) : Util.alpha(root.controlSurface, 0.78)
     color: triggerHover.hovered || root.menuOpen
@@ -100,7 +102,7 @@ Item {
     Row {
       id: triggerRow
       anchors.centerIn: parent
-      spacing: Style.space(7)
+      spacing: root.touchLayout ? 5 : Style.space(7)
 
       Text {
         anchors.verticalCenter: parent.verticalCenter
@@ -118,7 +120,7 @@ Item {
         text: root.currentLabel
         color: root.isOff ? root.muted : root.foreground
         font.family: "Adwaita Sans"
-        font.pixelSize: Style.font.title
+        font.pixelSize: root.touchLayout ? 14 : Style.font.title
         font.weight: root.isOff ? Font.Normal : Font.DemiBold
         Behavior on color { ColorAnimation { duration: Style.duration(180) } }
       }
@@ -151,7 +153,7 @@ Item {
     Accessible.onPressAction: root.menuOpen ? root.close() : root.openMenu(true)
 
     PanelToolTip {
-      visible: triggerHover.hovered && !root.menuOpen
+      visible: !root.touchLayout && triggerHover.hovered && !root.menuOpen
       text: root.currentLabel === "Random" ? "Shuffle all seven visualizers every 30 seconds"
         : root.currentLabel === "Nebula"
         ? "Bass widens the cloud, mids lift its folds, treble stretches the stars · V to cycle"
@@ -234,7 +236,7 @@ Item {
             root.close()
           }
           Layout.fillWidth: true
-          Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + Style.space(39)
+          Layout.preferredHeight: (isOffRow && index > 0 ? Style.space(7) : 0) + root.rowHeight
 
           Rectangle {
             visible: entryWrap.isOffRow && entryWrap.index > 0
@@ -252,7 +254,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: Style.space(39)
+            height: root.rowHeight
             radius: Style.space(9)
             color: entryWrap.selected
               ? Util.alpha(root.accent, 0.22)

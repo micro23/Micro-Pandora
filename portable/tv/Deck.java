@@ -442,6 +442,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
           } else if (popup!=0) {
             choice=pressedItem;
             select();
+          } else if (pressedArea==8 && !full) {
+            expand();
+          } else if (pressedArea==9 && full) {
+            toggleLyrics();
           } else {
             zone=pressedArea;
             if (zone==2) sel=pressedItem; else col=pressedItem;
@@ -789,14 +793,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.safe = max(size + 22, min(available * .65f, name.length() * title * .51f));
     layoutFrame = a;
     if (full) {
-      a.left = 14;
-      a.right = 946;
-      a.top = 22;
-      a.bottom = singing ? 334 : 447;
-      a.space = a.bottom - 34;
+      a.left = 2;
+      a.right = 958;
+      a.center = 480;
+      a.top = 2;
+      // Orbit extends its ring below the stage. Leave it clear of the captions.
+      a.bottom = (singing ? 344 : 454) - (viz == 2 ? 10 : 0);
+      a.space = a.bottom - a.top;
       a.safe = 0;
-      if (viz == 6) prism(480, a.bottom - a.space / 2, 466, a.space);
-      if (viz == 3) flight.draw(c, birds, 14, 34, 932, a.space, env, visualColors);
+      if (viz == 6) prism(480, a.bottom - a.space / 2, 478, a.space);
+      if (viz == 3) flight.draw(c, birds, a.left, a.top, a.right-a.left, a.space, env, visualColors);
       immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
@@ -833,6 +839,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(cx - sw / 2, sy - 10, sw, 20, 10, shell);
     outline(cx - sw / 2, sy - 10, sw, 20, 10, focus(3, 0));
     indicator(cx - sw / 2 + 10, sy);
+    if (viz != 7) target(8,0,a.left,sy+14,a.right-a.left,bottom-sy-14);
     target(3,0,cx-sw/2,sy-14,sw,28);
     text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
     icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);

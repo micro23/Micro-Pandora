@@ -80,13 +80,17 @@ Item {
   property int tvColumn: 2
   readonly property var tvButtons: [playerThumbDownButton, playerSnoozeButton, playerPlayButton,
                                     playerNextButton, playerThumbUpButton]
-  readonly property bool sidebarCollapsed: launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
+  readonly property bool sidebarCollapsed: immersive ? !showFullscreenSidebar : launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
   property bool movingScreen: false
   // Quickshell wraps the Qt window in a FloatingWindow.
   readonly property bool fullscreen: keyRoot.Window.visibility === Window.FullScreen
+  readonly property bool immersive: fullscreen && currentTab === "nowplaying"
+    && visualizer.visualizing && !!(service && service.title)
+  property bool showFullscreenSidebar: false
+  onFullscreenChanged: showFullscreenSidebar = false
   property int fullscreenRestoreVisibility: Window.Windowed
 
   readonly property string pluginId: manifest && manifest.id
@@ -309,6 +313,10 @@ Item {
 
   function toggleSidebar() {
     if (launchStations) return
+    if (immersive) {
+      showFullscreenSidebar = !showFullscreenSidebar
+      return
+    }
     var next = !sidebarCollapsed
     closedAfterStationPick = false
     if (service && service.stationSidebarCollapsed !== undefined)
@@ -1619,6 +1627,7 @@ Item {
 
                 Flickable {
                   id: heroStage
+                  visible: !root.immersive
                   readonly property bool compact: height < Style.space(360)
                   anchors.left: parent.left
                   anchors.right: parent.right
@@ -1911,20 +1920,22 @@ Item {
                   anchors.right: parent.right
                   anchors.top: parent.top
                   anchors.bottom: lyricsStage.visible ? lyricsStage.top : parent.bottom
-                  anchors.margins: Style.space(15)
-                  anchors.bottomMargin: lyricsStage.visible ? Style.space(6) : Style.space(6)
+                  immersive: root.immersive
+                  anchors.margins: immersive ? 0 : Style.space(15)
+                  anchors.bottomMargin: immersive ? 0 : Style.space(6)
                   lyricsBelow: lyricsStage.visible
                   targetCenterX: {
+                    if (immersive) return width / 2
                     var geometryRevision = root.width + stage.width + sidebarSlot.width
                     if (!playerPlayButton || geometryRevision < 0) return width / 2
                     return Math.round(playerPlayButton.mapToItem(visualizer,
                       playerPlayButton.width / 2, playerPlayButton.height / 2).x)
                   }
-                  centerHeight: Math.round(parent.height * (lyricsBelow ? 0.19 : 0.25))
+                  centerHeight: immersive ? height : Math.round(parent.height * (lyricsBelow ? 0.19 : 0.25))
                   Behavior on centerHeight { NumberAnimation { duration: Style.duration(300); easing.type: Easing.InOutQuad } }
                   protectedCenterX: Math.max(Style.space(80), Math.min(width - Style.space(80),
                     heroStage.x + nowPlayingHero.x + nowPlayingHero.width / 2 - x))
-                  protectedWidth: heroStage.compact ? nowPlayingHero.width + Style.space(28)
+                  protectedWidth: immersive ? 0 : heroStage.compact ? nowPlayingHero.width + Style.space(28)
                     : Math.max(nowPlayingHero.coverSize + Style.space(56),
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
@@ -1935,6 +1946,13 @@ Item {
                     ? Qt.tint(root.visualizerSwatches[0].color, Qt.rgba(0, 0, 0, 0.40)) : root.background
                   swatches: root.visualizerSwatches
                   dimColor: root.muted
+                  TapHandler {
+                    enabled: visualizer.visualizing && !!(root.service && root.service.title)
+                    onTapped: point => {
+                      if (visualizer.immersive || point.position.y >= visualizer.height - visualizer.reservedHeight)
+                        root.toggleFullscreen()
+                    }
+                  }
                 }
               }
 
@@ -2420,8 +2438,8 @@ Item {
                   ElidedLabel {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: root.service && root.service.artist
-                      ? root.service.artist : root.service && root.service.hasMedia ? ""
+                    text: root.immersive ? [root.service.artist, root.service.album].filter(v => !!v).join("  •  ")
+                      : root.service && root.service.artist ? root.service.artist : root.service && root.service.hasMedia ? ""
                       : root.sessionPending ? "" : root.connected ? "Choose a station to play" : "Sign in to play"
                     color: root.muted
                     font.family: root.displayFamily

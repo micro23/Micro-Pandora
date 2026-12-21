@@ -9,6 +9,8 @@ Item {
   property real trackDuration: 0
   property bool playing: false
   property bool active: visible
+  property bool touchLayout: false
+  readonly property real previewSize: touchLayout ? 15 : Commons.Style.space(20)
   property color background: "#10121a"
   property color foreground: "white"
   property color accent: "white"
@@ -24,7 +26,7 @@ Item {
   readonly property real phraseWidth: Math.max(1, Math.min(width - 2 * sidePad, Commons.Style.space(820)))
   readonly property real phraseCenter: Math.max(sidePad + phraseWidth / 2,
     Math.min(width - sidePad - phraseWidth / 2, targetCenterX))
-  readonly property real typeSize: Commons.Style.space(width < Commons.Style.space(550) ? 23 : 31)
+  readonly property real typeSize: touchLayout ? (width < 350 ? 17 : 19) : Commons.Style.space(width < Commons.Style.space(550) ? 23 : 31)
   FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: Font.DemiBold }
   readonly property int layoutWidth: Math.max(96, Math.floor(phraseWidth / 24) * 24)
   readonly property var score: Phrases.build(timedLines, trackDuration, layoutWidth,
@@ -42,7 +44,7 @@ Item {
   readonly property real lineHeight: Math.ceil(metrics.height)
   readonly property int singingRows: Math.min(4, Math.max(2, Math.ceil(score.widest / (layoutWidth * 0.92))))
   readonly property int previewRows: score.widest > layoutWidth ? 2 : 1
-  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: Commons.Style.space(20) }
+  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize }
   readonly property int secondsUntilEntry: !page && nextPage >= 0 && nextPage < score.pages.length
     ? Math.ceil(score.pages[nextPage].time - lyricTime) : 0
   // Reserve space once per track, so wrapping a line never shifts the album or transport.
@@ -175,7 +177,7 @@ Item {
       : stage.secondsUntilEntry > 0 && stage.secondsUntilEntry <= 5 ? "♪  " + stage.secondsUntilEntry : "♪"
     textFormat: Text.PlainText
     font.family: stage.fontFamily
-    font.pixelSize: Commons.Style.space(20)
+    font.pixelSize: stage.previewSize
     font.weight: Font.Medium
     color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.34))
     opacity: 0.91
@@ -209,7 +211,7 @@ Item {
     color: Commons.Util.alpha(stage.background, 0.96)
     border.width: 1
     border.color: Commons.Util.alpha(stage.accentAlt, 0.32)
-    opacity: (stageHover.hovered || nudgeHover.hovered || stage.nudgeFlash) && stage.words.length > 0 ? 1 : 0
+    opacity: !stage.touchLayout && (stageHover.hovered || nudgeHover.hovered || stage.nudgeFlash) && stage.words.length > 0 ? 1 : 0
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(150); easing.type: Easing.OutCubic } }
 

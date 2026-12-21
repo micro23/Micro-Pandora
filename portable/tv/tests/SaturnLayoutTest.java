@@ -24,13 +24,13 @@ public final class SaturnLayoutTest {
         Math.abs(SaturnLayout.tilt(6.75f))>.0001f ||
         Math.abs(SaturnLayout.tilt(108)-SaturnLayout.tilt(0))>.0001f)
       throw new AssertionError("the ring should seesaw smoothly through both sides and wrap cleanly");
-    SaturnLayout f = new SaturnLayout(14,946,22,447,480,413,true);
+    SaturnLayout f = new SaturnLayout(2,958,2,444,480,442,true);
     if (.96f*(Math.hypot(.29,SaturnLayout.MAX_TILT)+.009+f.lift)/f.ringGutter >= 1)
       throw new AssertionError("largest audio spikes clip at the GPU viewport");
 
     test(14,46,467,123,false);test(280,46,467,123,false);
     test(14,46,401,63,false);test(280,46,401,63,false);
-    test(14,22,447,413,true);test(14,22,334,300,true);
+    test(2,2,444,442,true);test(2,2,334,332,true);
     System.out.println("500 bars and six safe panel, drawer, lyrics and full-screen cases");
   }
 }
