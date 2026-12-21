@@ -374,7 +374,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   StationGrid grid = new StationGrid(0);
 
   boolean launchGrid() {
-    return p.track == null;
+    return StationDrawerNav.showLaunchGrid(p.track != null, p.changing, p.station);
   }
 
   void gridButton(int index, float x, float width, String glyph, String title) {
@@ -776,7 +776,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (singing) size -= (viz == 4 ? 19 : 52) + max(0,reserve-70)*.55f;
     if (p.track == null) size = 155;
     float title = min(37, 20 + size * .077f), y = 54 + size;
-    String name = p.track == null ? "Nothing playing" : val("name");
+    String name = p.track == null ? "Opening station…" : val("name");
     String artist = val("artist"), album = val("album");
     if (album.equalsIgnoreCase(name) || album.equalsIgnoreCase(artist)) album = "";
     float ty = y + title * .80f,
@@ -827,14 +827,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     center(album, cx, by, 13, muted, available);
     brush.clearShadowLayer();
     if (p.track == null) {
-      center("Select a station to begin", cx, ty + 37, 15, muted, available);
-      center(
-          "Menu for visualizers   •   Down during playback for full screen",
-          cx,
-          ty + 68,
-          12,
-          accent,
-          available);
+      center(p.station, cx, ty + 37, 15, muted, available);
       return;
     }
     float sw = min(available, min(299, max(104, 41 + p.station.length() * 5.6f)));

@@ -329,7 +329,8 @@ BarWidget {
       ? Qt.tint(artPalette.background, Qt.rgba(0, 0, 0, 0.35))
       : !useOmarchyTheme && lightTheme ? "#15171d" : Commons.Color.background
     readonly property bool connected: !!(root.pandora && root.pandora.connected)
-    readonly property bool picking: connected && !root.pandora.title
+    readonly property bool picking: connected && !(root.pandora.playerAvailable === undefined
+      ? root.pandora.title : root.pandora.playerAvailable)
     onConnectedChanged: if (connected) console.debug("Micro-Pandora mini player connected")
     readonly property bool sessionPending: !connected && !!(root.pandora && root.pandora.sessionPending)
     readonly property bool playing: !!(root.pandora && root.pandora.playing)

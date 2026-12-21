@@ -66,16 +66,15 @@ void registerCommands(CommandHandler handler) {
 static NSString *macCoverSource;
 static MPMediaItemArtwork *macCover;
 
-// Only change this application's Now Playing session. The global menu bar
-// preference and other media players remain untouched.
-static BOOL islandVisible;
+// The custom notch is a second view of this player. Its visibility must
+// never relinquish the system session that receives media keys.
 static NSDictionary *currentTrack;
 static BOOL currentPlaying;
 static BOOL published;
 
 static void publishMacTrack(void) {
     MPNowPlayingInfoCenter *info = MPNowPlayingInfoCenter.defaultCenter;
-    if (islandVisible || !currentTrack) {
+    if (!currentTrack) {
         if (published) {
             info.nowPlayingInfo = nil;
             info.playbackState = MPNowPlayingPlaybackStateStopped;
@@ -88,17 +87,14 @@ static void publishMacTrack(void) {
     published = YES;
 }
 
-void setIslandVisible(BOOL visible, BOOL active) {
-    islandVisible = visible;
-    if (!active) currentTrack = nil;
-    publishMacTrack();
-}
-
 void updateNowPlaying(const char *title, const char *artist, const char *album, const char *artURL,
                       double duration, double elapsed, bool playing, bool canSkip,
                       bool canRate, bool loved, bool thumbedDown) {
     MPRemoteCommandCenter *commands = MPRemoteCommandCenter.sharedCommandCenter;
-    commands.nextTrackCommand.enabled = title[0] && canSkip;
+    BOOL active = title[0] != '\0';
+    commands.playCommand.enabled = commands.pauseCommand.enabled = active;
+    commands.togglePlayPauseCommand.enabled = commands.stopCommand.enabled = active;
+    commands.nextTrackCommand.enabled = active && canSkip;
     commands.likeCommand.enabled = commands.dislikeCommand.enabled = title[0] && canRate;
     commands.likeCommand.active = title[0] && canRate && loved;
     commands.dislikeCommand.active = title[0] && canRate && thumbedDown;

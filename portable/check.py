@@ -15,7 +15,7 @@ from unittest.mock import patch
 import wave
 
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSettings, QTimer, Qt, QUrl, QObject, Slot
-from PySide6.QtGui import QColor, QDesktopServices, QImage
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QKeyEvent
 from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -297,6 +297,33 @@ def verify(app, phone, store=None, unlock=None):
             wait(60)
         raise AssertionError(code)
 
+    def check_station_handoff(pick, target):
+        # Hold the provider between the old stream going silent and the
+        # replacement track arriving. Even one frame of the grid is a bug.
+        resume = Event()
+        select = client.select
+
+        def delayed(station, **kwargs):
+            assert resume.wait(8), "Timed out waiting to release station response"
+            return select(station, **kwargs)
+
+        player_visible = ('page === "player" && !showCards' if phone else
+                          'panel.currentTab === "nowplaying" && !panel.launchStations')
+        expect(player_visible + " && service.playing")
+        with patch.object(client, "select", side_effect=delayed):
+            try:
+                pick()
+                expect('service.status.switchingStation && !service.title && !service.hasMedia')
+                wait(150)
+                assert js(player_visible + " && service.playerAvailable")
+                deck = window.findChild(QQuickItem, "launchDeck")
+                assert not deck or not deck.isVisible()
+            finally:
+                resume.set()
+            expect(f'service.stationPath === "{target}" && service.playing && !service.status.switchingStation')
+        expect(player_visible)
+        print("Station switch kept the player visible through the empty-title interval")
+
     def locate(name, item):
         if item.objectName() == name and item.isVisible():
             return item
@@ -510,6 +537,20 @@ def verify(app, phone, store=None, unlock=None):
                 window.resize(width, height)
                 wait()
                 check_desktop_transport(window, "player")
+
+            def press_media(key):
+                # QTest.keyClick translates through ASCII and drops some media keys.
+                for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+                    QCoreApplication.sendEvent(window, QKeyEvent(kind, key, Qt.NoModifier))
+
+            for key, playing in ((Qt.Key_MediaPause, False), (Qt.Key_MediaPlay, True),
+                                 (Qt.Key_MediaTogglePlayPause, False), (Qt.Key_MediaTogglePlayPause, True)):
+                press_media(key)
+                expect("service.playing" if playing else "!service.playing")
+            press_media(Qt.Key_MediaNext)
+            expect('service.title === "Second song" && service.playing')
+            assert client.transport_actions == [("skip", None)]
+            print("Keyboard play, pause, toggle and single skip passed")
 
             def check_routing(surface, prefix):
                 check_desktop_transport(surface, prefix)
@@ -760,6 +801,9 @@ def verify(app, phone, store=None, unlock=None):
             expect('!editor.target && service.stations.length === 21')
             js('editor.begin(service.stations[0], true, false); editor.submit()')
             expect('!editor.target && service.stations.length === 20')
+            js('openPage("stations"); service.activateStation("ST:3")')
+            expect('page === "player" && service.playing && service.stationPath === "ST:3"')
+            check_station_handoff(lambda: js('service.activateStation("ST:4")'), "ST:4")
             print("Phone station cards, settings, rename, cancel and removal passed")
             return
         if "--cards" in sys.argv:
@@ -877,8 +921,16 @@ def verify(app, phone, store=None, unlock=None):
             assert play is not None
             assert abs(play.mapToScene(QPoint(round(play.width()/2), 0)).x()
                        - deck.mapToScene(QPoint(round(deck.width()/2), 0)).x()) < 4
+            sidebar = window.findChild(QQuickItem, "stationSidebar")
+            widths = []
+            def record_width():
+                widths.append(sidebar.width())
+            sidebar.widthChanged.connect(record_width)
             click("launchPlay_18")
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
+            wait(270)
+            sidebar.widthChanged.disconnect(record_width)
+            assert sidebar.width() == 0 and not any(widths), widths
 
             # While playing, the compact station rows keep separate Play
             # and Pin controls, and drag from the row body.
@@ -937,7 +989,7 @@ def verify(app, phone, store=None, unlock=None):
             expect('service.stationPath === "ST:1" && service.playing && panel.sidebarCollapsed && panel.browseTarget === "player"')
             js("panel.toggleSidebar()")
             wait(350)
-            click("drawerStation_0")
+            check_station_handoff(lambda: click("drawerStation_0"), "ST:2")
             expect('service.stationPath === "ST:2" && service.playing && panel.sidebarCollapsed')
             js("panel.toggleSidebar()")
             wait(350)
@@ -947,7 +999,11 @@ def verify(app, phone, store=None, unlock=None):
             expect('service.title === "Second song" && !panel.sidebarCollapsed')
             js('service.autoHideStations = false; panel.playStation("ST:2")')
             expect('service.stationPath === "ST:2" && service.playing && !panel.sidebarCollapsed')
-            js('service.autoHideStations = true; panel.focusSearch(); panel.playStation("ST:19")')
+            js('service.autoHideStations = true; panel.focusSearch()')
+            wait(300)
+            assert sidebar.width() > 0
+            js('panel.playStation("ST:19")')
+            assert sidebar.width() == 0, "Library pick animated the drawer over the player"
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed && panel.currentTab === "nowplaying"')
             js("service.togglePin(service.stations[0])")
             wait(350)
@@ -976,7 +1032,19 @@ def verify(app, phone, store=None, unlock=None):
                 pane = locate("playerVisualizer", window.contentItem())
                 assert pane.property("immersive") and pane.width() > window.width() * .86
                 assert pane.property("centerHeight") > pane.height() * .94
-                toggle()
+                if toggle is tap_effect:
+                    mod = Qt.ControlModifier if window.property("cocoa") else Qt.MetaModifier
+                    QTest.keyClick(window, Qt.Key_H, mod)
+                    wait(900 if sys.platform == "darwin" else 300)
+                    assert not window.isVisible() or window.windowStates() & Qt.WindowMinimized
+                    assert js("service.playing") and not host.stopping.is_set()
+                    host.trayAction.emit("full")
+                    expect("panel.opened && service.playing")
+                    wait(900 if sys.platform == "darwin" else 300)
+                    assert window.isVisible() and not window.windowStates() & Qt.WindowMinimized
+                    print("Fullscreen hide and restore kept playback active")
+                if js("panel.fullscreen"):
+                    toggle()
                 expect("!panel.fullscreen && !panel.immersive")
                 wait(900 if sys.platform == "darwin" else 380)
                 assert window.windowState() != Qt.WindowFullScreen

@@ -525,7 +525,9 @@ public class Player extends Activity {
     index = -1;
     track = null;
     retry = false;
-    station = "";
+    // Keep a display name during a switch, without enabling commands for
+    // the destination until Pandora confirms its station ID.
+    station = firstTrack ? "" : name;
     stationId = "";
     art = null;
     artColors = AlbumPalette.DEFAULT;

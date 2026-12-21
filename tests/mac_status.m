@@ -1,9 +1,8 @@
-// clang -fobjc-arc -framework AppKit -framework ImageIO -framework CoreGraphics tests/mac_status.m -o /tmp/check-status
+// clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework ImageIO -framework CoreGraphics tests/mac_status.m -o /tmp/check-status
 #import "../portable/status.m"
+#import "../portable/media.m"
 #include <assert.h>
 
-static BOOL islandActive;
-void setIslandVisible(BOOL visible, BOOL active) { islandActive = visible; }
 static NSString *received;
 static int calls;
 static void record(const char *action) {
@@ -27,7 +26,15 @@ int main(void) {
         assert(NSEqualRects(cover, NSMakeRect(713,1074,38,38)));
         assert(NSEqualRects(meter, NSMakeRect(959,1074,26,38)));
         NSString *url = [NSURL fileURLWithPath:@"helpers/micro-pandora.png"].absoluteString;
+        registerCommands(record);
+        MPRemoteCommandCenter *commands = MPRemoteCommandCenter.sharedCommandCenter;
+        MPNowPlayingInfoCenter *info = MPNowPlayingInfoCenter.defaultCenter;
+        updateNowPlaying("Test track", "Artist", "", "", 180, 1, true, true, false, false, false);
         updateNotch(url.UTF8String, true, true);
+        if (info.playbackState != MPNowPlayingPlaybackStatePlaying ||
+            ![info.nowPlayingInfo[MPMediaItemPropertyTitle] isEqual:@"Test track"] ||
+            !commands.pauseCommand.enabled || !commands.togglePlayPauseCommand.enabled ||
+            !commands.nextTrackCommand.enabled) return 2;
         assert(player.notch.art == player.logo);
         __block NSImage *shared = nil;
         MPRequestMacArtwork(url, ^(NSImage *image) { shared = image; });
@@ -39,7 +46,7 @@ int main(void) {
         assert(!MPCopyArtwork(@"https://example.invalid/remote.png"));
         if (player.notch.panel.visible) {
             NSPanel *panel = player.notch.panel;
-            assert(islandActive && !panel.ignoresMouseEvents && !player.item.visible);
+            assert(!panel.ignoresMouseEvents && !player.item.visible);
             NSView *view = panel.contentView;
             for (NSNumber *x in @[@10, @(NSWidth(view.bounds)-10)]) {
                 NSView *hit = [view hitTest:NSMakePoint(x.doubleValue, 18)];
@@ -55,6 +62,12 @@ int main(void) {
             updateNotch(url.UTF8String, true, false);
             assert(!player.notch.playing && player.notch.panel.visible);
         }
+        updateNowPlaying("Test track", "Artist", "", "", 180, 3, false, false, false, false, false);
+        if (info.playbackState != MPNowPlayingPlaybackStatePaused || !commands.playCommand.enabled ||
+            !commands.togglePlayPauseCommand.enabled || commands.nextTrackCommand.enabled) return 3;
+        updateNowPlaying("Next track", "Artist", "", "", 210, 0, true, true, false, false, false);
+        if (info.playbackState != MPNowPlayingPlaybackStatePlaying || !commands.nextTrackCommand.enabled)
+            return 4;
         // A late completion for a previous item must not restore its cover.
         NSString *other = [url stringByAppendingString:@"#another"];
         updateNotch(other.UTF8String, true, true);
@@ -65,7 +78,11 @@ int main(void) {
         while (!decoded && deadline.timeIntervalSinceNow > 0)
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
         assert(decoded && player.notch.art == player.logo);
-        assert(!islandActive && !player.notch.panel.visible && player.item.visible);
+        assert(!player.notch.panel.visible && player.item.visible);
+        if (info.playbackState != MPNowPlayingPlaybackStatePlaying) return 5;
+        updateNowPlaying("", "", "", "", 0, 0, false, false, false, false, false);
+        if (info.nowPlayingInfo.count || info.playbackState != MPNowPlayingPlaybackStateStopped) return 6;
+        puts("Mac media session survives notch visibility, pause, resume and track changes");
         removeStatusItem();
         puts("Menu bar routing passed");
     }

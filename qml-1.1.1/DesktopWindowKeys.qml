@@ -11,7 +11,9 @@ Item {
     enabled: root.enabled
     autoRepeat: false
     // Qt maps Ctrl to Command on macOS. Meta means Super elsewhere.
-    sequences: root.mac ? ["Ctrl+W"] : ["Meta+W", "Ctrl+W"]
+    // Use the same hide-to-tray path in fullscreen, where macOS can
+    // disable the standard Hide menu item. Playback stays active.
+    sequences: root.mac ? ["Ctrl+W", "Ctrl+H"] : ["Meta+W", "Ctrl+W", "Meta+H"]
     onActivated: root.closeWindow()
   }
   Shortcut {

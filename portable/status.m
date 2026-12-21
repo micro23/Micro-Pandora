@@ -2,8 +2,6 @@
 #import "notch.h"
 #import "apple_artwork.h"
 
-extern void setIslandVisible(BOOL visible, BOOL active);
-
 typedef void (*StatusAction)(const char *);
 
 @interface MPStatusController : NSObject
@@ -15,9 +13,7 @@ typedef void (*StatusAction)(const char *);
 
 @implementation MPStatusController
 - (void)refresh {
-    BOOL wasVisible = self.notch.panel.visible;
     [self.notch layout];
-    if (wasVisible != self.notch.panel.visible) setIslandVisible(self.notch.panel.visible, self.notch.active);
     // Keep one entry point when playback stops or the camera screen goes away.
     self.item.visible = !self.notch.panel.visible;
 }

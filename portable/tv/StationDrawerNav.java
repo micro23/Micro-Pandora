@@ -4,6 +4,10 @@ package org.micro23.micropandora.tv32;
 final class StationDrawerNav {
   static final int SEARCH=-2, ADD=-1, UNHANDLED=-3, CLOSE=-4, PLAYER=-5;
 
+  static boolean showLaunchGrid(boolean hasTrack, boolean changing, String destination) {
+    return !hasTrack && !(changing && !destination.isEmpty());
+  }
+
   static int horizontal(int selected, boolean right, boolean playing) {
     // Reach Add station or Add music even when Right from a row closes the drawer.
     if(right && selected==SEARCH) return ADD;

@@ -5,6 +5,11 @@ import static org.micro23.micropandora.tv32.StationDrawerNav.*;
 public final class StationDrawerNavTest {
   static void check(boolean ok) {if(!ok) throw new AssertionError("Stations drawer focus regression");}
   public static void main(String[] args) {
+    check(showLaunchGrid(false,false,""));             // first launch
+    check(showLaunchGrid(false,true,""));              // initial station is loading
+    check(!showLaunchGrid(false,true,"Next station")); // changing stations
+    check(!showLaunchGrid(true,false,"Next station")); // ready
+    check(showLaunchGrid(false,false,"Next station")); // failed or stopped
     for(boolean playing:new boolean[]{true,false}) {
       check(horizontal(SEARCH,true,playing)==ADD);
       check(horizontal(ADD,false,playing)==SEARCH);

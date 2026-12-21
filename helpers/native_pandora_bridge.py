@@ -147,7 +147,7 @@ class PlaybackBridge:
     def track_key(self):
         return f"native-{self.generation}" if self.item else ""
 
-    def snapshot(self):
+    def snapshot(self, *, switching_station=False):
         if self.client.session is None and self.stations:
             self.stations.clear()
             self.factories.clear()
@@ -182,6 +182,7 @@ class PlaybackBridge:
             "outputDelayMs": self.audio.output_delay_ms if self.audio else 0,
             "lengthMs": item.length_ms if item else 0,
             "stationPath": station,
+            "switchingStation": switching_station,
             "stationName": self.stations.get(station, ""),
             "isAd": bool(item and item.kind == "AudioAdItem"),
             "canGoNext": bool(item and item.can_skip and not holding),
@@ -475,7 +476,10 @@ class PlaybackBridge:
             # asking the provider. Errors must not leave it playing under the
             # user's new selection, and queued old audio events are stale.
             self.close(stopped_station=station)
-            self.snapshot()
+            # The old stream is gone, but the listener is still in the player.
+            # Only this intermediate snapshot is a handoff. Failure, sign-out
+            # and explicit stop publish ordinary idle snapshots.
+            self.snapshot(switching_station=True)
         else:
             self.stopped_station = station
         item = self.client.select(station)
