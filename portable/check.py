@@ -180,6 +180,23 @@ def tone():
     return raw.getvalue()
 
 
+def press_hide(window):
+    if QApplication.platformName() != "cocoa":
+        QTest.keyClick(window, Qt.Key_H, Qt.ControlModifier if window.property("cocoa") else Qt.MetaModifier)
+        return
+    # QTest alone bypasses the native menu that can swallow Command-H.
+    import ctypes
+    source = Path(__file__).resolve().parents[1] / "tests/mac_fullscreen_key.m"
+    with TemporaryDirectory() as directory:
+        library = Path(directory) / "hide.dylib"
+        subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit",
+                        str(source), "-o", str(library)], check=True)
+        send = ctypes.CDLL(str(library)).sendFullscreenHide
+        send.argtypes = [ctypes.c_void_p]
+        send.restype = ctypes.c_bool
+        assert send(int(window.winId())), "Expected a focused native fullscreen player"
+
+
 def wait(milliseconds=240):
     loop = QEventLoop()
     timer = QTimer(loop)
@@ -1033,8 +1050,7 @@ def verify(app, phone, store=None, unlock=None):
                 assert pane.property("immersive") and pane.width() > window.width() * .86
                 assert pane.property("centerHeight") > pane.height() * .94
                 if toggle is tap_effect:
-                    mod = Qt.ControlModifier if window.property("cocoa") else Qt.MetaModifier
-                    QTest.keyClick(window, Qt.Key_H, mod)
+                    press_hide(window)
                     wait(900 if sys.platform == "darwin" else 300)
                     assert not window.isVisible() or window.windowStates() & Qt.WindowMinimized
                     assert js("service.playing") and not host.stopping.is_set()
