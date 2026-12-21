@@ -1,4 +1,4 @@
-// clang -fobjc-arc -framework AppKit tests/mac_status.m -o /tmp/check-status
+// clang -fobjc-arc -framework AppKit -framework ImageIO -framework CoreGraphics tests/mac_status.m -o /tmp/check-status
 #import "../portable/status.m"
 #include <assert.h>
 
@@ -28,7 +28,15 @@ int main(void) {
         assert(NSEqualRects(meter, NSMakeRect(959,1074,26,38)));
         NSString *url = [NSURL fileURLWithPath:@"helpers/micro-pandora.png"].absoluteString;
         updateNotch(url.UTF8String, true, true);
-        assert(player.notch.art && player.notch.art != player.logo);
+        assert(player.notch.art == player.logo);
+        __block NSImage *shared = nil;
+        MPRequestMacArtwork(url, ^(NSImage *image) { shared = image; });
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+        while (!shared && deadline.timeIntervalSinceNow > 0)
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        assert(shared && player.notch.art == shared && shared != player.logo);
+        assert(MAX(shared.size.width, shared.size.height) <= 1024);
+        assert(!MPCopyArtwork(@"https://example.invalid/remote.png"));
         if (player.notch.panel.visible) {
             NSPanel *panel = player.notch.panel;
             assert(islandActive && !panel.ignoresMouseEvents && !player.item.visible);
@@ -39,10 +47,7 @@ int main(void) {
                 calls = 0;
                 [(NSButton *)hit performClick:nil];
                 assert(calls == 1 && [received isEqual:@"mini"]);
-                int ax, ay;
-                statusAnchor(&ax, &ay);
-                assert(ax == (int)NSMidX(panel.frame));
-                assert(ay == (int)(NSMaxY(NSScreen.screens.firstObject.frame) - NSMinY(panel.frame)));
+                assert([hit acceptsFirstMouse:nil]);
             }
             int16_t pcm[] = {20000, -20000};
             notchAudio(pcm, sizeof(pcm));
@@ -50,7 +55,16 @@ int main(void) {
             updateNotch(url.UTF8String, true, false);
             assert(!player.notch.playing && player.notch.panel.visible);
         }
+        // A late completion for a previous item must not restore its cover.
+        NSString *other = [url stringByAppendingString:@"#another"];
+        updateNotch(other.UTF8String, true, true);
+        __block BOOL decoded = NO;
+        MPRequestMacArtwork(other, ^(NSImage *image) { decoded = image != nil; });
         updateNotch("", false, false);
+        deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+        while (!decoded && deadline.timeIntervalSinceNow > 0)
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        assert(decoded && player.notch.art == player.logo);
         assert(!islandActive && !player.notch.panel.visible && player.item.visible);
         removeStatusItem();
         puts("Menu bar routing passed");

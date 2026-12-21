@@ -363,6 +363,7 @@ class Platform(QObject):
         # The network worker can still be acknowledging a previous command.
         # Respond locally without waiting for that POST on iPhone or desktop.
         audio = self.bridge.audio
+        was_paused = audio.paused if audio else False
         self.bridge.inbox.put_nowait((kind, 0, payload))
         if not hasattr(audio, "local_transport") or self.bridge.retry or self.bridge.offline:
             return
@@ -377,6 +378,12 @@ class Platform(QObject):
             if kind == "widget" and target != self.bridge.track_key:
                 return
         if audio is self.bridge.audio:
+            # A headset or media key may send Toggle instead of Pause.
+            # Snapshot before enqueue so a fast worker cannot invert it twice.
+            if action == "toggle":
+                if audio.paused != was_paused:
+                    return
+                action = "resume" if was_paused else "pause"
             audio.local_transport(action)
 
     def media(self, command, value=None):
@@ -560,7 +567,7 @@ class Platform(QObject):
                             for s in swatches
                         ] if self.art_url and total else []
                 self.media_track = data["trackId"]
-                identity = (self.media_track, data["status"], data["canGoNext"], data["stationPath"],
+                identity = (self.media_track, data.get("audioStream"), data["status"], data["canGoNext"], data["stationPath"],
                             data["title"], data["artist"], data["album"], data["lengthMs"], self.art_url,
                             data["canRate"], data["loved"], data["thumbedDown"], data["connected"],
                             data["stationsPending"], data["stationName"], data["reconnecting"], data["canSnooze"],

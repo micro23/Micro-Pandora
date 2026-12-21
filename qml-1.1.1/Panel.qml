@@ -70,7 +70,10 @@ Item {
   onHasTrackChanged: {
     if (!opened || currentTab === "setup") return
     if (!hasTrack && currentTab === "nowplaying") focusSearch()
-    else if (hasTrack && currentTab === "stations" && stationMode === "library") closeSearch()
+    // Replacing a stream can clear the old title before the new one arrives.
+    // Respect the same dismissal preference as an explicit station pick.
+    else if (hasTrack && currentTab === "stations" && stationMode === "library"
+             && service.autoHideStations !== false) closeSearch()
   }
   property bool closedAfterStationPick: false
   readonly property bool tv: typeof AppPlatform !== "undefined" && AppPlatform.tv

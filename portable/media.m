@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <MediaPlayer/MediaPlayer.h>
-#import <TargetConditionals.h>
+#import "apple_artwork.h"
 #if TARGET_OS_IOS
 #import <Network/Network.h>
 #import <UIKit/UIKit.h>
@@ -9,7 +9,6 @@
 static nw_path_monitor_t monitor;
 #elif TARGET_OS_OSX
 #import <AppKit/AppKit.h>
-typedef NSImage PlayerCover;
 
 void presentPlayerApp(void) {
     // A Qt window is still "visible" while AppKit has the application hidden.
@@ -27,8 +26,6 @@ static void connectCommand(MPRemoteCommand *command, const char *name, CommandHa
     }];
 }
 
-#if TARGET_OS_IOS
-// MediaPlayer also serves vehicles and lock screens that have no app scene.
 static void connectRating(MPFeedbackCommand *command, NSString *title, const char *rating, CommandHandler handler) {
     command.localizedTitle = title;
     command.enabled = NO;
@@ -43,8 +40,6 @@ static void connectRating(MPFeedbackCommand *command, NSString *title, const cha
     }];
 }
 
-#endif
-
 void registerCommands(CommandHandler handler) {
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     connectCommand(center.playCommand, "resume", handler);
@@ -53,9 +48,9 @@ void registerCommands(CommandHandler handler) {
     connectCommand(center.nextTrackCommand, "next", handler);
     connectCommand(center.stopCommand, "stop", handler);
     center.previousTrackCommand.enabled = NO;
-#if TARGET_OS_IOS
     connectRating(center.likeCommand, @"Thumbs up", "like", handler);
     connectRating(center.dislikeCommand, @"Thumbs down", "dislike", handler);
+#if TARGET_OS_IOS
     connectRating(center.bookmarkCommand, @"Pin station", "addPin", handler);
     monitor = nw_path_monitor_create();
     nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
@@ -68,19 +63,8 @@ void registerCommands(CommandHandler handler) {
 }
 
 #if TARGET_OS_OSX
-static MPMediaItemArtwork *coverForURL(NSString *source) {
-    static NSString *lastSource;
-    static MPMediaItemArtwork *artwork;
-    if ([source isEqualToString:lastSource]) return artwork;
-    lastSource = [source copy];
-    NSURL *url = [NSURL URLWithString:source];
-    PlayerCover *image = url.isFileURL ? [[PlayerCover alloc] initWithContentsOfFile:url.path] : nil;
-    artwork = image ? [[MPMediaItemArtwork alloc] initWithBoundsSize:image.size
-        requestHandler:^PlayerCover *(CGSize size) {
-            return image;
-        }] : nil;
-    return artwork;
-}
+static NSString *macCoverSource;
+static MPMediaItemArtwork *macCover;
 
 // Only change this application's Now Playing session. The global menu bar
 // preference and other media players remain untouched.
@@ -111,10 +95,16 @@ void setIslandVisible(BOOL visible, BOOL active) {
 }
 
 void updateNowPlaying(const char *title, const char *artist, const char *album, const char *artURL,
-                      double duration, double elapsed, bool playing, bool canSkip) {
-    MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand.enabled = canSkip;
+                      double duration, double elapsed, bool playing, bool canSkip,
+                      bool canRate, bool loved, bool thumbedDown) {
+    MPRemoteCommandCenter *commands = MPRemoteCommandCenter.sharedCommandCenter;
+    commands.nextTrackCommand.enabled = title[0] && canSkip;
+    commands.likeCommand.enabled = commands.dislikeCommand.enabled = title[0] && canRate;
+    commands.likeCommand.active = title[0] && canRate && loved;
+    commands.dislikeCommand.active = title[0] && canRate && thumbedDown;
     if (!title[0]) {
-        coverForURL(@"");
+        macCoverSource = nil;
+        macCover = nil;
         currentTrack = nil;
         publishMacTrack();
         return;
@@ -127,11 +117,31 @@ void updateNowPlaying(const char *title, const char *artist, const char *album, 
     } mutableCopy];
     if (artist[0]) metadata[MPMediaItemPropertyArtist] = [NSString stringWithUTF8String:artist];
     if (album[0]) metadata[MPMediaItemPropertyAlbumTitle] = [NSString stringWithUTF8String:album];
-    MPMediaItemArtwork *art = coverForURL([NSString stringWithUTF8String:artURL]);
-    if (art) metadata[MPMediaItemPropertyArtwork] = art;
+    NSString *source = [NSString stringWithUTF8String:artURL];
+    BOOL changed = ![source isEqual:macCoverSource];
+    if (changed) {
+        macCoverSource = source;
+        macCover = nil;
+    }
+    if (macCover) metadata[MPMediaItemPropertyArtwork] = macCover;
     currentTrack = metadata;
     currentPlaying = playing;
     publishMacTrack();
+    if (changed && source.length) MPRequestMacArtwork(source, ^(NSImage *image) {
+        if (![macCoverSource isEqual:source]) return;
+        if (!image) {
+            macCoverSource = nil;
+            return;
+        }
+        macCover = [[MPMediaItemArtwork alloc] initWithBoundsSize:image.size
+            requestHandler:^NSImage *(CGSize size) { return image; }];
+        if (!currentTrack) return;
+        // A pause or skip may have arrived while the bitmap was decoding.
+        NSMutableDictionary *latest = currentTrack.mutableCopy;
+        latest[MPMediaItemPropertyArtwork] = macCover;
+        currentTrack = latest;
+        publishMacTrack();
+    });
 }
 #elif TARGET_OS_IOS
 
@@ -162,9 +172,11 @@ UIImage *microPandoraCover(NSDictionary *state) {
     UIImage *image = [images objectForKey:key];
     if (image) return image;
     if (![state[@"frame"] boolValue]) {
-        NSString *source = state[@"artUrl"];
-        NSURL *url = [NSURL URLWithString:source.length ? source : state[@"art"][@"fallback"] ?: @""];
-        if (url.isFileURL) image = [UIImage imageWithContentsOfFile:url.path];
+        CGImageRef bitmap = MPCopyArtwork(state[@"artUrl"]) ?: MPCopyArtwork(state[@"art"][@"fallback"]);
+        if (bitmap) {
+            image = [UIImage imageWithCGImage:bitmap];
+            CGImageRelease(bitmap);
+        }
         // Missing cover art is not a request to synthesize visualizer art.
         if (!image) return [UIImage systemImageNamed:@"music.note"];
     }

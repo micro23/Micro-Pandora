@@ -215,13 +215,24 @@ class PlaybackBridge:
             self.cover_changed = False
         self.emit("state", snapshot)
 
+    def _report_progress(self, generation, position):
+        # During a slow server acknowledgement a stream of ticks can fill
+        # the inbox, dropping real controls and replaying old positions. Only
+        # replace the tail, never cross a control or a track boundary.
+        inbox = self.inbox
+        with inbox.mutex:
+            tail = inbox.queue[-1] if inbox.queue else None
+            if tail and tail[:2] == ("progress", generation):
+                inbox.queue[-1] = ("progress", generation, max(position, tail[2]))
+                return
+        with suppress(Full):
+            inbox.put_nowait(("progress", generation, position))
+
     def _render(self, item, audio, generation):
         def report(position):
             if not audio.cancelled:
                 audio.mark_progress(monotonic())
-                # UI or API delays must never back up FFmpeg's progress pipe.
-                with suppress(Full):
-                    self.inbox.put_nowait(("progress", generation, position))
+                self._report_progress(generation, position)
 
         try:
             self.render(item.url, report, control=audio)

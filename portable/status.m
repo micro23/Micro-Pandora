@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "notch.h"
+#import "apple_artwork.h"
 
 extern void setIslandVisible(BOOL visible, BOOL active);
 
@@ -109,6 +110,45 @@ void removeStatusItem(void) {
     player = nil;
 }
 
+// The notch and Now Playing usually request the same image together.
+// Queue one decode for both. All bookkeeping and AppKit work stays on main.
+void MPRequestMacArtwork(NSString *source, MPArtworkHandler handler) {
+    static NSMutableDictionary<NSString *, NSMutableArray *> *pending;
+    static NSCache<NSString *, NSImage *> *images;
+    static dispatch_queue_t worker;
+    if (!worker) {
+        pending = [NSMutableDictionary new];
+        images = [NSCache new];
+        images.countLimit = 3;
+        worker = dispatch_queue_create("io.github.micro23.micro-pandora.covers",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    }
+    NSImage *cached = [images objectForKey:source];
+    if (cached) {
+        handler(cached);
+        return;
+    }
+    if (pending[source]) {
+        [pending[source] addObject:[handler copy]];
+        return;
+    }
+    pending[source] = [NSMutableArray arrayWithObject:[handler copy]];
+    dispatch_async(worker, ^{
+        CGImageRef bitmap = MPCopyArtwork(source);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSImage *image = nil;
+            if (bitmap) {
+                image = [[NSImage alloc] initWithCGImage:bitmap size:NSZeroSize];
+                CGImageRelease(bitmap);
+                [images setObject:image forKey:source];
+            }
+            NSArray *callbacks = pending[source];
+            [pending removeObjectForKey:source];
+            for (MPArtworkHandler callback in callbacks) callback(image);
+        });
+    });
+}
+
 void updateNotch(const char *url, bool active, bool playing) {
     MPNotch *n = player.notch;
     n.active = active;
@@ -118,10 +158,17 @@ void updateNotch(const char *url, bool active, bool playing) {
     NSString *source = active ? @(url) : @"";
     if (![source isEqual:n.source]) {
         n.source = source;
-        NSURL *file = [NSURL URLWithString:source];
-        n.art = file.isFileURL ? [[NSImage alloc] initWithContentsOfFile:file.path] : nil;
+        n.art = player.logo;
+        if (source.length) MPRequestMacArtwork(source, ^(NSImage *image) {
+            if (n != player.notch || ![source isEqual:n.source]) return;
+            if (!image) {
+                n.source = nil; // A later update can retry after a cache miss.
+                return;
+            }
+            n.art = image;
+            [player refresh];
+        });
     }
-    if (!n.art) n.art = player.logo;
     [player refresh];
 }
 

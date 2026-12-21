@@ -1,4 +1,5 @@
 """Qt Multimedia runs on the GUI thread. The bridge owns track lifetimes."""
+import sys
 from http.client import HTTPException
 from ssl import SSLCertVerificationError
 from threading import Event
@@ -11,8 +12,13 @@ from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
-from spectrum_feed import BAR_COUNT, pcm_spectra, RATE, WINDOW
+from spectrum_feed import BAR_COUNT, RATE, WINDOW
 from personal_music import network_music, local_audio
+
+if sys.platform == "darwin":
+    from apple_spectrum import mac_spectra as pcm_spectra
+else:
+    from spectrum_feed import pcm_spectra
 
 # Four seconds of the same 56 bands shown in the phone player. Only the
 # levels cross the bridge, never song samples or a second audio stream.
