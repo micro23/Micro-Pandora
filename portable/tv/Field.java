@@ -7,6 +7,9 @@ import android.graphics.*;
 import android.opengl.*;
 import android.util.Log;
 import android.view.*;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import javax.microedition.khronos.opengles.GL10;
 import java.io.*;
 import java.util.*;
 
@@ -18,6 +21,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   private volatile long textureUpdates; // On the TextureView owner thread.
   private volatile long distinctTextureUpdates;
   private long lastTextureTimestamp; // On the TextureView owner thread.
+  private volatile boolean directActive;
+  private FrameLayout directParent;
+  private ImageView directBackground;
+  private DirectSurface directSurface;
+  private boolean directBlocked, directRequested, directStarting;
+  private long directRevision;
   // Snapshot audio and phase on the producer before the GL thread can skip
   // frames. No render-thread elapsed-time guess or 500ms playback cutoff.
   private final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
@@ -47,6 +56,183 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     next.submitNs = System.nanoTime();
     frame = next;
     notifyAll();
+  }
+
+  void prepareDirect(FrameLayout parent, ImageView background) {
+    directParent = parent;
+    directBackground = background;
+  }
+
+  // Main thread only. A non-QA build never prepares or inserts this view.
+  void updateDirect(boolean selected, Frame next, long revision) {
+    if (directParent == null) return;
+    directRequested = selected;
+    directRevision = revision;
+    if (!selected) {
+      if (directSurface != null) directSurface.stop();
+      directBlocked = false;
+      return;
+    }
+    int width = directBackground.getWidth(), height = directBackground.getHeight();
+    if (directBlocked || width <= 0 || height <= 0) return;
+    // Deck calls from onDraw: create and insert only after traversal, or skip if
+    // the user already backed out. Do not leave an unattached GL thread running.
+    if (directSurface == null) {
+      if (!directStarting) {
+        directStarting = true;
+        directParent.post(() -> {
+          directStarting = false;
+          if (!directRequested || directBlocked || !isAttachedToWindow()) return;
+          DirectSurface candidate = new DirectSurface();
+          directSurface = candidate;
+          directParent.addView(candidate, 0, new FrameLayout.LayoutParams(-1, -1));
+          updateDirect(true, frame, directRevision);
+          postDelayed(() -> {
+            if (directSurface == candidate && !directActive) candidate.fail("no ready frame", null);
+          }, 3500);
+        });
+      }
+      return;
+    }
+    DirectSurface candidate = directSurface;
+    try {
+      candidate.update(next, revision, width, height);
+    } catch (RuntimeException | OutOfMemoryError e) {
+      candidate.fail("could not compose app artwork", e);
+    }
+  }
+
+  final class DirectSurface extends GLSurfaceView implements GLSurfaceView.Renderer {
+    private volatile DirectFrame pending;
+    private volatile boolean stopped;
+    private long revision = Long.MIN_VALUE;
+    private Bitmap backdrop;
+    private Field.Renderer graphics; // GLES thread only; recreated with every EGL context.
+    private int width, height, draws;
+    private boolean readyPosted;
+    private long measureNs;
+    private int measured;
+    private int measuredMode = -1;
+    private boolean measuredLyrics;
+
+    DirectSurface() {
+      super(Field.this.getContext());
+      // The activity's FLAG_SECURE does not replace the separate SurfaceView layer flag.
+      setSecure(true);
+      getHolder().setFormat(PixelFormat.OPAQUE);
+      setFocusable(false);
+      setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      setEGLContextClientVersion(3);
+      setEGLConfigChooser(8, 8, 8, 8, 0, 0);
+      setRenderer(this);
+      setRenderMode(RENDERMODE_WHEN_DIRTY);
+    }
+
+    void update(Frame frame, long nextRevision, int w, int h) {
+      if (stopped || frame == null) return;
+      DirectFrame prior = pending;
+      if (backdrop == null || nextRevision != revision ||
+          backdrop.getWidth() != w || backdrop.getHeight() != h) {
+        Bitmap next = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        // Render our own ImageView content, not a screenshot or another protected layer.
+        directBackground.draw(new Canvas(next));
+        backdrop = next;
+        revision = nextRevision;
+      }
+      if (prior != null && prior.backdrop == backdrop && !frame.needsRedraw(prior.frame)) return;
+      pending = new DirectFrame(frame, backdrop);
+      requestRender();
+    }
+
+    @Override public void onSurfaceCreated(GL10 ignored, javax.microedition.khronos.egl.EGLConfig config) {
+      draws = 0;
+      readyPosted = false;
+      try {
+        graphics = new Field.Renderer(null);
+        graphics.initGl();
+      } catch (Exception e) {
+        fail("GL initialization failed", e);
+      }
+    }
+
+    @Override public void onSurfaceChanged(GL10 ignored, int w, int h) {
+      width = w;
+      height = h;
+      if (graphics != null) graphics.resizeGl(w, h);
+    }
+
+    @Override public void onDrawFrame(GL10 ignored) {
+      DirectFrame current = pending;
+      if (stopped || graphics == null || current == null || width <= 0 || height <= 0) return;
+      try {
+        graphics.paint(current.frame, current.backdrop, width, height);
+        // At entry to the second draw the framework has swapped the first buffer.
+        if (++draws < 2) requestRender();
+        else if (!readyPosted) {
+          readyPosted = true;
+          post(() -> {
+            if (directSurface != this || stopped) return;
+            directBackground.setVisibility(View.INVISIBLE);
+            Field.this.setAlpha(0f);
+            directActive = true;
+            Log.i("MicroField", "Direct secure SurfaceView ready");
+          });
+        }
+        long now = System.nanoTime();
+        boolean lyrics = current.frame.bottom < 400;
+        if (!current.frame.playing || measuredMode != current.frame.mode || measuredLyrics != lyrics
+            || measureNs == 0) {
+          measuredMode = current.frame.mode;
+          measuredLyrics = lyrics;
+          measureNs = now;
+          measured = 0;
+        } else if (now - measureNs >= 3_000_000_000L) {
+          Log.i("MicroField", String.format(Locale.US,
+              "Direct secure SurfaceView draw %.1f Hz, %dx%d, %s %s",
+              ++measured * 1e9 / (now - measureNs), width, height,
+              measuredMode == 2 ? "Orbit" : "Nebula", lyrics ? "full-lyrics" : "full"));
+          measured = 0;
+          measureNs = now;
+        } else {
+          measured++;
+        }
+      } catch (Exception e) {
+        fail("GL rendering failed", e);
+      }
+    }
+
+    void fail(String detail, Throwable error) {
+      Log.w("MicroField", "Direct secure SurfaceView fallback: " + detail, error);
+      Field.this.post(() -> {
+        if (directSurface != this) return;
+        directBlocked = true;
+        stop();
+      });
+    }
+
+    void stop() {
+      stopped = true;
+      pending = null;
+      backdrop = null;
+      directSurface = null;
+      directActive = false;
+      directBackground.setVisibility(View.VISIBLE);
+      Field.this.setAlpha(1f);
+      synchronized (Field.this) {
+        Field.this.notifyAll();
+      }
+      // A user can select another mode during Deck traversal; remove afterward.
+      directParent.post(() -> directParent.removeView(this));
+    }
+  }
+
+  static final class DirectFrame {
+    final Frame frame;
+    final Bitmap backdrop;
+    DirectFrame(Frame frame, Bitmap backdrop) {
+      this.frame = frame;
+      this.backdrop = backdrop;
+    }
   }
 
   static class Frame extends VisualizerFrameState {
@@ -111,7 +297,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done;
-    int program;
+    int program, backdropProgram, backdropTexture;
+    Bitmap lastBackdrop;
     float sx, sy;
     int sizeChanges; // Guarded by Field.this.
     final Contours contours = new Contours();
@@ -230,9 +417,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       }
     }
 
-    void paint(Frame a) throws Exception {
-      glClearColor(0, 0, 0, 0);
-      glClear(GL_COLOR_BUFFER_BIT);
+    void paint(Frame a, Bitmap backdrop, int width, int height) throws Exception {
+      if (backdrop == null) {
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+      } else {
+        paintBackdrop(backdrop, width, height);
+      }
       int m = a.mode;
       double tiltRoll = m == 2 ? SaturnMotion.OrbitClock.globeTurns(a.orbitTime) * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
@@ -330,8 +521,46 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           glDisable(GL_SCISSOR_TEST);
         }
       } else {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        if (backdrop != null) {
+          glEnable(GL_BLEND);
+          glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        try {
+          glDrawArrays(GL_TRIANGLES, 0, 3);
+        } finally {
+          if (backdrop != null) glDisable(GL_BLEND);
+        }
       }
+    }
+
+    private void paintBackdrop(Bitmap bitmap, int width, int height) {
+      // Screen-sized opaque texture; glow and UI are layered above it exactly as before.
+      if (backdropProgram == 0) {
+        backdropProgram = SaturnRenderer.program(
+            "#version 300 es\nout vec2 uv;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));"
+                + "uv=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}",
+            "#version 300 es\nprecision mediump float;in vec2 uv;uniform sampler2D art;out vec4 c;"
+                + "void main(){c=vec4(texture(art,uv).rgb,1.);}");
+        int[] tex = new int[1];
+        glGenTextures(1, tex, 0);
+        backdropTexture = tex[0];
+      }
+      glActiveTexture(GL_TEXTURE8);
+      glBindTexture(GL_TEXTURE_2D, backdropTexture);
+      if (lastBackdrop != bitmap) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0);
+        lastBackdrop = bitmap;
+      }
+      glViewport(0, 0, width, height);
+      glUseProgram(backdropProgram);
+      glUniform1i(glGetUniformLocation(backdropProgram, "art"), 8);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      program = 0;
+      glActiveTexture(GL_TEXTURE0);
     }
 
     void use(int next) {
@@ -436,6 +665,33 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glDisable(GL_BLEND);
     }
 
+    void initGl() throws IOException {
+      glGenTextures(textures.length, textures, 0);
+      // The GPU interpolates a repeatable lattice instead of evaluating four
+      // procedural hashes per noise sample for every pixel of the cloud.
+      Bitmap lattice = Bitmap.createBitmap(256, 256, Bitmap.Config.ALPHA_8);
+      byte[] data = new byte[lattice.getByteCount()];
+      new Random(931).nextBytes(data);
+      lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
+      texture(1, lattice);
+      try (InputStream in = getContext().getAssets().open("saturn-albedo.jpg")) {
+        texture(2, BitmapFactory.decodeStream(in));
+      }
+      int k = 3;
+      for (String name : new String[] {"orbit-dust", "nebula-dust", "prism-glass"})
+        try (InputStream in = getContext().getAssets().open(name + ".png")) {
+          texture(k++, BitmapFactory.decodeStream(in));
+        }
+      try (InputStream in = getContext().getAssets().open("nebula-density.jpg")) {
+        texture(6, BitmapFactory.decodeStream(in));
+      }
+    }
+
+    void resizeGl(int width, int height) {
+      sx = width / 960f;
+      sy = height / 540f;
+    }
+
     public void run() {
       EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
       int[] info = new int[2];
@@ -479,25 +735,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         sx = info[0] / 960f;
         sy = info[1] / 540f;
         Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
-        glGenTextures(textures.length, textures, 0);
-        // The GPU interpolates a repeatable lattice instead of evaluating four
-        // procedural hashes per noise sample for every pixel of the cloud.
-        Bitmap lattice = Bitmap.createBitmap(256, 256, Bitmap.Config.ALPHA_8);
-        byte[] data = new byte[lattice.getByteCount()];
-        new Random(931).nextBytes(data);
-        lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
-        texture(1, lattice);
-        try (InputStream in = getContext().getAssets().open("saturn-albedo.jpg")) {
-          texture(2, BitmapFactory.decodeStream(in));
-        }
-        int k = 3;
-        for (String name : new String[] {"orbit-dust", "nebula-dust", "prism-glass"})
-          try (InputStream in = getContext().getAssets().open(name + ".png")) {
-            texture(k++, BitmapFactory.decodeStream(in));
-          }
-        try (InputStream in = getContext().getAssets().open("nebula-density.jpg")) {
-          texture(6, BitmapFactory.decodeStream(in));
-        }
+        initGl();
         Frame prior = null;
         int observedSizeChanges = 0, settling = 0, vizFrames = 0;
         long vizStart = 0;
@@ -506,7 +744,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         while (!done) {
           Frame current;
           synchronized (Field.this) {
-            while (!done && (frame == null ||
+            while (!done && (directActive || frame == null ||
                 (frame == prior && settling == 0 && sizeChanges == observedSizeChanges))) {
               Field.this.wait();
             }
@@ -532,7 +770,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             }
             boolean profile = (current.mode == 2 || current.mode == 5) && current.playing;
             long paintStart = profile ? System.nanoTime() : 0;
-            paint(current);
+            paint(current, null, 0, 0);
             long paintEnd = profile ? System.nanoTime() : 0;
             if (!eglSwapBuffers(d, surf)) break;
             if (current.mode == 2 || current.mode == 5) {

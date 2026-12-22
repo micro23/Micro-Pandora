@@ -22,6 +22,15 @@ final class OrbitComparisonTest {
         "QA toggle uses exact Orbit and Nebula renderers");
     require(OrbitComparison.choice(0,5,true,true)==Shuffle.RANDOM_SELECTION,
         "immediate variants cannot leak into shuffle");
+    require(!OrbitComparison.surface(13,false) && !OrbitComparison.surface(14,false)
+        && !OrbitComparison.surface(11,true), "direct SurfaceView is QA-only and independent of swap mode");
+    require(OrbitComparison.surface(13,true) && OrbitComparison.surface(14,true)
+        && OrbitComparison.mode(13,true)==2 && OrbitComparison.mode(14,true)==5
+        && OrbitComparison.choice(0,2,false,false,true)==13
+        && OrbitComparison.choice(0,5,false,false,true)==14,
+        "direct presentation options keep normal render modes");
+    require(OrbitComparison.choice(0,5,true,false,true)==Shuffle.RANDOM_SELECTION,
+        "direct presentation cannot leak into shuffle");
     Shuffle shuffle = new Shuffle();
     require(shuffle.choose(Shuffle.RANDOM_SELECTION)<7,"random defaults remain normal");
     for (int i=0;i<100;i++) {

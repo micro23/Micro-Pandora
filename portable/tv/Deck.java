@@ -34,7 +34,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final String[] vizOptions;
   final boolean orbitComparison;
   int theme, viz, orbitVariant;
-  boolean immediateVisuals;
+  boolean immediateVisuals, directVisuals;
+  long backdropRevision;
 
   int visualizerChoice() {
     return selected();
@@ -49,12 +50,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Shuffle rotation = new Shuffle();
 
   int selected() {
-    return OrbitComparison.choice(orbitVariant,viz,rotation.random,immediateVisuals);
+    return OrbitComparison.choice(orbitVariant,viz,rotation.random,immediateVisuals,directVisuals);
   }
 
   void setMode(int id) {
     orbitVariant = OrbitComparison.variant(id,orbitComparison);
     immediateVisuals = OrbitComparison.immediate(id,orbitComparison);
+    directVisuals = OrbitComparison.surface(id,orbitComparison);
     int next = OrbitComparison.mode(id,orbitComparison);
     // Changing only the shader/geometry path cannot reset the Orbit clock
     // or enter the random bag. Retain the same underlying renderer mode.
@@ -101,8 +103,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     String[] standard = {"Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"};
     vizOptions = comparison ? new String[] {"Spectrum", "Mirror", "Orbit", "Starling", "Echo",
         "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL,
-        "Orbit: Immediate Swap", "Nebula: Immediate Swap"}
+        "Orbit: Immediate Swap", "Nebula: Immediate Swap", "Orbit: Direct Surface", "Nebula: Direct Surface"}
         : standard;
+    if (orbitComparison) field.prepareDirect(p.stack, background);
     prefs = p.getSharedPreferences("stage", 0);
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
     // Read defaults only for unset keys; upgrades respect any saved selection.
@@ -143,6 +146,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     cover = b;
     if (paletteTheme==theme && paletteCover==b) return;
     paletteCover=b;
+    backdropRevision++;
     paletteTheme=theme;
     visualColors=b!=null && theme==0 ? p.artColors : AlbumPalette.DEFAULT;
     boolean light = theme == 2;
@@ -1104,7 +1108,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void drawMenu() {
     String[] list = options();
     final boolean compact = popup == 1 && orbitComparison;
-    final int row = compact ? 33 : 39, first = compact ? 51 : 61;
+    final int row = compact ? 29 : 39, first = compact ? 49 : 61;
     float w = popup == 1 ? (orbitComparison ? 286 : 220) : 380,
         h = first + list.length * row + 1,
         x = popup == 1 ? (orbitComparison ? 554 : 590) : (960 - w) * .5f,
@@ -1205,6 +1209,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (viz == 5 || viz == 6) a.coarse = env.coarse.clone();
     field.submit(a);
+    field.updateDirect(directVisuals && a.full && (a.mode == 2 || a.mode == 5), a, backdropRevision);
   }
 
   void transportChanged(boolean playing) {
@@ -1250,6 +1255,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   @Override
   protected void onDetachedFromWindow() {
+    field.updateDirect(false, null, backdropRevision);
     field.pauseOrbit();
     dismissCatalog();
     Choreographer.getInstance().removeFrameCallback(this);
