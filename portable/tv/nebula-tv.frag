@@ -9,6 +9,10 @@ uniform vec4 motion;        // playback clock, bass, mids, highs (smoothed audio
 uniform vec4 nebulaAttacks;  // kick, vocal, treble accent, travelling beat age
 uniform vec4 lowerBands,upperBands;
 uniform float playing,immersive,qt_Opacity;
+#ifdef NEBULA_FULLSCREEN
+uniform highp sampler2D nebulaColumns;
+uniform int viewportX;
+#endif
 
 float lattice(vec2 p) {
     vec2 f=fract(p);
@@ -30,6 +34,32 @@ float blade(float d,float width,float spread) {
     return exp(-abs(d)/(width+spread));
 }
 
+// These signals depend only on the native pixel column. Fullscreen evaluates
+// them in a one-row pass; the embedded shader retains the same equations.
+vec2 columnShape(float u) {
+    float low=clamp(motion.y,0.,1.)*playing;
+    float kick=clamp(nebulaAttacks.x,0.,1.)*playing;
+    float phase=motion.x*.21;
+    float x=u-.5;
+    float note=min(1.,audioAt(u)*1.48)*playing;
+    float beatAge=clamp(nebulaAttacks.w,0.,1.);
+    float radius=.04+.49*beatAge;
+    float waveOffset=(abs(x)-radius)/.118;
+    float pressure=kick*(1.-beatAge)*exp(-waveOffset*waveOffset);
+    float crest=.345+.09*sin(13.6*x-phase*.67)+.051*cos(28.*x+phase*.44)
+                +.019*sin(56.*x-phase*.38)+.145*low+.235*note+.122*pressure;
+    return vec2(note,crest);
+}
+
+#ifdef NEBULA_COLUMN_PASS
+void main() {
+    // Exact 16-bit packing into core GLES3 RGBA8. Crest's possible maximum
+    // is just above 1, so use its [0,2] range, not the note's [0,1] range.
+    vec2 v=columnShape(qt_TexCoord0.x)*vec2(1.,.5);
+    uvec2 p=uvec2(round(clamp(v,0.,1.)*65535.));
+    fragColor=vec4(p.x>>8,p.x&255u,p.y>>8,p.y&255u)/255.;
+}
+#else
 void main() {
     float u=qt_TexCoord0.x;
     vec2 pos=qt_TexCoord0*fieldSize;
@@ -39,22 +69,24 @@ void main() {
     float kick=clamp(nebulaAttacks.x,0.,1.)*playing;
     float phase=motion.x*.21;
     float x=u-.5;
-    float note=min(1.,audioAt(u)*1.48)*playing;
+#ifdef NEBULA_FULLSCREEN
+    float y=(fieldSize.y-pos.y)/max(1.,fieldSize.y*.92);
+#else
     float protected=geom.y>0. ? 1.-smoothstep(geom.y*.25,geom.y*.74+1.,abs(pos.x-geom.x)) : 0.;
     float panelHeight=mix(min(fieldSize.y*.76,geom.z*1.76),geom.z*1.21,protected);
     float y=(fieldSize.y-pos.y)/max(1.,mix(panelHeight,fieldSize.y*.92,immersive));
+#endif
     float frame=smoothstep(.008,.095,min(u,1.-u))*smoothstep(.01,.14,y)*
                 (1.-smoothstep(.84,1.06,y));
     if(frame<.001) { fragColor=vec4(0.); return; }
 
-    // Bass swells the entire gas bank. Individual notes lift different parts
-    // of the crest, with a low-frequency pressure wave moving to the edges.
-    float beatAge=clamp(nebulaAttacks.w,0.,1.);
-    float radius=.04+.49*beatAge;
-    float waveOffset=(abs(x)-radius)/.118;
-    float pressure=kick*(1.-beatAge)*exp(-waveOffset*waveOffset);
-    float crest=.345+.09*sin(13.6*x-phase*.67)+.051*cos(28.*x+phase*.44)
-                +.019*sin(56.*x-phase*.38)+.145*low+.235*note+.122*pressure;
+#ifdef NEBULA_FULLSCREEN
+    vec4 coefficients=texelFetch(nebulaColumns,ivec2(int(gl_FragCoord.x)-viewportX,0),0);
+    vec2 shape=(coefficients.rb*256.+coefficients.ga)*(255./65535.)*vec2(1.,2.);
+#else
+    vec2 shape=columnShape(u);
+#endif
+    float note=shape.x,crest=shape.y;
     float body=.62+.36*low+.22*mid;
     vec2 dxy=vec2(u*8.7,y*3.9);
     vec2 flow=vec2(lattice(dxy*.72+vec2(3.6,-phase*.43)),
@@ -100,16 +132,24 @@ void main() {
     vec3 smoke=pigment*.83;
     vec3 light=mix(crestTone,vec3(1.),.08+.30*power);
     float sparkle=0.;
-    if(immersive>.5) {
+#ifndef NEBULA_FULLSCREEN
+    if(immersive>.5)
+#endif
+    {
         vec2 grid=pos/21.;
         vec2 cell=floor(grid);
         float seed=hash(cell);
-        vec2 st=fract(grid)-vec2(.21+.58*hash(cell+12.),.22+.57*hash(cell-7.));
-        float core=exp(-dot(st,st)*(570.-220.*highs));
-        sparkle=core*smoothstep(.84,.995,seed)*(.07+.18*highs)*(1.-.57*min(1.,mass));
+        // For this majority of cells, the original smoothstep was exactly
+        // zero. Skip the remaining hashes and sparkle exponent for them.
+        if(seed>.84) {
+            vec2 st=fract(grid)-vec2(.21+.58*hash(cell+12.),.22+.57*hash(cell-7.));
+            float core=exp(-dot(st,st)*(570.-220.*highs));
+            sparkle=core*smoothstep(.84,.995,seed)*(.07+.18*highs)*(1.-.57*min(1.,mass));
+        }
     }
     float visibility=frame*mix(.41,1.,playing);
     vec3 rgb=smoke*mass+light*hot+light*sparkle;
     float alpha=min(1.,mass+hot+sparkle);
     fragColor=vec4(min(rgb,vec3(alpha)),alpha)*visibility*qt_Opacity;
 }
+#endif

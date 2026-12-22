@@ -101,6 +101,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     final Contours contours = new Contours();
     SaturnRenderer saturn;
     boolean saturnBad;
+    NebulaColumns nebulaColumns;
+    boolean nebulaFastUnavailable;
     final int[] programs = new int[8], textures = new int[7];
     final Map<String, Integer> locs = new HashMap<>();
     AlbumPalette last;
@@ -121,10 +123,19 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
 
     int make(String name) throws Exception {
+      return make(name, "");
+    }
+
+    int make(String name, String define) throws Exception {
       String src;
       try (Scanner scan =
           new Scanner(getContext().getAssets().open(name + ".frag"), "UTF-8").useDelimiter("\\A")) {
         src = scan.next();
+      }
+      if (!define.isEmpty()) {
+        // GLSL requires #version first; use only fixed defines from Field.
+        int afterVersion = src.indexOf('\n') + 1;
+        src = src.substring(0, afterVersion) + "#define " + define + "\n" + src.substring(afterVersion);
       }
       int v =
           shader(
@@ -236,35 +247,28 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         }
       }
       if (programs[m] < 0) return;
-      if (program != programs[m]) {
-        program = programs[m];
-        glUseProgram(program);
-        locs.clear();
-      }
-      if (m == 0) {
-        contours.draw(a, sx, sy);
+      if (m == 0 || m == 6) {
+        use(programs[m]);
+        if (m == 0) contours.draw(a, sx, sy);
+        else prism(a);
         return;
       }
-      if (m == 6) {
-        prism(a);
-        return;
-      }
-      glUniform1i(u("paletteStrip"), 0);
-      glUniform1i(u("noiseMap"), 1);
-      glUniform1i(u("weatherMap"), 2);
-      glUniform1i(u("dustProfile"), 3);
-      glUniform1i(u("dustMap"), 4);
       float x = a.left, w = a.right - x, h = a.bottom - a.top, c = a.center - x, sp = a.space;
       if (m == 2) {
         h = sp * 1.08f;
         w = Math.min(h * 4.7f, 2 * Math.min(c, w - c));
         x = a.center - w / 2;
       }
-      glViewport(
-          Math.round(x * sx),
-          Math.round((540 - a.bottom) * sy),
-          Math.round(w * sx),
-          Math.round(h * sy));
+      int vx = Math.round(x * sx), vy = Math.round((540 - a.bottom) * sy);
+      int vw = Math.round(w * sx), vh = Math.round(h * sy);
+      boolean nebulaFast = m == 5 && a.full && vh > 0 && fastNebula(a, vw);
+      use(nebulaFast ? nebulaColumns.fullscreen : programs[m]);
+      glUniform1i(u("paletteStrip"), 0);
+      glUniform1i(u("noiseMap"), 1);
+      glUniform1i(u("weatherMap"), 2);
+      glUniform1i(u("dustProfile"), 3);
+      glUniform1i(u("dustMap"), 4);
+      glViewport(vx, vy, vw, vh);
       glUniform2f(u("fieldSize"), w, h);
       glUniform1f(u("qt_Opacity"), 1);
       float play = a.playing ? 1 : 0,
@@ -286,13 +290,54 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         glUniform1f(u("playing"), play);
         glUniform1f(u("immersive"), a.full ? 1 : 0);
         glUniform1i(u("cloudMap"),6);
-        vec("nebulaAttacks", Math.min(1, .91f*a.flash + .32f*a.beat), a.vocal, a.air, a.age);
+        if (nebulaFast) {
+          glUniform1i(u("nebulaColumns"), NebulaColumns.TEXTURE_UNIT);
+          glUniform1i(u("viewportX"), vx);
+        }
+        vec("nebulaAttacks", NebulaColumns.kick(a), a.vocal, a.air, a.age);
         glUniform4fv(u("lowerBands"), 1, a.coarse, 0);
         glUniform4fv(u("upperBands"), 1, a.coarse, 4);
       } else {
         for (int k = 0; k < 4; k++) glUniform4fv(u("b" + k), 1, a.latest, 4 * k);
       }
-      glDrawArrays(GL_TRIANGLES, 0, 3);
+      if (m == 5 && !a.full && w > 0 && h > 0 && vw > 0 && vh > 0) {
+        // Leave the viewport untouched: only trim the known-transparent
+        // bounds after the full clear, including a derivative safety margin.
+        int x0 = NebulaClip.lowX(vw), x1 = NebulaClip.highX(vw);
+        int y0 = NebulaClip.lowY(vh, h, sp, a.safe), y1 = NebulaClip.highY(vh, h, sp, a.safe);
+        glEnable(GL_SCISSOR_TEST);
+        try {
+          glScissor(vx + x0, vy + y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
+          glDrawArrays(GL_TRIANGLES, 0, 3);
+        } finally {
+          glDisable(GL_SCISSOR_TEST);
+        }
+      } else {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+      }
+    }
+
+    void use(int next) {
+      if (program == next) return;
+      program = next;
+      glUseProgram(program);
+      locs.clear();
+    }
+
+    boolean fastNebula(Frame a, int width) {
+      if (nebulaFastUnavailable || width < 1) return false;
+      try {
+        if (nebulaColumns == null) nebulaColumns = new NebulaColumns(
+            make("nebula", "NEBULA_COLUMN_PASS"), make("nebula", "NEBULA_FULLSCREEN"));
+        // The independent prepass selects a different GLES program.
+        program = 0;
+        if (nebulaColumns.render(a, width)) return true;
+      } catch (Exception e) {
+        Log.w("MicroField", "Nebula fullscreen prepass unavailable", e);
+      }
+      // A failed shader or framebuffer must never blank the existing view.
+      nebulaFastUnavailable = true;
+      return false;
     }
 
     void beam(

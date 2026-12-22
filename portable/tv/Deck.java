@@ -1150,7 +1150,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.center = l.center;
     a.safe = l.safe;
     a.voice = l.voice;
-    a.phase = viz == 5 ? env.time : env.phase;
+    // Nebula drift follows playback, not the envelope's capped smoothing
+    // step. A missed render frame must not slow the cloud's motion.
+    a.phase = viz == 5 ? pos * .001f : env.phase;
     a.bass = env.bass;
     a.mid = env.mid;
     a.high = env.high;
