@@ -72,9 +72,14 @@ void main(){
     vec2 q1=project(vec2(cos(b),sin(b))*(radius-thickness));
     vec2 q2=project(vec2(cos(b),sin(b))*radius);
     vec2 q3=project(vec2(cos(a),sin(a))*radius);
+#ifdef ORBIT_INDEXED_RINGS
+    int face=gl_VertexID/4;
+    int corner=gl_VertexID%4;
+#else
     int face=gl_VertexID/6;
     int k=gl_VertexID%6;
     int corner=k==0||k==3?0:(k==1?1:(k==5?3:2));
+#endif
     vec2 xy;
     float top=0.;
     if(face==0){

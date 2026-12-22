@@ -9,6 +9,8 @@
 <uses-feature android:name="android.software.leanback" android:required="true"/>
 <queries><intent><action android:name="android.content.pm.action.CONFIRM_INSTALL"/></intent></queries>
 <application android:icon="@drawable/icon" android:banner="@drawable/banner" android:label="Micro-Pandora" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+<!-- Private in-home QA only: omit this flag from production packages. -->
+<meta-data android:name="org.micro23.micropandora.tv32.ORBIT_COMPARISON" android:value="true"/>
 <receiver android:name=".UpdateInstallResult" android:exported="false"/>
 <provider android:name=".ApkProvider" android:authorities="org.micro23.micropandora.tv32.updates" android:exported="false" android:grantUriPermissions="true"/>
 <activity android:name=".Player" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|uiMode">

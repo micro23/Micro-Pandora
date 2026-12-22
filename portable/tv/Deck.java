@@ -27,17 +27,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private Bitmap paletteCover;
   private int paletteTheme=-1;
   int ink, muted, panel, shell, accent;
-  final String[] modes = {
-    "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
-  };
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
   final String[] tools = {"󰒓", "󰋗"};
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
   final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
-  final String[] vizOptions = {
-    "Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"
-  };
-  int theme, viz;
+  final String[] vizOptions;
+  final boolean orbitComparison;
+  int theme, viz, orbitVariant;
 
   int visualizerChoice() {
     return selected();
@@ -52,11 +48,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Shuffle rotation = new Shuffle();
 
   int selected() {
-    return rotation.random ? Shuffle.RANDOM_SELECTION : viz;
+    return OrbitComparison.choice(orbitVariant,viz,rotation.random);
   }
 
   void setMode(int id) {
-    viz = rotation.choose(id);
+    orbitVariant = OrbitComparison.variant(id,orbitComparison);
+    int next = OrbitComparison.mode(id,orbitComparison);
+    // Changing only the shader/geometry path cannot reset the Orbit clock
+    // or enter the random bag. Retain the same underlying renderer mode.
+    if (next == 2 && viz == 2 && !rotation.random) return;
+    viz = rotation.choose(next);
   }
 
   boolean side, lyrics, full, results, autoHideStations;
@@ -88,6 +89,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
     versionLabel = "Micro-Pandora " + installed + "   /   Fire TV";
     field = f;
     background = bg;
+    boolean comparison = false;
+    try {
+      android.content.pm.ApplicationInfo app = p.getPackageManager().getApplicationInfo(
+          p.getPackageName(), android.content.pm.PackageManager.GET_META_DATA);
+      comparison = app.metaData != null && app.metaData.getBoolean(OrbitComparison.MANIFEST_FLAG);
+    } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+    orbitComparison = comparison;
+    String[] standard = {"Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"};
+    vizOptions = comparison ? new String[] {"Spectrum", "Mirror", "Orbit", "Starling", "Echo",
+        "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL}
+        : standard;
     prefs = p.getSharedPreferences("stage", 0);
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
     // Read defaults only for unset keys; upgrades respect any saved selection.
@@ -221,7 +233,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void save() {
     prefs
         .edit()
-        .putInt("mode", selected())
+        .putInt("mode", OrbitComparison.mode(selected(),orbitComparison))
         .putInt("theme", theme)
         .putBoolean("side", side)
         .putBoolean("autoHideStations", autoHideStations)
@@ -667,7 +679,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     center("Stations", x + 44, 21, 11, ink, 51);
     float tx = 885;
     tile(tx - 144, 9, 80, 24, focus(1, 1), shell);
-    icon(marks[selected()], tx - 132, 21, 11, accent);
+    icon(marks[OrbitComparison.mode(selected(),orbitComparison)], tx - 132, 21, 11, accent);
     center(visualizerName(), tx - 102, 21, 10, ink, 46);
     icon("󰅀", tx - 73, 21, 10, muted);
     tile(tx - 59, 9, 54, 24, focus(1, 2), shell);
@@ -1088,9 +1100,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void drawMenu() {
     String[] list = options();
-    float w = popup == 1 ? 220 : 380,
+    float w = popup == 1 ? (orbitComparison ? 286 : 220) : 380,
         h = 62 + list.length * 39,
-        x = popup == 1 ? 590 : (960 - w) * .5f,
+        x = popup == 1 ? (orbitComparison ? 554 : 590) : (960 - w) * .5f,
         y = popup == 1 ? 42 : (540 - h) * .5f;
     if (popup == 2) {
       preferences();
@@ -1116,11 +1128,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       target(4,k,x,yy-19,w,38);
       if (choice == k) tile(x + 9, yy - 17, w - 18, 34, true, shell);
       if (popup == 1) {
-        icon(marks[k], x + 25, yy, 12, accent);
+        icon(marks[OrbitComparison.mode(k,orbitComparison)], x + 25, yy, 12, accent);
         if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 12, accent);
       }
       label(
-          popup == 1 && k == 9 ? "Random   ·   30s" : list[k],
+          popup == 1 && k == Shuffle.RANDOM_SELECTION ? "Random   ·   30s" : list[k],
           x + (popup == 1 ? 42 : 19),
           yy,
           15,
@@ -1139,6 +1151,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     Field.Frame l = layoutFrame;
     Field.Frame a = new Field.Frame();
     a.mode = l.mode;
+    a.orbitVariant = a.mode == 2 ? orbitVariant : OrbitComparison.CONTROL;
     a.full = full;
     a.playing = running;
     a.position = pos;

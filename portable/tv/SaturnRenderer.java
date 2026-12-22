@@ -3,32 +3,105 @@ package org.micro23.micropandora.tv32;
 import static android.opengl.GLES30.*;
 import android.content.res.AssetManager;
 import java.io.InputStream;
+import java.io.IOException;
 import java.util.Scanner;
 
 /** A small globe pass between the two halves of one GPU-driven Saturn disc. */
 final class SaturnRenderer {
   private static final float[] QUIET_BANDS = new float[56];
-  private int ring, globe, ringVao, globeVao;
-  private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSecondsUniform, ringRise, ringTilt;
-  private int globeDrive, globePixel, globeSpinUniform;
+  private static final String GLOBE_VERTEX =
+      "#version 300 es\nout vec2 localUV;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));localUV=p*2.-1.;gl_Position=vec4(localUV,0.,1.);}";
+  private static final String CLIPPED_VERTEX =
+      "#version 300 es\nlayout(location=0) in vec2 pos;out vec2 localUV;void main(){localUV=pos;gl_Position=vec4(pos,0.,1.);}";
+  private Ring ring, indexed;
+  private Globe globe, clipped;
+  private boolean indexedFailed, clippedFailed;
+  private AssetManager assets;
+
+  private static final class Ring {
+    final int p, vao, size, drive, bands, face, seconds, rise, tilt;
+    Ring(AssetManager assets, boolean indexed) throws Exception {
+      String vertex = read(assets,"saturn-disc.vert");
+      if (indexed) {
+        int end = vertex.indexOf('\n');
+        if (end < 0) throw new IOException("Missing ring shader version");
+        vertex = vertex.substring(0,end+1) + "#define ORBIT_INDEXED_RINGS 1\n" + vertex.substring(end+1);
+      }
+      p = program(vertex, read(assets,"saturn-disc.frag")); vao = vao();
+      size=uniform(p,"uSize"); drive=uniform(p,"uDrive"); bands=uniform(p,"uBands[0]");
+      face=uniform(p,"uFace"); seconds=uniform(p,"uSeconds"); rise=uniform(p,"uRise"); tilt=uniform(p,"uTilt");
+      glUseProgram(p); glUniform1i(uniform(p,"paletteStrip"),0); glUniform1f(uniform(p,"uAspect"),.29f);
+      if (indexed) {
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocateDirect(OrbitComparison.RING_INDICES.length);
+        buf.put(OrbitComparison.RING_INDICES).position(0);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer());
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,buf.capacity(),buf,GL_STATIC_DRAW);
+        glBindVertexArray(0);
+      }
+    }
+
+    void draw(float side, int bars, boolean useIndices) {
+      glUniform1f(face,side);
+      if (useIndices) glDrawElementsInstanced(GL_TRIANGLES,OrbitComparison.RING_INDICES.length,GL_UNSIGNED_BYTE,0,bars);
+      else glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
+    }
+  }
+
+  private static final class Globe {
+    final int p, vao, drive, pixel, spin;
+    Globe(AssetManager assets, boolean clipped) throws Exception {
+      p = program(clipped ? CLIPPED_VERTEX : GLOBE_VERTEX, read(assets,"saturn-globe.frag")); vao = vao();
+      drive=uniform(p,"uDrive"); pixel=uniform(p,"uPixel"); spin=uniform(p,"globeSpin");
+      // Field binds the same world atlas for control, test and fallback.
+      glUseProgram(p); glUniform1i(uniform(p,"uAtmosphere"),2); glUniform1i(uniform(p,"paletteStrip"),0);
+      if (clipped) {
+        float[] verts = OrbitComparison.clipFan();
+        java.nio.FloatBuffer buf = java.nio.ByteBuffer.allocateDirect(verts.length*4)
+            .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+        buf.put(verts).position(0);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, buffer());
+        glBufferData(GL_ARRAY_BUFFER,verts.length*4,buf,GL_STATIC_DRAW);
+        glVertexAttribPointer(0,2,GL_FLOAT,false,0,0);
+        glEnableVertexAttribArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER,0);
+        glBindVertexArray(0);
+      }
+    }
+  }
+
+  private static int vao() {
+    int[] obj = new int[1]; glGenVertexArrays(1,obj,0); return obj[0];
+  }
+
+  private static int buffer() {
+    int[] obj = new int[1]; glGenBuffers(1,obj,0); return obj[0];
+  }
 
   void init(AssetManager assets) throws Exception {
-    ring = program(read(assets,"saturn-disc.vert"), read(assets,"saturn-disc.frag"));
-    globe = program("#version 300 es\nout vec2 localUV;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));localUV=p*2.-1.;gl_Position=vec4(localUV,0.,1.);}",
-                    read(assets,"saturn-globe.frag"));
-    ringSize = uniform(ring,"uSize"); ringDrive = uniform(ring,"uDrive");
-    ringBands = uniform(ring,"uBands[0]"); ringAspect = uniform(ring,"uAspect");
-    globeDrive = uniform(globe,"uDrive"); globePixel = uniform(globe,"uPixel");
-    globeSpinUniform = uniform(globe,"globeSpin");
-    ringFace = uniform(ring,"uFace"); ringSecondsUniform=uniform(ring,"uSeconds"); ringRise=uniform(ring,"uRise"); ringTilt=uniform(ring,"uTilt");
-    int[] obj = new int[2]; glGenVertexArrays(2,obj,0);
-    ringVao=obj[0]; globeVao=obj[1]; glBindVertexArray(0);
-    // Field binds the same world atlas for this renderer and its fallback.
-    glUseProgram(globe); glUniform1i(uniform(globe,"uAtmosphere"),2);
-    glUniform1i(uniform(globe,"paletteStrip"),0);
-    glUseProgram(ring); glUniform1i(uniform(ring,"paletteStrip"),0);
-    glUniform1f(ringAspect,.29f);
-    glUseProgram(0); glActiveTexture(GL_TEXTURE0);
+    this.assets = assets;
+    ring = new Ring(assets,false);
+    globe = new Globe(assets,false);
+    glBindVertexArray(0); glUseProgram(0); glActiveTexture(GL_TEXTURE0);
+  }
+
+  private int prepare(int variant) {
+    try {
+      if (variant == OrbitComparison.CLIPPED && clipped == null && !clippedFailed) {
+        clipped = new Globe(assets,true);
+        if (glGetError() != GL_NO_ERROR) throw new IllegalStateException("Clipped globe geometry");
+      } else if (variant == OrbitComparison.INDEXED && indexed == null && !indexedFailed) {
+        indexed = new Ring(assets,true);
+        if (glGetError() != GL_NO_ERROR) throw new IllegalStateException("Indexed ring geometry");
+      }
+    } catch (Exception ex) {
+      if (variant == OrbitComparison.CLIPPED) { clipped = null; clippedFailed = true; }
+      else { indexed = null; indexedFailed = true; }
+      android.util.Log.w("MicroField", "Orbit experiment unavailable: " + OrbitComparison.label(variant),ex);
+    }
+    return (variant == OrbitComparison.CLIPPED && clipped == null)
+        || (variant == OrbitComparison.INDEXED && indexed == null) ? OrbitComparison.CONTROL : variant;
   }
 
   static void filter(boolean wrap) {
@@ -38,9 +111,13 @@ final class SaturnRenderer {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
 
-  void draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin) {
+  int draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
-    if (!layout.visible()) return;
+    if (!layout.visible()) return f.orbitVariant;
+    int variant = prepare(f.orbitVariant);
+    boolean useClip = variant == OrbitComparison.CLIPPED, useIndices = variant == OrbitComparison.INDEXED;
+    Globe g = useClip ? clipped : globe;
+    Ring r = useIndices ? indexed : ring;
     float cy=layout.y, halfWidth=layout.halfWidth, radius=layout.radius;
     float ringHeight=layout.ringHeight*layout.ringGutter;
     int bars=SaturnLayout.PER_HALF;
@@ -51,27 +128,27 @@ final class SaturnRenderer {
     glEnable(GL_SCISSOR_TEST);
     glScissor(Math.round(f.left*sx),Math.round((540-layout.bottom)*sy),
               Math.max(1,Math.round((f.right-f.left)*sx)),Math.max(1,Math.round((layout.bottom-layout.top)*sy)));
-    glUseProgram(ring); glBindVertexArray(ringVao);
-    glUniform2f(ringSize,.96f,.96f/layout.ringGutter);
-    glUniform4f(ringDrive,phase,drive,age,f.playing?1:0);
-    glUniform4fv(ringBands,14,f.orbitAttack != null ? f.orbitAttack : QUIET_BANDS,0);
-    glUniform1f(ringTilt,SaturnLayout.tilt(ringSeconds));
-    glUniform1f(ringSecondsUniform,ringSeconds); glUniform1f(ringRise,layout.lift);
+    glUseProgram(r.p); glBindVertexArray(r.vao);
+    glUniform2f(r.size,.96f,.96f/layout.ringGutter);
+    glUniform4f(r.drive,phase,drive,age,f.playing?1:0);
+    glUniform4fv(r.bands,14,f.orbitAttack != null ? f.orbitAttack : QUIET_BANDS,0);
+    glUniform1f(r.tilt,SaturnLayout.tilt(ringSeconds));
+    glUniform1f(r.seconds,ringSeconds); glUniform1f(r.rise,layout.lift);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
-    glUniform1f(ringFace,0);
-    glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
-    glUseProgram(globe); glBindVertexArray(globeVao);
-    glUniform4f(globeDrive,phase,drive,age,f.playing?1:0);
-    glUniform2f(globeSpinUniform,rollCos,rollSin);
-    glUniform1f(globePixel,Math.max(.006f,1.35f/(radius*sy)));
+    r.draw(0,bars,useIndices);
+    glUseProgram(g.p); glBindVertexArray(g.vao);
+    glUniform4f(g.drive,phase,drive,age,f.playing?1:0);
+    glUniform2f(g.spin,rollCos,rollSin);
+    glUniform1f(g.pixel,Math.max(.006f,1.35f/(radius*sy)));
     viewport(f.center,cy,radius*1.22f,radius*1.22f,sx,sy);
-    glDrawArrays(GL_TRIANGLES,0,3);
-    glUseProgram(ring); glBindVertexArray(ringVao);
+    if (useClip) glDrawArrays(GL_TRIANGLE_FAN,0,OrbitComparison.SIDES + 2);
+    else glDrawArrays(GL_TRIANGLES,0,3);
+    glUseProgram(r.p); glBindVertexArray(r.vao);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
-    glUniform1f(ringFace,1);
-    glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
+    r.draw(1,bars,useIndices);
     glBindVertexArray(0); glUseProgram(0);
     glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
+    return variant;
   }
 
   static void viewport(float cx,float cy,float w,float h,float sx,float sy) {

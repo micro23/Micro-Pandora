@@ -32,6 +32,12 @@ In Settings, choose **Manage stations** to open the full-screen editor. Use Up a
 
 The app checks GitHub automatically while active, at most once every 12 hours. Use **App updates** to check manually. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.
 
+## Private Orbit comparison build
+
+The comparison manifest flag adds **Orbit: Clipped Globe** and **Orbit: Indexed Rings** to the Visualizer menu alongside the normal **Orbit** control. The clipped mode avoids drawing nearly transparent halo pixels at native resolution; the indexed mode reuses ring vertices. All three use the same audio response, clock, planet texture and layout. Neither test mode enters Random or saves its private choice as the standard renderer ID.
+
+Compare them one at a time in the same playing session, keeping fullscreen, lyrics, display size and station fixed. After each switch, allow the layout to settle and collect 20 seconds of `MicroField` FPS windows with the matching variant label. An on-device fallback is labeled explicitly and must not count toward that variant. Omit the comparison manifest flag from public packages.
+
 ## Build
 
 Set JAVA_HOME to JDK 17 and ANDROID_HOME to an Android SDK with platform 35 and build-tools 35.0.1. Install Bash, Python 3.11, curl, shasum, zip and OpenSSL. From the repository root run
@@ -51,7 +57,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
+javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done

@@ -107,6 +107,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     final Contours contours = new Contours();
     SaturnRenderer saturn;
     boolean saturnBad;
+    int saturnVariant;
     NebulaColumns nebulaColumns;
     boolean nebulaFastUnavailable;
     final int[] programs = new int[8], textures = new int[7];
@@ -233,7 +234,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          saturn.draw(a,sx,sy,SaturnMotion.OrbitClock.ringSeconds(a.orbitTime),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
+          saturnVariant = saturn.draw(a,sx,sy,SaturnMotion.OrbitClock.ringSeconds(a.orbitTime),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -513,8 +514,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             if (current.mode == 2 || current.mode == 5) {
               String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
                   : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
-              view = (current.mode == 2 ? "Orbit " : "Nebula ") + view;
-              if (current.mode == 2 && saturnBad) view += " (fallback)";
+              view = (current.mode == 2 ? OrbitComparison.label(current.orbitVariant) + " " : "Nebula ") + view;
+              if (current.mode == 2 && (saturnBad || saturnVariant != current.orbitVariant)) view += " (fallback)";
               if (!vizView.equals(view)) {
                 vizView = view;
                 pipeline.clear();
