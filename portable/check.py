@@ -587,6 +587,48 @@ def verify(app, phone, store=None, unlock=None):
                 expect('!service.status.trackId && !cover.hasArtwork && !backdrop.silhouetteReady')
             print("Passed fresh phone first-track spectrum, high-resolution cover fallback, background and stop")
             return
+        if "--compact-mac" in sys.argv:
+            assert not phone and window.property("cocoa")
+            expect("service.connected && service.stations.length === 21")
+            window.resize(560, 400)
+            expect("panel.compactMac && panel.singlePaneMac && !panel.stationGridLayout")
+            assert locate("stationResult_0", window.contentItem()) is not None
+            js('service.activateStation("ST:1")')
+            expect('service.playing && panel.currentTab === "nowplaying"')
+            js("service.stationSidebarCollapsed = false; panel.closedAfterStationPick = false")
+            js("service.togglePin(service.stations[1]); service.togglePin(service.stations[2])")
+            expect("panel.pinnedStations.length === 2 && panel.unpinnedStations.length === 19")
+            for width, height, compact, single in (
+                (560, 400, True, True), (700, 690, True, True),
+                (896, 646, True, False), (1100, 440, True, False),
+                (1120, 760, False, False),
+            ):
+                window.resize(width, height)
+                expect(f"panel.compactMac === {str(compact).lower()} && "
+                       f"panel.singlePaneMac === {str(single).lower()}")
+                wait()
+                check_desktop_transport(window, "player")
+                assert locate("headerPreferencesButton", window.contentItem()) is not None
+                assert js("!service.stationSidebarCollapsed"), "Resizing overwrote the saved drawer option"
+                if single:
+                    click("stationSidebarToggle")
+                    expect('panel.currentTab === "stations" && service.playing')
+                    search = locate("stationSearchField", window.contentItem())
+                    row = locate("stationResult_0", window.contentItem())
+                    assert search is not None and row is not None and row.height() >= 35
+                    js('panel.closeSearch()')
+                    expect('panel.currentTab === "nowplaying"')
+                else:
+                    row = locate("drawerStation_0", window.contentItem())
+                    pin = locate("drawerPin_0", window.contentItem())
+                    assert pin is not None and row is not None and row.height() >= 35
+                    for item in (pin, row):
+                        viewport = item.parentItem().parentItem()
+                        top = item.mapToItem(viewport, QPoint(0, 0)).y()
+                        assert 0 <= top <= viewport.height() - item.height() + 1
+            print("Mac compact layout: five sizes, cold-start station list, active playback, "
+                  "station search, preferences, transport and drawer preference passed")
+            return
         if "--transport-controls" in sys.argv:
             assert not phone
             expect("service.connected && service.stations.length === 2")

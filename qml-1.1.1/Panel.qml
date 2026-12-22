@@ -82,7 +82,13 @@ Item {
   property int tvColumn: 2
   readonly property var tvButtons: [playerThumbDownButton, playerSnoozeButton, playerPlayButton,
                                     playerNextButton, playerThumbUpButton]
-  readonly property bool sidebarCollapsed: immersive ? !showFullscreenSidebar : launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
+  // A skinny Mac window needs a full-width library, not two clipped columns.
+  // This is a layout decision only; keep the user's normal drawer preference.
+  readonly property bool compactMac: window.cocoa === true && !fullscreen
+    && (window.width < Style.space(960) || window.height < Style.space(620))
+  readonly property bool singlePaneMac: compactMac && window.width < Style.space(735)
+  readonly property bool stationGridLayout: launchStations && !compactMac
+  readonly property bool sidebarCollapsed: immersive ? !showFullscreenSidebar : singlePaneMac || launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
@@ -326,6 +332,11 @@ Item {
 
   function toggleSidebar() {
     if (launchStations) return
+    if (singlePaneMac) {
+      if (currentTab === "stations") closeSearch()
+      else focusSearch()
+      return
+    }
     if (immersive) {
       showFullscreenSidebar = !showFullscreenSidebar
       return
@@ -417,7 +428,7 @@ Item {
     var list = keyboardStations
     if (!list.length) return
     stationCursor = wrapIndex(stationCursor, list.length, delta)
-    if (launchStations)
+    if (stationGridLayout)
       Qt.callLater(function() { launchGrid.positionViewAtIndex(stationCursor, GridView.Contain) })
     else if (currentTab === "stations")
       Qt.callLater(function() { searchFlick.positionViewAtIndex(stationCursor, ListView.Contain) })
@@ -893,10 +904,10 @@ Item {
           drawerSearch.forceActiveFocus()
           event.accepted = true
         } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
-          const stride = root.launchStations && root.stationMode === "library" ? launchGrid.columns : 1
+          const stride = root.stationGridLayout && root.stationMode === "library" ? launchGrid.columns : 1
           root.moveStation(event.key === Qt.Key_Down ? stride : -stride)
           event.accepted = true
-        } else if (root.launchStations && root.stationMode === "library" && !ctrl
+        } else if (root.stationGridLayout && root.stationMode === "library" && !ctrl
             && (!typing || !root.stationFilter) && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
           root.moveStation(event.key === Qt.Key_Right ? 1 : -1)
           event.accepted = true
@@ -936,7 +947,7 @@ Item {
 
       Item {
         anchors.fill: parent
-        anchors.margins: Style.space(12)
+        anchors.margins: Style.space(root.compactMac ? 8 : 12)
 
         Item {
           id: workspace
@@ -946,7 +957,7 @@ Item {
           anchors.right: parent.right
           anchors.top: parent.top
           anchors.bottom: playerFooter.top
-          anchors.bottomMargin: Style.space(12)
+          anchors.bottomMargin: Style.space(root.compactMac ? 7 : 12)
           // This binding recalculates on list/font/window changes, not scrolling
           // or audio frames. Cap pathological names; delegates elide with a
           // tooltip and the player keeps at least 60% of the workspace.
@@ -955,8 +966,11 @@ Item {
             let longest = 0
             for (let i = 0; i < list.length; ++i)
               longest = Math.max(longest, drawerFont.advanceWidth(String(list[i].name || "Station")))
-            return Math.min(Style.space(336), width * 0.40,
-              Math.max(Style.space(210), Math.ceil(longest) + Style.space(142)))
+            return root.compactMac
+              ? Math.min(Style.space(242), width * 0.30,
+                  Math.max(Style.space(195), Math.ceil(longest) + Style.space(78)))
+              : Math.min(Style.space(336), width * 0.40,
+                  Math.max(Style.space(210), Math.ceil(longest) + Style.space(142)))
           }
 
           FontMetrics {
@@ -969,13 +983,13 @@ Item {
           Item {
             id: sidebarSlot
             objectName: "stationSidebar"
-            visible: !root.launchStations
+            visible: !root.launchStations && !root.singlePaneMac
             anchors.left: parent.left
-            width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(12)
+            width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(root.compactMac ? 8 : 12)
             height: parent.height
             clip: true
             Behavior on width {
-              enabled: !root.launchStations && root.currentTab !== "stations"
+              enabled: !root.launchStations && !root.singlePaneMac && root.currentTab !== "stations"
               NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic }
             }
 
@@ -994,12 +1008,12 @@ Item {
 
               ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: Style.space(12)
-                spacing: Style.space(10)
+                anchors.margins: Style.space(root.compactMac ? 8 : 12)
+                spacing: Style.space(root.compactMac ? 5 : 10)
 
                 RowLayout {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(41)
+                  Layout.preferredHeight: Style.space(root.compactMac ? 31 : 41)
                   spacing: Style.space(9)
 
                   Rectangle {
@@ -1043,7 +1057,7 @@ Item {
                     id: drawerSearch
                     objectName: "searchStationSidebarButton"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Style.space(43)
+                    Layout.preferredHeight: Style.space(root.compactMac ? 35 : 43)
                     text: sidebar.width < Style.space(244) ? "Search" : "Search stations"
                     focusable: true
                     KeyNavigation.tab: drawerAdd
@@ -1065,7 +1079,7 @@ Item {
                     id: drawerAdd
                     objectName: "addStationSidebarButton"
                     Layout.preferredWidth: Math.min(Style.space(74), implicitWidth)
-                    Layout.preferredHeight: Style.space(43)
+                    Layout.preferredHeight: Style.space(root.compactMac ? 35 : 43)
                     radius: Style.space(9)
                     horizontalPadding: Style.space(7)
                     text: "Add"
@@ -1086,8 +1100,11 @@ Item {
 
                 DeckSurface {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: Style.space(43)
-                    + Math.min(pinnedContents.implicitHeight, Math.max(Style.space(32), sidebar.height * 0.22))
+                  Layout.preferredHeight: root.compactMac
+                    ? Style.space(30) + Math.min(pinnedContents.implicitHeight,
+                        Style.space(sidebar.height >= Style.space(390) ? 75 : 36))
+                    : Style.space(43)
+                      + Math.min(pinnedContents.implicitHeight, Math.max(Style.space(32), sidebar.height * 0.22))
                   baseColor: root.surface
                   color: "transparent"
                   borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
@@ -1152,7 +1169,7 @@ Item {
                             centeredTitle: pin && pin.name ? pin.name : "Station"
                             stationRow: true
                             pinnedInDrawer: true
-                            height: Style.space(47)
+                            height: Style.space(root.compactMac ? 35 : 47)
                             thumbnail: pin && pin.thumbnail || ""
                             cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1178,7 +1195,7 @@ Item {
                 DeckSurface {
                   Layout.fillWidth: true
                   Layout.fillHeight: true
-                  Layout.minimumHeight: Style.space(94)
+                  Layout.minimumHeight: Style.space(root.compactMac ? 70 : 94)
                   baseColor: root.surface
                   color: "transparent"
                   borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
@@ -1227,7 +1244,7 @@ Item {
                           width: stationFlick.width
                           centeredTitle: modelData.name || "Station"
                           stationRow: true
-                          height: Style.space(47)
+                          height: Style.space(root.compactMac ? 35 : 47)
                           thumbnail: modelData.thumbnail || ""
                           cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1266,6 +1283,7 @@ Item {
 
                 StationTile {
                   objectName: "sidebarPreferencesButton"
+                  visible: !root.compactMac // Preferences stays in the top toolbar.
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.space(40)
                   text: root.updater && root.updater.updateAvailable ? "Preferences · Update available" : "Preferences"
@@ -1304,12 +1322,12 @@ Item {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
-              height: Style.space(44)
-              spacing: Style.space(8)
+              height: Style.space(root.compactMac ? 38 : 44)
+              spacing: Style.space(root.compactMac ? 5 : 8)
 
               TransportButton {
                 id: sidebarToggle
-                visible: !root.launchStations
+                visible: !root.launchStations && (!root.singlePaneMac || root.currentTab === "nowplaying")
                 background: Util.alpha(root.controlSurface, 0.62)
                 objectName: "stationSidebarToggle"
                 Layout.preferredWidth: stationToggleContent.implicitWidth + Style.space(23)
@@ -1319,8 +1337,10 @@ Item {
                 foreground: root.accentAlt
                 accent: root.accentAlt
                 bordered: true
-                tooltipText: root.sidebarCollapsed ? "Show stations · S" : "Hide stations · S"
-                Accessible.checkable: true
+                tooltipText: root.singlePaneMac ? "Open stations"
+                  : root.sidebarCollapsed ? "Show stations · S" : "Hide stations · S"
+                Accessible.name: "Stations"
+                Accessible.checkable: !root.singlePaneMac
                 Accessible.checked: !root.sidebarCollapsed
                 onClicked: root.toggleSidebar()
 
@@ -1454,6 +1474,7 @@ Item {
 
                   Text {
                     id: lyricsLabel
+                    visible: !root.compactMac
                     textFormat: Text.PlainText
                     text: "Lyrics"
                     color: root.lyricsOn ? root.foreground : root.muted
@@ -1628,14 +1649,14 @@ Item {
               anchors.right: parent.right
               anchors.top: pageHeader.bottom
               anchors.topMargin: visible ? Style.space(8) : 0
-              height: visible ? Style.space(50) : 0
+              height: visible ? Style.space(root.compactMac ? 37 : 50) : 0
               spacing: Style.space(8)
 
               TextField {
                 id: stationSearch
                 objectName: "stationSearchField"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Style.space(50)
+                Layout.preferredHeight: Style.space(root.compactMac ? 37 : 50)
                 foreground: root.foreground
                 accent: root.selectionAccent
                 font.family: root.displayFamily
@@ -2173,13 +2194,13 @@ Item {
                     StationDeck {
                       id: launchGrid
                       panel: root
-                      visible: root.launchStations
+                      visible: root.stationGridLayout
                       anchors.fill: searchFlick
                     }
 
                     StationList {
                       id: searchFlick
-                      visible: !root.launchStations
+                      visible: !root.stationGridLayout
                       service: root.service
                       reorderable: !!root.service && typeof root.service.setStationOrder === "function"
                         && !root.stationFilter.trim() && !root.service.creatingStation
@@ -2192,7 +2213,7 @@ Item {
                       clip: true
                       reuseItems: true
                       spacing: Style.space(4)
-                      rows: !root.launchStations && root.currentTab === "stations" && root.stationMode === "library"
+                      rows: !root.stationGridLayout && root.currentTab === "stations" && root.stationMode === "library"
                         ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
@@ -2202,7 +2223,7 @@ Item {
                         required property int index
                         required property var station
                         width: searchFlick.width - (searchScrollBar.visible ? searchScrollBar.width + Style.space(4) : 0)
-                        height: Style.space(55)
+                        height: Style.space(root.compactMac ? 39 : 55)
                         readonly property bool currentStation: !!(root.service && station.path === root.service.stationPath)
                         readonly property bool selected: index === root.stationCursor
 
@@ -2241,7 +2262,7 @@ Item {
                           }
                           Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Style.space(55)
+                            Layout.preferredHeight: searchResult.height
                             StationTile {
                               anchors.fill: parent
                               objectName: "stationResult_" + searchResult.index
@@ -2442,7 +2463,7 @@ Item {
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
-          height: Style.space(96)
+          height: Style.space(root.compactMac ? 72 : 96)
           baseColor: root.surface
           accent: root.accentAlt
           secondaryAccent: root.detailAccent
@@ -2553,7 +2574,8 @@ Item {
                 Layout.preferredHeight: playerPlayButton.height
 
                 readonly property var fit: DesktopTransport.fit(width,
-                  Style.space(workspace.roomy ? 60 : 52), Style.space(workspace.roomy ? 45 : 38), Style.space(10))
+                  Style.space(workspace.roomy ? 60 : root.compactMac ? 44 : 52),
+                  Style.space(workspace.roomy ? 45 : root.compactMac ? 33 : 38), Style.space(10))
                 readonly property real gap: root.tv ? Style.space(10) : fit.gap
                 readonly property real secondarySize: root.tv ? Style.space(workspace.roomy ? 45 : 38) : fit.secondary
 
