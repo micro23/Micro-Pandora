@@ -87,7 +87,10 @@ Item {
   readonly property bool compactMac: window.cocoa === true && !fullscreen
     && (window.width < Style.space(960) || window.height < Style.space(620))
   readonly property bool singlePaneMac: compactMac && window.width < Style.space(735)
-  readonly property bool stationGridLayout: launchStations && !compactMac
+  // In the Mac window, keep the full Stations page in cards regardless
+  // of the current track. The separate player drawer keeps its list.
+  readonly property bool macStationCards: window.cocoa === true && !fullscreen && currentTab === "stations"
+  readonly property bool stationGridLayout: macStationCards || (launchStations && !compactMac)
   readonly property bool sidebarCollapsed: immersive ? !showFullscreenSidebar : singlePaneMac || launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
@@ -2194,6 +2197,7 @@ Item {
                     StationDeck {
                       id: launchGrid
                       panel: root
+                      compactCards: root.macStationCards && root.compactMac
                       visible: root.stationGridLayout
                       anchors.fill: searchFlick
                     }

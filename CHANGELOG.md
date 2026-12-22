@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.53
+
+- Mac: Keep artwork cards in Stations before and during playback, with smaller, scrollable cards in compact windows.
+
 ## 1.4.52
 
 - Mac: Keep station search, cards and playback controls accessible in compact windows.

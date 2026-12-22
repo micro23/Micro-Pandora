@@ -73,7 +73,7 @@ class Fixture(DirectPandora):
             if not hasattr(self, "library"):
                 self.library = {f"ST:{i}": f"Library {i} Radio" for i in range(1, 22)}
             self.station_ids = {key: key[3:] for key in self.library}
-            if "--phone" in sys.argv:
+            if "--phone" in sys.argv or "--compact-mac" in sys.argv:
                 self.station_images = {"ST:1": "https://fixture.p-cdn.com/station.png"}
             return list(self.library.items())
         self.station_images = {"ST:2": "fixture://art/2"}
@@ -333,7 +333,7 @@ def verify(app, phone, store=None, unlock=None):
         # Supply only a second synthetic display identity to the policy. The
         # geometry and QML entry points still exercise the real Qt window.
         host.mac_fullscreen = MacDisplayFullscreen(full, lambda: False, screens=lambda: [display, object()])
-    if phone and "--cards" in sys.argv:
+    if (phone and "--cards" in sys.argv) or "--compact-mac" in sys.argv:
         images = StationImages()
         engine.addUrlInterceptor(images)
     host.audio.output.setMuted(True)
@@ -591,10 +591,57 @@ def verify(app, phone, store=None, unlock=None):
             assert not phone and window.property("cocoa")
             expect("service.connected && service.stations.length === 21")
             window.resize(560, 400)
-            expect("panel.compactMac && panel.singlePaneMac && !panel.stationGridLayout")
-            assert locate("stationResult_0", window.contentItem()) is not None
-            js('service.activateStation("ST:1")')
-            expect('service.playing && panel.currentTab === "nowplaying"')
+            expect("panel.compactMac && panel.singlePaneMac && panel.stationGridLayout && !service.playing")
+            deck = locate("launchDeck", window.contentItem())
+
+            def check_cards(compact):
+                wait()
+                assert deck.isVisible() and deck.property("compactCards") == compact
+                assert locate("stationResult_0", window.contentItem()) is None
+                assert deck.property("count") == len(js("panel.filteredStations").toVariant())
+                assert deck.property("columns") >= 3 and deck.property("contentHeight") > deck.height()
+                deck.setProperty("contentY", deck.property("originY"))
+                wait()
+                card = locate("launchCard_0", window.contentItem())
+                art = locate("launchArt_0", window.contentItem())
+                title = locate("launchTitle_0", window.contentItem())
+                assert card and art and title, "Grid must retain the real cover and title delegates"
+                assert card.width() >= 95 and art.height() >= 45 and art.width() >= 70
+                if deck.height() >= 110:
+                    assert card.mapToItem(deck, QPoint(0, round(card.height()))).y() <= deck.height() + 1
+                art_bottom = art.mapToItem(card, QPoint(0, round(art.height()))).y()
+                label_top = title.mapToItem(card, QPoint(0, 0)).y()
+                assert label_top >= art_bottom and title.property("text").startswith("Library ")
+                return card
+
+            check_cards(True)
+            QTest.keyClick(window, Qt.Key_Right)
+            expect("panel.stationCursor === 1")
+            columns = deck.property("columns")
+            QTest.keyClick(window, Qt.Key_Down)
+            expect(f"panel.stationCursor === {1 + columns}")
+            for _ in range(3):
+                QTest.keyClick(window, Qt.Key_Down)
+            wait()
+            assert deck.property("contentY") > deck.property("originY")
+            click("stationSearchField")
+            for char in "library 21":
+                QTest.keyClick(window, Qt.Key(ord(char.upper())))
+            expect('panel.stationFilter === "library 21" && panel.filteredStations.length === 1')
+            wait()
+            assert deck.property("count") == 1 and deck.property("columns") == 1
+            assert deck.property("contentY") == deck.property("originY")
+            assert locate("launchTitle_0", window.contentItem()).property("text") == "Library 21"
+            QTest.keyClick(window, Qt.Key_Return)
+            expect('service.stationPath === "ST:21" && service.playing && panel.currentTab === "nowplaying"')
+            js('panel.focusSearch(); panel.stationFilter = ""')
+            expect('panel.currentTab === "stations" && panel.stationGridLayout && service.playing')
+            for width, height, compact in ((560, 400, True), (700, 690, True), (896, 646, True),
+                                           (1120, 760, False), (560, 400, True)):
+                window.resize(width, height)
+                check_cards(compact)
+            click("launchPlay_0")
+            expect('service.stationPath === "ST:1" && service.playing && panel.currentTab === "nowplaying"')
             js("service.stationSidebarCollapsed = false; panel.closedAfterStationPick = false")
             js("service.togglePin(service.stations[1]); service.togglePin(service.stations[2])")
             expect("panel.pinnedStations.length === 2 && panel.unpinnedStations.length === 19")
@@ -614,8 +661,8 @@ def verify(app, phone, store=None, unlock=None):
                     click("stationSidebarToggle")
                     expect('panel.currentTab === "stations" && service.playing')
                     search = locate("stationSearchField", window.contentItem())
-                    row = locate("stationResult_0", window.contentItem())
-                    assert search is not None and row is not None and row.height() >= 35
+                    card = locate("launchCard_0", window.contentItem())
+                    assert search is not None and card is not None and card.height() >= 100
                     js('panel.closeSearch()')
                     expect('panel.currentTab === "nowplaying"')
                 else:
@@ -626,8 +673,8 @@ def verify(app, phone, store=None, unlock=None):
                         viewport = item.parentItem().parentItem()
                         top = item.mapToItem(viewport, QPoint(0, 0)).y()
                         assert 0 <= top <= viewport.height() - item.height() + 1
-            print("Mac compact layout: five sizes, cold-start station list, active playback, "
-                  "station search, preferences, transport and drawer preference passed")
+            print("Mac compact layout: cold/active station cards, artwork and captions, five sizes, "
+                  "keyboard navigation, scroll, filter and selection, transport and drawer passed")
             return
         if "--transport-controls" in sys.argv:
             assert not phone
@@ -1033,15 +1080,20 @@ def verify(app, phone, store=None, unlock=None):
             sidebar.widthChanged.disconnect(record_width)
             assert sidebar.width() == 0 and not any(widths), widths
 
-            # While playing, the compact station rows keep separate Play
-            # and Pin controls, and drag from the row body.
+            # A Mac station page keeps cards playing or not; other desktops
+            # keep their existing active-playback station list and controls.
             js("panel.focusSearch()")
             wait()
-            row = locate("stationRowBody_0", window.contentItem())
-            next_row = locate("stationRowBody_1", window.contentItem())
+            mac_cards = bool(window.property("cocoa"))
+            body = "launchCardBody_" if mac_cards else "stationRowBody_"
+            row = locate(body + "0", window.contentItem())
+            next_row = locate(body + "1", window.contentItem())
             assert row is not None and next_row is not None
-            start = row.mapToScene(QPoint(int(row.width()/2), int(row.height()/2))).toPoint()
-            end = next_row.mapToScene(QPoint(int(next_row.width()/2), int(next_row.height()/2))).toPoint()
+            if mac_cards:
+                start, end = card_point(0), card_point(1)
+            else:
+                start = row.mapToScene(QPoint(int(row.width()/2), int(row.height()/2))).toPoint()
+                end = next_row.mapToScene(QPoint(int(next_row.width()/2), int(next_row.height()/2))).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
             assert js('service.stationPath === "ST:19"')
             original_order = js("JSON.stringify(service.orderedStations.map(s => s.path))")
@@ -1052,7 +1104,7 @@ def verify(app, phone, store=None, unlock=None):
             assert locate("stationOptions_0", window.contentItem()) is None
             js("service.setStationOrder(" + original_order + ")")
             wait()
-            click("stationPlay_0")
+            click("launchPlay_0" if mac_cards else "stationPlay_0")
             expect('service.stationPath === "ST:2" && service.playing')
             js('panel.playStation("ST:19")')
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')

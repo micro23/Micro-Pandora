@@ -8,13 +8,16 @@ GridView {
   id: grid
   required property var panel
   property bool touchLayout: false
+  property bool compactCards: false
   readonly property bool desktopCards: !touchLayout && !panel.tv
   readonly property var service: panel.service
   readonly property int visiblePins: service ? service.pinnedStations.length : 0
-  readonly property int gap: Style.space(touchLayout ? 8 : 12)
+  readonly property int gap: Style.space(touchLayout || compactCards ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
   // the available rows. Keep a readable minimum width for long libraries.
-  readonly property int capacity: Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
+  readonly property int capacity: compactCards
+    ? Math.max(1, Math.min(10, Math.floor(width / Style.space(122))))
+    : Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
   readonly property int maxRows: Math.max(1, Math.min(capacity > 6 ? 2 : 3, Math.floor(height / Style.space(178))))
   readonly property int pageRows: {
     if (!count || !height) return 1
@@ -29,7 +32,7 @@ GridView {
     }
     return best
   }
-  readonly property int columns: Math.max(1, Math.min(capacity, Math.ceil(count / pageRows)))
+  readonly property int columns: Math.max(1, Math.min(capacity, compactCards ? count : Math.ceil(count / pageRows)))
   readonly property real cardStride: Math.min(cellWidth, Math.round(cellHeight * 1.05))
   readonly property real topInset: Math.max(0, (height - Math.ceil(count / columns) * cellHeight) / 2)
   readonly property bool reorderable: !!service && !panel.stationFilter.trim()
@@ -85,8 +88,11 @@ GridView {
   cellWidth: Math.max(1, Math.floor(width / columns))
   // Keep the desktop card proportions as the phone's safe area and keyboard
   // change the number of rows that fit. Let larger libraries scroll.
-  cellHeight: touchLayout && count > columns * 2
-    ? Math.round(cellWidth * 1.32)
+  // Keep a whole row visible in a short Mac window while retaining a
+  // readable minimum. Larger collections still scroll below that row.
+  cellHeight: compactCards
+    ? Math.max(Style.space(110), Math.min(Style.space(166), Math.round(cellWidth * 1.17), Math.floor(height)))
+    : touchLayout && count > columns * 2 ? Math.round(cellWidth * 1.32)
     : Math.max(1, Math.min(Math.floor(height / pageRows), Math.round(cellWidth * 1.85)))
   boundsBehavior: Flickable.StopAtBounds
   keyNavigationEnabled: false
@@ -188,7 +194,7 @@ GridView {
       y: grid.topInset + grid.gap / 2
       width: grid.cardStride - grid.gap
       height: slot.height - grid.gap
-      radius: Style.space(15)
+      radius: Style.space(grid.compactCards ? 10 : 15)
       color: Qt.tint(grid.panel.surface, Util.alpha(grid.panel.selectionAccent, slot.highlighted ? 0.19 : 0.055))
       border.color: Util.alpha(slot.highlighted ? grid.panel.selectionAccent : grid.panel.foreground,
                                slot.highlighted ? 0.94 : 0.16)
@@ -260,9 +266,10 @@ GridView {
         id: art
         cardSurface: grid.touchLayout ? card.color : "transparent"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Style.space(grid.touchLayout ? 5 : 8)
+        objectName: "launchArt_" + slot.index
+        y: Style.space(grid.touchLayout || grid.compactCards ? 5 : 8)
         width: parent.width - 2 * y
-        height: Math.max(1, parent.height - Style.space(grid.touchLayout ? 72 : 80))
+        height: Math.max(1, parent.height - Style.space(grid.compactCards ? 55 : grid.touchLayout ? 72 : 80))
         thumbnail: slot.modelData.thumbnail || ""
         cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
         tone: grid.panel.selectionAccent
@@ -275,8 +282,8 @@ GridView {
           anchors.centerIn: parent
           visible: grid.desktopCards
           enabled: grid.moving < 0
-          controlSize: Style.space(44)
-          glyphSize: Style.space(26)
+          controlSize: Style.space(grid.compactCards ? 34 : 44)
+          glyphSize: Style.space(grid.compactCards ? 20 : 26)
           radius: width / 2
           glyphText: "󰐊"
           focusable: true
@@ -314,7 +321,8 @@ GridView {
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           font.family: grid.panel.displayFamily
-          font.pixelSize: Math.min(22, Math.max(15, Math.round(card.width / 10)))
+          objectName: "launchTitle_" + slot.index
+          font.pixelSize: grid.compactCards ? Style.space(13) : Math.min(22, Math.max(15, Math.round(card.width / 10)))
           font.weight: Font.DemiBold
           color: grid.panel.foreground
           textFormat: Text.PlainText
@@ -329,7 +337,7 @@ GridView {
           visible: slot.radio
           text: "RADIO"
           font.family: grid.panel.displayFamily
-          font.pixelSize: Style.space(10)
+          font.pixelSize: Style.space(grid.compactCards ? 9 : 10)
           font.letterSpacing: 2
           font.weight: Font.Medium
           color: slot.highlighted ? grid.panel.selectionAccent : grid.panel.muted
