@@ -2,26 +2,50 @@ package org.micro23.micropandora.tv32;
 
 public final class SaturnMotionTest {
   static void check(boolean ok,String reason) {if(!ok) throw new AssertionError(reason);}
+  static float seconds(SaturnMotion.OrbitClock c) {
+    return SaturnMotion.OrbitClock.ringSeconds(c.elapsedNanos());
+  }
+  static float outer(SaturnMotion.OrbitClock c) {
+    return SaturnMotion.OrbitClock.outerTurns(c.elapsedNanos());
+  }
+  static float globe(SaturnMotion.OrbitClock c) {
+    return SaturnMotion.OrbitClock.globeTurns(c.elapsedNanos());
+  }
   public static void main(String[] args) {
     SaturnMotion.OrbitClock fps25=new SaturnMotion.OrbitClock(), fps50=new SaturnMotion.OrbitClock();
     for (int frame=0;frame<=450;frame++) fps25.advance(frame*40_000_000L,true);
     for (int frame=0;frame<=900;frame++) fps50.advance(frame*20_000_000L,true);
-    check(fps25.ringSeconds()==18 && fps25.outerTurns()==.5f && fps25.globeTurns()==.25f
-          && fps25.globeTurns()==fps50.globeTurns(),"18 seconds gives half a ring turn and one quarter globe turn");
+    check(seconds(fps25)==18 && outer(fps25)==.5f && globe(fps25)==.25f
+          && globe(fps25)==globe(fps50),"18 seconds gives half a ring turn and one quarter globe turn");
     fps25.advance(19_000_000_000L,true);
-    check(fps25.ringSeconds()==18 && fps25.globeTurns()==.25f,"missed frames don't jump");
-    fps25.advance(19_040_000_000L,false); fps25.advance(19_080_000_000L,false);
-    check(fps25.ringSeconds()==18 && fps25.globeTurns()==.25f,"pause and Reduce Motion freeze ring and globe together");
-    fps25.advance(19_120_000_000L,true);
-    check(fps25.ringSeconds()==18,"resuming must not count inactive time");
-    fps25.advance(19_160_000_000L,true);
-    check(fps25.ringSeconds()>18 && fps25.globeTurns()>.25f,"resumes both from the same angles");
+    check(seconds(fps25)==19 && globe(fps25)>.25f,"missed foreground frames still advance the orbit");
+    fps25.advance(19_040_000_000L,false);
+    long atPause=fps25.elapsedNanos();
+    check(atPause==19_040_000_000L,"pause keeps play time up to the observed transition");
+    fps25.advance(99_080_000_000L,false);
+    check(fps25.elapsedNanos()==atPause,"pause or hiding the visualizer freezes ring and globe together");
+    fps25.advance(99_120_000_000L,true);
+    check(fps25.elapsedNanos()==atPause,"resuming does not count inactive time");
+    fps25.advance(99_160_000_000L,true);
+    check(fps25.elapsedNanos()==atPause+40_000_000L,"resumes from exactly the held angle");
+
+    SaturnMotion.OrbitClock slow=new SaturnMotion.OrbitClock(), jitter=new SaturnMotion.OrbitClock();
+    // Counterfactual: the previous renderer clock stalls completely if every
+    // consecutive swap is over 500ms. 600ms averages comfortably below 2 FPS.
+    for (int frame=0;frame<=120;frame++) slow.advance(frame*600_000_000L,true);
+    check(seconds(slow)==72f && outer(slow)==0f && globe(slow)==0f,"slow visible swaps do not strand either ring or globe");
+    long stamp=0;
+    for (long delay:new long[]{0,16_000_000L,1_214_000_000L,24_000_000L,750_000_000L,15_996_000_000L}) {
+      stamp+=delay; jitter.advance(stamp,true);
+    }
+    check(seconds(jitter)==18f && outer(jitter)==.5f && globe(jitter)==.25f,
+          "regular and bursty presentation share the same 2:1 wall-clock phase");
     for(int frame=901;frame<=1800;frame++) fps50.advance(frame*20_000_000L,true);
-    check(fps50.outerTurns()==0 && fps50.globeTurns()==.5f,"outer ring wrap must not snap the planet");
+    check(outer(fps50)==0 && globe(fps50)==.5f,"outer ring wrap must not snap the planet");
     for(int frame=1801;frame<=5400;frame++) fps50.advance(frame*20_000_000L,true);
-    check(fps50.ringSeconds()==0 && fps50.globeTurns()==.5f,"existing 108-second ring loop must not snap the planet");
+    check(seconds(fps50)==0 && globe(fps50)==.5f,"existing 108-second ring loop must not snap the planet");
     for(int frame=5401;frame<=10800;frame++) fps50.advance(frame*20_000_000L,true);
-    check(fps50.ringSeconds()==0 && fps50.outerTurns()==0 && fps50.globeTurns()==0,"common cycle wraps without a jump");
+    check(seconds(fps50)==0 && outer(fps50)==0 && globe(fps50)==0,"common cycle wraps without a jump");
 
     SaturnMotion a=new SaturnMotion(), b=new SaturnMotion();
     float[] sound=new float[56];
@@ -40,6 +64,6 @@ public final class SaturnMotionTest {
     check(a.bands[3]<.03f && a.beat<.03f,"decays to quiet");
     a.reset();
     check(a.bands[3]==0f && a.beat==0f,"reset after long inactivity");
-    System.out.println("Orbit surface rotation, pause/reduced motion, and independent audio envelopes passed");
+    System.out.println("Orbit pacing at 1.67–50 FPS, explicit pauses, 2:1 phase, and independent audio envelopes passed");
   }
 }

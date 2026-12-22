@@ -1,17 +1,16 @@
 #version 300 es
 precision mediump float;
-in vec3 tint;
+flat in mediump float tracer;
+flat in mediump float nearSide;
 flat in vec3 pigment;
 in float wall;
-in float level;
-in float layer;
+flat in mediump float level;
+flat in mediump float layer;
 in vec2 facetUV;
 out vec4 color;
 void main(){
-    float u=tint.x;
-    float hueFlow=.5+.5*cos(6.283185*(u-.16));
-    float tracer=pow(.5+.5*cos(6.283185*(u*3.-.30)),14.);
-    float nearSide=tint.z;
+    // Tracer and lane properties are constant across a bar; the vertex
+    // pass evaluates them once per vertex instead of once per covered pixel.
     // Obsidian stays neutral-dark, with just enough reflection to show its shape.
     vec3 hue=pigment*.96+vec3(.023);
     vec3 highlight=mix(hue,vec3(1.),.34);

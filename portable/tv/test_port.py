@@ -279,24 +279,40 @@ class Port(unittest.TestCase):
         following = dict(song, index=10, trackToken="next-track", pandoraId="TR:2")
         with patch.object(engine.client, "_post", side_effect=[
             {"authToken": "fixture-session"}, {"stations": [{"stationId": "1", "name": "Radio"}]},
-            {"item": song}, {}, {}, {"item": song}, {"item": following},
+            {"item": song}, {},
+            {}, {"item": dict(song, feedbackValue=1)},
+            {"success": False},
+            {}, {"item": dict(song, feedbackValue=-1)},
+            {"item": following},
         ]) as post:
             self.assertTrue(call("login", " user@example.org ", "test password")["signed"])
             self.assertEqual(post.call_args_list[0].args[1]["username"], "user@example.org")
             index = str(call("play", "ST:1")["track"]["index"])
             call("started", index)
             self.assertEqual(call("rate", index, "UP", 3500)["rating"], "UP")
+            self.assertEqual(str(engine.current.index), index)
+            rejected = call("rate", index, "DOWN", 3500)
+            self.assertIn("error", rejected)
+            self.assertNotIn("rating", rejected)
+            self.assertEqual(engine.current.rating, "UP")
             self.assertEqual(call("rate", index, "DOWN", 3500)["rating"], "DOWN")
             self.assertIn("track", call("snooze", index, "", 3500))
-            call("rate", index, "DOWN")
-            self.assertEqual([c.args[0] for c in post.call_args_list[4:]],
-                             ["/v1/action/thumbUp", "/v1/action/thumbDown", "/v1/action/snooze"])
+            self.assertEqual(call("rate", index, "DOWN"), {"signed": True})
+            self.assertEqual([c.args[0] for c in post.call_args_list[4:]], [
+                "/v1/action/thumbUp", "/v1/playback/current", "/v1/action/thumbDown",
+                "/v1/action/thumbDown", "/v1/playback/current", "/v1/action/snooze",
+            ])
             for request in post.call_args_list[4:]:
-                _, payload, token = request.args
+                endpoint, payload, token = request.args
                 self.assertEqual(token, "fixture-session")
-                self.assertEqual(payload["trackToken"], "fixture-track")
-                self.assertEqual(payload["index"], 9)
-                self.assertEqual(payload["elapsedTime"], 3)
+                self.assertEqual(payload["sourceId"], "ST:0:1")
+                if endpoint == "/v1/playback/current":
+                    self.assertTrue(payload["includeItem"])
+                    self.assertNotIn("trackToken", payload)
+                else:
+                    self.assertEqual(payload["trackToken"], "fixture-track")
+                    self.assertEqual(payload["index"], 9)
+                    self.assertEqual(payload["elapsedTime"], 3)
 
     def test_saved_snooze_cannot_be_repeated_when_refresh_fails(self):
         engine.current = _track("ST:1", 7, dict(
