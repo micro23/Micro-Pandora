@@ -95,6 +95,8 @@ Item {
   property bool showFullscreenSidebar: false
   onFullscreenChanged: showFullscreenSidebar = false
   property int fullscreenRestoreVisibility: Window.Windowed
+  readonly property bool windowsWindowControls: Qt.platform.os === "windows" && window.windowsDesktop === true
+  readonly property bool windowMaximized: window.visibility === Window.Maximized
 
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
@@ -236,6 +238,12 @@ Item {
   function closeWindowOnly() {
     if (shell && typeof shell.hideToTray === "function") shell.hideToTray()
     else requestClose()
+  }
+
+  function toggleWindowMaximized() {
+    if (!windowsWindowControls || fullscreen) return
+    if (windowMaximized) window.showNormal()
+    else window.showMaximized()
   }
 
   function toggleFullscreen() {
@@ -626,7 +634,7 @@ Item {
     color: root.surface
     implicitWidth: 1440
     implicitHeight: 900
-    minimumSize: Qt.size(850, 600)
+    minimumSize: window.cocoa || window.windowsDesktop ? Qt.size(560, 400) : Qt.size(850, 600)
 
     onVisibleChanged: {
       if (!visible && root.opened && !root.closingFromHost && !root.movingScreen)
@@ -1276,15 +1284,16 @@ Item {
             anchors.right: parent.right
             height: parent.height
 
-            // Keep the frameless Mac window draggable from the unused toolbar space.
+            // Keep the frameless desktop window draggable from unused toolbar space.
             // This sits underneath the controls so buttons continue to receive clicks.
             MouseArea {
+              objectName: "desktopToolbarDragArea"
               z: 0
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
               height: pageHeader.height
-              enabled: window.cocoa === true && !root.fullscreen
+              enabled: (window.cocoa === true || root.windowsWindowControls) && !root.fullscreen
               acceptedButtons: Qt.LeftButton
               onPressed: window.startSystemMove()
             }
@@ -1516,6 +1525,62 @@ Item {
                     objectName: "showShortcutsButton"
                     tooltipText: "Keyboard shortcuts · Ctrl+/"
                     onClicked: root.openShortcutHelp()
+                  }
+
+                  TransportButton {
+                    visible: root.windowsWindowControls
+                    glyphText: "−"
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    objectName: "minimizeWindowButton"
+                    tooltipText: "Minimize window"
+                    onClicked: window.showMinimized()
+                  }
+
+                  TransportButton {
+                    id: maximizeWindowControl
+                    visible: root.windowsWindowControls
+                    enabled: !root.fullscreen
+                    controlSize: Style.space(workspace.roomy ? 39 : 30)
+                    glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
+                    foreground: root.foreground
+                    accent: root.accentAlt
+                    objectName: "maximizeWindowButton"
+                    tooltipText: root.windowMaximized ? "Restore window size" : "Maximize window"
+                    onClicked: root.toggleWindowMaximized()
+
+                    // The bundled subset font does not contain Windows caption glyphs.
+                    Item {
+                      anchors.centerIn: parent
+                      width: Style.space(13)
+                      height: width
+                      readonly property real stroke: Math.max(1, Style.space(1))
+                      readonly property real offset: root.windowMaximized ? Style.space(3) : 0
+                      Rectangle {
+                        visible: root.windowMaximized
+                        x: parent.offset
+                        width: parent.width - parent.offset
+                        height: parent.stroke
+                        color: maximizeWindowControl.foreground
+                      }
+                      Rectangle {
+                        visible: root.windowMaximized
+                        anchors.right: parent.right
+                        width: parent.stroke
+                        height: parent.height - parent.offset
+                        color: maximizeWindowControl.foreground
+                      }
+                      Rectangle {
+                        y: parent.offset
+                        width: parent.width - parent.offset
+                        height: parent.height - parent.offset
+                        color: "transparent"
+                        border.color: maximizeWindowControl.foreground
+                        border.width: parent.stroke
+                      }
+                    }
                   }
 
                   TransportButton {

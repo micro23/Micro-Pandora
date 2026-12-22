@@ -1241,6 +1241,44 @@ def verify(app, phone, store=None, unlock=None):
             card = window.findChild(QQuickItem, name)
             if card and card.isVisible():
                 assert card.parentItem() == updates.parentItem() and card.y() > updates.y(), name
+        if not phone and sys.platform in ("darwin", "win32"):
+            frame = window.geometry()
+            window.resize(680, 480)
+            wait(160)
+            assert window.width() == 680 and window.height() == 480
+            for name in ("left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight"):
+                edge = locate("resize-" + name, window.contentItem())
+                assert edge and edge.isVisible() and edge.isEnabled(), name
+            if sys.platform == "darwin":
+                # The headless Qt platform reports no native system resize.
+                # Exercise the real edge MouseAreas and their fallback.
+                right = QPoint(window.width() - 3, window.height() // 2)
+                QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, right)
+                QTest.mouseMove(window, right - QPoint(40, 0), 60)
+                QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, right - QPoint(40, 0))
+                wait(100)
+                assert (window.width(), window.height()) == (640, 480)
+                bottom = QPoint(window.width() // 2, window.height() - 3)
+                QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, bottom)
+                QTest.mouseMove(window, bottom - QPoint(0, 35), 60)
+                QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, bottom - QPoint(0, 35))
+                wait(100)
+                assert (window.width(), window.height()) == (640, 445)
+            elif sys.platform == "win32":
+                assert window.flags() & Qt.FramelessWindowHint
+                for name in ("minimizeWindowButton", "maximizeWindowButton", "fullscreenButton"):
+                    control = locate(name, window.contentItem())
+                    assert control and control.isVisible() and control.isEnabled(), name
+                js("panel.toggleWindowMaximized()")
+                expect("panel.windowMaximized")
+                js("panel.toggleFullscreen()")
+                expect("panel.fullscreen")
+                js("panel.toggleFullscreen()")
+                expect("panel.windowMaximized && !panel.fullscreen")
+                js("panel.toggleWindowMaximized()")
+                expect("!panel.windowMaximized")
+            window.setGeometry(frame)
+            wait(160)
         version = js("service.updater.currentVersion")
         with patch("tasks.release_update.latest_release", return_value={"tag_name": "v" + version}), \
                 patch("windows_update.prepare"):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.51
+
+- Resize the Mac and Windows player from the side or bottom independently, with a smaller minimum window size.
+- Use themed in-app Minimize, Maximize/Restore, and Fullscreen buttons instead of the standard Windows title bar.
+
 ## 1.4.50
 
 - Keep the other Mac display available when expanding the player with shared Spaces.

@@ -75,7 +75,6 @@ def assemble(*, build_mac_media=True, destination=STAGE):
          'function applyPreferredScreen() {\n    if (window.cocoa || window.windowsDesktop) return'),
         ('if (root.service && typeof root.service.pinWindowToPreferredScreen',
          'if (!window.cocoa && !window.windowsDesktop && root.service && typeof root.service.pinWindowToPreferredScreen'),
-        ('enabled: window.cocoa', 'enabled: (window.cocoa || window.windowsDesktop)'),
     ])
     for name in ("Service", "UpdateController", "NativePandoraController"):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])
