@@ -19,7 +19,7 @@ class MacStatus(QObject):
         self.action = ct.CFUNCTYPE(None, ct.c_char_p)(
             lambda key: app.exit(0) if key == b"quit" else host.trayAction.emit(key.decode()))
         api.installStatusItem.restype = None
-        api.updateNotch.argtypes = [ct.c_char_p, ct.c_bool, ct.c_bool]
+        api.updateNotch.argtypes = [ct.c_char_p, ct.c_bool, ct.c_bool, ct.c_bool]
         api.updateNotch.restype = None
         api.notchAudio.argtypes = [ct.c_char_p, ct.c_size_t]
         api.notchAudio.restype = None
@@ -53,7 +53,8 @@ class MacStatus(QObject):
         title = data.get("title")
         status = data.get("status")
         self.api.updateNotch(data.get("artUrl", "").encode(),
-                             bool(title) and status in ("Playing", "Paused"), status == "Playing")
+                             bool(title) and status in ("Playing", "Paused"), status == "Playing",
+                             bool(data.get("canGoNext")))
 
     def place_mini(self, window):
         self.api.placeMiniPlayer(int(window.winId()))

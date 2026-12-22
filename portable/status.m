@@ -1,8 +1,27 @@
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import "notch.h"
 #import "apple_artwork.h"
 
 typedef void (*StatusAction)(const char *);
+
+static const CGFloat MPIdleStatusWidth = 26;
+static const CGFloat MPTransportStatusWidth = 88;
+
+@interface MPTransportPill : NSView
+@end
+@implementation MPTransportPill
+- (void)drawRect:(NSRect)dirtyRect {
+    // Semantic ink works against both the light desktop and dark menu bars.
+    [[NSColor.labelColor colorWithAlphaComponent:0.13] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:NSHeight(self.bounds)/2
+                                   yRadius:NSHeight(self.bounds)/2] fill];
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    self.needsDisplay = YES;
+}
+@end
 
 @interface MPStatusController : NSObject
 @property NSStatusItem *item;
@@ -10,13 +29,91 @@ typedef void (*StatusAction)(const char *);
 @property MPNotch *notch;
 @property StatusAction action;
 @property (strong) id fullscreenShortcut;
+@property MPTransportPill *transport;
+@property NSButton *coverButton;
+@property NSButton *playButton;
+@property NSButton *skipButton;
+@property BOOL canSkip;
 @end
 
 @implementation MPStatusController
+- (NSImage *)symbol:(NSString *)name label:(NSString *)label {
+    NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:11
+                                                               weight:NSFontWeightSemibold];
+    return [[NSImage imageWithSystemSymbolName:name accessibilityDescription:label]
+            imageWithSymbolConfiguration:config];
+}
+
+- (NSButton *)control:(SEL)selector width:(CGFloat)width {
+    NSButton *button = [NSButton buttonWithImage:[NSImage new] target:self action:selector];
+    button.bordered = NO;
+    button.imagePosition = NSImageOnly;
+    button.imageScaling = NSImageScaleProportionallyDown;
+    button.contentTintColor = NSColor.labelColor;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [[button.widthAnchor constraintEqualToConstant:width] setActive:YES];
+    [[button.heightAnchor constraintEqualToConstant:20] setActive:YES];
+    return button;
+}
+
+- (void)buildTransport {
+    self.transport = [MPTransportPill new];
+    self.transport.translatesAutoresizingMaskIntoConstraints = NO;
+    self.coverButton = [self control:@selector(openTransport:) width:20];
+    self.coverButton.wantsLayer = YES;
+    self.coverButton.layer.cornerRadius = 4;
+    self.coverButton.layer.masksToBounds = YES;
+    self.coverButton.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.coverButton.toolTip = @"Open Micro-Pandora mini player";
+    [self.coverButton setAccessibilityLabel:self.coverButton.toolTip];
+    self.playButton = [self control:@selector(toggleTransport:) width:22];
+    self.skipButton = [self control:@selector(skipTransport:) width:22];
+    self.skipButton.toolTip = @"Skip forward";
+    self.skipButton.image = [self symbol:@"forward.end.fill" label:self.skipButton.toolTip];
+    [self.skipButton setAccessibilityLabel:self.skipButton.toolTip];
+    NSStackView *row = [NSStackView stackViewWithViews:@[self.coverButton, self.playButton, self.skipButton]];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.spacing = 4;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.transport addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.transport.widthAnchor constraintEqualToConstant:84],
+        [self.transport.heightAnchor constraintEqualToConstant:23],
+        [row.centerXAnchor constraintEqualToAnchor:self.transport.centerXAnchor],
+        [row.centerYAnchor constraintEqualToAnchor:self.transport.centerYAnchor]
+    ]];
+}
+
+- (void)updateTransport {
+    BOOL active = self.notch.active;
+    self.transport.hidden = !active;
+    self.playButton.enabled = active;
+    self.skipButton.enabled = active && self.canSkip;
+    NSString *label = self.notch.playing ? @"Pause" : @"Play";
+    if (![self.playButton.toolTip isEqualToString:label]) {
+        self.playButton.toolTip = label;
+        self.playButton.image = [self symbol:self.notch.playing ? @"pause.fill" : @"play.fill" label:label];
+        [self.playButton setAccessibilityLabel:label];
+    }
+    self.coverButton.image = self.notch.art ?: self.logo;
+}
+
+- (void)openTransport:(NSView *)sender { [self clicked:sender event:NSApp.currentEvent]; }
+- (void)toggleTransport:(id)sender { if (self.action && self.notch.active) self.action("toggle"); }
+- (void)skipTransport:(id)sender { if (self.action && self.notch.active && self.canSkip) self.action("next"); }
+
 - (void)refresh {
     [self.notch layout];
-    // Keep one entry point when playback stops or the camera screen goes away.
-    self.item.visible = !self.notch.panel.visible;
+    // The menu-bar player remains available on every monitor and does not
+    // replace macOS Now Playing or the app's separate camera-area surface.
+    self.item.visible = YES;
+    CGFloat width = self.notch.active ? MPTransportStatusWidth : MPIdleStatusWidth;
+    if (self.item.length != width) self.item.length = width;
+    NSStatusBarButton *button = self.item.button;
+    NSImage *image = self.notch.active ? nil : self.logo;
+    if (button.image != image) button.image = image;
+    [button setAccessibilityElement:!self.notch.active];
+    [self updateTransport];
 }
 
 - (void)geometryChanged:(NSNotification *)note {
@@ -72,7 +169,7 @@ void installStatusItem(StatusAction action, const char *iconPath) {
             if (!event.isARepeat) action("hide");
             return nil;
         }];
-    player.item = [NSStatusBar.systemStatusBar statusItemWithLength:26];
+    player.item = [NSStatusBar.systemStatusBar statusItemWithLength:MPIdleStatusWidth];
     player.item.autosaveName = @"Micro-Pandora";
     NSStatusBarButton *button = player.item.button;
     button.target = player;
@@ -83,6 +180,12 @@ void installStatusItem(StatusAction action, const char *iconPath) {
     logo.size = NSMakeSize(17, 17);
     player.logo = logo;
     button.image = logo;
+    [player buildTransport];
+    [button addSubview:player.transport];
+    [NSLayoutConstraint activateConstraints:@[
+        [player.transport.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+        [player.transport.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]
+    ]];
     player.notch.target = player;
     [NSNotificationCenter.defaultCenter addObserver:player selector:@selector(geometryChanged:)
                                              name:NSApplicationDidChangeScreenParametersNotification object:NSApp];
@@ -160,7 +263,8 @@ void MPRequestMacArtwork(NSString *source, MPArtworkHandler handler) {
     });
 }
 
-void updateNotch(const char *url, bool active, bool playing) {
+void updateNotch(const char *url, bool active, bool playing, bool canSkip) {
+    player.canSkip = canSkip;
     MPNotch *n = player.notch;
     n.active = active;
     n.playing = playing;
