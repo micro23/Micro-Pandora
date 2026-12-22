@@ -20,6 +20,13 @@ public class AudioTest {
           throw new AssertionError("Stereo peak " + hz);
       }
     Shuffle shuffle = new Shuffle();
+    int freshEffect = shuffle.choose(Shuffle.RANDOM_SELECTION);
+    if (!shuffle.random || freshEffect < 0 || freshEffect >= 7)
+      throw new AssertionError("A fresh player must start in Random with a visible effect");
+    for (int saved : new int[] {0, 2, 7}) {
+      if (shuffle.choose(saved) != saved || shuffle.random)
+        throw new AssertionError("A stored effect, including Off, must remain selected");
+    }
     shuffle.choose(0);
     for (int expected : new int[] {1, 2, 3, 4, 5, 6, 8, 0}) {
       int next = shuffle.nextSelection();

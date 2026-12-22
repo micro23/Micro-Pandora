@@ -52,7 +52,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Shuffle rotation = new Shuffle();
 
   int selected() {
-    return rotation.random ? 8 : viz;
+    return rotation.random ? Shuffle.RANDOM_SELECTION : viz;
   }
 
   void setMode(int id) {
@@ -90,7 +90,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     background = bg;
     prefs = p.getSharedPreferences("stage", 0);
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
-    setMode(prefs.getInt("mode", 0));
+    // Read defaults only for unset keys; upgrades respect any saved selection.
+    setMode(prefs.getInt("mode", Shuffle.RANDOM_SELECTION));
     theme = prefs.getInt("theme", 0);
     side = prefs.getBoolean("side", true);
     autoHideStations = prefs.getBoolean("autoHideStations", true);

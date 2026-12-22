@@ -3,6 +3,7 @@ package org.micro23.micropandora.tv32;
 import java.util.Random;
 
 final class Shuffle {
+  static final int RANDOM_SELECTION = 8;
   private final Random source = new Random();
   private final int[] bag = new int[7];
   private int size, current;
@@ -10,7 +11,7 @@ final class Shuffle {
   boolean random;
 
   int choose(int id) {
-    random = id == 8;
+    random = id == RANDOM_SELECTION;
     size = 0;
     elapsed = last = 0;
     if (random) advance();
@@ -22,7 +23,7 @@ final class Shuffle {
   // Leave Off in the menu so cycling never blanks the full-screen player.
   int nextSelection() {
     if (random || current >= bag.length) return 0;
-    return current == bag.length - 1 ? 8 : current + 1;
+    return current == bag.length - 1 ? RANDOM_SELECTION : current + 1;
   }
 
   void advance() {
