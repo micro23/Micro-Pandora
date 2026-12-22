@@ -152,6 +152,19 @@ def _audio_source(row, ad):
     return media_url(_https(row.get("audioURL") or row.get("audioUrl"))), rate
 
 
+def _reported_rating(row, *, playback):
+    """Return Pandora's track rating, or None when the server response has no rating."""
+    fields = ("feedbackValue", "rating") if playback else ("rating", "feedbackValue")
+    for field in fields:
+        value = row.get(field)
+        # bool is a subclass of int in Python; a flag must not thumb a song.
+        if type(value) is int and value in (-1, 0, 1):
+            return {-1: "DOWN", 0: "", 1: "UP"}[value]
+        if isinstance(value, str) and value in ("", "UP", "DOWN"):
+            return value
+    return None
+
+
 def _track(source, index, row):
     if not isinstance(row, dict):
         raise PandoraError("Pandora returned an invalid playlist entry.")
@@ -165,13 +178,12 @@ def _track(source, index, row):
         raise PandoraError("Pandora returned an invalid track identifier.")
     seconds = row.get("trackLength")
     length = round(seconds * 1000) if type(seconds) in (int, float) and 0 < seconds < 86400 else 0
-    rating = row.get("rating")
     return Item(source, index, url, "Pandora ad" if ad else _text(row.get("songTitle")) or "Pandora track",
                 "AudioAdItem" if ad else "TrackItem", token, _text(row.get("artistName")), length,
                 not ad and _can_skip(row),
                 can_rate=not ad and _enabled(row.get("allowFeedback")),
                 can_snooze=not ad and _enabled(row.get("allowTiredOfTrack")),
-                rating="UP" if rating == 1 else "DOWN" if rating == -1 else "",
+                rating=(_reported_rating(row, playback=False) or "") if not ad else "",
                 album=_text(row.get("albumTitle")), bitrate_kbps=bitrate, **_album_fields(row))
 
 
@@ -204,7 +216,6 @@ def _playback_item(station, generation, row):
     rate = (_enabled(row.get("allowFeedback", True))
             and any(key in actions for key in ("THUMB", "THUMB_UP", "THUMB_DOWN")))
     snooze = _enabled(row.get("allowTiredOfTrack", "SNOOZE" in actions or (rate and skip)))
-    rating = row.get("feedbackValue")
     url, bitrate = _audio_source(row, ad)
     return Item(station, generation, url,
                 "Pandora ad" if ad else _text(row.get("songName") or row.get("name")) or "Pandora track",
@@ -212,7 +223,7 @@ def _playback_item(station, generation, row):
                 can_skip=not ad and skip,
                 can_rate=not ad and rate and bool(token and _text(row.get("pandoraId"))),
                 can_snooze=not ad and bool(token) and snooze,
-                rating=rating if rating in ("UP", "DOWN") else "",
+                rating=(_reported_rating(row, playback=True) or "") if not ad else "",
                 album=_text(row.get("albumName")), bitrate_kbps=bitrate, **_album_fields(row))
 
 
@@ -588,6 +599,23 @@ class DirectPandora(RestSession):
             return self.event("skip", item, milliseconds)
         return None
 
+    def _rating_for_current_playback_item(self, item, result):
+        row = result.get("item")
+        if (not isinstance(row, dict) or type(row.get("index")) is not int
+                or row["index"] != self.current.get("index")):
+            return None
+        # An index alone can be reused. Require a matching original identifier
+        # and reject any contradictory identifier supplied for the same index.
+        identifiers = ("trackToken", "pandoraId")
+        supplied = [field for field in identifiers if row.get(field)]
+        if not supplied or any(row[field] != self.current.get(field) for field in supplied):
+            return None
+        try:
+            self._verify_station(item.source, self.playback_source, result, row)
+        except PandoraError:
+            return None
+        return _reported_rating(row, playback=True)
+
     def rate(self, item, rating, milliseconds):
         if item.index != self.index or not item.can_rate or rating not in ("UP", "DOWN", ""):
             raise PandoraError("Pandora does not allow feedback on this item.")
@@ -606,9 +634,19 @@ class DirectPandora(RestSession):
                     # The rating was accepted before the read failed.
                     return replace(item, rating=rating)
             row = result.get("item")
-            if isinstance(row, dict) and row.get("index") != self.current["index"]:
+            if isinstance(row, dict) and type(row.get("index")) is int and row["index"] != self.current["index"]:
                 return self._accept_playback(item.source, self.playback_source, result, advancing=True)
-            return replace(item, rating=rating)
+            confirmed_rating = self._rating_for_current_playback_item(item, result)
+            if rating == "UP" and confirmed_rating is None:
+                # A 2xx acknowledgement may omit the updated item. Read it
+                # once, never resubmit a rating or follow a different song.
+                try:
+                    current = self._current_playback(self.playback_source)
+                except PandoraError:
+                    pass  # The original write was accepted; future items carry their own rating.
+                else:
+                    confirmed_rating = self._rating_for_current_playback_item(item, current)
+            return replace(item, rating=rating if confirmed_rating is None else confirmed_rating)
         if rating:
             result = self._feedback("/v1/station/addFeedback",
                                     {"trackToken": item.track_token, "isPositive": rating == "UP"})

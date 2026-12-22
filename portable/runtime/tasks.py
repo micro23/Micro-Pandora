@@ -226,6 +226,12 @@ class Platform(QObject):
                            **options))
         self.worker = Thread(target=self.serve, daemon=True)
 
+    @Slot(QObject, result=bool)
+    def toggleDisplayFullscreen(self, window):
+        # Only the standalone, Cocoa main player installs this controller.
+        controller = getattr(self, "mac_fullscreen", None)
+        return bool(controller and window is controller.window and controller.toggle())
+
     @Slot(QObject)
     def restorePlayerWindow(self, window):
         from PySide6.QtGui import QGuiApplication

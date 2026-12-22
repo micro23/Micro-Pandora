@@ -328,6 +328,79 @@ class DirectTests(unittest.TestCase):
         paths = [call.args[1].split("/")[-1] for call in self.http.request.call_args_list]
         self.assertEqual(paths[-5:], ["trackStarted", "playbackPaused", "playbackResumed", "addFeedback", "deleteFeedback"])
 
+    def test_saved_thumb_survives_replay_on_fresh_client_same_station_only(self):
+        station = "ST:123"
+        other = "ST:456"
+        ratings = {}
+        writes = []
+
+        def client_for(platform, modern):
+            client = DirectPandora(session_store=None, receipt=Mock())
+            client.station_ids = {station: "123", other: "456"}
+            client._device = platform
+            current = None
+
+            def item(number):
+                token = f"{platform}-track-{number}"
+                rating = ratings.get(number, 0)
+                if modern:
+                    return {"item": {"type": "Track", "index": 17, "sourceId": f"ST:0:{number}",
+                                     "pandoraId": "TR:4", "trackToken": token, "songName": TRACK["songTitle"],
+                                     "audioUrl": TRACK["audioURL"], "interactions": ["THUMB"],
+                                     "feedbackValue": "UP" if rating == 1 else ""}}
+                return {"tracks": [{**TRACK, "trackToken": token, "rating": rating}]}
+
+            def request(endpoint, payload):
+                nonlocal current
+                if endpoint == "/v1/playback/source":
+                    if not modern:
+                        raise SourceUnavailable()
+                    current = payload["sourceId"].rsplit(":", 1)[-1]
+                    return item(current)
+                if endpoint == "/v1/playlist/getFragment":
+                    current = payload["stationId"]
+                    return item(current)
+                if endpoint == "/v1/playback/current":
+                    return item(current)
+                if endpoint == "/v1/action/thumbUp":
+                    self.assertEqual(payload["trackToken"], f"{platform}-track-{current}")
+                    self.assertEqual(payload["sourceId"], f"ST:0:{current}")
+                    self.assertEqual(payload["pandoraId"], "TR:4")
+                elif endpoint == "/v1/station/addFeedback":
+                    self.assertEqual(payload, {"trackToken": f"{platform}-track-{current}", "isPositive": True})
+                else:
+                    self.fail(f"Unexpected endpoint {endpoint}")
+                ratings[current] = 1
+                writes.append(endpoint)
+                return {"feedbackId": "1234"} if not modern else {}
+
+            client.request = Mock(side_effect=request)
+            return client
+
+        for writer_is_modern in (False, True):
+            ratings.clear()
+            writes.clear()
+            writer = client_for("writer", modern=writer_is_modern)
+            playing = writer.select(station)
+            self.assertEqual(writer.rate(playing, "UP", 1250).rating, "UP")
+            reader = client_for("other-device", modern=not writer_is_modern)
+            replay = reader.select(station)
+            self.assertNotEqual(playing.track_token, replay.track_token)
+            self.assertEqual(replay.rating, "UP")
+            self.assertEqual(reader.select(other).rating, "")
+            self.assertEqual(writes, ["/v1/action/thumbUp" if writer_is_modern else "/v1/station/addFeedback"])
+
+    def test_consume_explicit_rating_without_boolean_or_ad_false_positives(self):
+        for value, expected in ((1, "UP"), (-1, "DOWN"), (0, ""), ("UP", "UP"), ("DOWN", "DOWN"),
+                                (True, ""), (False, ""), ("unrecognized", "")):
+            self.assertEqual(_track("ST:123", 1, {**TRACK, "rating": value}).rating, expected)
+            self.assertEqual(_playback_item("ST:123", 1, {"type": "Track", "index": 0,
+                              "audioUrl": TRACK["audioURL"], "rating": value}).rating, expected)
+        self.assertEqual(_track("ST:123", 1, {**TRACK, "rating": 0, "feedbackValue": "UP"}).rating, "")
+        self.assertEqual(_playback_item("ST:123", 1, {"type": "Track", "index": 0,
+                         "audioUrl": TRACK["audioURL"], "rating": 1, "feedbackValue": "DOWN"}).rating, "DOWN")
+        self.assertEqual(_track("ST:123", 1, {**AD, "rating": 1}).rating, "")
+
     def test_live_catalog_save_once_without_playing(self):
         self.player({"items": [
             {"type": "artist", "musicId": "R54849", "name": "Fleetwood Mac"},

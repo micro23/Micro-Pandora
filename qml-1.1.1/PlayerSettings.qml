@@ -86,6 +86,7 @@ Flickable {
     id: layout
     readonly property bool splitSignIn: root.directSignIn && columns === 2
     readonly property bool libraryFirst: !!(root.service && root.service.connected && root.hasThemePreference)
+    readonly property int updateOffset: root.updater ? 1 : 0
     readonly property int accountRow: libraryFirst ? 2 : root.directSignIn || !root.hasThemePreference ? 0 : 1
     readonly property int launcherRow: accountRow + (columns === 1 && !root.macDesktop ? 1 : 0)
     readonly property int themeRow: root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
@@ -98,8 +99,113 @@ Flickable {
     rowSpacing: Style.space(12)
 
     DeckSurface {
+      objectName: "appUpdates"
+      Layout.row: 0
+      Layout.column: 0
+      visible: !!root.updater
+      Layout.columnSpan: layout.columns
+      Layout.fillWidth: true
+      Layout.preferredHeight: updates.implicitHeight + Style.space(32)
+      baseColor: root.formSurface
+      accent: root.accent
+      themed: true
+      emphasized: !!(root.updater && root.updater.updateAvailable)
+      radius: Style.space(13)
+
+      GridLayout {
+        id: updates
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(16)
+        columns: width >= Style.space(590) ? 2 : 1
+        rowSpacing: Style.space(9)
+        columnSpacing: Style.space(20)
+
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(4)
+
+          CardHeading {
+            Layout.fillWidth: true
+            title: "App updates"
+            symbol: "󰚰"
+            tone: root.accent
+          }
+
+          Text {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: root.updater && root.updater.currentVersion
+              ? "Installed version " + root.updater.currentVersion : ""
+            color: root.muted
+            font.family: root.displayFamily
+            font.pixelSize: root.readingSize * 0.92
+          }
+        }
+
+        RowLayout {
+          spacing: Style.space(7)
+
+          SettingsAction {
+            objectName: "checkUpdatesButton"
+            text: root.updater && root.updater.busy && !root.updater.installing ? "Checking…" : "Check for updates"
+            enabled: !!(root.updater && root.updater.currentVersion && !root.updater.installing)
+            accent: root.accent
+            onClicked: root.updater.check(true)
+          }
+
+          SettingsAction {
+            objectName: "automaticUpdatesButton"
+            text: root.updater && root.updater.automaticChecks
+              ? (Qt.platform.os === "windows" ? "Auto-download on" : "Automatic checks on")
+              : (Qt.platform.os === "windows" ? "Auto-download off" : "Automatic checks off")
+            enabled: !!root.updater
+            accent: root.accentAlt
+            tooltipText: Qt.platform.os === "windows" ? "Check and download updates in the background" : "Check GitHub for updates in the background"
+            Accessible.checkable: true
+            Accessible.checked: !!(root.updater && root.updater.automaticChecks)
+            onClicked: root.updater.automaticChecks = !root.updater.automaticChecks
+          }
+        }
+
+        Text {
+          Layout.columnSpan: updates.columns
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: root.updater ? root.updater.message : ""
+          color: root.updater && root.updater.failed ? Commons.Color.urgent : root.muted
+          font.family: root.displayFamily
+          font.pixelSize: root.readingSize
+          wrapMode: Text.WordWrap
+        }
+
+        SettingsAction {
+          visible: !!(root.updater && root.updater.updateAvailable && root.updater.canInstall)
+          enabled: visible && !root.updater.busy
+          objectName: "installUpdateButton"
+          text: root.updater && root.updater.installing ? "Installing…"
+            : Qt.platform.os === "linux" ? "Update app"
+            : Qt.platform.os === "windows" ? "Install and restart" : "Install update"
+          accent: root.accent
+          onClicked: root.updater.install()
+        }
+
+        SettingsAction {
+          visible: !!(root.updater && root.updater.updateAvailable)
+          enabled: visible
+          objectName: "releaseNotesButton"
+          text: "Release notes"
+          accent: root.accentAlt
+          onClicked: Qt.openUrlExternally(root.updater.releaseUrl)
+        }
+      }
+    }
+
+    DeckSurface {
       objectName: "playerAppearance"
-      Layout.row: layout.themeRow
+      Layout.row: layout.themeRow + layout.updateOffset
       Layout.column: layout.splitSignIn ? 1 : 0
       visible: root.hasThemePreference
       Layout.columnSpan: layout.splitSignIn ? 1 : layout.columns
@@ -224,7 +330,7 @@ Flickable {
     DeckSurface {
       objectName: "nativePandoraAccount"
       visible: !root.service || !root.service.personalActive
-      Layout.row: layout.accountRow
+      Layout.row: layout.accountRow + layout.updateOffset
       Layout.columnSpan: root.macDesktop && !layout.splitSignIn ? layout.columns : 1
       Layout.rowSpan: layout.splitSignIn ? layout.lyricsRow + 1 : 1
       Layout.column: 0
@@ -462,7 +568,7 @@ Flickable {
       Layout.fillWidth: true
       Layout.alignment: Qt.AlignTop
       Layout.fillHeight: !root.directSignIn
-      Layout.row: layout.launcherRow
+      Layout.row: layout.launcherRow + layout.updateOffset
       Layout.column: layout.columns - 1
       Layout.preferredWidth: Style.space(350)
       Layout.preferredHeight: launcher.implicitHeight + Style.space(32)
@@ -520,7 +626,7 @@ Flickable {
 
     DeckSurface {
       objectName: "lyricsPrivacyCard"
-      Layout.row: layout.lyricsRow
+      Layout.row: layout.lyricsRow + layout.updateOffset
       Layout.column: layout.splitSignIn ? 1 : 0
       visible: !!root.service
       Layout.columnSpan: layout.splitSignIn ? 1 : layout.columns
@@ -718,110 +824,7 @@ Flickable {
       }
     }
 
-    DeckSurface {
-      objectName: "appUpdates"
-      Layout.row: Math.max(layout.lyricsRow, layout.launcherRow) + (root.service ? 1 : 0)
-      Layout.column: 0
-      visible: !!root.updater
-      Layout.columnSpan: layout.columns
-      Layout.fillWidth: true
-      Layout.preferredHeight: updates.implicitHeight + Style.space(32)
-      baseColor: root.formSurface
-      accent: root.accent
-      themed: true
-      emphasized: !!(root.updater && root.updater.updateAvailable)
-      radius: Style.space(13)
 
-      GridLayout {
-        id: updates
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: Style.space(16)
-        columns: width >= Style.space(590) ? 2 : 1
-        rowSpacing: Style.space(9)
-        columnSpacing: Style.space(20)
-
-        ColumnLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(4)
-
-          CardHeading {
-            Layout.fillWidth: true
-            title: "App updates"
-            symbol: "󰚰"
-            tone: root.accent
-          }
-
-          Text {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: root.updater && root.updater.currentVersion
-              ? "Installed version " + root.updater.currentVersion : ""
-            color: root.muted
-            font.family: root.displayFamily
-            font.pixelSize: root.readingSize * 0.92
-          }
-        }
-
-        RowLayout {
-          spacing: Style.space(7)
-
-          SettingsAction {
-            objectName: "checkUpdatesButton"
-            text: root.updater && root.updater.busy && !root.updater.installing ? "Checking…" : "Check for updates"
-            enabled: !!(root.updater && root.updater.currentVersion && !root.updater.installing)
-            accent: root.accent
-            onClicked: root.updater.check(true)
-          }
-
-          SettingsAction {
-            objectName: "automaticUpdatesButton"
-            text: root.updater && root.updater.automaticChecks
-              ? (Qt.platform.os === "windows" ? "Auto-download on" : "Automatic checks on")
-              : (Qt.platform.os === "windows" ? "Auto-download off" : "Automatic checks off")
-            enabled: !!root.updater
-            accent: root.accentAlt
-            tooltipText: Qt.platform.os === "windows" ? "Check and download updates in the background" : "Check GitHub for updates in the background"
-            Accessible.checkable: true
-            Accessible.checked: !!(root.updater && root.updater.automaticChecks)
-            onClicked: root.updater.automaticChecks = !root.updater.automaticChecks
-          }
-        }
-
-        Text {
-          Layout.columnSpan: updates.columns
-          Layout.fillWidth: true
-          visible: text !== ""
-          textFormat: Text.PlainText
-          text: root.updater ? root.updater.message : ""
-          color: root.updater && root.updater.failed ? Commons.Color.urgent : root.muted
-          font.family: root.displayFamily
-          font.pixelSize: root.readingSize
-          wrapMode: Text.WordWrap
-        }
-
-        SettingsAction {
-          visible: !!(root.updater && root.updater.updateAvailable && root.updater.canInstall)
-          enabled: visible && !root.updater.busy
-          objectName: "installUpdateButton"
-          text: root.updater && root.updater.installing ? "Installing…"
-            : Qt.platform.os === "linux" ? "Update app"
-            : Qt.platform.os === "windows" ? "Install and restart" : "Install update"
-          accent: root.accent
-          onClicked: root.updater.install()
-        }
-
-        SettingsAction {
-          visible: !!(root.updater && root.updater.updateAvailable)
-          enabled: visible
-          objectName: "releaseNotesButton"
-          text: "Release notes"
-          accent: root.accentAlt
-          onClicked: Qt.openUrlExternally(root.updater.releaseUrl)
-        }
-      }
-    }
   }
 
   component SettingsAction: PlayerButton {

@@ -324,6 +324,15 @@ def verify(app, phone, store=None, unlock=None):
     fixture = StationFixture if "--add-station-help" in sys.argv else Fixture
     client = fixture(session_store=store)
     engine, host = create(app, phone, client)
+    display_fullscreen = "--mac-shared-spaces" in sys.argv
+    if display_fullscreen:
+        assert sys.platform == "darwin" and not phone and app.platformName() == "offscreen"
+        from window_placement import MacDisplayFullscreen
+        full, = [win for win in app.allWindows() if win.objectName() == "fullWindow"]
+        display = full.screen()
+        # Supply only a second synthetic display identity to the policy. The
+        # geometry and QML entry points still exercise the real Qt window.
+        host.mac_fullscreen = MacDisplayFullscreen(full, lambda: False, screens=lambda: [display, object()])
     if phone and "--cards" in sys.argv:
         images = StationImages()
         engine.addUrlInterceptor(images)
@@ -1078,6 +1087,9 @@ def verify(app, phone, store=None, unlock=None):
             for toggle in (lambda: click("fullscreenButton"), tap_effect):
                 toggle()
                 expect("panel.fullscreen && panel.immersive && panel.sidebarCollapsed")
+                if display_fullscreen:
+                    assert window.property("displayFullscreen") and window.windowState() != Qt.WindowFullScreen
+                    assert window.geometry() == window.screen().availableGeometry()
                 wait(900 if sys.platform == "darwin" else 380)
                 pane = locate("playerVisualizer", window.contentItem())
                 assert pane.property("immersive") and pane.width() > window.width() * .86
@@ -1221,6 +1233,14 @@ def verify(app, phone, store=None, unlock=None):
         notice = window.findChild(QQuickItem, "updateNotice")
         button = window.findChild(QQuickItem, "checkUpdatesButton")
         assert button and button.isEnabled() and notice and not notice.isVisible()
+        updates = window.findChild(QQuickItem, "appUpdates")
+        button = window.findChild(QQuickItem, "checkUpdatesButton")
+        assert updates and updates.isVisible() and updates.height() > 0
+        assert button and button.isVisible() and button.isEnabled()
+        for name in ("playerAppearance", "nativePandoraAccount", "lyricsPrivacyCard"):
+            card = window.findChild(QQuickItem, name)
+            if card and card.isVisible():
+                assert card.parentItem() == updates.parentItem() and card.y() > updates.y(), name
         version = js("service.updater.currentVersion")
         with patch("tasks.release_update.latest_release", return_value={"tag_name": "v" + version}), \
                 patch("windows_update.prepare"):

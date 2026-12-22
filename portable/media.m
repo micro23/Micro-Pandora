@@ -10,6 +10,10 @@ static nw_path_monitor_t monitor;
 #elif TARGET_OS_OSX
 #import <AppKit/AppKit.h>
 
+bool playerDisplaysHaveSeparateSpaces(void) {
+    return NSScreen.screensHaveSeparateSpaces;
+}
+
 void presentPlayerApp(void) {
     // A Qt window is still "visible" while AppKit has the application hidden.
     if (NSApp.hidden) [NSApp unhide:nil];

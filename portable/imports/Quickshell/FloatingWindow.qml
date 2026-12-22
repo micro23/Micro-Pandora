@@ -10,12 +10,14 @@ Window {
     ? Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     : AppPlatform.mobile || AppPlatform.tv ? Qt.Window : Qt.Window | Qt.FramelessWindowHint
   readonly property bool cocoa: Qt.platform.os === "osx"
+  property bool displayFullscreen: false
   // On macOS Qt maps Ctrl to Command and Meta to the physical Control key.
   Shortcut {
     enabled: playerWindow.cocoa
     sequence: "Ctrl+M"
     autoRepeat: false
-    onActivated: if (playerWindow.visibility !== Window.FullScreen) playerWindow.showMinimized()
+    onActivated: if (playerWindow.visibility !== Window.FullScreen && !playerWindow.displayFullscreen)
+      playerWindow.showMinimized()
   }
   // A compositor close (including either stock Super close binding) must
   // not quit playback. If no system tray can restore us, minimize instead.

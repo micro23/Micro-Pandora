@@ -152,9 +152,11 @@ class Fixture(DirectPandora):
                                  "interactions": [], "type": "Track", "audioUrl": "https://audio.pandora.com/second"}}
             if endpoint in ("/v1/action/thumbUp", "/v1/action/thumbDown", "/v1/action/removeThumb"):
                 assert payload["trackToken"] == "fixture" and payload["pandoraId"] == "TR:1"
+                self.feedback = {"/v1/action/thumbUp": "UP", "/v1/action/thumbDown": "DOWN",
+                                 "/v1/action/removeThumb": ""}[endpoint]
                 return {}
             if endpoint == "/v1/playback/current":
-                return {"item": {"index": 17, "trackToken": "fixture", "feedbackValue": "DOWN"}}
+                return {"item": {"index": 17, "trackToken": "fixture", "feedbackValue": getattr(self, "feedback", "")}}
             if endpoint == "/v1/search/fullSearch" and payload["query"] == "Indie":
                 return {"items": [{"type": "genre", "name": "Indie", "musicId": "G123"}]}
             if endpoint == "/v1/station/createStation" and payload["stationCode"] == "mcG123":

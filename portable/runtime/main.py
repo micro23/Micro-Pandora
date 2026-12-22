@@ -64,6 +64,13 @@ def mac_windows(app, host, root):
     full, = [win for win in app.allWindows() if win.objectName() == "fullWindow"]
     mini, = [win for win in app.allWindows() if win.objectName() == "miniWindow"]
     host.tray = MacStatus(app, host, full, native)
+    from window_placement import MacDisplayFullscreen
+    separate_spaces = getattr(native, "playerDisplaysHaveSeparateSpaces", None)
+    if separate_spaces is not None:
+        separate_spaces.argtypes = []
+        separate_spaces.restype = ctypes.c_bool
+    host.mac_fullscreen = MacDisplayFullscreen(
+        full, separate_spaces, getattr(host, "placement", None))
 
     def place_mini():
         if not mini.isVisible():

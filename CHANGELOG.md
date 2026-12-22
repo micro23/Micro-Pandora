@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.50
+
+- Keep the other Mac display available when expanding the player with shared Spaces.
+- Reconcile thumbs-up state with Pandora and show saved ratings on later plays on the same station.
+- Put App updates and Check for updates first in desktop Settings.
+
 ## 1.4.49
 
 - New installs start with a Random visualizer and lyrics on. Existing preferences are unchanged.

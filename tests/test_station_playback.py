@@ -538,12 +538,14 @@ class StationPlaybackTests(TestCase):
         self.assertNotIn("/api/v1/action/skip", self.paths())
 
     def test_authenticated_feedback_targets_the_displayed_track(self):
-        key = self.play(response({}), response({}), response(b"", 204), response({"item": NEXT}))
+        key = self.play(response({}), response({"item": {**TRACK, "feedbackValue": "UP"}}),
+                        response({}), response(b"", 204), response({"item": NEXT}))
         for rating in ("UP", "", "DOWN"):
             self.bridge.command("rate", {"track": key, "rating": rating})
-        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/action/removeThumb",
-                                           "/api/v1/action/thumbDown", "/api/v1/playback/current"])
-        for call in self.requests()[5:8]:
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/playback/current",
+                                           "/api/v1/action/removeThumb", "/api/v1/action/thumbDown",
+                                           "/api/v1/playback/current"])
+        for call in [self.requests()[i] for i in (5, 7, 8)]:
             self.assertEqual(call.kwargs["headers"]["X-AuthToken"], TOKEN)
             self.assertEqual(json.loads(call.kwargs["body"]), {
                 "sourceId": STATION, "deviceUuid": self.client._device, "index": 17,
@@ -551,6 +553,32 @@ class StationPlaybackTests(TestCase):
                 "deviceProperties": {}})
         self.assertEqual(self.bridge.item.name, NEXT["songName"])
         self.assertNotIn(TRACK["trackToken"], json.dumps(self.events))
+
+    def test_thumb_up_reads_server_rating_once_without_advancing(self):
+        key = self.play(response({}), response({"item": {**TRACK, "feedbackValue": "", "rating": 1}}))
+        original = self.bridge.audio
+        self.bridge.command("rate", {"track": key, "rating": "UP"})
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/playback/current"])
+        self.assertEqual(self.bridge.item.rating, "")
+        self.assertFalse(self.events[-1][1]["loved"])
+        self.assertIs(self.bridge.audio, original)
+
+    def test_unavailable_thumb_up_readback_does_not_repeat_write(self):
+        key = self.play(response({}), response({}, 503))
+        for _ in range(2):
+            self.bridge.command("rate", {"track": key, "rating": "UP"})
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/playback/current"])
+        self.assertTrue(self.events[-1][1]["loved"])
+
+    def test_wrong_song_or_station_cannot_supply_the_rating_readback(self):
+        wrong_track = {"item": {**TRACK, "trackToken": "other", "feedbackValue": "DOWN"}}
+        wrong_station = {"item": {**TRACK, "sourceId": "ST:0:456", "feedbackValue": "DOWN"}}
+        key = self.play(response(wrong_track), response(wrong_station))
+        self.bridge.command("rate", {"track": key, "rating": "UP"})
+        self.assertEqual(self.paths()[5:], ["/api/v1/action/thumbUp", "/api/v1/playback/current"])
+        self.assertEqual(self.bridge.track_key, key)
+        self.assertTrue(self.events[-1][1]["loved"])
+        self.assertFalse(self.events[-1][1]["thumbedDown"])
 
     def test_declined_feedback_does_not_change_rating_or_skip(self):
         key = self.play(response({"success": False}), response({"allowed": False}))

@@ -89,6 +89,7 @@ Item {
   property bool movingScreen: false
   // Quickshell wraps the Qt window in a FloatingWindow.
   readonly property bool fullscreen: keyRoot.Window.visibility === Window.FullScreen
+    || (window.cocoa === true && window.displayFullscreen === true)
   readonly property bool immersive: fullscreen && currentTab === "nowplaying"
     && visualizer.visualizing && hasTrack
   property bool showFullscreenSidebar: false
@@ -240,6 +241,8 @@ Item {
   function toggleFullscreen() {
     const target = keyRoot.Window.window
     if (!target) return
+    if (window.cocoa === true && target.visibility !== Window.FullScreen
+        && typeof AppPlatform !== "undefined" && AppPlatform.toggleDisplayFullscreen(target)) return
     if (fullscreen) {
       if (fullscreenRestoreVisibility === Window.Maximized) target.showMaximized()
       else target.showNormal()
