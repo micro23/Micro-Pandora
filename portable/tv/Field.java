@@ -14,6 +14,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   volatile Renderer renderer;
   volatile Frame frame;
+  private long submitCount; // On the producer under Field.this.
+  private volatile long textureUpdates; // On the TextureView owner thread.
   // Snapshot audio and phase on the producer before the GL thread can skip
   // frames. No render-thread elapsed-time guess or 500ms playback cutoff.
   private final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
@@ -39,6 +41,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     } else if (frame != null && frame.mode == 2) {
       orbitMotion.reset();
     }
+    next.submitSequence = ++submitCount;
+    next.submitNs = System.nanoTime();
     frame = next;
     notifyAll();
   }
@@ -53,7 +57,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     float[] latest;
     float[] orbitAttack;
     float orbitDrive;
-    long orbitTime;
+    long orbitTime, submitSequence, submitNs;
   }
 
   Field(Player p) {
@@ -68,7 +72,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     renderer.start();
   }
 
-  public void onSurfaceTextureUpdated(SurfaceTexture s) {}
+  public void onSurfaceTextureUpdated(SurfaceTexture s) {
+    textureUpdates++;
+  }
 
   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
     // TextureView has already resized this buffer to its actual drawable size.
@@ -481,6 +487,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         int observedSizeChanges = 0, settling = 0, vizFrames = 0;
         long vizStart = 0;
         String vizView = "";
+        VisualizerPipelineStats pipeline = new VisualizerPipelineStats();
         while (!done) {
           Frame current;
           synchronized (Field.this) {
@@ -498,7 +505,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           boolean redraw = settling > 0 || current.needsRedraw(prior);
           prior = current;
           if (redraw) {
+            boolean profile = (current.mode == 2 || current.mode == 5) && current.playing;
+            long paintStart = profile ? System.nanoTime() : 0;
             paint(current);
+            long paintEnd = profile ? System.nanoTime() : 0;
             if (!eglSwapBuffers(d, surf)) break;
             if (current.mode == 2 || current.mode == 5) {
               String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
@@ -507,6 +517,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               if (current.mode == 2 && saturnBad) view += " (fallback)";
               if (!vizView.equals(view)) {
                 vizView = view;
+                pipeline.clear();
                 Log.i("MicroField", "Visualizer layout " + view);
                 vizFrames = 0;
                 vizStart = 0;
@@ -514,7 +525,16 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             } else {
               vizView = "";
             }
-            if ((current.mode == 2 || current.mode == 5) && current.playing) {
+            if (profile) {
+              VisualizerPipelineStats.Window timing = pipeline.record(current.submitSequence,
+                  textureUpdates, current.submitNs, paintStart, paintEnd, System.nanoTime());
+              if (timing != null) {
+                Log.i("MicroField", String.format(Locale.US,
+                    "Visualizer pipeline %s: producer %.1f Hz, texture %.1f Hz, submit-to-draw p95 %.0f ms, "
+                        + "draw CPU p95 %.0f ms, swap CPU p95 %.0f ms",
+                    vizView, timing.producerHz, timing.textureHz, timing.delivery95,
+                    timing.drawCpu95, timing.swapCpu95));
+              }
               long ms = android.os.SystemClock.elapsedRealtime();
               if (vizStart == 0) vizStart = ms;
               vizFrames++;
@@ -525,6 +545,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                 vizStart = 0;
               }
             } else {
+              pipeline.clear();
               vizFrames = 0;
               vizStart = 0;
             }

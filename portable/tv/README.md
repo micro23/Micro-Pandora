@@ -51,7 +51,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java NebulaClip.java tests/*.java
+javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
@@ -72,7 +72,11 @@ For Fire TV A/B, compare identical playback and layouts at the same EGL
 resolution on the same device. Collect at least 30 seconds of `MicroField`
 render FPS per layout, including fullscreen with lyrics; check moving cloud
 detail, palette, paused frames, and returning to the player. Verify recent
-Fire TV and lower-powered hardware before promoting a TV feed.
+Fire TV and lower-powered hardware before promoting a TV feed. The parallel
+`Visualizer pipeline` line records incoming producer cadence, TextureView
+consumer callback cadence, and p95 queue delay, CPU-side draw calls, and
+CPU-side EGL swap wait. It separates a starved producer from downstream
+backpressure, but is not a GPU execution timer or a panel refresh measurement.
 
 ### Internet-facing TV update mirror
 
