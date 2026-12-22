@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.49
+
+- New installs start with a Random visualizer and lyrics on. Existing preferences are unchanged.
+
 ## 1.4.48
 
 - Keep the player visible while a station change loads. Selecting from the full station list opens the player with the drawer already hidden when automatic closing is enabled.
