@@ -1187,6 +1187,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void transportChanged(boolean playing) {
+    if (!playing) field.pauseOrbit();
     if (running == playing) return;
     // A remote key can restart playback while the idle frame is still 150 ms
     // away. Refresh the icon and visualizer together on the next draw. That
@@ -1228,6 +1229,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   @Override
   protected void onDetachedFromWindow() {
+    field.pauseOrbit();
     dismissCatalog();
     Choreographer.getInstance().removeFrameCallback(this);
     scheduled = false;

@@ -7,11 +7,10 @@ import java.util.Scanner;
 
 /** A small globe pass between the two halves of one GPU-driven Saturn disc. */
 final class SaturnRenderer {
-  private long lastDraw;
+  private static final float[] QUIET_BANDS = new float[56];
   private int ring, globe, ringVao, globeVao;
   private int ringSize, ringDrive, ringBands, ringAspect, ringFace, ringSecondsUniform, ringRise, ringTilt;
   private int globeDrive, globePixel, globeSpinUniform;
-  private final SaturnMotion motion = new SaturnMotion();
 
   void init(AssetManager assets) throws Exception {
     ring = program(read(assets,"saturn-disc.vert"), read(assets,"saturn-disc.frag"));
@@ -42,17 +41,11 @@ final class SaturnRenderer {
   void draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
     if (!layout.visible()) return;
-    long now=android.os.SystemClock.elapsedRealtime();
-    float elapsed=lastDraw==0 ? 1f/60f : (now-lastDraw)*.001f;
-    if (elapsed>.5f) motion.reset();
-    float dt=Math.min(.05f,Math.max(0,elapsed));
-    lastDraw=now;
     float cy=layout.y, halfWidth=layout.halfWidth, radius=layout.radius;
     float ringHeight=layout.ringHeight*layout.ringGutter;
     int bars=SaturnLayout.PER_HALF;
     float phase=f.phase;
-    motion.update(f.playing ? f.orbitAttack : null, f.playing ? Math.min(1,.60f*f.flash+.61f*f.beat) : 0, dt);
-    float drive=motion.beat;
+    float drive=f.orbitDrive;
     float age=Math.max(0,Math.min(1,f.age));
     glEnable(GL_BLEND); glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_SCISSOR_TEST);
@@ -61,7 +54,7 @@ final class SaturnRenderer {
     glUseProgram(ring); glBindVertexArray(ringVao);
     glUniform2f(ringSize,.96f,.96f/layout.ringGutter);
     glUniform4f(ringDrive,phase,drive,age,f.playing?1:0);
-    glUniform4fv(ringBands,14,motion.bands,0);
+    glUniform4fv(ringBands,14,f.orbitAttack != null ? f.orbitAttack : QUIET_BANDS,0);
     glUniform1f(ringTilt,SaturnLayout.tilt(ringSeconds));
     glUniform1f(ringSecondsUniform,ringSeconds); glUniform1f(ringRise,layout.lift);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);

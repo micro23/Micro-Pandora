@@ -4,7 +4,6 @@ import static android.opengl.EGL14.*;
 import static android.opengl.GLES30.*;
 
 import android.graphics.*;
-import android.os.SystemClock;
 import android.opengl.*;
 import android.util.Log;
 import android.view.*;
@@ -15,9 +14,31 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   volatile Renderer renderer;
   volatile Frame frame;
-  synchronized void submit(Frame next) {
+  // Snapshot audio and phase on the producer before the GL thread can skip
+  // frames. No render-thread elapsed-time guess or 500ms playback cutoff.
+  private final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
+  private final SaturnMotion orbitMotion = new SaturnMotion();
 
+  synchronized void pauseOrbit() {
+    orbit.advance(System.nanoTime(), false);
+  }
+
+  synchronized void submit(Frame next) {
+    boolean animate = renderer != null && next.mode == 2 && next.playing;
+    long orbitStep = orbit.advance(System.nanoTime(), animate);
     if ((next.mode == 3 || next.mode == 7) && frame != null && frame.mode == next.mode) return;
+    if (next.mode == 2) {
+      next.orbitTime = orbit.elapsedNanos();
+      if (next.orbitAttack != null) {
+        float dt = orbitStep == 0 ? 1f / 60f : Math.min(.275f, orbitStep * 1e-9f);
+        orbitMotion.update(animate ? next.orbitAttack : null,
+            animate ? Math.min(1, .60f * next.flash + .61f * next.beat) : 0, dt);
+        System.arraycopy(orbitMotion.bands, 0, next.orbitAttack, 0, next.orbitAttack.length);
+        next.orbitDrive = orbitMotion.beat;
+      }
+    } else if (frame != null && frame.mode == 2) {
+      orbitMotion.reset();
+    }
     frame = next;
     notifyAll();
   }
@@ -31,6 +52,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     float[][] history;
     float[] latest;
     float[] orbitAttack;
+    float orbitDrive;
+    long orbitTime;
   }
 
   Field(Player p) {
@@ -61,6 +84,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
     if (renderer == null) return true;
     synchronized (this) {
+      pauseOrbit();
       renderer.done = true;
       notifyAll();
     }
@@ -76,7 +100,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     int sizeChanges; // Guarded by Field.this.
     final Contours contours = new Contours();
     SaturnRenderer saturn;
-    final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
     boolean saturnBad;
     final int[] programs = new int[8], textures = new int[7];
     final Map<String, Integer> locs = new HashMap<>();
@@ -183,8 +206,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glClearColor(0, 0, 0, 0);
       glClear(GL_COLOR_BUFFER_BIT);
       int m = a.mode;
-      orbit.advance(SystemClock.elapsedRealtimeNanos(), m == 2 && a.playing);
-      double tiltRoll = m == 2 ? orbit.globeTurns() * 2 * Math.PI : 0;
+      double tiltRoll = m == 2 ? SaturnMotion.OrbitClock.globeTurns(a.orbitTime) * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
       if (!Contours.handles(m)) bindCover(a.visualColors);
       if (m == 2 && !saturnBad) {
@@ -194,7 +216,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          saturn.draw(a,sx,sy,orbit.ringSeconds(),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
+          saturn.draw(a,sx,sy,SaturnMotion.OrbitClock.ringSeconds(a.orbitTime),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -253,7 +275,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           hit = a.beat;
       vec("geom", c, a.safe, sp, c);
       if (m == 2) {
-        glUniform1f(u("outerRingTurns"), orbit.outerTurns());
+        glUniform1f(u("outerRingTurns"), SaturnMotion.OrbitClock.outerTurns(a.orbitTime));
         glUniform2f(u("globeSpin"), (float)Math.cos(tiltRoll), (float)Math.sin(tiltRoll));
         vec("motion", b, mid, hi, phase);
         vec("attacks", a.flash, a.body, a.air, a.voice);

@@ -9,17 +9,22 @@ uniform float uSeconds;
 uniform float uRise;
 uniform float uTilt;
 uniform mediump sampler2D paletteStrip;
-out vec3 tint;
+flat out mediump float tracer;
+flat out mediump float nearSide;
 flat out vec3 pigment;
 out float wall;
-out float level;
-out float layer;
+flat out mediump float level;
+flat out mediump float layer;
 out vec2 facetUV;
 float band(int i) {
     return uBands[clamp(i/4,0,13)][clamp(i%4,0,3)];
 }
 vec2 project(vec2 point){
     return vec2(point.x,point.y*uAspect + uTilt*point.x);
+}
+mediump float reflectionTracer(mediump float u){
+    precision mediump float;
+    return pow(.5+.5*cos(6.283185*(u*3.-.30)),14.);
 }
 void main(){
     int id=gl_InstanceID;
@@ -88,5 +93,6 @@ void main(){
     layer=float(face);
     facetUV=vec2(corner==1||corner==2?1.:0.,corner>=2?1.:0.);
     level=peak;
-    tint=vec3(identity,inner?.52:1.,uFace);
+    tracer=reflectionTracer(identity);
+    nearSide=uFace;
 }

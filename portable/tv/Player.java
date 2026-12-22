@@ -1367,6 +1367,7 @@ public class Player extends Activity {
   @Override
   protected void onPause() {
     foreground = false;
+    if (deck != null) deck.field.pauseOrbit();
     transport.setActive(false);
     timer.removeCallbacks(checkUpdates);
     pause();
