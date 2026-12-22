@@ -67,7 +67,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     directBackground = background;
   }
 
-  // Main thread only. A non-QA build never prepares or inserts this view.
+  boolean hasRendererGles3() {
+    Renderer candidate = renderer;
+    return candidate != null && candidate.gles3;
+  }
+
+  // Main thread only. Deck enables this path on the supported model or in private comparisons.
   void updateDirect(boolean selected, Frame next, long revision) {
     if (directParent == null) return;
     selected = selected && owner.foreground;
@@ -438,7 +443,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   class Renderer extends Thread {
     final SurfaceTexture surface;
-    volatile boolean done;
+    volatile boolean done, gles3;
     int program, backdropProgram, backdropTexture;
     Bitmap lastBackdrop;
     float sx, sy;
@@ -868,6 +873,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       EGLSurface surf = eglCreateWindowSurface(d, cfg[0], surface, new int[] {EGL_NONE}, 0);
       try {
         if (!eglMakeCurrent(d, surf, surf, ctx)) throw new IOException("EGL context");
+        int[] major = {0};
+        glGetIntegerv(GL_MAJOR_VERSION, major, 0);
+        gles3 = major[0] >= 3;
         int[] swapMin = {1};
         boolean immediateSupported =
             eglGetConfigAttrib(d, cfg[0], EGL_MIN_SWAP_INTERVAL, swapMin, 0) && swapMin[0] == 0;
@@ -973,6 +981,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       } catch (Exception e) {
         Log.e("MicroField", "Graphics", e);
       } finally {
+        gles3 = false;
         eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroySurface(d, surf);
         eglDestroyContext(d, ctx);

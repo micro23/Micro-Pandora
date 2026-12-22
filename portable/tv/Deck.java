@@ -3,6 +3,7 @@ package org.micro23.micropandora.tv32;
 import static android.view.KeyEvent.*;
 import static java.lang.Math.*;
 
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.*;
 import android.graphics.*;
@@ -32,7 +33,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
   final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
   final String[] vizOptions;
-  final boolean orbitComparison;
+  final boolean orbitComparison, directPresentationDevice;
   int theme, viz, orbitVariant;
   boolean immediateVisuals, directVisuals;
   long backdropRevision;
@@ -105,7 +106,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL,
         "Orbit: Immediate Swap", "Nebula: Immediate Swap", "Orbit: Direct Surface", "Nebula: Direct Surface"}
         : standard;
-    if (orbitComparison) field.prepareDirect(p.stack, background);
+    int reportedGles = 0;
+    if (!orbitComparison) {
+      ActivityManager activity = p.getSystemService(ActivityManager.class);
+      android.content.pm.ConfigurationInfo configuration =
+          activity == null ? null : activity.getDeviceConfigurationInfo();
+      if (configuration != null) reportedGles = configuration.reqGlEsVersion;
+    }
+    directPresentationDevice = !orbitComparison && DirectPresentationPolicy.supportedFireTv(
+        Build.MANUFACTURER, Build.MODEL, Build.DEVICE, reportedGles);
+    if (orbitComparison || directPresentationDevice) field.prepareDirect(p.stack, background);
     prefs = p.getSharedPreferences("stage", 0);
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
     // Read defaults only for unset keys; upgrades respect any saved selection.
@@ -1209,7 +1219,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (viz == 5 || viz == 6) a.coarse = env.coarse.clone();
     field.submit(a);
-    field.updateDirect(directVisuals && a.full && (a.mode == 2 || a.mode == 5), a, backdropRevision);
+    boolean direct = DirectPresentationPolicy.useDirect(orbitComparison, directVisuals,
+        directPresentationDevice, field.hasRendererGles3(), a.full, a.mode);
+    field.updateDirect(direct, a, backdropRevision);
   }
 
   void transportChanged(boolean playing) {
