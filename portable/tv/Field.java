@@ -133,7 +133,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     private volatile boolean stopped;
     private volatile Thread renderThread;
     private volatile long heartbeatMs;
-    private volatile int generation;
+    private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
     private long transitionMs = SystemClock.uptimeMillis();
     private long expectFramesMs = -1;
     private final java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
@@ -183,6 +183,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       });
       setRenderer(this);
       setRenderMode(RENDERMODE_WHEN_DIRTY);
+      // This is queued before attachment. The framework runs queued work
+      // before EGL initialization, so its Java-side setup failures can fall
+      // back instead of terminating the whole player process.
+      queueEvent(this::guardRenderThread);
     }
 
     void update(Frame frame, long nextRevision, int w, int h) {
@@ -204,13 +208,37 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       requestRender();
     }
 
+    private void guardRenderThread() {
+      Thread worker = Thread.currentThread();
+      renderThread = worker;
+      Thread.UncaughtExceptionHandler prior = worker.getUncaughtExceptionHandler();
+      worker.setUncaughtExceptionHandler((thread, error) -> {
+        if (error instanceof RuntimeException || error instanceof OutOfMemoryError) {
+          fail("platform EGL worker stopped", error);
+        } else if (prior != null) {
+          prior.uncaughtException(thread, error);
+        }
+      });
+    }
+
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+      // A paused visualizer has no heartbeat, so learn of the lost holder
+      // here and do not let an already-posted ready callback hide the standard view.
+      generation.incrementAndGet();
+      if (directSurface == this && !stopped) {
+        transitionMs = SystemClock.uptimeMillis();
+        if (directActive) restoreTexture();
+      }
+      super.surfaceDestroyed(holder);
+    }
+
     private void resetHandoff() {
-      int next = ++generation;
+      int next = generation.incrementAndGet();
       draws = 0;
       readyPosted = false;
       heartbeatMs = 0;
       Field.this.post(() -> {
-        if (directSurface != this || stopped || generation != next) return;
+        if (directSurface != this || stopped || generation.get() != next) return;
         transitionMs = SystemClock.uptimeMillis();
         if (directActive) restoreTexture();
       });
@@ -262,9 +290,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         if (++draws < 2) requestRender();
         else if (!readyPosted) {
           readyPosted = true;
-          int readyGeneration = generation;
+          int readyGeneration = generation.get();
           Field.this.post(() -> {
-            if (directSurface != this || stopped || readyGeneration != generation || !owner.foreground) return;
+            if (directSurface != this || stopped || readyGeneration != generation.get() || !owner.foreground) return;
             directBackground.setVisibility(View.INVISIBLE);
             Field.this.setAlpha(0f);
             directActive = true;
@@ -318,7 +346,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (!isAttachedToWindow() || (worker != null && !worker.isAlive())) {
         Field.this.post(this::finishRetirement);
       } else {
-        queueEvent(() -> Field.this.post(this::finishRetirement));
+        // Queueing itself can wait on the driver's global lock during EGL
+        // setup/teardown. Keep that wait off the application's UI thread too.
+        Thread retire = new Thread(() -> queueEvent(() -> Field.this.post(this::finishRetirement)),
+            "TV secure surface retirement");
+        retire.setDaemon(true);
+        retire.start();
         Field.this.postDelayed(() -> {
           Thread current = renderThread;
           if (current != null && !current.isAlive()) finishRetirement();
