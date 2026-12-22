@@ -44,8 +44,8 @@ static const CGFloat MPTransportStatusWidth = 88;
             imageWithSymbolConfiguration:config];
 }
 
-- (NSButton *)control:(SEL)selector width:(CGFloat)width {
-    NSButton *button = [NSButton buttonWithImage:[NSImage new] target:self action:selector];
+- (NSButton *)control:(SEL)selector width:(CGFloat)width buttonClass:(Class)buttonClass {
+    NSButton *button = [buttonClass buttonWithImage:[NSImage new] target:self action:selector];
     button.bordered = NO;
     button.imagePosition = NSImageOnly;
     button.imageScaling = NSImageScaleProportionallyDown;
@@ -59,15 +59,15 @@ static const CGFloat MPTransportStatusWidth = 88;
 - (void)buildTransport {
     self.transport = [MPTransportPill new];
     self.transport.translatesAutoresizingMaskIntoConstraints = NO;
-    self.coverButton = [self control:@selector(openTransport:) width:20];
+    self.coverButton = [self control:@selector(openTransport:) width:20 buttonClass:MPMiniCoverButton.class];
     self.coverButton.wantsLayer = YES;
     self.coverButton.layer.cornerRadius = 4;
     self.coverButton.layer.masksToBounds = YES;
     self.coverButton.imageScaling = NSImageScaleProportionallyUpOrDown;
     self.coverButton.toolTip = @"Open Micro-Pandora mini player";
     [self.coverButton setAccessibilityLabel:self.coverButton.toolTip];
-    self.playButton = [self control:@selector(toggleTransport:) width:22];
-    self.skipButton = [self control:@selector(skipTransport:) width:22];
+    self.playButton = [self control:@selector(toggleTransport:) width:22 buttonClass:NSButton.class];
+    self.skipButton = [self control:@selector(skipTransport:) width:22 buttonClass:NSButton.class];
     self.skipButton.toolTip = @"Skip forward";
     self.skipButton.image = [self symbol:@"forward.end.fill" label:self.skipButton.toolTip];
     [self.skipButton setAccessibilityLabel:self.skipButton.toolTip];
@@ -98,7 +98,7 @@ static const CGFloat MPTransportStatusWidth = 88;
     self.coverButton.image = self.notch.art ?: self.logo;
 }
 
-- (void)openTransport:(NSView *)sender { [self clicked:sender event:NSApp.currentEvent]; }
+- (void)openTransport:(NSView *)sender { if (self.action && self.notch.active) self.action("mini"); }
 - (void)toggleTransport:(id)sender { if (self.action && self.notch.active) self.action("toggle"); }
 - (void)skipTransport:(id)sender { if (self.action && self.notch.active && self.canSkip) self.action("next"); }
 
@@ -127,19 +127,23 @@ static const CGFloat MPTransportStatusWidth = 88;
     [self clicked:sender event:NSApp.currentEvent];
 }
 
+- (void)showStatusMenu:(NSView *)sender {
+    NSMenu *menu = [[NSMenu alloc] init];
+    for (NSArray *entry in @[@[@"Open player", @"full"], @[@"Mini player", @"mini"],
+                             @[@"Play / Pause", @"toggle"], @[@"Next", @"next"], @[@"Stop", @"stop"],
+                             @[@"Preferences", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
+        if ([entry[1] isEqual:@"quit"]) [menu addItem:NSMenuItem.separatorItem];
+        NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(menuAction:) keyEquivalent:@""];
+        item.representedObject = entry[1];
+        item.target = self;
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:sender];
+}
+
 - (void)clicked:(NSView *)sender event:(NSEvent *)event {
     if (event.type == NSEventTypeRightMouseUp ||
         (event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagControl))) {
-        NSMenu *menu = [[NSMenu alloc] init];
-        for (NSArray *entry in @[@[@"Open player", @"full"], @[@"Mini player", @"mini"],
-                                 @[@"Play / Pause", @"toggle"], @[@"Next", @"next"], @[@"Stop", @"stop"],
-                                 @[@"Preferences", @"settings"], @[@"Quit Micro-Pandora", @"quit"]]) {
-            if ([entry[1] isEqual:@"quit"]) [menu addItem:NSMenuItem.separatorItem];
-            NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(menuAction:) keyEquivalent:@""];
-            item.representedObject = entry[1];
-            item.target = self;
-        }
-        [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:sender];
+        [self showStatusMenu:sender];
         return;
     }
     if (event.type == NSEventTypeOtherMouseUp) {

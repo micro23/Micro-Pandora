@@ -18,6 +18,22 @@ static BOOL notchFrames(NSRect left, NSRect right, NSRect *cover, NSRect *meter)
 - (void)rightMouseUp:(NSEvent *)event { [self sendAction:self.action to:self.target]; }
 @end
 
+// Artwork is navigation, not a transport surface. Use the real event
+// received by the cover for context gestures, never NSApp.currentEvent.
+@interface MPMiniCoverButton : MPIslandButton
+@end
+@implementation MPMiniCoverButton
+- (void)mouseDown:(NSEvent *)event {
+    if (event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagControl)) {
+        [self sendAction:@selector(showStatusMenu:) to:self.target];
+        return;
+    }
+    [super mouseDown:event];
+}
+- (void)rightMouseDown:(NSEvent *)event {}
+- (void)rightMouseUp:(NSEvent *)event { [self sendAction:@selector(showStatusMenu:) to:self.target]; }
+@end
+
 @interface MPNotchView : NSView {
     CGFloat bars[5];
 }
@@ -75,13 +91,16 @@ static NSPanel *notchPanel(id target) {
         NSWindowCollectionBehaviorFullScreenAuxiliary;
     MPNotchView *view = [[MPNotchView alloc] initWithFrame:panel.contentView.bounds];
     panel.contentView = view;
-    for (NSString *label in @[@"Album cover — Open mini player", @"Audio meter — Open mini player"]) {
-        MPIslandButton *button = [[MPIslandButton alloc] initWithFrame:NSZeroRect];
+    MPIslandButton *cover = [[MPMiniCoverButton alloc] initWithFrame:NSZeroRect];
+    cover.accessibilityLabel = @"Album cover — Open mini player";
+    cover.action = @selector(openTransport:);
+    MPIslandButton *meter = [[MPIslandButton alloc] initWithFrame:NSZeroRect];
+    meter.accessibilityLabel = @"Audio meter — Open mini player";
+    meter.action = @selector(clicked:);
+    for (MPIslandButton *button in @[cover, meter]) {
         button.bordered = NO;
         button.title = @"";
-        button.accessibilityLabel = label;
         button.target = target;
-        button.action = @selector(clicked:);
         [view addSubview:button];
     }
     return panel;

@@ -3,6 +3,27 @@
 #import "../portable/media.m"
 #include <assert.h>
 
+@interface MPStatusFixtureApp : NSApplication
+@property NSEvent *fixtureEvent;
+@end
+@implementation MPStatusFixtureApp
+- (NSEvent *)currentEvent { return self.fixtureEvent ?: super.currentEvent; }
+@end
+
+@interface MPStatusFixture : MPStatusController
+@property NSInteger menuClicks;
+@end
+@implementation MPStatusFixture
+- (void)showStatusMenu:(NSView *)sender { self.menuClicks++; }
+@end
+
+static NSEvent *pointerEvent(NSEventType type, NSEventModifierFlags mods, NSView *view) {
+    NSPoint point = [view convertPoint:NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds)) toView:nil];
+    return [NSEvent mouseEventWithType:type location:point modifierFlags:mods
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
+        context:nil eventNumber:1 clickCount:1 pressure:type == NSEventTypeLeftMouseDown ? 1 : 0];
+}
+
 static NSString *received;
 static int calls;
 static void record(const char *action) {
@@ -10,8 +31,8 @@ static void record(const char *action) {
     calls++;
 }
 
-static void checkTransport(void) {
-    MPStatusController *fixture = [MPStatusController new];
+static void checkTransport(BOOL nativeItem) {
+    MPStatusFixture *fixture = [MPStatusFixture new];
     fixture.action = record;
     fixture.notch = [MPNotch new];
     fixture.logo = [[NSImage alloc] initWithContentsOfFile:@"helpers/micro-pandora.png"];
@@ -27,7 +48,12 @@ static void checkTransport(void) {
     assert([fixture.playButton.toolTip isEqual:@"Pause"] && fixture.playButton.image && fixture.skipButton.image);
     assert([fixture.coverButton.accessibilityLabel isEqual:@"Open Micro-Pandora mini player"]);
     assert([fixture.skipButton.accessibilityLabel isEqual:@"Skip forward"]);
-    NSView *host = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 88, 24)];
+    NSStatusItem *item = nativeItem ? [NSStatusBar.systemStatusBar statusItemWithLength:MPTransportStatusWidth] : nil;
+    NSView *host = nativeItem ? item.button : [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 88, 24)];
+    if (nativeItem) {
+        assert([host isKindOfClass:NSStatusBarButton.class] && host.window);
+        fixture.item = item;
+    }
     [host addSubview:fixture.transport];
     [NSLayoutConstraint activateConstraints:@[
         [fixture.transport.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
@@ -46,9 +72,31 @@ static void checkTransport(void) {
     fixture.notch.art = other;
     [fixture updateTransport];
     assert(fixture.coverButton.image == other);
+    assert([fixture.coverButton isKindOfClass:MPMiniCoverButton.class]);
     calls = 0;
+    // AppKit action dispatch can observe a different event from the button's
+    // initiating gesture; the cover action must never borrow middle-click.
+    MPStatusFixtureApp *app = (MPStatusFixtureApp *)NSApp;
+    app.fixtureEvent = pointerEvent(NSEventTypeOtherMouseUp, 0, fixture.coverButton);
     [fixture.coverButton performClick:nil];
     assert(calls == 1 && [received isEqual:@"mini"]);
+    app.fixtureEvent = nil;
+    if (nativeItem) {
+        // Post only into this test app. No global mouse synthesis, active
+        // account, or Now Playing session is needed to test the status view.
+        NSEvent *down = pointerEvent(NSEventTypeLeftMouseDown, 0, fixture.coverButton);
+        NSEvent *up = pointerEvent(NSEventTypeLeftMouseUp, 0, fixture.coverButton);
+        [NSApp postEvent:up atStart:YES];
+        [fixture.coverButton.window sendEvent:down];
+        assert(calls == 2 && [received isEqual:@"mini"]);
+        calls = 1;
+    }
+    [fixture.coverButton rightMouseUp:pointerEvent(NSEventTypeRightMouseUp, 0, fixture.coverButton)];
+    [fixture.coverButton mouseDown:pointerEvent(NSEventTypeLeftMouseDown, NSEventModifierFlagControl,
+                                               fixture.coverButton)];
+    [fixture.coverButton mouseDown:pointerEvent(NSEventTypeLeftMouseDown, NSEventModifierFlagShift,
+                                               fixture.coverButton)];
+    assert(fixture.menuClicks == 3 && calls == 1);
     [fixture.playButton performClick:nil];
     assert(calls == 2 && [received isEqual:@"toggle"]);
     [fixture.skipButton performClick:nil];
@@ -65,17 +113,44 @@ static void checkTransport(void) {
     [fixture updateTransport];
     assert(fixture.transport.isHidden && !fixture.playButton.isEnabled);
     [fixture toggleTransport:nil];
+    [fixture openTransport:fixture.coverButton];
     assert(calls == 4);
-    puts("Mac menu-bar artwork, play/pause and bounded skip fixture passed");
+    // The inactive status icon retains the preexisting left/middle/menu policy.
+    [fixture clicked:host event:pointerEvent(NSEventTypeLeftMouseUp, 0, host)];
+    assert(calls == 5 && [received isEqual:@"mini"]);
+    [fixture clicked:host event:pointerEvent(NSEventTypeOtherMouseUp, 0, host)];
+    assert(calls == 6 && [received isEqual:@"toggle"]);
+    [fixture clicked:host event:pointerEvent(NSEventTypeRightMouseUp, 0, host)];
+    assert(calls == 6 && fixture.menuClicks == 4);
+    fixture.notch.active = YES;
+    NSPanel *camera = notchPanel(fixture);
+    MPIslandButton *album = (MPIslandButton *)camera.contentView.subviews.firstObject;
+    MPIslandButton *meter = (MPIslandButton *)camera.contentView.subviews.lastObject;
+    assert([album isKindOfClass:MPMiniCoverButton.class] && [album acceptsFirstMouse:nil]);
+    app.fixtureEvent = pointerEvent(NSEventTypeOtherMouseUp, 0, album);
+    [album performClick:nil];
+    assert(calls == 7 && [received isEqual:@"mini"]);
+    [meter performClick:nil];
+    assert(calls == 8 && [received isEqual:@"toggle"]);
+    app.fixtureEvent = nil;
+    [album rightMouseUp:pointerEvent(NSEventTypeRightMouseUp, 0, album)];
+    assert(calls == 8 && fixture.menuClicks == 5);
+    if (item) [NSStatusBar.systemStatusBar removeStatusItem:item];
+    puts("Mac cover navigation, right-click menu, idle icon, play/pause and bounded skip passed");
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        [NSApplication sharedApplication];
+        [MPStatusFixtureApp sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         if (argc > 1 && strcmp(argv[1], "--transport-only") == 0) {
-            // No status item, global Now Playing session, or notch is created.
-            checkTransport();
+            // No status item or global Now Playing session is created.
+            checkTransport(NO);
+            return 0;
+        }
+        if (argc > 1 && strcmp(argv[1], "--native-status-item") == 0) {
+            [NSApp finishLaunching];
+            checkTransport(YES);
             return 0;
         }
         [NSApp finishLaunching];

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.54
+
+- Mac: Clicking album artwork in the menu bar opens the mini player without pausing playback.
+
 ## 1.4.53
 
 - Mac: Keep artwork cards in Stations before and during playback, with smaller, scrollable cards in compact windows.
