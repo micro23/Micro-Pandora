@@ -5,10 +5,12 @@ import static android.opengl.GLES30.*;
 
 import android.graphics.*;
 import android.opengl.*;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.*;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.opengles.GL10;
 import java.io.*;
 import java.util.*;
@@ -22,9 +24,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   private volatile long distinctTextureUpdates;
   private long lastTextureTimestamp; // On the TextureView owner thread.
   private volatile boolean directActive;
+  private int textureRecovery; // Guarded by Field.this.
+  private final Player owner;
   private FrameLayout directParent;
   private ImageView directBackground;
-  private DirectSurface directSurface;
+  private DirectSurface directSurface, retiringSurface;
   private boolean directBlocked, directRequested, directStarting;
   private long directRevision;
   // Snapshot audio and phase on the producer before the GL thread can skip
@@ -66,6 +70,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   // Main thread only. A non-QA build never prepares or inserts this view.
   void updateDirect(boolean selected, Frame next, long revision) {
     if (directParent == null) return;
+    selected = selected && owner.foreground;
     directRequested = selected;
     directRevision = revision;
     if (!selected) {
@@ -74,7 +79,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       return;
     }
     int width = directBackground.getWidth(), height = directBackground.getHeight();
-    if (directBlocked || width <= 0 || height <= 0) return;
+    if (directBlocked || retiringSurface != null || width <= 0 || height <= 0) return;
     // Deck calls from onDraw: create and insert only after traversal, or skip if
     // the user already backed out. Do not leave an unattached GL thread running.
     if (directSurface == null) {
@@ -82,14 +87,18 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         directStarting = true;
         directParent.post(() -> {
           directStarting = false;
-          if (!directRequested || directBlocked || !isAttachedToWindow()) return;
-          DirectSurface candidate = new DirectSurface();
-          directSurface = candidate;
-          directParent.addView(candidate, 0, new FrameLayout.LayoutParams(-1, -1));
-          updateDirect(true, frame, directRevision);
-          postDelayed(() -> {
-            if (directSurface == candidate && !directActive) candidate.fail("no ready frame", null);
-          }, 3500);
+          if (!directRequested || directBlocked || retiringSurface != null || !isAttachedToWindow()) return;
+          try {
+            DirectSurface candidate = new DirectSurface();
+            directSurface = candidate;
+            directParent.addView(candidate, 0, new FrameLayout.LayoutParams(-1, -1));
+            updateDirect(true, frame, directRevision);
+            candidate.watchdog();
+          } catch (RuntimeException | OutOfMemoryError e) {
+            Log.w("MicroField", "Direct secure SurfaceView could not start", e);
+            directBlocked = true;
+            if (directSurface != null) directSurface.stop();
+          }
         });
       }
       return;
@@ -102,9 +111,32 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
   }
 
+  void suspendDirect() {
+    if (directParent == null) return;
+    directRequested = false;
+    if (directSurface != null) directSurface.stop();
+  }
+
+  private void restoreTexture() {
+    directActive = false;
+    directBackground.setVisibility(View.VISIBLE);
+    Field.this.setAlpha(1f);
+    synchronized (Field.this) {
+      // Even a paused matching layout needs its own current frame after a handoff.
+      textureRecovery++;
+      Field.this.notifyAll();
+    }
+  }
+
   final class DirectSurface extends GLSurfaceView implements GLSurfaceView.Renderer {
     private volatile DirectFrame pending;
     private volatile boolean stopped;
+    private volatile Thread renderThread;
+    private volatile long heartbeatMs;
+    private volatile int generation;
+    private long transitionMs = SystemClock.uptimeMillis();
+    private long expectFramesMs = -1;
+    private final java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
     private long revision = Long.MIN_VALUE;
     private Bitmap backdrop;
     private Field.Renderer graphics; // GLES thread only; recreated with every EGL context.
@@ -124,12 +156,40 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       setEGLContextClientVersion(3);
       setEGLConfigChooser(8, 8, 8, 8, 0, 0);
+      setEGLWindowSurfaceFactory(new EGLWindowSurfaceFactory() {
+        @Override public javax.microedition.khronos.egl.EGLSurface createWindowSurface(
+            EGL10 egl, javax.microedition.khronos.egl.EGLDisplay display,
+            javax.microedition.khronos.egl.EGLConfig config, Object nativeWindow) {
+          renderThread = Thread.currentThread();
+          try {
+            javax.microedition.khronos.egl.EGLSurface surface =
+                egl.eglCreateWindowSurface(display, config, nativeWindow, null);
+            if (surface == null || surface == EGL10.EGL_NO_SURFACE) {
+              fail("EGL window unavailable (0x" + Integer.toHexString(egl.eglGetError()) + ")", null);
+              return EGL10.EGL_NO_SURFACE;
+            }
+            return surface;
+          } catch (RuntimeException e) {
+            fail("EGL window unavailable", e);
+            return EGL10.EGL_NO_SURFACE;
+          }
+        }
+
+        @Override public void destroySurface(EGL10 egl,
+            javax.microedition.khronos.egl.EGLDisplay display,
+            javax.microedition.khronos.egl.EGLSurface surface) {
+          egl.eglDestroySurface(display, surface);
+        }
+      });
       setRenderer(this);
       setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
 
     void update(Frame frame, long nextRevision, int w, int h) {
       if (stopped || frame == null) return;
+      long now = SystemClock.uptimeMillis();
+      if (!frame.playing) expectFramesMs = -1;
+      else if (expectFramesMs < 0) expectFramesMs = now;
       DirectFrame prior = pending;
       if (backdrop == null || nextRevision != revision ||
           backdrop.getWidth() != w || backdrop.getHeight() != h) {
@@ -144,34 +204,67 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       requestRender();
     }
 
-    @Override public void onSurfaceCreated(GL10 ignored, javax.microedition.khronos.egl.EGLConfig config) {
+    private void resetHandoff() {
+      int next = ++generation;
       draws = 0;
       readyPosted = false;
+      heartbeatMs = 0;
+      Field.this.post(() -> {
+        if (directSurface != this || stopped || generation != next) return;
+        transitionMs = SystemClock.uptimeMillis();
+        if (directActive) restoreTexture();
+      });
+    }
+
+    @Override public void onSurfaceCreated(GL10 ignored, javax.microedition.khronos.egl.EGLConfig config) {
+      renderThread = Thread.currentThread();
+      resetHandoff();
       try {
         graphics = new Field.Renderer(null);
         graphics.initGl();
-      } catch (Exception e) {
+      } catch (Exception | OutOfMemoryError e) {
         fail("GL initialization failed", e);
       }
     }
 
     @Override public void onSurfaceChanged(GL10 ignored, int w, int h) {
+      resetHandoff();
       width = w;
       height = h;
       if (graphics != null) graphics.resizeGl(w, h);
+      requestRender();
+    }
+
+    void watchdog() {
+      if (directSurface != this || stopped || !owner.foreground) return;
+      int result = DirectPresentDeadline.check(SystemClock.uptimeMillis(), transitionMs,
+          expectFramesMs, heartbeatMs, directActive);
+      if (result == DirectPresentDeadline.OK) Field.this.postDelayed(this::watchdog, 500);
+      else fail(result == DirectPresentDeadline.NO_READY_FRAME ? "no ready frame" : "presentation stalled", null);
     }
 
     @Override public void onDrawFrame(GL10 ignored) {
       DirectFrame current = pending;
-      if (stopped || graphics == null || current == null || width <= 0 || height <= 0) return;
+      if (stopped || graphics == null || current == null
+          || !DirectPresentDeadline.resolvedSize(width, height,
+              current.backdrop.getWidth(), current.backdrop.getHeight())) return;
       try {
         graphics.paint(current.frame, current.backdrop, width, height);
+        heartbeatMs = SystemClock.uptimeMillis();
+        if (draws < 2) {
+          int err = glGetError();
+          if (err != GL_NO_ERROR) {
+            fail("GL draw error 0x" + Integer.toHexString(err), null);
+            return;
+          }
+        }
         // At entry to the second draw the framework has swapped the first buffer.
         if (++draws < 2) requestRender();
         else if (!readyPosted) {
           readyPosted = true;
-          post(() -> {
-            if (directSurface != this || stopped) return;
+          int readyGeneration = generation;
+          Field.this.post(() -> {
+            if (directSurface != this || stopped || readyGeneration != generation || !owner.foreground) return;
             directBackground.setVisibility(View.INVISIBLE);
             Field.this.setAlpha(0f);
             directActive = true;
@@ -196,12 +289,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         } else {
           measured++;
         }
-      } catch (Exception e) {
+      } catch (Exception | OutOfMemoryError e) {
         fail("GL rendering failed", e);
       }
     }
 
     void fail(String detail, Throwable error) {
+      if (stopped || !failed.compareAndSet(false, true)) return;
       Log.w("MicroField", "Direct secure SurfaceView fallback: " + detail, error);
       Field.this.post(() -> {
         if (directSurface != this) return;
@@ -215,14 +309,28 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       pending = null;
       backdrop = null;
       directSurface = null;
-      directActive = false;
-      directBackground.setVisibility(View.VISIBLE);
-      Field.this.setAlpha(1f);
-      synchronized (Field.this) {
-        Field.this.notifyAll();
+      retiringSurface = this;
+      restoreTexture();
+      // GLSurfaceView detach waits for its GL thread. Keep this layer safely
+      // behind opaque original content instead of waiting on a stuck driver.
+      // Healthy workers acknowledge the barrier before we remove their view.
+      Thread worker = renderThread;
+      if (!isAttachedToWindow() || (worker != null && !worker.isAlive())) {
+        Field.this.post(this::finishRetirement);
+      } else {
+        queueEvent(() -> Field.this.post(this::finishRetirement));
+        Field.this.postDelayed(() -> {
+          Thread current = renderThread;
+          if (current != null && !current.isAlive()) finishRetirement();
+        }, 500);
       }
-      // A user can select another mode during Deck traversal; remove afterward.
-      directParent.post(() -> directParent.removeView(this));
+    }
+
+    void finishRetirement() {
+      if (retiringSurface != this) return;
+      directParent.removeView(this);
+      retiringSurface = null;
+      if (owner.foreground && directRequested) updateDirect(true, frame, directRevision);
     }
   }
 
@@ -250,6 +358,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
   Field(Player p) {
     super(p);
+    owner = p;
 
     setOpaque(false);
     setSurfaceTextureListener(this);
@@ -737,15 +846,17 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
         initGl();
         Frame prior = null;
-        int observedSizeChanges = 0, settling = 0, vizFrames = 0;
+        int observedSizeChanges = 0, observedRecovery = 0, settling = 0, vizFrames = 0;
         long vizStart = 0;
         String vizView = "";
         VisualizerPipelineStats pipeline = new VisualizerPipelineStats();
         while (!done) {
           Frame current;
+          boolean restore;
           synchronized (Field.this) {
             while (!done && (directActive || frame == null ||
-                (frame == prior && settling == 0 && sizeChanges == observedSizeChanges))) {
+                (frame == prior && settling == 0 && sizeChanges == observedSizeChanges
+                    && textureRecovery == observedRecovery))) {
               Field.this.wait();
             }
             if (done) break;
@@ -754,8 +865,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               settling = 4;
             }
             current = frame;
+            restore = textureRecovery != observedRecovery;
+            observedRecovery = textureRecovery;
           }
-          boolean redraw = settling > 0 || current.needsRedraw(prior);
+          boolean redraw = restore || settling > 0 || current.needsRedraw(prior);
           prior = current;
           if (redraw) {
             if (requestedImmediate != current.immediate) {
