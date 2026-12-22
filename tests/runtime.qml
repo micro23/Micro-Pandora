@@ -54,6 +54,8 @@ ShellRoot {
       if (!backend || !backend.ready || backend.restoring) return
       stop()
       try {
+        root.check(root.testedService.visualizerMode === 8 && root.testedService.lyricsOn,
+                   "fresh Omarchy settings select Random and enable lyrics")
         var visualizer = root.component("Visualizer").createObject(null, {
           width: 1600, height: 760, centerHeight: 250, protectedWidth: 700, active: false
         })

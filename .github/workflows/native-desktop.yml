@@ -48,6 +48,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/stage.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/check.py --view-defaults
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python portable/check.py --view-defaults-saved
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/check.py --cards
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/check.py --add-station-help
@@ -90,6 +94,8 @@ jobs:
           QSG_RHI_BACKEND: opengl
         run: |
           xvfb-run -a dist/Micro-Pandora/Micro-Pandora --smoke-test
+          xvfb-run -a python portable/check.py --view-defaults
+          xvfb-run -a python portable/check.py --view-defaults-saved
           xvfb-run -a python portable/check.py --cards
           xvfb-run -a python portable/check.py --add-station-help
           xvfb-run -a python portable/check.py --transport-controls

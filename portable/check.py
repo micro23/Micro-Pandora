@@ -287,6 +287,39 @@ def check_phone_sign_in(app, directory):
         verify(app, True, AppleStore(directory), unlock=unlock)
         assert calls == ["lookup"] * 4 and item
 
+def check_view_defaults(app, directory, saved):
+    """Load the staged desktop entry point against an isolated Settings file."""
+    file = Path(directory) / "micro-pandora-view.ini"
+    assert not file.exists()
+    if saved:
+        prefs = QSettings(str(file), QSettings.IniFormat)
+        prefs.setValue("Player/visualizerMode", 0)  # Explicit Spectrum is a real mode.
+        prefs.setValue("Player/lyricsOn", False)    # An opt-out is not a missing value.
+        prefs.sync()
+
+    engine, host = create(app, False, Fixture())
+    try:
+        root = engine.rootObjects()[0]
+        mode = 0 if saved else 8
+        lyrics = "false" if saved else "true"
+        expression = QQmlExpression(
+            QQmlEngine.contextForObject(root), root,
+            f"service.visualizerMode === {mode} && service.lyricsOn === {lyrics} && panel.lyricsOn === {lyrics}")
+        matches, _ = expression.evaluate()
+        assert not expression.hasError(), expression.error().toString()
+        assert matches, (mode, lyrics)
+        window = next(window for window in app.allWindows() if window.objectName() == "fullWindow")
+        view = window.findChild(QQuickItem, "playerVisualizer")
+        assert view is not None
+        assert view.property("modeName") == ("Spectrum" if saved else "Random")
+        print("Passed desktop view preferences:",
+              "saved Spectrum and Lyrics Off" if saved else "fresh Random and Lyrics On")
+    finally:
+        host.shutdown()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 def verify(app, phone, store=None, unlock=None):
     fixture = StationFixture if "--add-station-help" in sys.argv else Fixture
     client = fixture(session_store=store)
@@ -1848,7 +1881,9 @@ if __name__ == "__main__":
             prefs = QSettings(str(Path(directory) / "micro-pandora-view.ini"), QSettings.IniFormat)
             prefs.setValue("Player/hiddenStationCategoryJson", '["ST:1", "ST:21"]')
             prefs.sync()
-        if "--keychain" in sys.argv:
+        if "--view-defaults" in sys.argv or "--view-defaults-saved" in sys.argv:
+            check_view_defaults(app, directory, "--view-defaults-saved" in sys.argv)
+        elif "--keychain" in sys.argv:
             check_keychain(app, Path(directory))
         elif "--retry-saved-sign-in" in sys.argv:
             check_phone_sign_in(app, Path(directory))

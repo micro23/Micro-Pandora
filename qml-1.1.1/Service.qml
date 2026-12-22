@@ -146,7 +146,8 @@ Item {
     location: Qt.resolvedUrl("file://" + Quickshell.stateDir + "/micro-pandora-view.ini")
     category: "Player"
     property bool sidebarCollapsed: false
-    property int visualizerMode: 0
+    // Settings use this only when no mode is saved; 0 remains Spectrum.
+    property int visualizerMode: 8 // Random, matching Visualizer.randomId
     property bool lyricsOn: true
     property bool autoHideStations: true
     property bool useOmarchyTheme: false
