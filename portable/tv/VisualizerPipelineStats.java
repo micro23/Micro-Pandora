@@ -4,7 +4,7 @@ import java.util.Arrays;
 
 /** Fixed-size render diagnostics. Contains timing/cadence only, never playback data. */
 final class VisualizerPipelineStats {
-  private long startNs, firstProduced, firstConsumed;
+  private long startNs, firstProduced, firstConsumed, firstDistinct;
   private int intervals;
   private final int[] submitToPaint = new int[201], draw = new int[201], swap = new int[201];
 
@@ -32,21 +32,25 @@ final class VisualizerPipelineStats {
   }
 
   static final class Window {
-    final double producerHz, textureHz, delivery95, drawCpu95, swapCpu95;
-    Window(double producerHz, double textureHz, double delivery95, double drawCpu95, double swapCpu95) {
+    final double producerHz, textureHz, distinctTextureHz, delivery95, drawCpu95, swapCpu95;
+    Window(double producerHz, double textureHz, double distinctTextureHz, double delivery95,
+        double drawCpu95, double swapCpu95) {
       this.producerHz = producerHz;
       this.textureHz = textureHz;
+      this.distinctTextureHz = distinctTextureHz;
       this.delivery95 = delivery95;
       this.drawCpu95 = drawCpu95;
       this.swapCpu95 = swapCpu95;
     }
   }
 
-  Window record(long produced, long consumed, long submitted, long paintStart, long paintEnd, long swapEnd) {
+  Window record(long produced, long consumed, long distinct, long submitted, long paintStart,
+      long paintEnd, long swapEnd) {
     if (startNs == 0) {
       startNs = swapEnd;
       firstProduced = produced;
       firstConsumed = consumed;
+      firstDistinct = distinct;
       return null;
     }
     intervals++;
@@ -57,7 +61,8 @@ final class VisualizerPipelineStats {
     if (nanos < 3_000_000_000L) return null;
     double seconds = nanos * 1e-9;
     Window result = new Window((produced - firstProduced) / seconds,
-        (consumed - firstConsumed) / seconds, percentile95(submitToPaint), percentile95(draw),
+        (consumed - firstConsumed) / seconds, (distinct - firstDistinct) / seconds,
+        percentile95(submitToPaint), percentile95(draw),
         percentile95(swap));
     clear();
     return result;

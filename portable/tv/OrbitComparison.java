@@ -5,6 +5,8 @@ final class OrbitComparison {
   static final String MANIFEST_FLAG = "org.micro23.micropandora.tv32.ORBIT_COMPARISON";
   static final int ORBIT = 2, CONTROL = 0, CLIPPED = 1, INDEXED = 2;
   static final int CHOICE_CLIPPED = 9, CHOICE_INDEXED = 10;
+  static final int CHOICE_ORBIT_IMMEDIATE = 11, CHOICE_NEBULA_IMMEDIATE = 12;
+  static final int NEBULA = 5;
   static final String CLIPPED_LABEL = "Orbit: Clipped Globe";
   static final String INDEXED_LABEL = "Orbit: Indexed Rings";
   static final int SIDES = 16;
@@ -23,8 +25,21 @@ final class OrbitComparison {
   }
 
   static int mode(int choice, boolean enabled) {
+    if (enabled && choice == CHOICE_NEBULA_IMMEDIATE) return NEBULA;
     if (variant(choice,enabled) != CONTROL) return ORBIT;
     return choice >= 0 && choice <= Shuffle.RANDOM_SELECTION ? choice : ORBIT;
+  }
+
+  static boolean immediate(int choice, boolean enabled) {
+    return enabled && (choice == CHOICE_ORBIT_IMMEDIATE || choice == CHOICE_NEBULA_IMMEDIATE);
+  }
+
+  static int choice(int variant, int mode, boolean random, boolean immediate) {
+    if (!random && immediate) {
+      if (mode == ORBIT) return CHOICE_ORBIT_IMMEDIATE;
+      if (mode == NEBULA) return CHOICE_NEBULA_IMMEDIATE;
+    }
+    return choice(variant, mode, random);
   }
 
   static int choice(int variant, int mode, boolean random) {

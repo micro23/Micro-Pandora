@@ -20,6 +20,7 @@ public final class VisualizerFrameStateTest {
     prior.mode = current.mode = 2;
     check(current.needsRedraw(null), "draw first frame");
     check(!current.needsRedraw(prior), "no redraw when paused and unchanged");
+    redrawAfter("presentation mode toggle redraws while paused", f -> f.immediate = true);
     redrawAfter("top changed", f -> f.top = 18);
     redrawAfter("right changed", f -> f.right = 960);
     redrawAfter("center changed", f -> f.center = 480);

@@ -34,6 +34,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final String[] vizOptions;
   final boolean orbitComparison;
   int theme, viz, orbitVariant;
+  boolean immediateVisuals;
 
   int visualizerChoice() {
     return selected();
@@ -48,15 +49,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Shuffle rotation = new Shuffle();
 
   int selected() {
-    return OrbitComparison.choice(orbitVariant,viz,rotation.random);
+    return OrbitComparison.choice(orbitVariant,viz,rotation.random,immediateVisuals);
   }
 
   void setMode(int id) {
     orbitVariant = OrbitComparison.variant(id,orbitComparison);
+    immediateVisuals = OrbitComparison.immediate(id,orbitComparison);
     int next = OrbitComparison.mode(id,orbitComparison);
     // Changing only the shader/geometry path cannot reset the Orbit clock
     // or enter the random bag. Retain the same underlying renderer mode.
-    if (next == 2 && viz == 2 && !rotation.random) return;
+    if ((next == 2 || next == 5) && next == viz && !rotation.random) return;
     viz = rotation.choose(next);
   }
 
@@ -98,7 +100,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     orbitComparison = comparison;
     String[] standard = {"Spectrum", "Mirror", "Orbit", "Starling", "Echo", "Nebula", "Prism", "Off", "Random"};
     vizOptions = comparison ? new String[] {"Spectrum", "Mirror", "Orbit", "Starling", "Echo",
-        "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL}
+        "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL,
+        "Orbit: Immediate Swap", "Nebula: Immediate Swap"}
         : standard;
     prefs = p.getSharedPreferences("stage", 0);
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
@@ -1100,8 +1103,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void drawMenu() {
     String[] list = options();
+    final boolean compact = popup == 1 && orbitComparison;
+    final int row = compact ? 33 : 39, first = compact ? 51 : 61;
     float w = popup == 1 ? (orbitComparison ? 286 : 220) : 380,
-        h = 62 + list.length * 39,
+        h = first + list.length * row + 1,
         x = popup == 1 ? (orbitComparison ? 554 : 590) : (960 - w) * .5f,
         y = popup == 1 ? 42 : (540 - h) * .5f;
     if (popup == 2) {
@@ -1124,9 +1129,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
         true,
         false);
     for (int k = 0; k < list.length; k++) {
-      float yy = y + 61 + 39 * k;
-      target(4,k,x,yy-19,w,38);
-      if (choice == k) tile(x + 9, yy - 17, w - 18, 34, true, shell);
+      float yy = y + first + row * k;
+      target(4,k,x,yy-row*.5f,w,row-1);
+      if (choice == k) tile(x + 9, yy - (row-5)*.5f, w - 18, row-5, true, shell);
       if (popup == 1) {
         icon(marks[OrbitComparison.mode(k,orbitComparison)], x + 25, yy, 12, accent);
         if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 12, accent);
@@ -1152,6 +1157,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     Field.Frame a = new Field.Frame();
     a.mode = l.mode;
     a.orbitVariant = a.mode == 2 ? orbitVariant : OrbitComparison.CONTROL;
+    a.immediate = immediateVisuals && (a.mode == 2 || a.mode == 5);
     a.full = full;
     a.playing = running;
     a.position = pos;

@@ -16,6 +16,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   volatile Frame frame;
   private long submitCount; // On the producer under Field.this.
   private volatile long textureUpdates; // On the TextureView owner thread.
+  private volatile long distinctTextureUpdates;
+  private long lastTextureTimestamp; // On the TextureView owner thread.
   // Snapshot audio and phase on the producer before the GL thread can skip
   // frames. No render-thread elapsed-time guess or 500ms playback cutoff.
   private final SaturnMotion.OrbitClock orbit = new SaturnMotion.OrbitClock();
@@ -68,12 +70,20 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
+    lastTextureTimestamp = 0;
     renderer = new Renderer(surface);
     renderer.start();
   }
 
   public void onSurfaceTextureUpdated(SurfaceTexture s) {
     textureUpdates++;
+    // Callback count alone can include a duplicate latching the same image.
+    // This is still a TextureView proxy, not proof of physical scan-out.
+    long stamp = s.getTimestamp();
+    if (stamp != 0 && stamp != lastTextureTimestamp) {
+      lastTextureTimestamp = stamp;
+      distinctTextureUpdates++;
+    }
   }
 
   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
@@ -460,6 +470,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       EGLSurface surf = eglCreateWindowSurface(d, cfg[0], surface, new int[] {EGL_NONE}, 0);
       try {
         if (!eglMakeCurrent(d, surf, surf, ctx)) throw new IOException("EGL context");
+        int[] swapMin = {1};
+        boolean immediateSupported =
+            eglGetConfigAttrib(d, cfg[0], EGL_MIN_SWAP_INTERVAL, swapMin, 0) && swapMin[0] == 0;
+        boolean requestedImmediate = false, activeImmediate = false;
         eglQuerySurface(d, surf, EGL_WIDTH, info, 0);
         eglQuerySurface(d, surf, EGL_HEIGHT, info, 1);
         sx = info[0] / 960f;
@@ -506,6 +520,16 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           boolean redraw = settling > 0 || current.needsRedraw(prior);
           prior = current;
           if (redraw) {
+            if (requestedImmediate != current.immediate) {
+              requestedImmediate = current.immediate;
+              // UI already produces once per display callback. Interval 0 probes whether
+              // throwing away stale queued frames is better than waiting for the consumer.
+              if (immediateSupported && eglSwapInterval(d, requestedImmediate ? 0 : 1)) {
+                activeImmediate = requestedImmediate;
+              } else {
+                Log.w("MicroField", "Swap interval change unavailable; minimum " + swapMin[0]);
+              }
+            }
             boolean profile = (current.mode == 2 || current.mode == 5) && current.playing;
             long paintStart = profile ? System.nanoTime() : 0;
             paint(current);
@@ -516,6 +540,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                   : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
               view = (current.mode == 2 ? OrbitComparison.label(current.orbitVariant) + " " : "Nebula ") + view;
               if (current.mode == 2 && (saturnBad || saturnVariant != current.orbitVariant)) view += " (fallback)";
+              if (activeImmediate) view += " (immediate swap)";
+              else if (requestedImmediate) view += " (immediate unsupported)";
               if (!vizView.equals(view)) {
                 vizView = view;
                 pipeline.clear();
@@ -528,13 +554,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             }
             if (profile) {
               VisualizerPipelineStats.Window timing = pipeline.record(current.submitSequence,
-                  textureUpdates, current.submitNs, paintStart, paintEnd, System.nanoTime());
+                  textureUpdates, distinctTextureUpdates, current.submitNs, paintStart, paintEnd, System.nanoTime());
               if (timing != null) {
                 Log.i("MicroField", String.format(Locale.US,
                     "Visualizer pipeline %s: producer %.1f Hz, texture %.1f Hz, submit-to-draw p95 %.0f ms, "
-                        + "draw CPU p95 %.0f ms, swap CPU p95 %.0f ms",
+                        + "draw CPU p95 %.0f ms, swap CPU p95 %.0f ms, distinct textures %.1f Hz",
                     vizView, timing.producerHz, timing.textureHz, timing.delivery95,
-                    timing.drawCpu95, timing.swapCpu95));
+                    timing.drawCpu95, timing.swapCpu95, timing.distinctTextureHz));
               }
               long ms = android.os.SystemClock.elapsedRealtime();
               if (vizStart == 0) vizStart = ms;

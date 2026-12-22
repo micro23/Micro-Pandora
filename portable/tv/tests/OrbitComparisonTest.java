@@ -11,6 +11,17 @@ final class OrbitComparisonTest {
     require(OrbitComparison.choice(2,2,true)==Shuffle.RANDOM_SELECTION
         && OrbitComparison.choice(2,5,false)==5,
         "QA label must not leak into Random or other visualizers");
+    require(!OrbitComparison.immediate(11,false) && !OrbitComparison.immediate(12,false),
+        "regular build cannot enable the presentation probe");
+    require(OrbitComparison.immediate(11,true) && OrbitComparison.immediate(12,true)
+        && !OrbitComparison.immediate(2,true) && !OrbitComparison.immediate(5,true),
+        "only explicit QA choices enable immediate swap");
+    require(OrbitComparison.mode(11,true)==2 && OrbitComparison.mode(12,true)==5
+        && OrbitComparison.choice(0,2,false,true)==11
+        && OrbitComparison.choice(0,5,false,true)==12,
+        "QA toggle uses exact Orbit and Nebula renderers");
+    require(OrbitComparison.choice(0,5,true,true)==Shuffle.RANDOM_SELECTION,
+        "immediate variants cannot leak into shuffle");
     Shuffle shuffle = new Shuffle();
     require(shuffle.choose(Shuffle.RANDOM_SELECTION)<7,"random defaults remain normal");
     for (int i=0;i<100;i++) {

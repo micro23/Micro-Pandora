@@ -4,7 +4,7 @@ package org.micro23.micropandora.tv32;
 class VisualizerFrameState {
   int mode, orbitVariant;
   float left, top, right, bottom, center, space, safe;
-  boolean playing, full;
+  boolean playing, full, immediate;
   AlbumPalette visualColors;
 
   boolean canvasOnly() {
@@ -13,7 +13,8 @@ class VisualizerFrameState {
 
   boolean needsRedraw(VisualizerFrameState prior) {
     // Switching to a Canvas-only mode still needs one swap to clear old GLES content.
-    if (prior == null || mode != prior.mode || orbitVariant != prior.orbitVariant) return true;
+    if (prior == null || mode != prior.mode || orbitVariant != prior.orbitVariant
+        || immediate != prior.immediate) return true;
     if (canvasOnly()) return false;
     return playing || prior.playing
         || full != prior.full || left != prior.left || top != prior.top
