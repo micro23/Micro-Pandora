@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from sign_mac import IDENTITY, REQUIREMENT, STORE
+from mac_developer_id import APP_ID, HELPER_ID, HELPER_NAME, TEAM, requirement
 
 # Public certificate on the universal v1.4.16 APK. The development key has the
 # same subject name, so comparing the subject or alias is insufficient.
@@ -20,11 +20,9 @@ def output(*args):
 
 
 def mac_identity():
-    keychain = STORE / "release.keychain-db"
-    if not keychain.is_file() or not (STORE / "unlock").is_file():
-        return False
-    identities = output("/usr/bin/security", "find-identity", "-p", "codesigning", keychain)
-    return IDENTITY in identities.decode().lower().split()
+    identities = output("/usr/bin/security", "find-identity", "-v", "-p", "codesigning").decode()
+    return any('"Developer ID Application:' in row and f'({TEAM})"' in row
+               for row in identities.splitlines())
 
 
 def tv_identity():
@@ -50,7 +48,9 @@ def verify_apk(apk):
 
 
 def verify_app(app):
-    output("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R=" + REQUIREMENT, app)
+    output("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R=" + requirement(APP_ID), app)
+    output("/usr/bin/codesign", "--verify", "--strict", "-R=" + requirement(HELPER_ID),
+           app / "Contents/Helpers" / HELPER_NAME)
     return True
 
 

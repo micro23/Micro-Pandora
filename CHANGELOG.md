@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.52
+
+- Mac: Keep station search, cards and playback controls accessible in compact windows.
+- Mac: Prepare Developer ID distribution with hardened nested code and verified future updates. Existing self-signed installs need one manual replacement with the notarized package.
+
 ## 1.4.51
 
 - Resize the Mac and Windows player from the side or bottom independently, with a smaller minimum window size.

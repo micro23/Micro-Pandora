@@ -69,10 +69,13 @@ class WindowsStore(SessionStore):
 
 
 class MacStore(SessionStore):
-    # Pin the version-independent helper. A rebuild changing its code identity
-    # must fail the release smoke test instead of silently losing ACL continuity.
+    # Developer ID renewal keeps this exact helper identity/team stable. Legacy
+    # self-signed helpers and Apple Development builds must never receive data.
     helper = Path(sys.executable).resolve().parents[1] / "Helpers" / "Micro-Pandora Keychain"
-    requirement = 'cdhash H"840f2150aaaed06ba2dcbae0a0bf78cbfb156fd7"'
+    requirement = ('identifier "io.github.micro23.micro-pandora.keychain" and anchor apple generic and '
+                   'certificate 1[field.1.2.840.113635.100.6.2.6] exists and '
+                   'certificate leaf[field.1.2.840.113635.100.6.1.13] exists and '
+                   'certificate leaf[subject.OU] = "697WJ8XJPT"')
     needs_authorization = False
     authorize_next = False
     first_access = True

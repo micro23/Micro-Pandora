@@ -109,8 +109,12 @@ def download_asset(release, name, destination):
         raise ValueError("The downloaded release failed its SHA-256 check.")
 
 
-MAC_REQUIREMENT = ('identifier "io.github.micro23.micro-pandora" and '
-                   'certificate leaf = H"32ab35e2b48d9c24d879a8478ea2bf30bbabe2c8"')
+# Developer ID migration: legacy releases intentionally cannot install a new-signer
+# release; after a manual replacement, only this Apple team and app ID may update.
+MAC_REQUIREMENT = ('identifier "io.github.micro23.micro-pandora" and anchor apple generic and '
+                   'certificate 1[field.1.2.840.113635.100.6.2.6] exists and '
+                   'certificate leaf[field.1.2.840.113635.100.6.1.13] exists and '
+                   'certificate leaf[subject.OU] = "697WJ8XJPT"')
 
 
 def validate_macos_bundle(replacement, release):
