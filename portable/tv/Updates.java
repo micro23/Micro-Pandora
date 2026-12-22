@@ -19,6 +19,16 @@ final class Updates {
   static final ExecutorService jobs = Executors.newSingleThreadExecutor();
   static final long INTERVAL = 12 * 3600_000L;
   private static final String TAG = "MicroUpdates";
+  // Public release identity; this is a certificate digest, not a key.
+  private static final String RELEASE_SIGNER =
+      "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0";
+
+  private static String nativeAbi() {
+    String expected = android.os.Process.is64Bit() ? "arm64-v8a" : "armeabi-v7a";
+    for (String supported : Build.SUPPORTED_ABIS)
+      if (expected.equals(supported)) return expected;
+    return "";
+  }
   final Player p;
   final SharedPreferences prefs;
   final File apk;
@@ -103,7 +113,9 @@ final class Updates {
         || (expected > 0 && expected != next.versionCode)
         || local.signatures == null
         || local.signatures.length != 1
-        || !Arrays.equals(local.signatures, next.signatures))
+        || !Arrays.equals(local.signatures, next.signatures)
+        || !RELEASE_SIGNER.equals(hex(MessageDigest.getInstance("SHA-256")
+            .digest(local.signatures[0].toByteArray()))))
       throw new IOException("Invalid update package");
     return next;
   }
@@ -174,10 +186,10 @@ final class Updates {
         }
         if (next == null) {
           int code = Python.getInstance().getModule("updates")
-              .callAttr("download", p.getCacheDir().getAbsolutePath(), local.versionCode, null,
-                  android.os.Process.is64Bit() ? "arm64-v8a" : "armeabi-v7a").toInt();
+              .callAttr("download_mirror", p.getCacheDir().getAbsolutePath(), local.versionCode,
+                  Build.VERSION.SDK_INT, nativeAbi()).toInt();
           if (code > 0) {
-            // The downloader checks GitHub asset length and SHA-256 before making this file available.
+            // The HTTPS downloader verifies exact release size and SHA-256 before exposing the file.
             next = verify(candidate, local, code);
             String sha = checksum(candidate);
             if (!candidate.renameTo(apk)

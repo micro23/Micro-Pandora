@@ -1,4 +1,4 @@
-"""Public TV channel, with no listener cookies, credentials or API keys."""
+"""Public TV updates, with no listener cookies, credentials or API keys."""
 
 import hashlib
 import json
@@ -12,6 +12,60 @@ REPO = "micro23/Micro-Pandora"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 ASSET = "Micro-Pandora-FireTV.apk"
 MAX_SIZE = 128 * 1024 * 1024
+MIRROR = "https://micro.bounceme.net/micro-pandora-tv/v1"
+TV_PACKAGE = "org.micro23.micropandora.tv32"
+TV_SIGNER = "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0"
+TV_NAMES = {abi: ASSET.replace(".apk", f"-{abi}.apk")
+            for abi in ("armeabi-v7a", "arm64-v8a")}
+
+
+class NoMirrorRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Unexpected update redirect")
+
+
+def choose_mirror(manifest, installed, sdk, abi):
+    if (not isinstance(manifest, dict) or type(manifest.get("schema")) is not int
+            or manifest["schema"] != 1 or manifest.get("package") != TV_PACKAGE
+            or manifest.get("certificateSha256") != TV_SIGNER):
+        raise ValueError("Invalid TV update manifest")
+    build, minimum, tag = (manifest.get(k) for k in ("versionCode", "minSdk", "tag"))
+    match = (re.fullmatch(r"tv-v([1-9][0-9]{0,2})\.([0-9]{1,2})\.([0-9]{1,2})", tag)
+             if isinstance(tag, str) else None)
+    if (not match or type(build) is not int or not 0 < build < 1000000000
+            or build != sum(a * b for a, b in zip(map(int, match.groups()), (1000000, 10000, 100)))
+            or type(minimum) is not int or not 24 <= minimum <= 100):
+        raise ValueError("Invalid TV release metadata")
+    variants = manifest.get("variants")
+    if (not isinstance(variants, dict) or not variants or
+            not variants.keys() <= TV_NAMES.keys()):
+        raise ValueError("Invalid TV variants")
+    for key, row in variants.items():
+        if not isinstance(row, dict) or row.get("filename") != TV_NAMES[key]:
+            raise ValueError("Invalid TV variant filename")
+        size, digest = row.get("size"), row.get("sha256")
+        if (type(size) is not int or not 0 < size <= MAX_SIZE or not isinstance(digest, str)
+              or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+            raise ValueError("Invalid TV variant digest or length")
+    if build <= installed or sdk < minimum or abi not in variants:
+        return None
+    row = variants[abi]
+    return build, f"{MIRROR}/releases/{tag}/{row['filename']}", row["size"], row["sha256"]
+
+
+def download_mirror(folder, installed, sdk, abi, opener=None):
+    if abi not in TV_NAMES or sdk < 24:
+        return 0
+    opener = opener or build_opener(NoMirrorRedirects())
+    fetch = lambda url: opener.open(
+        Request(url, headers={"User-Agent": "Micro-Pandora-TV"}), timeout=20
+    )
+    with fetch(MIRROR + "/latest.json") as response:
+        data = response.read(8193)
+    if len(data) > 8192:
+        raise ValueError("Oversized TV update manifest")
+    row = choose_mirror(json.loads(data), installed, sdk, abi)
+    return save_verified(folder, fetch, row) if row else 0
 
 
 class ReleaseRedirects(HTTPRedirectHandler):
@@ -74,6 +128,10 @@ def download(folder, installed, opener=None, abi=None):
     row = choose(releases, installed, abi)
     if not row:
         return 0
+    return save_verified(folder, fetch, row)
+
+
+def save_verified(folder, fetch, row):
     code, url, size, digest = row
     folder = Path(folder)
     part = folder / "update.part"

@@ -56,3 +56,31 @@ for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
 ```
+
+### Internet-facing TV update mirror
+
+New Android/Fire TV builds check the first-party HTTPS TV-only manifest at
+`/micro-pandora-tv/v1/latest.json`. There is no account sign-in, API token, or
+Chick-Flix access involved. The mirror only serves the public original signed
+TV APKs and selects an exact variant for the current ARM process ABI and OS
+version. The on-device installer retains the package/signature/newer-build
+checks, Android approval, and existing Install when idle behavior. Older builds
+continue checking public GitHub; desktop release/update channels are separate.
+
+To stage a mirror update, use the stable public GitHub `tv-vN.N.N` release REST
+JSON and original APKs (both ARM splits) from that release. With a verified
+Android SDK build-tools directory and JDK, run:
+
+```sh
+python3 stage_https_mirror.py release.json downloads new-public-root "$ANDROID_BUILD_TOOLS"
+```
+
+The script verifies release metadata, exact APK size/digest, package, build,
+ABI, SDK, and original TV signer before assembling a small static tree. Stage
+in a new owner-controlled directory. Serve only GET/HEAD for the exact manifest
+and APK path pattern, with TLS, no redirects, no browsing, and no shared private
+asset root. Stage APKs before atomically making the manifest available; retain
+prior public files during cache drain. Never point the feed at unpublished
+APKs. Release a new signed TV build to opt existing installations into the
+mirror; build 1.4.49 will not switch itself. Older Android/Fire OS may still
+display a confirmation prompt, even when downloads happen automatically.

@@ -85,6 +85,60 @@ class Updates(unittest.TestCase):
                         u.download(d, 0, op)
                     self.assertEqual(list(Path(d).iterdir()), [])
 
+class MirrorUpdates(unittest.TestCase):
+    def setUp(self):
+        self.apk = b"pinned apk data"
+        self.arm = "arm64-v8a"
+        self.variant = dict(filename=u.TV_NAMES[self.arm], size=len(self.apk),
+                            sha256=hashlib.sha256(self.apk).hexdigest())
+        self.manifest = dict(schema=1, package=u.TV_PACKAGE, certificateSha256=u.TV_SIGNER,
+                             versionCode=1044900, minSdk=24, tag="tv-v1.4.49",
+                             variants={self.arm: self.variant})
+
+    def test_only_exact_compatible_newer_variant(self):
+        chosen = u.choose_mirror(self.manifest, 1044800, 24, self.arm)
+        self.assertEqual(chosen[1], u.MIRROR + "/releases/tv-v1.4.49/" + self.variant["filename"])
+        for installed, sdk, abi in ((1044900, 24, self.arm), (1045000, 24, self.arm),
+                                   (0, 23, self.arm), (0, 24, "armeabi-v7a"), (0, 24, "x86_64")):
+            self.assertIsNone(u.choose_mirror(self.manifest, installed, sdk, abi))
+        no_network = Mock()
+        self.assertEqual(u.download_mirror("/unused", 0, 32, "x86_64", no_network), 0)
+        no_network.open.assert_not_called()
+
+    def test_malformed_metadata_fails_closed(self):
+        for edit in (dict(package="app.other"), dict(certificateSha256="0" * 64), dict(schema=True),
+                     dict(tag="../anything"), dict(versionCode=1045000), dict(minSdk=0),
+                     dict(variants={"x86": self.variant}), dict(variants={}),
+                     dict(variants={self.arm: {**self.variant, "filename": "../private.apk"}}),
+                     dict(variants={self.arm: {**self.variant, "sha256": "0"}}),
+                     dict(variants={self.arm: {**self.variant, "size": True}})):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                u.choose_mirror({**self.manifest, **edit}, 0, 24, self.arm)
+
+    def test_bounded_exact_download_and_no_redirect(self):
+        with self.assertRaises(ValueError):
+            u.NoMirrorRedirects().redirect_request(None, None, 302, None, {},
+                                                    u.MIRROR + "/next")
+        with tempfile.TemporaryDirectory() as folder:
+            op = Mock()
+            encoded = json.dumps(self.manifest).encode()
+            for bad in (self.apk + b"!", self.apk[:-1], b"x" + self.apk[1:]):
+                op.open.side_effect = [BytesIO(encoded), BytesIO(bad)]
+                with self.assertRaises(ValueError):
+                    u.download_mirror(folder, 0, 24, self.arm, op)
+                self.assertEqual(list(Path(folder).iterdir()), [])
+            op.open.side_effect = [BytesIO(b" " * 8193)]
+            with self.assertRaisesRegex(ValueError, "Oversized"):
+                u.download_mirror(folder, 0, 24, self.arm, op)
+            op.open.side_effect = [BytesIO(encoded), BytesIO(self.apk)]
+            self.assertEqual(u.download_mirror(folder, 0, 24, self.arm, op), 1044900)
+            self.assertEqual((Path(folder) / "candidate.apk").read_bytes(), self.apk)
+            req = op.open.call_args_list[-2].args[0]
+            self.assertEqual(req.full_url, u.MIRROR + "/latest.json")
+            self.assertEqual({key for key, _ in req.header_items()}, {"User-agent"})
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
