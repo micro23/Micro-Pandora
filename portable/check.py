@@ -1075,8 +1075,9 @@ def verify(app, phone, store=None, unlock=None):
                 toolbar = items[-1]
                 buttons = [item.objectName() for item in toolbar.findChildren(QQuickItem)
                            if item.objectName().endswith("Button") and item.isVisible()]
-                assert buttons == ["headerPreferencesButton", "showShortcutsButton", "fullscreenButton",
-                                   "showMiniButton", "closePlayerButton"], buttons
+                frame_buttons = ["minimizeWindowButton", "maximizeWindowButton"] if sys.platform == "win32" else []
+                assert buttons == ["headerPreferencesButton", "showShortcutsButton", *frame_buttons,
+                                   "fullscreenButton", "showMiniButton", "closePlayerButton"], buttons
             # macOS completes the transition asynchronously after windowState changes.
             js("service.visualizerMode = 0")
             wait(400)
