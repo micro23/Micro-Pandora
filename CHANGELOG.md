@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.55
+
+- Mac: Automatically check the Mac release channel, including Mac-only releases. Installing still requires your confirmation.
+
 ## 1.4.54
 
 - Mac: Clicking album artwork in the menu bar opens the mini player without pausing playback.

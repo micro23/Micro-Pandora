@@ -1,3 +1,5 @@
+import copy
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -10,13 +12,28 @@ import tempfile
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 loader = importlib.machinery.SourceFileLoader("release_update", str(ROOT / "helpers/release-update"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 updater = importlib.util.module_from_spec(spec)
 loader.exec_module(updater)
+
+
+def mac_release(tag, *, draft=False, prerelease=True):
+    def asset(name, size):
+        return {"name": name, "size": size, "state": "uploaded", "digest": "sha256:" + "a" * 64,
+                "browser_download_url": f"https://github.com/micro23/Micro-Pandora/releases/download/{tag}/{name}"}
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "published_at": "2026-12-22T12:00:00Z",
+            "assets": [asset(updater.MAC_ZIP, 51_000_000), asset(updater.MAC_SUMS, 96)]}
+
+
+def write_mac_info(app, version, bundle=updater.PLUGIN_ID):
+    (app / "Contents").mkdir(parents=True, exist_ok=True)
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": bundle, "CFBundleShortVersionString": version, "CFBundleVersion": version,
+    }))
 
 
 class ReleaseUpdateTests(unittest.TestCase):
@@ -45,22 +62,111 @@ class ReleaseUpdateTests(unittest.TestCase):
                 updater.latest_version()
         self.assertIsNone(updater.FixedOrigin().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
 
-    def test_macos_requires_matching_app_version_and_signature(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (root / "Contents").mkdir()
-        info = root / "Contents/Info.plist"
-        release = {"tag_name": "v1.2.3"}
+    def test_only_apple_silicon_desktop_selects_highest_eligible_mac_release(self):
+        valid = mac_release("v1.4.57")
+        newer = mac_release("v1.10.1", prerelease=False)
+        first = [mac_release("v1.4.52"), mac_release("tv-v2.0.0"), mac_release("v3.0.0-rc.1"),
+                 mac_release("v4.0.0", draft=True), mac_release("v1.4.51"),
+                 {"tag_name": "v5.0.0", "prerelease": True, "draft": False, "assets": [{"name": "win.exe"}]}]
+        first += [{}] * (10 - len(first))
+        with patch.object(updater, "get_metadata", side_effect=[first, [valid, newer]]) as feed, \
+                patch.object(updater.sys, "platform", "darwin"), \
+                patch.object(updater.platform, "machine", return_value="arm64"):
+            self.assertIs(updater.latest_desktop_release(), newer)
+            self.assertEqual([c.args[0] for c in feed.call_args_list],
+                             ["/releases?per_page=10&page=1", "/releases?per_page=10&page=2"])
+            self.assertTrue(all(c.kwargs == {"max_size": 2 * updater.MAX_METADATA} for c in feed.call_args_list))
+        stable = {"tag_name": "v1.4.49", "prerelease": False, "draft": False}
+        for system, machine in (("win32", "AMD64"), ("linux", "arm64"), ("ios", "arm64"), ("darwin", "x86_64")):
+            with self.subTest(system=system, machine=machine), \
+                    patch.object(updater, "get_metadata", return_value=stable) as feed, \
+                    patch.object(updater.sys, "platform", system), \
+                    patch.object(updater.platform, "machine", return_value=machine):
+                self.assertIs(updater.latest_desktop_release(), stable)
+                feed.assert_called_once_with("/releases/latest")
+
+    def test_untrusted_or_partial_mac_offers_never_win_selection(self):
+        higher = mac_release("v2.0.0")
+        truncated = copy.deepcopy(higher)
+        truncated["assets"].pop()
+        removed = copy.deepcopy(higher)
+        removed["assets"][0]["state"] = "new"
+        duplicated = copy.deepcopy(higher)
+        duplicated["assets"].append(duplicated["assets"][0])
+        different_repo = copy.deepcopy(higher)
+        different_repo["assets"][0]["browser_download_url"] = different_repo["assets"][0]["browser_download_url"].replace("micro23", "someone")
+        bad_sha = copy.deepcopy(higher)
+        bad_sha["assets"][0]["digest"] = "sha256:xyz"
+        bad_size = copy.deepcopy(higher)
+        bad_size["assets"][0]["size"] = True
+        unpublished = copy.deepcopy(higher)
+        unpublished["published_at"] = None
+        with patch.object(updater, "get_metadata", return_value=[
+                truncated, removed, duplicated, different_repo, bad_sha, bad_size, unpublished]):
+            with self.assertRaisesRegex(ValueError, "No compatible Mac release"):
+                updater.latest_macos_release()
+        valid = mac_release("v1.4.55")
+        changed = copy.deepcopy(valid)
+        changed["assets"][0]["digest"] = "sha256:" + "b" * 64
+        with patch.object(updater, "get_metadata", return_value=[valid, changed]):
+            with self.assertRaisesRegex(ValueError, "changed while checking"):
+                updater.latest_macos_release()
+
+    def test_macos_requires_matching_app_version_and_original_two_signatures(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        release = {"tag_name": "v1.4.55"}
         with patch.object(updater.subprocess, "run") as run:
-            for bundle_id, version in (("wrong", "1.2.3"), ("io.github.micro23.micro-pandora", "1.2.2")):
-                info.write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version}))
+            for bundle_id, version in (("wrong", "1.4.55"), (updater.PLUGIN_ID, "1.4.54")):
+                write_mac_info(root, version, bundle_id)
                 with self.assertRaises(ValueError):
                     updater.validate_macos_bundle(root, release)
+            write_mac_info(root, "1.4.55")
+            with self.assertRaisesRegex(ValueError, "Keychain helper"):
+                updater.validate_macos_bundle(root, release)
+            helper = root / "Contents/Helpers" / updater.MAC_HELPER
+            helper.parent.mkdir()
+            helper.touch()
             run.assert_not_called()
-            info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "io.github.micro23.micro-pandora",
-                                            "CFBundleShortVersionString": "1.2.3"}))
             updater.validate_macos_bundle(root, release)
-            run.assert_called_once_with(["/usr/bin/codesign", "--verify", "--deep", "--strict",
-                                         "-R=" + updater.MAC_REQUIREMENT, str(root)], check=True)
+            self.assertEqual(run.call_args_list, [
+                call(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                      "-R=" + updater.MAC_REQUIREMENT, str(root)], check=True),
+                call(["/usr/bin/codesign", "--verify", "--strict",
+                      "-R=" + updater.MAC_HELPER_REQUIREMENT, str(helper)], check=True)])
+            run.side_effect = subprocess.CalledProcessError(1, "codesign")
+            with self.assertRaises(subprocess.CalledProcessError):
+                updater.validate_macos_bundle(root, release)
+
+    def test_macos_downgrade_equal_and_changed_offer_block_before_download(self):
+        app = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "Micro-Pandora.app"
+        exe = app / "Contents/MacOS/Micro-Pandora"
+        write_mac_info(app, "1.4.55")
+        with patch.object(updater.sys, "executable", str(exe)), \
+                patch.object(updater.platform, "machine", return_value="arm64"), \
+                patch.object(updater, "download_asset") as download:
+            for version in ("v1.4.54", "v1.4.55"):
+                with self.assertRaisesRegex(ValueError, "already at or newer"):
+                    updater.install_macos(mac_release(version))
+            with self.assertRaisesRegex(ValueError, "not an approved Mac update"):
+                updater.install_macos({"tag_name": "v1.4.56"})
+            download.assert_not_called()
+
+    def test_mac_download_checks_both_exact_length_and_digest(self):
+        archive = Path(self.enterContext(tempfile.TemporaryDirectory())) / "fixture.zip"
+        fixture = b"known ZIP bytes"
+        release = mac_release("v1.4.55")
+        release["assets"][0]["digest"] = "sha256:" + hashlib.sha256(fixture).hexdigest()
+        http = Mock()
+        with patch.object(updater, "build_opener", return_value=http):
+            http.open.return_value = io.BytesIO(fixture)
+            updater.download_asset(release, updater.MAC_ZIP, archive, exact_size=len(fixture))
+            self.assertEqual(archive.read_bytes(), fixture)
+            http.open.return_value = io.BytesIO(fixture)
+            with self.assertRaisesRegex(ValueError, "unexpected size"):
+                updater.download_asset(release, updater.MAC_ZIP, archive, exact_size=len(fixture) + 1)
+            http.open.return_value = io.BytesIO(b"x" * len(fixture))
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                updater.download_asset(release, updater.MAC_ZIP, archive, exact_size=len(fixture))
 
     def test_macos_install_keeps_the_original_offer(self):
         release = {"tag_name": "v1.2.3", "assets": [{"digest": "original"}]}

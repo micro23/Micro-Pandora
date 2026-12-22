@@ -685,7 +685,7 @@ class PortableTask(QObject):
         # Keep the checked asset URL and digest even if GitHub's latest release changes.
         if options == ["check"]:
             self.offered_release = None
-            release = release_update.latest_release()
+            release = release_update.latest_desktop_release()
             if sys.platform == "win32":
                 import windows_update
                 windows_update.prepare(self.platform.update_cache, release)

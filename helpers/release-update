@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check for and install the latest stable Micro-Pandora release."""
+"""Check for and install Micro-Pandora releases in supported channels."""
 
 import argparse
 import hashlib
@@ -23,6 +23,10 @@ PLUGIN_ID = "io.github.micro23.micro-pandora"
 OMARCHY_ORIGIN = "https://github.com/micro23/Micro-Pandora.git"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 MAX_METADATA = 128 * 1024
+MAC_ZIP = "Micro-Pandora-macOS-arm64.zip"
+MAC_SUMS = "SHA256SUMS-macOS"
+MAC_FIRST_DEVELOPER_ID = (1, 4, 52)
+MAX_ASSET = 1024 * 1024 * 1024
 
 
 class FixedOrigin(HTTPRedirectHandler):
@@ -42,14 +46,14 @@ class ReleaseRedirect(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, newurl)
 
 
-def get_metadata(path):
+def get_metadata(path, *, max_size=MAX_METADATA):
     request = Request(API + path, headers={
         "Accept": "application/vnd.github+json",
         "User-Agent": "Micro-Pandora",
     })
     with build_opener(FixedOrigin()).open(request, timeout=8) as response:
-        data = response.read(MAX_METADATA + 1)
-    if len(data) > MAX_METADATA:
+        data = response.read(max_size + 1)
+    if len(data) > max_size:
         raise ValueError("GitHub release metadata is too large.")
     return json.loads(data)
 
@@ -80,7 +84,74 @@ def latest_release():
     return release
 
 
-def download_asset(release, name, destination):
+def macos_asset(release, name, max_size):
+    tag = release["tag_name"]
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        return None
+    matches = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == name]
+    if len(matches) != 1:
+        return None
+    asset = matches[0]
+    url = f"https://github.com/micro23/Micro-Pandora/releases/download/{tag}/{name}"
+    size, digest = asset.get("size"), asset.get("digest")
+    if (asset.get("state") != "uploaded" or asset.get("browser_download_url") != url
+            or type(size) is not int or not 0 < size <= max_size
+            or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        return None
+    return asset
+
+
+def macos_offer(release):
+    if (not isinstance(release, dict) or release.get("draft") is not False
+            or type(release.get("prerelease")) is not bool
+            or not isinstance(release.get("published_at"), str) or not release["published_at"]):
+        return None
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+        return None
+    version = version_key(tag[1:])
+    if version < MAC_FIRST_DEVELOPER_ID:
+        return None
+    # The Mac release pairs the exact app ZIP with its platform-only checksum
+    # asset. GitHub's digest pins the ZIP bytes; it does not prove the signer.
+    asset = macos_asset(release, MAC_ZIP, MAX_ASSET)
+    if not asset or not macos_asset(release, MAC_SUMS, 4096):
+        return None
+    return version, asset
+
+
+def latest_macos_release():
+    candidates = {}
+    # Bounded pages allow unrelated Windows, Linux and TV releases to be
+    # skipped without trusting presentation order or a mutable latest alias.
+    for page in range(1, 4):
+        releases = get_metadata(f"/releases?per_page=10&page={page}", max_size=2 * MAX_METADATA)
+        if not isinstance(releases, list) or len(releases) > 10:
+            raise ValueError("Invalid GitHub Mac release metadata.")
+        for release in releases:
+            offer = macos_offer(release)
+            if offer is None:
+                continue
+            version, asset = offer
+            previous = candidates.get(version)
+            if previous is not None and previous[1] != asset:
+                raise ValueError("The Mac release changed while checking. Check for updates again.")
+            candidates[version] = release, asset
+        if len(releases) < 10:
+            break
+    if not candidates:
+        raise ValueError("No compatible Mac release is available on GitHub.")
+    return candidates[max(candidates)][0]
+
+
+def latest_desktop_release():
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return latest_macos_release()
+    return latest_release()
+
+
+def download_asset(release, name, destination, *, exact_size=None):
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise ValueError("The release has no downloadable assets.")
@@ -100,10 +171,12 @@ def download_asset(release, name, destination):
     with build_opener(ReleaseRedirect()).open(request, timeout=30) as response, open(destination, "wb") as output:
         while chunk := response.read(1024 * 1024):
             size += len(chunk)
-            if size > 1024 * 1024 * 1024:
+            if size > (exact_size if exact_size is not None else MAX_ASSET):
                 raise ValueError("The release asset is too large.")
             digest.update(chunk)
             output.write(chunk)
+    if exact_size is not None and size != exact_size:
+        raise ValueError("The downloaded Mac release has an unexpected size.")
     expected = asset.get("digest", "")
     if not isinstance(expected, str) or not expected.startswith("sha256:") or digest.hexdigest() != expected[7:]:
         raise ValueError("The downloaded release failed its SHA-256 check.")
@@ -117,16 +190,32 @@ MAC_REQUIREMENT = ('identifier "io.github.micro23.micro-pandora" and anchor appl
                    'certificate leaf[subject.OU] = "697WJ8XJPT"')
 
 
-def validate_macos_bundle(replacement, release):
+MAC_HELPER = "Micro-Pandora Keychain"
+MAC_HELPER_REQUIREMENT = MAC_REQUIREMENT.replace('"io.github.micro23.micro-pandora"',
+                                                '"io.github.micro23.micro-pandora.keychain"', 1)
+
+
+def macos_bundle_version(app):
     try:
-        info = plistlib.loads((replacement / "Contents/Info.plist").read_bytes())
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     except (OSError, plistlib.InvalidFileException):
-        raise ValueError("The Mac update archive is incomplete.") from None
-    if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != "io.github.micro23.micro-pandora"
-            or info.get("CFBundleShortVersionString") != release["tag_name"][1:]):
+        raise ValueError("The Mac application bundle is incomplete.") from None
+    if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != PLUGIN_ID
+            or info.get("CFBundleShortVersionString") != info.get("CFBundleVersion")):
+        raise ValueError("The Mac application does not match the expected bundle.")
+    return version_key(info.get("CFBundleShortVersionString"))
+
+
+def validate_macos_bundle(replacement, release):
+    if replacement.is_symlink() or macos_bundle_version(replacement) != version_key(release["tag_name"][1:]):
         raise ValueError("The Mac application does not match the selected release.")
+    helper = replacement / "Contents/Helpers" / MAC_HELPER
+    if not helper.is_file() or helper.resolve() != replacement.resolve() / "Contents/Helpers" / MAC_HELPER:
+        raise ValueError("The Mac update does not contain its original Keychain helper.")
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                     "-R=" + MAC_REQUIREMENT, str(replacement)], check=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict",
+                    "-R=" + MAC_HELPER_REQUIREMENT, str(helper)], check=True)
 
 
 def install_macos(release):
@@ -136,12 +225,18 @@ def install_macos(release):
     app = next((parent for parent in executable.parents if parent.suffix == ".app"), None)
     if app is None:
         raise ValueError("Install Micro-Pandora in its .app bundle before updating.")
+    offer = macos_offer(release)
+    if offer is None:
+        raise ValueError("The checked release is not an approved Mac update. Check for updates again.")
+    version, asset = offer
+    if version <= macos_bundle_version(app):
+        raise ValueError("This installation is already at or newer than the offered version.")
     if not os.access(app.parent, os.W_OK):
         raise ValueError("Micro-Pandora cannot write to its install folder. Move it to a folder you own, then retry.")
     root = Path(tempfile.mkdtemp(prefix="micro-pandora-update-"))
     try:
         archive = root / "update.zip"
-        download_asset(release, "Micro-Pandora-macOS-arm64.zip", archive)
+        download_asset(release, MAC_ZIP, archive, exact_size=asset["size"])
         with ZipFile(archive) as bundle:
             members = bundle.infolist()
             if not members or any(Path(member.filename).is_absolute() or ".." in Path(member.filename).parts

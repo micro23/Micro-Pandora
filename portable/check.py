@@ -422,6 +422,42 @@ def verify(app, phone, store=None, unlock=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--mac-update-channel" in sys.argv:
+            assert not phone and window.property("cocoa")
+            js('panel.chooseTab("setup")')
+            wait()
+            from release_update import MAC_ZIP, MAC_SUMS
+            tag = "v9999.0.0"
+            def asset(name, size):
+                return {"name": name, "size": size, "state": "uploaded",
+                        "digest": "sha256:" + "a" * 64,
+                        "browser_download_url": f"https://github.com/micro23/Micro-Pandora/releases/download/{tag}/{name}"}
+            mac = {"tag_name": tag, "draft": False, "prerelease": True, "published_at": "2026-12-22T12:00:00Z",
+                   "assets": [asset(MAC_ZIP, 51_000_000), asset(MAC_SUMS, 96)]}
+            unrelated = {"tag_name": "v9999.0.1", "draft": False, "prerelease": True,
+                         "published_at": "2026-12-22T12:00:00Z", "assets": [{"name": "windows.exe"}]}
+            with patch("tasks.release_update.get_metadata", return_value=[unrelated, mac]) as metadata, \
+                    patch("tasks.release_update.install_macos", side_effect=ValueError("Verified fixture; no install")) as install:
+                click("automaticUpdatesButton")
+                wait(5800)
+                expect('service.updater.latestVersion === "9999.0.0" && service.updater.updateAvailable')
+                metadata.assert_called_once_with("/releases?per_page=10&page=1", max_size=256 * 1024)
+                install.assert_not_called()
+                click("automaticUpdatesButton")
+                wait(5600)
+                metadata.assert_called_once()
+                click("checkUpdatesButton")
+                expect("!service.updater.busy")
+                assert metadata.call_count == 2 and js("!service.updater.automaticChecks")
+                assert js('service.updater.releaseUrl.endsWith("/releases/tag/v9999.0.0")')
+                metadata.return_value = [unrelated]
+                click("installUpdateButton")
+                expect("service.updater.failed && !service.updater.busy")
+                install.assert_called_once_with(mac)
+                assert metadata.call_count == 2
+            print("Mac Settings: automatic discovery, unrelated platform exclusion, disable, manual check "
+                  "and click-to-install with fixed original offer passed")
+            return
         if "--orbit-surface" in sys.argv:
             from PIL import Image, ImageChops
             expect("service.connected && service.stations.length > 0")
@@ -1375,7 +1411,7 @@ def verify(app, phone, store=None, unlock=None):
             window.setGeometry(frame)
             wait(160)
         version = js("service.updater.currentVersion")
-        with patch("tasks.release_update.latest_release", return_value={"tag_name": "v" + version}), \
+        with patch("tasks.release_update.latest_desktop_release", return_value={"tag_name": "v" + version}), \
                 patch("windows_update.prepare"):
             js("service.updater.check()")
             expect("!service.updater.busy && service.updater.latestVersion !== ''")
@@ -1386,7 +1422,7 @@ def verify(app, phone, store=None, unlock=None):
             assert version in notice.property("message")
         if not phone and sys.platform in ("darwin", "win32"):
             offer = {"tag_name": "v9999.0.0", "assets": [{"digest": "checked"}]}
-            with patch("tasks.release_update.latest_release", return_value=offer) as latest, \
+            with patch("tasks.release_update.latest_desktop_release", return_value=offer) as latest, \
                     patch("tasks.release_update.install_macos", side_effect=ValueError("Test stopped install")) as mac, \
                     patch("windows_update.prepare") as windows:
                 js("service.updater.check()")
