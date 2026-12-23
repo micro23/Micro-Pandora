@@ -5,5 +5,8 @@ final class UpdateInstallPolicy {
       boolean foreground, boolean idle, boolean permission) {
     return sdk >= 31 && checks && agreed && foreground && idle && permission;
   }
+  static boolean shouldRefresh(boolean explicit, boolean verifiedCache, long elapsed, long interval) {
+    return explicit || !verifiedCache || elapsed < 0 || elapsed >= interval;
+  }
   private UpdateInstallPolicy() {}
 }

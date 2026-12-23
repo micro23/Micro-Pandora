@@ -53,18 +53,47 @@ def choose_mirror(manifest, installed, sdk, abi):
     return build, f"{MIRROR}/releases/{tag}/{row['filename']}", row["size"], row["sha256"]
 
 
-def download_mirror(folder, installed, sdk, abi, opener=None):
-    if abi not in TV_NAMES or sdk < 24:
-        return 0
-    opener = opener or build_opener(NoMirrorRedirects())
-    fetch = lambda url: opener.open(
-        Request(url, headers={"User-Agent": "Micro-Pandora-TV"}), timeout=20
-    )
+def mirror_offer(installed, sdk, abi, opener):
+    def fetch(url):
+        return opener.open(Request(url, headers={"User-Agent": "Micro-Pandora-TV"}), timeout=20)
+
     with fetch(MIRROR + "/latest.json") as response:
         data = response.read(8193)
     if len(data) > 8192:
         raise ValueError("Oversized TV update manifest")
-    row = choose_mirror(json.loads(data), installed, sdk, abi)
+    return choose_mirror(json.loads(data), installed, sdk, abi), fetch
+
+
+def download_mirror(folder, installed, sdk, abi, opener=None):
+    if abi not in TV_NAMES or sdk < 24:
+        return 0
+    row, fetch = mirror_offer(installed, sdk, abi, opener or build_opener(NoMirrorRedirects()))
+    return save_verified(folder, fetch, row) if row else 0
+
+
+def refresh_mirror(folder, installed, sdk, abi, cached_build, cached_sha, opener=None):
+    """Recheck the feed even when a verified APK is cached.
+
+    Positive: fresh APK downloaded. Negative: exact cached build/digest still
+    offered, no download. Zero: no compatible newer release and no cache.
+    Never make an older or changed release silently replace a verified download.
+    The caller independently verifies package, signer and bytes before use.
+    """
+    if abi not in TV_NAMES or sdk < 24:
+        if cached_build:
+            raise ValueError("No compatible update feed for the cached package")
+        return 0
+    if cached_build and (cached_build <= installed or not isinstance(cached_sha, str)
+                         or not re.fullmatch(r"[a-f0-9]{64}", cached_sha)):
+        raise ValueError("Invalid verified update cache metadata")
+    row, fetch = mirror_offer(installed, sdk, abi, opener or build_opener(NoMirrorRedirects()))
+    if cached_build:
+        if row is None or row[0] < cached_build:
+            raise ValueError("Update feed no longer offers the verified download")
+        if row[0] == cached_build:
+            if row[3] != cached_sha:
+                raise ValueError("Update bytes changed for the same build")
+            return -cached_build
     return save_verified(folder, fetch, row) if row else 0
 
 

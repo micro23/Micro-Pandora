@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.content.Intent;
@@ -236,10 +237,7 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    String installedVersion = "";
-    try { installedVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-    catch (PackageManager.NameNotFoundException ignored) {}
-    TextView ver = label(top, "FIRE TV" + (installedVersion.isEmpty() ? "" : "     /     " + installedVersion), 12, MUTED);
+    TextView ver = label(top, "FIRE TV     /     " + installedRelease(), 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     body = add(root, box(false), -1, 0, 1);
     state = label(root, "Opening player…", 14, LILAC);
@@ -454,6 +452,16 @@ public class Player extends Activity {
     gap(form, 9);
     button(form, "App updates", () -> updates.check(true));
     status("Use Select to open the keyboard.");
+  }
+
+  String installedRelease() {
+    try {
+      PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+      long build = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+      return ReleaseVersion.label(info.versionName, build);
+    } catch (PackageManager.NameNotFoundException ignored) {
+      return ReleaseVersion.label(null, 0);
+    }
   }
 
   void check() {

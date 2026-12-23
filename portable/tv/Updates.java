@@ -166,12 +166,15 @@ final class Updates {
         && (!apk.isFile() || (asked && !autoInstall()))) return;
     manual = explicit;
     busy = true;
+    ready = false;
     status = "Checking…";
+    if (p.deck != null) p.deck.invalidate();
     if (explicit) notice("Checking for updates…");
     jobs.execute(() -> {
       File candidate = new File(p.getCacheDir(), "candidate.apk");
       try {
         PackageInfo local = installed(), next = null;
+        String verifiedSha = "";
         if (apk.isFile()) {
           try {
             String saved = prefs.getString("update-sha256", "");
@@ -179,34 +182,54 @@ final class Updates {
             if (expected <= 0 || saved.length() != 64 || !saved.equals(checksum(apk)))
               throw new IOException("Cached update checksum missing or changed");
             next = verify(apk, local, expected);
+            verifiedSha = saved;
           } catch (Exception e) {
             apk.delete();
             prefs.edit().remove("update-sha256").remove("update-build").apply();
           }
         }
-        if (next == null) {
+        boolean queried = UpdateInstallPolicy.shouldRefresh(explicit, next != null, since, INTERVAL);
+        if (queried) {
+          int cached = next == null ? 0 : next.versionCode;
           int code = Python.getInstance().getModule("updates")
-              .callAttr("download_mirror", p.getCacheDir().getAbsolutePath(), local.versionCode,
-                  Build.VERSION.SDK_INT, nativeAbi()).toInt();
+              .callAttr("refresh_mirror", p.getCacheDir().getAbsolutePath(), local.versionCode,
+                  Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha).toInt();
           if (code > 0) {
+            if (code <= cached) throw new IOException("Update is not newer than the verified download");
             // The HTTPS downloader verifies exact release size and SHA-256 before exposing the file.
             next = verify(candidate, local, code);
             String sha = checksum(candidate);
             if (!candidate.renameTo(apk)
                 || !prefs.edit().putString("update-sha256", sha).putInt("update-build", code).commit())
               throw new IOException("Could not retain verified package");
+          } else if (code < 0 && (next == null || -code != cached)) {
+            throw new IOException("Update feed returned an unexpected cached build");
+          } else if (code == 0 && next != null) {
+            throw new IOException("Update feed did not confirm the verified download");
           }
           prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
         }
         final String v = next == null ? null : next.versionName;
         final int offeredCode = next == null ? 0 : next.versionCode;
-        p.ui(() -> found(v, offeredCode));
+        p.ui(() -> {
+          // A manual request can arrive while a scheduled check is reusing a
+          // verified download. It still must actually query the current feed.
+          if (!queried && manual) {
+            busy = false;
+            check(true);
+          } else found(v, offeredCode);
+        });
       } catch (Exception ex) {
         Log.w(TAG, "Update unavailable: " + ex.getClass().getSimpleName());
+        // Keep an older verified download for a later recheck, but never call
+        // it current or offer automatic installation after a failed refresh.
+        prefs.edit().remove("checked").apply();
         p.ui(() -> {
           busy = false;
+          ready = false;
           status = "Try again";
-          if (manual) notice("Could not verify an update. Try again later.");
+          if (p.deck != null) p.deck.invalidate();
+          if (manual) notice("Could not verify the latest update. Try again later.");
         });
       } finally { candidate.delete(); }
     });
@@ -259,7 +282,7 @@ final class Updates {
   }
 
   void install(int offeredCode, boolean automatic) {
-    if (busy || p.closed || !p.foreground || (automatic && !mayAutoCommit())) return;
+    if (busy || !ready || p.closed || !p.foreground || (automatic && !mayAutoCommit())) return;
     if (!canInstall()) {
       if (automatic) return;
       try {

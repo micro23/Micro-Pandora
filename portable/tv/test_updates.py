@@ -105,6 +105,60 @@ class MirrorUpdates(unittest.TestCase):
         self.assertEqual(u.download_mirror("/unused", 0, 32, "x86_64", no_network), 0)
         no_network.open.assert_not_called()
 
+    def test_manual_refresh_uses_feed_and_keeps_exact_cached_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            op = Mock()
+            op.open.return_value = BytesIO(json.dumps(self.manifest).encode())
+            self.assertEqual(u.refresh_mirror(folder, 1044800, 24, self.arm,
+                                              1044900, self.variant["sha256"], op), -1044900)
+            op.open.assert_called_once()
+            self.assertTrue(op.open.call_args.args[0].full_url.endswith("/latest.json"))
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_refresh_replaces_old_cached_offer_only_with_verified_newer_bytes(self):
+        latest = {**self.manifest, "tag": "tv-v1.4.50", "versionCode": 1045000}
+        with tempfile.TemporaryDirectory() as folder:
+            cached = Path(folder) / "old-offer.apk"
+            cached.write_bytes(b"previous verified APK")
+            cached_sha = hashlib.sha256(cached.read_bytes()).hexdigest()
+            op = Mock()
+            op.open.side_effect = [BytesIO(json.dumps(latest).encode()), BytesIO(self.apk)]
+            self.assertEqual(u.refresh_mirror(folder, 1044800, 24, self.arm, 1044900, cached_sha, op), 1045000)
+            self.assertEqual((Path(folder) / "candidate.apk").read_bytes(), self.apk)
+            self.assertEqual(cached.read_bytes(), b"previous verified APK")
+            self.assertEqual(op.open.call_count, 2)
+
+    def test_refresh_rejects_older_withdrawn_or_changed_cached_release(self):
+        variants = {self.arm: {**self.variant, "sha256": "a" * 64}}
+        changed = {**self.manifest, "variants": variants}
+        previous = {**self.manifest, "tag": "tv-v1.4.48", "versionCode": 1044800}
+        older = {**self.manifest, "tag": "tv-v1.4.47", "versionCode": 1044700}
+        # Feed falls behind the valid cached build, has no newer build, or
+        # rewrites the exact release's bytes. None may be advertised as latest.
+        for installed, manifest in ((1044700, previous), (1044800, older), (1044800, changed)):
+            with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as folder:
+                op = Mock()
+                op.open.return_value = BytesIO(json.dumps(manifest).encode())
+                with self.assertRaises(ValueError):
+                    u.refresh_mirror(folder, installed, 24, self.arm, 1044900, self.variant["sha256"], op)
+                op.open.assert_called_once()
+                self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_refresh_failure_leaves_cache_and_no_partial_candidate(self):
+        latest = {**self.manifest, "tag": "tv-v1.4.50", "versionCode": 1045000}
+        with tempfile.TemporaryDirectory() as folder:
+            cached = Path(folder) / "old-offer.apk"
+            cached.write_bytes(b"previous verified APK")
+            cached_sha = hashlib.sha256(cached.read_bytes()).hexdigest()
+            for responses in ([OSError("feed unavailable")],
+                              [BytesIO(json.dumps(latest).encode()), BytesIO(b"bad bytes")]):
+                op = Mock()
+                op.open.side_effect = responses
+                with self.assertRaises((OSError, ValueError)):
+                    u.refresh_mirror(folder, 1044800, 24, self.arm, 1044900, cached_sha, op)
+                self.assertEqual(list(Path(folder).iterdir()), [cached])
+                self.assertEqual(cached.read_bytes(), b"previous verified APK")
+
     def test_malformed_metadata_fails_closed(self):
         for edit in (dict(package="app.other"), dict(certificateSha256="0" * 64), dict(schema=True),
                      dict(tag="../anything"), dict(versionCode=1045000), dict(minSdk=0),

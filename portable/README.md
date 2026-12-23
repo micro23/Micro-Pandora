@@ -32,7 +32,7 @@ On a Mac with FFmpeg, run `python portable/stage.py` and `python portable/check_
 
 ## Build locally
 
-The public iPhone project is a reference implementation. Device builds have their own build number and are maintained separately. Use the desktop and TV version in `manifest.json` when building those platforms.
+The public iPhone project is a reference implementation. Device builds have their own build number and are maintained separately. Use `manifest.json` for desktop packages. The native Android TV package has independent version and build metadata in `portable/tv/AndroidManifest.xml`.
 
 Run these commands from the repository root on a Mac with Python 3.12 and the Apple command line tools. The preview and Mac build use `build/app`. The Windows and iOS scripts stage the app separately and cache target runtimes locally.
 

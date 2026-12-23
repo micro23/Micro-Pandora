@@ -30,7 +30,7 @@ In Settings, choose **Manage stations** to open the full-screen editor. Use Up a
 
 ## Updates
 
-The app checks GitHub automatically while active, at most once every 12 hours. Use **App updates** to check manually. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.
+The app refreshes the TV-only HTTPS release feed while active, normally every 12 hours. Use **App updates** to check the current release manually, even if an earlier verified download is cached. Matching builds and hashes reuse the existing download; a newer release replaces it only after verification. If the feed fails or no longer confirms the cached build, the app retains the file but does not offer an unconfirmed install. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.
 
 ## Private Orbit comparison build
 
@@ -49,7 +49,7 @@ adb install -r portable/tv/build/tv/tv.apk
 
 The build downloads pinned Chaquopy, Python and certifi artifacts and verifies dependencies.sha256. Local builds generate a development key under build/. Keep it for subsequent development installs. A different key cannot upgrade a published build.
 
-For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach `build/tv/tv.apk` as `Micro-Pandora-FireTV.apk` and each `build/<abi>/tv.apk` as `Micro-Pandora-FireTV-<abi>.apk` to a separate `tv-vX.Y.Z` release on the same commit as `vX.Y.Z`, with `SHA256SUMS` and `--latest=false`. Verify all three APKs against the pinned certificate before publishing.
+For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the original private keystore and password file outside the checkout. Back up both securely. Set the manifest versionCode to major × 1000000 + minor × 10000 + patch × 100. Attach `build/tv/tv.apk` as `Micro-Pandora-FireTV.apk` and each `build/<abi>/tv.apk` as `Micro-Pandora-FireTV-<abi>.apk` to a separate `tv-vX.Y.Z` release targeting the exact tested TV source commit, with `SHA256SUMS` and `--latest=false`. The TV version is independent of the desktop `manifest.json` and desktop tags. Verify all three APKs against the pinned certificate before publishing.
 
 ## Tests
 
@@ -57,7 +57,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
+javac -encoding UTF-8 -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done

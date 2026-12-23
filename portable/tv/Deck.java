@@ -88,10 +88,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   Deck(Player owner, ImageView bg, Field f) {
     super(owner);
     p = owner;
-    String installed = "";
-    try { installed = p.getPackageManager().getPackageInfo(p.getPackageName(),0).versionName; }
-    catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
-    versionLabel = "Micro-Pandora " + installed + "   /   Fire TV";
+    versionLabel = "Micro-Pandora " + p.installedRelease();
     field = f;
     background = bg;
     boolean comparison = false;
@@ -1098,7 +1095,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Choose how the player responds to music.",
       p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove stations from Pandora.",
       "Hide the list when your chosen station starts playing.",
-      "Check GitHub for a signed Android app update.",
+      "Check the TV update feed for a signed Android app update.",
       "Change automatic checks or opt in to installing when the player is idle.",
       p.personalActive ? "Return to your Pandora stations and personal settings." : "Your saved session is encrypted on this TV.",
       "Play from Pandora, audio files, or a trusted HTTPS source.",
