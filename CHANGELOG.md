@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.67 (TV only)
+
+- Remove the fullscreen Exit pill so the top-left remains clear. Remote Back, Up or Down and tapping the visualizer still return to the player; the music-note touch target still toggles lyrics.
+
 ## 1.4.66 (TV only)
 
 - Fullscreen title and artist/album rows receive separate backplates measured from the rendered, width-limited text. Keep artwork snug and make the clock badge fit its own text with small consistent margins.

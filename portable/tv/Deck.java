@@ -492,8 +492,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
             expand();
           } else if (pressedArea==9 && full) {
             toggleLyrics();
-          } else if (pressedArea==10 && full) {
-            key(KEYCODE_BACK, 0);
           } else {
             zone=pressedArea;
             if (zone==2) sel=pressedItem; else col=pressedItem;
@@ -937,7 +935,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     full = true;
     zone = 0;
     col = 2;
-    say("Left for lyrics     •     Right for effects     •     Back for player");
+    say("Left: lyrics    •    Right: effects    •    Back or tap visualizer: player");
   }
 
   String[] options() {
@@ -965,6 +963,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Rewind     ·     Show or hide Stations",
       "Left past Thumbs down     ·     Stations",
       "Full screen     ·     Left lyrics / Right effect",
+      "Full screen     ·     Back, Up, Down or tap visualizer to return",
       "Select to return"
     };
   }
@@ -1353,6 +1352,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
                     : p.track == null
                         ? "Micro-Pandora station library"
                         : running ? "Playing with " + visualizerName() : "Paused";
+    if (full && popup == 0) description += ". Full screen. Tap the visualizer or press Back to return.";
     if (!description.equals(getContentDescription())) setContentDescription(description);
     publish();
     schedule();
