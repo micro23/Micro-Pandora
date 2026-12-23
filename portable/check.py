@@ -729,10 +729,18 @@ def verify(app, phone, store=None, unlock=None):
             expect("service.connected && service.stations.length === 2")
             js('service.activateStation("ST:1")')
             expect('service.stationPath === "ST:1" && service.playing && service.canSnooze && service.canRate')
-            for width, height in ((560, 420), (910, 660)):
+            for width, height in ((560, 420), (910, 660), (1440, 900)):
                 window.resize(width, height)
                 wait()
                 check_desktop_transport(window, "player")
+                footer = locate("playerFooter", window.contentItem())
+                plates = [locate(name, footer) for name in
+                          ("playerTrackPlate", "playerTransportPlate", "playerVolumePlate")]
+                bounds = [(plate.mapToItem(footer, QPoint(0, 0)).x(),
+                           plate.mapToItem(footer, QPoint(round(plate.width()), 0)).x()) for plate in plates]
+                assert bounds[0][0] >= 0 and bounds[-1][1] <= footer.width()+1, bounds
+                assert bounds[0][1] < bounds[1][0] and bounds[1][1] < bounds[2][0], bounds
+                assert plates[1].width() <= 330, plates[1].width()
 
             def press_media(key):
                 # QTest.keyClick translates through ASCII and drops some media keys.
