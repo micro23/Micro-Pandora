@@ -26,6 +26,16 @@ public final class TvControlLayoutTest {
       check(TvControlLayout.clockLeft(width) + TvControlLayout.textPlateWidth(width) == TvControlLayout.CLOCK_RIGHT);
       check(TvControlLayout.clockLeft(width) >= TvControlLayout.BADGE_RIGHT + 4);
     }
+    for (float t = 0; t <= 44; t++) for (float u = 0; u <= 44; u++) {
+      float left = TvControlLayout.footerTimeWidth(t);
+      float right = TvControlLayout.footerTimeWidth(u);
+      check(left == t + 6 && right == u + 6);
+      float start = TvControlLayout.footerTrackStart(left);
+      float end = TvControlLayout.footerTrackEnd(right);
+      check(start - 3 >= 350 + left / 2 + 3);
+      check(end + 3 <= 610 - right / 2 - 3);
+      check(end - start >= 198);
+    }
     System.out.println("Compact TV header, D-pad routing and independent measured fullscreen text/clock plates passed");
   }
 }

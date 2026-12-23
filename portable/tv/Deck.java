@@ -741,21 +741,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return p.track == null ? "" : p.track.optString(k);
   }
 
-  void footerPlate(float x, float y, float width, float height) {
-    brush.setShader(new LinearGradient(0, y, 0, y + height,
-        transport.top, transport.surface, Shader.TileMode.CLAMP));
-    round(x, y, width, height, 10, WHITE);
-    brush.setShader(null);
-    brush.setStyle(Paint.Style.STROKE);
-    brush.setStrokeWidth(.8f);
-    round(x, y, width, height, 10, transport.border);
-    brush.setStyle(Paint.Style.FILL);
+  void footerTime(String stamp, float centerX) {
+    float extent = fittedTextWidth(stamp, 9.5f, false, 44);
+    float width = TvControlLayout.footerTimeWidth(extent);
+    round(centerX - width / 2, 517, width, 14, 5, transport.surface);
+    center(stamp, centerX, 524, 9.5f, transport.time, 44);
   }
 
   void footer() {
-    // Ordinary playback already shows the album and song in its hero.
-    // Only the actual transport controls need a footer backdrop here.
-    footerPlate(324, 478, 312, 55);
+    // No shared player pill. Keep contrast immediately beneath the glyphs
+    // and time/progress, while leaving the intervening artwork uncovered.
     float[] xs = {408, 442, 480, 518, 552};
     for (int k = 0; k < 5; k++) {
       boolean enabled = p.controlEnabled(PlaybackControls.values()[k]);
@@ -784,6 +779,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (focused) {
           round(x - 14, 485, 28, 28, 6, transport.focus);
           outline(x - 14, 485, 28, 28, 6, true);
+        } else {
+          round(x - 12, 487, 24, 24, 8, transport.surface);
         }
         icon(rated ? (k == 4 ? "󰔓" : "󰔑") : footer[k], x, 499, 15, color);
         if (k == 1) {
@@ -792,12 +789,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
       }
     }
-    center(p.stamp(pos), 350, 524, 9.5f, transport.time, 44);
-    center(p.stamp(duration), 610, 524, 9.5f, transport.time, 44);
-    round(367, 522, 226, 3, 2, transport.track);
-    float progress = min(226, 226f * pos / max(1, duration));
-    round(367, 522, progress, 3, 2, transport.progress);
-    round(365 + progress, 521, 5, 5, 3, transport.icon);
+    String elapsed = p.stamp(pos), total = p.stamp(duration);
+    float elapsedWidth = TvControlLayout.footerTimeWidth(fittedTextWidth(elapsed, 9.5f, false, 44));
+    float totalWidth = TvControlLayout.footerTimeWidth(fittedTextWidth(total, 9.5f, false, 44));
+    footerTime(elapsed, 350);
+    footerTime(total, 610);
+    float start = TvControlLayout.footerTrackStart(elapsedWidth);
+    float end = TvControlLayout.footerTrackEnd(totalWidth);
+    float length = end - start;
+    round(start - 3, 519, length + 6, 9, 4, transport.surface);
+    round(start, 522, length, 3, 2, transport.track);
+    float progress = min(length, length * pos / max(1, duration));
+    round(start, 522, progress, 3, 2, transport.progress);
+    round(start - 2 + progress, 521, 5, 5, 3, transport.icon);
   }
 
   void meter() {

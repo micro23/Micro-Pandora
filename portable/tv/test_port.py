@@ -56,6 +56,15 @@ class FullscreenTouchRouting(unittest.TestCase):
         self.assertIn('Tap the visualizer or press Back to return', deck)
 
 
+    def test_footer_keeps_targets_without_shared_pill(self):
+        deck = (Path(__file__).resolve().parent / "Deck.java").read_text()
+        self.assertNotIn("footerPlate(", deck)
+        self.assertIn("target(0,k,x-17,478,34,41)", deck)
+        self.assertIn("footerTime(elapsed, 350)", deck)
+        self.assertIn("footerTime(total, 610)", deck)
+        self.assertIn("footerTrackStart(elapsedWidth)", deck)
+
+
 class Port(unittest.TestCase):
     def setUp(self):
         self.v = Vault()

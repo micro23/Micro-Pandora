@@ -3,6 +3,7 @@
 ## 1.4.67 (TV only)
 
 - Remove the fullscreen Exit pill so the top-left remains clear. Remote Back, Up or Down and tapping the visualizer still return to the player; the music-note touch target still toggles lyrics.
+- Remove the ordinary player’s shared transport pill. Keep compact local contrast behind each glyph, measured clock text and the thin progress track, retaining the original remote focus and touch targets.
 
 ## 1.4.66 (TV only)
 
