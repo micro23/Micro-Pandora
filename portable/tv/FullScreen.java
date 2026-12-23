@@ -44,10 +44,6 @@ final class FullScreen {
     // Keep fullscreen artwork and effects visible; only contrast the content
     // actually drawn rather than laying a curtain across the entire width.
     if (synced) d.lyricStrip.draw(d, frame, 480, 452, primary, secondary);
-    d.target(10, 0, 8, 3, TvControlLayout.FULLSCREEN_WIDTH + 6, 36);
-    d.tile(8, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, false, d.shell);
-    d.icon("󰅖", 19, 21, 11, primary);
-    d.center("Exit", 56, 21, 11, primary, TvControlLayout.FULLSCREEN_WIDTH - 22);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
     float left = d.cover != null ? 96 : 38;
     float width = TvControlLayout.textLimit(left);
