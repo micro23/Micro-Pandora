@@ -22,9 +22,9 @@ public final class TvControlLayoutTest {
     check(TvControlLayout.textPlateLeft(96) == 90);
     check(TvControlLayout.textPlateLeft(96) + TvControlLayout.textPlateWidth(TvControlLayout.textLimit(96)) == TvControlLayout.BADGE_RIGHT);
     check(TvControlLayout.textPlateLeft(38) + TvControlLayout.textPlateWidth(TvControlLayout.textLimit(38)) == TvControlLayout.BADGE_RIGHT);
-    for (float width : new float[]{42, 68, 90, 132}) {
+    for (float width : new float[]{42, 68, 90, TvControlLayout.CLOCK_TEXT_LIMIT}) {
       check(TvControlLayout.clockLeft(width) + TvControlLayout.textPlateWidth(width) == TvControlLayout.CLOCK_RIGHT);
-      check(TvControlLayout.clockLeft(width) >= TvControlLayout.BADGE_RIGHT - 4);
+      check(TvControlLayout.clockLeft(width) >= TvControlLayout.BADGE_RIGHT + 4);
     }
     System.out.println("Compact TV header, D-pad routing and independent measured fullscreen text/clock plates passed");
   }

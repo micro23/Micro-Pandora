@@ -3,7 +3,7 @@ package org.micro23.micropandora.tv32;
 /** Logical 960x540 geometry for compact header and fullscreen-only metadata. */
 final class TvControlLayout {
   static final float FULLSCREEN_WIDTH = 84, BADGE_RIGHT = 736, TEXT_PADDING = 6;
-  static final float DETAIL_SEPARATOR = 16, CLOCK_RIGHT = 876, CLOCK_TEXT_LIMIT = 132;
+  static final float DETAIL_SEPARATOR = 16, CLOCK_RIGHT = 876, CLOCK_TEXT_LIMIT = 124;
 
   static float fullScreenX(float stationsX) { return stationsX + 78; }
 
