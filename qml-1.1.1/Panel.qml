@@ -1648,22 +1648,24 @@ Item {
             RowLayout {
               id: stationSearchRow
               visible: root.currentTab === "stations"
-              anchors.left: parent.left
-              anchors.right: parent.right
+              readonly property bool macSearch: window.cocoa === true
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: macSearch ? Math.min(parent.width, Style.space(520), Math.max(Style.space(300), parent.width * 0.8)) : parent.width
               anchors.top: pageHeader.bottom
               anchors.topMargin: visible ? Style.space(8) : 0
-              height: visible ? Style.space(root.compactMac ? 37 : 50) : 0
+              readonly property real fieldHeight: Style.space(macSearch ? (root.compactMac ? 32 : 36) : 50)
+              height: visible ? fieldHeight : 0
               spacing: Style.space(8)
 
               TextField {
                 id: stationSearch
                 objectName: "stationSearchField"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Style.space(root.compactMac ? 37 : 50)
+                Layout.preferredHeight: stationSearchRow.fieldHeight
                 foreground: root.foreground
                 accent: root.selectionAccent
                 font.family: root.displayFamily
-                font.pixelSize: Style.font.title * 1.10
+                font.pixelSize: stationSearchRow.macSearch ? Style.font.body * 1.10 : Style.font.title * 1.10
                 rightPadding: clearSearchButton.visible ? clearSearchButton.width + Style.space(10) : horizontalPadding
                 placeholderText: "Filter your stations by any words…"
                 Accessible.name: "Search stations"
@@ -1678,11 +1680,12 @@ Item {
 
                 TransportButton {
                   id: clearSearchButton
+                  objectName: "clearStationSearchButton"
                   anchors.right: parent.right
                   anchors.rightMargin: Style.space(6)
                   anchors.verticalCenter: parent.verticalCenter
                   visible: stationSearch.text.length > 0
-                  controlSize: Style.space(28)
+                  controlSize: Style.space(stationSearchRow.macSearch && root.compactMac ? 24 : 28)
                   glyphSize: Style.font.body
                   glyphText: "󰅖"
                   foreground: root.muted

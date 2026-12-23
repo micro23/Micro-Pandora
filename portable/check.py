@@ -632,6 +632,13 @@ def verify(app, phone, store=None, unlock=None):
 
             def check_cards(compact):
                 wait()
+                search = locate("stationSearchField", window.contentItem())
+                assert search is not None and search.isVisible()
+                assert abs(search.height() - (32 if compact else 36)) <= 1, search.height()
+                assert 300 <= search.width() <= 521, search.width()
+                assert search.width() < deck.width(), (search.width(), deck.width())
+                assert abs(search.mapToScene(QPoint(round(search.width()/2), 0)).x()
+                           - deck.mapToScene(QPoint(round(deck.width()/2), 0)).x()) <= 2
                 assert deck.isVisible() and deck.property("compactCards") == compact
                 assert locate("stationResult_0", window.contentItem()) is None
                 assert deck.property("count") == len(js("panel.filteredStations").toVariant())
@@ -668,6 +675,11 @@ def verify(app, phone, store=None, unlock=None):
             assert deck.property("count") == 1 and deck.property("columns") == 1
             assert deck.property("contentY") == deck.property("originY")
             assert locate("launchTitle_0", window.contentItem()).property("text") == "Library 21"
+            click("clearStationSearchButton")
+            expect('panel.stationFilter === "" && panel.filteredStations.length === 21')
+            for char in "library 21":
+                QTest.keyClick(window, Qt.Key(ord(char.upper())))
+            expect('panel.stationFilter === "library 21" && panel.filteredStations.length === 1')
             QTest.keyClick(window, Qt.Key_Return)
             expect('service.stationPath === "ST:21" && service.playing && panel.currentTab === "nowplaying"')
             js('panel.focusSearch(); panel.stationFilter = ""')

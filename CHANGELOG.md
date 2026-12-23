@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.56
+
+- Mac: Center and compact the station filter to leave more space for artwork cards, while retaining keyboard navigation and clear search.
+
 ## 1.4.55
 
 - Mac: Automatically check the Mac release channel, including Mac-only releases. Installing still requires your confirmation.
