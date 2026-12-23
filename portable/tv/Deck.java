@@ -474,6 +474,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
             expand();
           } else if (pressedArea==9 && full) {
             toggleLyrics();
+          } else if (pressedArea==10 && full) {
+            key(KEYCODE_BACK, 0);
           } else {
             zone=pressedArea;
             if (zone==2) sel=pressedItem; else col=pressedItem;
@@ -686,23 +688,32 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void header(float x) {
-    target(1,0,x,3,78,36); target(1,1,737,3,86,36); target(1,2,824,3,59,36); target(1,3,884,3,33,36); target(1,4,917,3,37,36);
-    tile(x, 9, 72, 24, focus(1, 0), shell);
+    float fullX = TvControlLayout.fullScreenX(x);
+    target(1, HeaderControls.STATIONS.ordinal(), x, 3, 78, 36);
+    target(1, HeaderControls.FULL_SCREEN.ordinal(), fullX, 3, TvControlLayout.FULLSCREEN_WIDTH + 6, 36);
+    target(1, HeaderControls.VISUALIZER.ordinal(), 737, 3, 86, 36);
+    target(1, HeaderControls.LYRICS.ordinal(), 824, 3, 59, 36);
+    target(1, HeaderControls.SETTINGS.ordinal(), 884, 3, 33, 36);
+    target(1, HeaderControls.HELP.ordinal(), 917, 3, 37, 36);
+    tile(x, 9, 72, 24, focus(1, HeaderControls.STATIONS.ordinal()), shell);
     outline(x + 8, 16, 10, 9, 1, false);
     round(x + 11, 16, 1, 9, 0, muted);
     center("Stations", x + 44, 21, 11, ink, 51);
+    tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, focus(1, HeaderControls.FULL_SCREEN.ordinal()), shell);
+    icon("󰊓", fullX + 11, 21, 11, ink);
+    center("Full screen", fullX + 48, 21, 11, ink, TvControlLayout.FULLSCREEN_WIDTH - 22);
     float tx = 885;
-    tile(tx - 144, 9, 80, 24, focus(1, 1), shell);
+    tile(tx - 144, 9, 80, 24, focus(1, HeaderControls.VISUALIZER.ordinal()), shell);
     icon(marks[OrbitComparison.mode(selected(),orbitComparison)], tx - 132, 21, 11, accent);
     center(visualizerName(), tx - 102, 21, 10, ink, 46);
     icon("󰅀", tx - 73, 21, 10, muted);
-    tile(tx - 59, 9, 54, 24, focus(1, 2), shell);
+    tile(tx - 59, 9, 54, 24, focus(1, HeaderControls.LYRICS.ordinal()), shell);
     icon("󰎈", tx - 48, 21, 11, lyrics ? accent : muted);
     center("Lyrics", tx - 26, 21, 10, lyrics ? ink : muted, 34);
     tile(tx, 9, 952 - tx, 24, false, shell);
     for (int i = 0; i < tools.length; i++) {
       float cx = tx + 17 + 32 * i;
-      if (focus(1, 3 + i)) tile(cx - 14, 7, 28, 28, true, shell);
+      if (focus(1, HeaderControls.SETTINGS.ordinal() + i)) tile(cx - 14, 7, 28, 28, true, shell);
       icon(tools[i], cx, 21, 15, ink);
     }
   }
@@ -720,22 +731,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void footer() {
-    // Back only the populated track and transport regions; preserve target
-    // coordinates and let the album/visualizer show through the empty gaps.
-    footerPlate(8, 481, 312, 48);
+    // Ordinary playback already shows the album and song in its hero.
+    // Only the actual transport controls need a footer backdrop here.
     footerPlate(324, 478, 312, 55);
-    image(cover, 17, 486, 39);
-    text(
-        p.track == null ? "Nothing playing" : val("name"),
-        64,
-        497,
-        12,
-        ink,
-        255,
-        false,
-        true,
-        false);
-    label(val("artist"), 64, 514, 11, muted, 255);
     float[] xs = {408, 442, 480, 518, 552};
     for (int k = 0; k < 5; k++) {
       boolean enabled = p.controlEnabled(PlaybackControls.values()[k]);
@@ -774,10 +772,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     float progress = min(226, 226f * pos / max(1, duration));
     round(367, 522, progress, 3, 2, accent);
     round(365 + progress, 521, 5, 5, 3, ink);
-    tile(776, 490, 160, 30, focus(0, 5), shell);
-    target(0,5,768,482,176,46);
-    icon("󰊓", 791, 505, 15, accent);
-    center("Full screen", 863, 505, 13, ink, 133);
   }
 
   void meter() {
@@ -1620,20 +1614,23 @@ final class Deck extends View implements Choreographer.FrameCallback {
       return;
     }
     if (zone == 1) {
-      switch (col) {
-        case 0:
+      switch (HeaderControls.values()[col]) {
+        case STATIONS:
           toggleStations();
           break;
-        case 1:
+        case FULL_SCREEN:
+          expand();
+          break;
+        case VISUALIZER:
           menu(1);
           break;
-        case 2:
+        case LYRICS:
           toggleLyrics();
           break;
-        case 3:
+        case SETTINGS:
           menu(2);
           break;
-        case 4:
+        case HELP:
           menu(3);
           break;
       }
@@ -1753,16 +1750,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
           }
         } else if (left && col == 0) openStations();
         else if (left || right) {
-          col = max(0, min(4, col + dir));
-          if (col >= 3)
-            say(col == 3 ? "Settings" : "Remote controls");
-          else say("");
+          HeaderControls next = HeaderControls.move(col, dir);
+          col = next.ordinal();
+          say(next.hint);
         }
       } else if (zone == 3) {
         if (left) showSide();
         else {
           zone = up || right ? 1 : 0;
-          col = zone == 1 ? 1 : 2;
+          col = zone == 1 ? HeaderControls.VISUALIZER.ordinal() : 2;
         }
       } else if (up) {
         if (col == 2 && p.track != null) {
@@ -1770,13 +1766,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
           col = 0;
         } else {
           zone = 1;
-          col = col == 5 ? 3 : 1;
+          col = HeaderControls.VISUALIZER.ordinal();
         }
       } else if (down) expand();
       else if (left || right) {
         PlaybackControls next = PlaybackControls.move(col, dir);
         if (next == null) {
           if (repeat == 0) openStations();
+        } else if (next == PlaybackControls.FULL_SCREEN) {
+          // Preserve the familiar Right-from-thumbs-up shortcut, but focus
+          // the now-visible header control rather than an invisible footer slot.
+          zone = 1;
+          col = HeaderControls.FULL_SCREEN.ordinal();
+          say(next.label);
         } else {
           col = next.ordinal();
           say(next.label);
