@@ -16,6 +16,18 @@ public final class TransportPaletteTest {
         check(TransportPalette.contrast(p.focusActive,p.focus) >= 4.5);
         check(TransportPalette.contrast(p.playGlyph,p.playStart) >= 4.5);
         check(TransportPalette.contrast(p.playGlyph,p.playEnd) >= 4.5);
+        // The footer no longer uses a shared plate. Under each glyph/time
+        // there is the same high-alpha local surface. Test its actual
+        // composited color across contrasting artwork/visualizer frames.
+        for (int backdrop : fixtures) {
+          int underGlyph = TransportPalette.mix(backdrop, p.surface, (p.surface >>> 24) / 255.);
+          check(TransportPalette.contrast(p.icon, underGlyph) >= 4.5);
+          check(TransportPalette.contrast(p.active, underGlyph) >= 4.5);
+          check(TransportPalette.contrast(p.time, underGlyph) >= 4.5);
+          check(TransportPalette.contrast(p.progress, underGlyph) >= 4.5);
+          int underProgress = TransportPalette.mix(underGlyph, p.track, (p.track >>> 24) / 255.);
+          check(TransportPalette.contrast(p.progress, underProgress) >= 3);
+        }
         if (!art || theme != 0) {
           TransportPalette neutral = new TransportPalette(theme,art,0xff000000,0xffffffff,0xff8384c8);
           check(p.base == neutral.base && p.icon == neutral.icon);

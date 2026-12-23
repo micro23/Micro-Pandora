@@ -68,6 +68,16 @@ final class TransportPalette {
     playStart = readable(mix(primaryAction, white, .55), playGlyph, white);
     playEnd = readable(mix(secondaryAction, white, .68), playGlyph, white);
     progress = readable(mix(secondaryAction, text, .48), worstSurface, text);
-    track = alpha(mix(base, time, .46), 220);
+    // Keep the progress line distinguishable from the empty track even
+    // after compositing the latter onto the compact translucent local bed.
+    int trackColor = base;
+    for (int i = 46; i >= 0; i--) {
+      int candidate = mix(base, time, i / 100.);
+      if (contrast(progress, mix(worstSurface, candidate, 220 / 255.)) >= 3.2) {
+        trackColor = candidate;
+        break;
+      }
+    }
+    track = alpha(trackColor, 220);
   }
 }
