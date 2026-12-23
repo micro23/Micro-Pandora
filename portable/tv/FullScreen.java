@@ -30,13 +30,12 @@ final class FullScreen {
     tint = d.transport.progress;
   }
 
-  float measure(Deck d, String text, float size, boolean bold) {
-    d.brush.setTypeface(d.sans);
-    d.brush.setTextSize(size);
-    d.brush.setFakeBoldText(bold);
-    float width = d.brush.measureText(text);
-    d.brush.setFakeBoldText(false);
-    return width;
+  void linePlate(Deck d, float textLeft, float centerY, float extent, float height) {
+    if (extent <= 0) return;
+    float x = TvControlLayout.textPlateLeft(textLeft);
+    float w = TvControlLayout.textPlateWidth(extent);
+    d.round(x, centerY - height / 2, w, height, 6, d.transport.surface);
+    d.outline(x, centerY - height / 2, w, height, 6, false);
   }
 
   void draw(Deck d, Field.Frame frame, boolean synced) {
@@ -51,20 +50,23 @@ final class FullScreen {
     d.center("Exit", 56, 21, 11, primary, TvControlLayout.FULLSCREEN_WIDTH - 22);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
     float left = d.cover != null ? 96 : 38;
-    float width = TvControlLayout.BADGE_RIGHT - left - 10;
-    float detailExtent;
+    float width = TvControlLayout.textLimit(left);
     boolean details = !artist.isEmpty() || !album.isEmpty();
-    if (artist.isEmpty() || album.isEmpty()) detailExtent = measure(d, artist.isEmpty() ? album : artist, 14, false);
-    else {
-      float artistExtent = min(width * .55f, measure(d, artist, 14, false));
-      detailExtent = artistExtent + 21 + measure(d, album, 14, false);
-    }
-    float badgeWidth = TvControlLayout.songBadgeWidth(left, measure(d, title, 20, true), detailExtent);
-    float badgeHeight = TvControlLayout.songBadgeHeight(details, d.cover != null);
-    float badgeTop = 481 - badgeHeight / 2;
-    d.round(TvControlLayout.BADGE_LEFT, badgeTop, badgeWidth, badgeHeight, 10, d.transport.surface);
-    d.outline(TvControlLayout.BADGE_LEFT, badgeTop, badgeWidth, badgeHeight, 10, false);
+    float titleY = details ? 470 : 481;
+    float titleWidth = d.fittedTextWidth(title, 20, true, width);
+    float artistLimit = width * .55f;
+    float artistWidth = d.fittedTextWidth(artist, 14, false, artistLimit);
+    float albumLeft = left + artistWidth + TvControlLayout.DETAIL_SEPARATOR;
+    float albumLimit = max(1, TvControlLayout.textLimit(albumLeft));
+    float detailExtent = artist.isEmpty() || album.isEmpty()
+        ? d.fittedTextWidth(artist.isEmpty() ? album : artist, 14, false, width)
+        : artistWidth + TvControlLayout.DETAIL_SEPARATOR + d.fittedTextWidth(album, 14, false, albumLimit);
+    // Independent text-height plates avoid the big empty rectangle above a
+    // long album/artist line when the title happens to be short.
+    linePlate(d, left, titleY, titleWidth, 26);
+    if (details) linePlate(d, left, 494, detailExtent, 20);
     if (d.cover != null) {
+      d.round(34, 455, 53, 53, 7, d.transport.surface);
       c.save();
       c.clipPath(sleeve);
       c.drawBitmap(d.cover, null, jacket, paint);
@@ -74,17 +76,14 @@ final class FullScreen {
     d.target(9, 0, 880, 456, 56, 54);
     d.round(886, 464, 36, 36, 18, d.alpha(tint, d.lyrics ? 65 : 22));
     d.icon("󰎈", 904, 482, 20, d.lyrics ? tint : secondary);
-    d.text(title, left, details ? 470 : 481, 20, primary, width, false, true, false);
+    d.text(title, left, titleY, 20, primary, width, false, true, false);
     if (details) {
       if (artist.isEmpty() || album.isEmpty()) {
         d.label(artist.isEmpty() ? album : artist, left, 494, 14, secondary, width);
       } else {
-        d.brush.setTypeface(d.sans);
-        d.brush.setTextSize(14);
-        float aw = min(width * .55f, d.brush.measureText(artist));
-        d.label(artist, left, 494, 14, tint, aw + 1);
-        d.round(left + aw + 9, 492.5f, 3, 3, 1.5f, d.alpha(tint, 160));
-        d.label(album, left + aw + 21, 494, 14, secondary, width - aw - 21);
+        d.label(artist, left, 494, 14, tint, artistLimit);
+        d.round(left + artistWidth + 6, 492.5f, 3, 3, 1.5f, d.alpha(tint, 160));
+        d.label(album, albumLeft, 494, 14, secondary, albumLimit);
       }
     }
     if (d.duration > 0) {
@@ -93,8 +92,11 @@ final class FullScreen {
         length = d.duration;
         clock = d.p.stamp(d.pos) + "   /   " + d.p.stamp(length);
       }
-      d.round(737, 464, 146, 36, 10, d.transport.surface);
-      d.center(clock, 810, 484, 13, secondary, 132);
+      float clockExtent = d.fittedTextWidth(clock, 13, false, TvControlLayout.CLOCK_TEXT_LIMIT);
+      float clockWidth = TvControlLayout.textPlateWidth(clockExtent);
+      float clockLeft = TvControlLayout.clockLeft(clockExtent);
+      d.round(clockLeft, 473, clockWidth, 22, 6, d.transport.surface);
+      d.center(clock, clockLeft + clockWidth / 2, 484, 13, secondary, TvControlLayout.CLOCK_TEXT_LIMIT);
       d.round(30, 510, 900, 9, 4, d.transport.surface);
       float progress = min(1, d.pos / (float) d.duration);
       d.round(38, 514, 884, 1.6f, .8f, d.alpha(primary, 53));
