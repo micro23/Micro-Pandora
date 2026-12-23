@@ -16,13 +16,16 @@ public final class TvControlLayoutTest {
       check(TvControlLayout.fullScreenX(x) == x + 78);
       check(TvControlLayout.fullScreenX(x) + TvControlLayout.FULLSCREEN_WIDTH + 6 < 737);
     }
-    check(TvControlLayout.songBadgeHeight(false, false) == 36);
-    check(TvControlLayout.songBadgeHeight(true, false) == 57);
-    check(TvControlLayout.songBadgeHeight(false, true) == 57);
-    check(TvControlLayout.songBadgeWidth(96, 110, 50) == 188);
-    check(TvControlLayout.songBadgeWidth(96, 50, 150) == 228);
-    check(TvControlLayout.songBadgeWidth(38, 64, 24) == 84);
-    check(TvControlLayout.songBadgeWidth(96, 1200, 1400) == 708);
-    System.out.println("Compact TV header, D-pad routing and measured fullscreen badge widths passed");
+    check(TvControlLayout.textPlateWidth(110) == 122);
+    check(TvControlLayout.textPlateWidth(300) == 312);
+    // Short title and long detail line get separate plates, not equal widths.
+    check(TvControlLayout.textPlateLeft(96) == 90);
+    check(TvControlLayout.textPlateLeft(96) + TvControlLayout.textPlateWidth(TvControlLayout.textLimit(96)) == TvControlLayout.BADGE_RIGHT);
+    check(TvControlLayout.textPlateLeft(38) + TvControlLayout.textPlateWidth(TvControlLayout.textLimit(38)) == TvControlLayout.BADGE_RIGHT);
+    for (float width : new float[]{42, 68, 90, TvControlLayout.CLOCK_TEXT_LIMIT}) {
+      check(TvControlLayout.clockLeft(width) + TvControlLayout.textPlateWidth(width) == TvControlLayout.CLOCK_RIGHT);
+      check(TvControlLayout.clockLeft(width) >= TvControlLayout.BADGE_RIGHT + 4);
+    }
+    System.out.println("Compact TV header, D-pad routing and independent measured fullscreen text/clock plates passed");
   }
 }

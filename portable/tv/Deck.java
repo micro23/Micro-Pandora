@@ -330,15 +330,30 @@ final class Deck extends View implements Choreographer.FrameCallback {
     brush.setTypeface(glyph ? icons : sans);
     brush.setFakeBoldText(bold);
     brush.setTextAlign(center ? Paint.Align.CENTER : Paint.Align.LEFT);
-    if (!glyph && brush.measureText(s) > width) {
-      brush.setTextSize(max(size * .81f, size * width / brush.measureText(s)));
-      if (brush.measureText(s) > width)
-        s =
-            s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null))
-                + "…";
-    }
+    if (!glyph) s = fitText(s, size, width);
     c.drawText(s, x, y - (brush.ascent() + brush.descent()) * .5f, brush);
     brush.setFakeBoldText(false);
+  }
+
+  // Use the same fitting and ellipsis calculation for painting and measuring.
+  // A text plate must follow the rendered line, not the width of its slot.
+  private String fitText(String s, float size, float width) {
+    if (brush.measureText(s) > width) {
+      brush.setTextSize(max(size * .81f, size * width / brush.measureText(s)));
+      if (brush.measureText(s) > width)
+        s = s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null)) + "…";
+    }
+    return s;
+  }
+
+  float fittedTextWidth(String s, float size, boolean bold, float width) {
+    if (s == null || s.isEmpty()) return 0;
+    brush.setTypeface(sans);
+    brush.setTextSize(size);
+    brush.setFakeBoldText(bold);
+    float measured = brush.measureText(fitText(s, size, width));
+    brush.setFakeBoldText(false);
+    return measured;
   }
 
   void icon(String s, float x, float y, float size, int color) {
