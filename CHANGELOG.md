@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.65 (TV only)
+
+- Full screen remains beside Stations without a permanent box; retain the high-contrast focus box and original touch target. Remove the thin decorative border around the normal player stage without changing the stage layout. Theme the transport contrast plate, play/progress and readable feedback controls from the existing album palette while honoring light/dark and neutral no-artwork modes.
+
 ## 1.4.64 (TV only)
 
 - Move Full screen next to Stations, with a matching compact Exit control. Remove the duplicate ordinary-playback song badge; fullscreen metadata now has a measured, tight contrast card. Preserve remote navigation and direct touch.

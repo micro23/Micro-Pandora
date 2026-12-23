@@ -28,6 +28,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private Bitmap paletteCover;
   private int paletteTheme=-1;
   int ink, muted, panel, shell, accent;
+  TransportPalette transport = new TransportPalette(0, false, 0, 0, 0);
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
   final String[] tools = {"󰒓", "󰋗"};
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
@@ -210,6 +211,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       panel = alpha(mix(0xff151624, palette[0], .065f), 206);
     }
     accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
+    transport = new TransportPalette(theme, b != null, visualColors.colors[0],
+        visualColors.colors[min(1, visualColors.colors.length - 1)], accent);
     int base = mix(panel, shell, .46f);
     int primary = theme == 0 ? palette[0] : accent;
     int secondary = theme == 0 ? palette[3] : accent;
@@ -699,7 +702,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(x + 8, 16, 10, 9, 1, false);
     round(x + 11, 16, 1, 9, 0, muted);
     center("Stations", x + 44, 21, 11, ink, 51);
-    tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, focus(1, HeaderControls.FULL_SCREEN.ordinal()), shell);
+    // Full screen is a light header action. The box is reserved for active
+    // D-pad focus, with the same touch bounds when it is not focused.
+    if (focus(1, HeaderControls.FULL_SCREEN.ordinal()))
+      tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, true, shell);
     icon("󰊓", fullX + 11, 21, 11, ink);
     center("Full screen", fullX + 48, 21, 11, ink, TvControlLayout.FULLSCREEN_WIDTH - 22);
     float tx = 885;
@@ -723,11 +729,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void footerPlate(float x, float y, float width, float height) {
-    round(x, y, width, height, 10, panel);
-    outline(x, y, width, height, 10, false);
-    brush.setShader(new LinearGradient(0, y, 0, y + height * .48f, 0x21ffffff, 0, Shader.TileMode.CLAMP));
+    brush.setShader(new LinearGradient(0, y, 0, y + height,
+        transport.top, transport.surface, Shader.TileMode.CLAMP));
     round(x, y, width, height, 10, WHITE);
     brush.setShader(null);
+    brush.setStyle(Paint.Style.STROKE);
+    brush.setStrokeWidth(.8f);
+    round(x, y, width, height, 10, transport.border);
+    brush.setStyle(Paint.Style.FILL);
   }
 
   void footer() {
@@ -737,12 +746,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     float[] xs = {408, 442, 480, 518, 552};
     for (int k = 0; k < 5; k++) {
       boolean enabled = p.controlEnabled(PlaybackControls.values()[k]);
-      int color = enabled ? ink : alpha(ink, 88);
-      if ((k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP")))
-        color = 0xffff6657;
+      boolean rated = (k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP"));
       float x = xs[k];
       target(0,k,x-17,478,34,41);
       boolean focused = focus(0, k);
+      int color = rated ? (focused ? transport.focusActive : transport.active)
+          : focused ? transport.focusIcon : transport.icon;
+      if (!enabled) color = alpha(color, 104);
       if (k == 2) {
         brush.setShader(
             new LinearGradient(
@@ -750,28 +760,31 @@ final class Deck extends View implements Choreographer.FrameCallback {
                 485,
                 x + 18,
                 507,
-                accent,
-                mix(palette[0], WHITE, .52f),
+                transport.playStart,
+                transport.playEnd,
                 Shader.TileMode.CLAMP));
         round(x - 17, 482, 34, 34, 17, -1);
         brush.setShader(null);
         if (focused) outline(x - 19, 480, 38, 38, 19, true);
-        icon(running ? "󰏤" : "󰐊", x, 499, 20, 0xff14121e);
+        icon(running ? "󰏤" : "󰐊", x, 499, 20, transport.playGlyph);
       } else {
-        if (focused) tile(x - 14, 485, 28, 28, true, shell);
-        icon(k == 4 && color == 0xffff6657 ? "󰔓" : footer[k], x, 499, 15, color);
+        if (focused) {
+          round(x - 14, 485, 28, 28, 6, transport.focus);
+          outline(x - 14, 485, 28, 28, 6, true);
+        }
+        icon(rated ? (k == 4 ? "󰔓" : "󰔑") : footer[k], x, 499, 15, color);
         if (k == 1) {
           text("z", x + 5, 496, 8, color, 10, false, true, false);
           text("Z", x + 8, 491, 6, color, 10, false, true, false);
         }
       }
     }
-    center(p.stamp(pos), 350, 524, 9.5f, muted, 44);
-    center(p.stamp(duration), 610, 524, 9.5f, muted, 44);
-    round(367, 522, 226, 3, 2, alpha(muted, 65));
+    center(p.stamp(pos), 350, 524, 9.5f, transport.time, 44);
+    center(p.stamp(duration), 610, 524, 9.5f, transport.time, 44);
+    round(367, 522, 226, 3, 2, transport.track);
     float progress = min(226, 226f * pos / max(1, duration));
-    round(367, 522, progress, 3, 2, accent);
-    round(365 + progress, 521, 5, 5, 3, ink);
+    round(367, 522, progress, 3, 2, transport.progress);
+    round(365 + progress, 521, 5, 5, 3, transport.icon);
   }
 
   void meter() {
@@ -840,7 +853,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       return;
     }
-    outline(left, 40, width, 430, 10, false);
+    // Main stage is edge-to-edge artwork; focus outlines belong to controls.
     float span = min(cx - a.left, a.right - cx);
     if (p.track != null) {
       if (viz == 6) prism(cx, bottom - space * .5f, span, space);

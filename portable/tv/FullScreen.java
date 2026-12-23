@@ -24,10 +24,10 @@ final class FullScreen {
     theme = d.theme;
     palette = d.palette;
     boolean light = theme == 2;
-    base = Deck.mix(light ? 0xfffaf9ff : 0xff070713, palette[0], light ? .08f : .12f);
+    base = d.transport.base;
     primary = light ? 0xff131325 : 0xfffefcff;
-    secondary = Deck.mix(primary, base, .21f);
-    tint = Deck.mix(d.accent, primary, light ? .68f : .30f);
+    secondary = d.transport.time;
+    tint = d.transport.progress;
   }
 
   float measure(Deck d, String text, float size, boolean bold) {
@@ -62,7 +62,7 @@ final class FullScreen {
     float badgeWidth = TvControlLayout.songBadgeWidth(left, measure(d, title, 20, true), detailExtent);
     float badgeHeight = TvControlLayout.songBadgeHeight(details, d.cover != null);
     float badgeTop = 481 - badgeHeight / 2;
-    d.round(TvControlLayout.BADGE_LEFT, badgeTop, badgeWidth, badgeHeight, 10, d.alpha(base, 226));
+    d.round(TvControlLayout.BADGE_LEFT, badgeTop, badgeWidth, badgeHeight, 10, d.transport.surface);
     d.outline(TvControlLayout.BADGE_LEFT, badgeTop, badgeWidth, badgeHeight, 10, false);
     if (d.cover != null) {
       c.save();
@@ -93,9 +93,9 @@ final class FullScreen {
         length = d.duration;
         clock = d.p.stamp(d.pos) + "   /   " + d.p.stamp(length);
       }
-      d.round(737, 464, 146, 36, 10, d.alpha(base, 226));
+      d.round(737, 464, 146, 36, 10, d.transport.surface);
       d.center(clock, 810, 484, 13, secondary, 132);
-      d.round(30, 510, 900, 9, 4, d.alpha(base, 210));
+      d.round(30, 510, 900, 9, 4, d.transport.surface);
       float progress = min(1, d.pos / (float) d.duration);
       d.round(38, 514, 884, 1.6f, .8f, d.alpha(primary, 53));
       d.round(38, 514, 884 * progress, 1.6f, .8f, tint);
