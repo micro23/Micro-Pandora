@@ -43,8 +43,8 @@ final class TransportPalette {
     final int white = 0xfffafaff, dark = 0xff171923, offWhite = 0xfff5f6f8;
     final int text = light ? 0xff161922 : white;
     int neutral = light ? offWhite : dark;
-    base = album ? mix(neutral, primary, .27) : neutral;
-    int topBase = album ? mix(base, secondary, .13) : base;
+    base = album ? mix(neutral, primary, .22) : neutral;
+    int topBase = album ? mix(base, secondary, .08) : base;
     surface = alpha(base, 239);
     top = alpha(topBase, 239);
     // High-alpha material: contrast must hold even over white/dark artwork.
@@ -56,7 +56,8 @@ final class TransportPalette {
     time = readable(mix(tone, text, .42), worstSurface, text);
     border = alpha(mix(album ? primary : tone, text, .28), 132);
     int focusTone = album ? primary : (light ? 0xffb2b7c0 : 0xff606775);
-    focus = mix(base, focusTone, .32);
+    // Restrained focus wash keeps white text readable even on a white cover.
+    focus = mix(base, focusTone, .16);
     focusIcon = readable(icon, focus, text);
     int coral = light ? 0xffab3026 : 0xffff9282;
     active = readable(coral, worstSurface, text);
