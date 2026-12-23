@@ -699,7 +699,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(x + 8, 16, 10, 9, 1, false);
     round(x + 11, 16, 1, 9, 0, muted);
     center("Stations", x + 44, 21, 11, ink, 51);
-    tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, focus(1, HeaderControls.FULL_SCREEN.ordinal()), shell);
+    // Full screen is a light header action. The box is reserved for active
+    // D-pad focus, with the same touch bounds when it is not focused.
+    if (focus(1, HeaderControls.FULL_SCREEN.ordinal()))
+      tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, true, shell);
     icon("󰊓", fullX + 11, 21, 11, ink);
     center("Full screen", fullX + 48, 21, 11, ink, TvControlLayout.FULLSCREEN_WIDTH - 22);
     float tx = 885;
