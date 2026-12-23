@@ -711,12 +711,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return p.track == null ? "" : p.track.optString(k);
   }
 
-  void footer() {
-    round(8, 478, 944, 55, 10, panel);
-    outline(8, 478, 944, 55, 10, false);
-    brush.setShader(new LinearGradient(0, 478, 0, 504, 0x21ffffff, 0, Shader.TileMode.CLAMP));
-    round(8, 478, 944, 55, 10, WHITE);
+  void footerPlate(float x, float y, float width, float height) {
+    round(x, y, width, height, 10, panel);
+    outline(x, y, width, height, 10, false);
+    brush.setShader(new LinearGradient(0, y, 0, y + height * .48f, 0x21ffffff, 0, Shader.TileMode.CLAMP));
+    round(x, y, width, height, 10, WHITE);
     brush.setShader(null);
+  }
+
+  void footer() {
+    // Back only the populated track and transport regions; preserve target
+    // coordinates and let the album/visualizer show through the empty gaps.
+    footerPlate(8, 481, 312, 48);
+    footerPlate(324, 478, 312, 55);
     image(cover, 17, 486, 39);
     text(
         p.track == null ? "Nothing playing" : val("name"),

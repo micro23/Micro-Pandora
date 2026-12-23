@@ -2465,19 +2465,13 @@ Item {
           }
         }
 
-        DeckSurface {
+        Item {
           id: playerFooter
+          objectName: "playerFooter"
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           height: Style.space(root.compactMac ? 72 : 96)
-          baseColor: root.surface
-          accent: root.accentAlt
-          secondaryAccent: root.detailAccent
-          themed: true
-          litEdge: true
-          emphasized: root.browseTarget === "player" && !root.sidebarCollapsed
-          radius: Style.space(16)
 
           Item {
             anchors.fill: parent
@@ -2486,8 +2480,46 @@ Item {
             anchors.topMargin: Style.space(9)
             anchors.bottomMargin: Style.space(9)
 
+            // Keep the footer's layout and input geometry, but paint only
+            // the three populated groups. Empty gaps reveal the album art.
+            DeckSurface {
+              objectName: "playerTrackPlate"
+              anchors.fill: footerTrackGroup
+              anchors.margins: -Style.space(5)
+              baseColor: root.surface
+              accent: root.accentAlt
+              secondaryAccent: root.detailAccent
+              themed: true
+              litEdge: true
+              radius: Style.space(12)
+            }
+            DeckSurface {
+              objectName: "playerTransportPlate"
+              anchors.fill: footerTransportGroup
+              anchors.margins: -Style.space(4)
+              baseColor: root.surface
+              accent: root.accentAlt
+              secondaryAccent: root.detailAccent
+              themed: true
+              litEdge: true
+              emphasized: root.browseTarget === "player" && !root.sidebarCollapsed
+              radius: Style.space(12)
+            }
+            DeckSurface {
+              objectName: "playerVolumePlate"
+              anchors.fill: footerVolumeGroup
+              anchors.margins: -Style.space(5)
+              baseColor: root.surface
+              accent: root.accentAlt
+              secondaryAccent: root.detailAccent
+              themed: true
+              litEdge: true
+              radius: Style.space(12)
+            }
+
             // Left section: Track Info + Album Art (matched to right volume width)
             Item {
+              id: footerTrackGroup
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
               width: Math.min(Style.space(245), playerFooter.width * 0.25)
@@ -2569,8 +2601,9 @@ Item {
 
             // Center section: Play/Pause strictly centered on the middle of the window
             ColumnLayout {
+              id: footerTransportGroup
               anchors.centerIn: parent
-              width: Math.max(0, Math.min(Style.space(460), parent.width
+              width: Math.max(0, Math.min(Style.space(320), parent.width
                 - Math.min(Style.space(245), playerFooter.width * 0.25) * 2 - Style.space(40)))
               spacing: Style.space(4)
 
@@ -2708,6 +2741,7 @@ Item {
 
             // Right section: Volume slider & mute
             RowLayout {
+              id: footerVolumeGroup
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               width: Math.min(Style.space(245), playerFooter.width * 0.25)

@@ -505,6 +505,18 @@ ShellRoot {
         picker.chosen(3)
         var panelVisualizer = root.findVisualChild(content, "playerVisualizer")
         var playButton = root.findVisualChild(content, "playerPlayButton")
+        const footer = root.findVisualChild(content, "playerFooter")
+        const trackPlate = root.findVisualChild(footer, "playerTrackPlate")
+        const transportPlate = root.findVisualChild(footer, "playerTransportPlate")
+        const volumePlate = root.findVisualChild(footer, "playerVolumePlate")
+        const plateRight = plate => plate.mapToItem(footer, plate.width, 0).x
+        const plateLeft = plate => plate.mapToItem(footer, 0, 0).x
+        root.check(plateLeft(trackPlate) >= 0 && plateRight(trackPlate) < plateLeft(transportPlate)
+                   && plateRight(transportPlate) < plateLeft(volumePlate) && plateRight(volumePlate) <= footer.width,
+                   "desktop footer plates fit separate content groups, leaving the empty gaps uncovered")
+        root.check(Math.abs(transportPlate.mapToItem(content, transportPlate.width / 2, 0).x
+                   - playButton.mapToItem(content, playButton.width / 2, 0).x) <= 1,
+                   "tight center plate remains aligned with play and visualizer")
         var heroTitle = root.findVisualChild(content, "nowPlayingTitle")
         var heroBox = heroTitle.parent.parent
         var playWindowX = playButton.mapToItem(content, playButton.width / 2, 0).x
