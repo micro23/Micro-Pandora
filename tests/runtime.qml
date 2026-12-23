@@ -433,7 +433,9 @@ ShellRoot {
                    "LRC parser caps total line entries")
 
         service.applyStatus(snapshot())
-        Style.reduceMotion = true
+        // Newer Omarchy shells expose a test override; older shells allow assignment.
+        if ("reduceMotionOverride" in Style) Style.reduceMotionOverride = true
+        else Style.reduceMotion = true
         var panel = root.component("Panel").createObject(null, { service: service })
         panel.open("{}")
         var win = null
