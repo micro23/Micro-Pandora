@@ -843,7 +843,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       return;
     }
-    outline(left, 40, width, 430, 10, false);
+    // Main stage is edge-to-edge artwork; focus outlines belong to controls.
     float span = min(cx - a.left, a.right - cx);
     if (p.track != null) {
       if (viz == 6) prism(cx, bottom - space * .5f, span, space);
