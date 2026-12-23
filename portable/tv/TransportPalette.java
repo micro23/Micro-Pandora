@@ -1,0 +1,72 @@
+package org.micro23.micropandora.tv32;
+
+/** Footer-only colors derived from the already-decoded artwork palette. */
+final class TransportPalette {
+  final int base, surface, top, border, icon, time, focus, focusIcon, active, focusActive;
+  final int playStart, playEnd, playGlyph, track, progress;
+  final int worstSurface;
+
+  static int mix(int a, int b, double f) {
+    int rgb = 0xff000000;
+    for (int shift : new int[]{16, 8, 0})
+      rgb |= (int) Math.round(((a >> shift) & 255) * (1 - f) + ((b >> shift) & 255) * f) << shift;
+    return rgb;
+  }
+
+  static int alpha(int a, int opacity) { return (a & 0xffffff) | (opacity << 24); }
+
+  static double luminance(int value) {
+    double total = 0;
+    double[] weights = {.2126, .7152, .0722};
+    for (int i = 0; i < 3; i++) {
+      double v = ((value >> (16 - i * 8)) & 255) / 255.;
+      total += weights[i] * (v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
+    }
+    return total;
+  }
+
+  static double contrast(int a, int b) {
+    double x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  }
+
+  static int readable(int color, int background, int fallback) {
+    for (int i = 0; i <= 20; i++) {
+      int candidate = mix(color, fallback, i / 20.);
+      if (contrast(candidate, background) >= 4.5) return candidate;
+    }
+    return fallback;
+  }
+
+  TransportPalette(int theme, boolean artwork, int primary, int secondary, int accent) {
+    boolean light = theme == 2, album = theme == 0 && artwork;
+    final int white = 0xfffafaff, dark = 0xff171923, offWhite = 0xfff5f6f8;
+    final int text = light ? 0xff161922 : white;
+    int neutral = light ? offWhite : dark;
+    base = album ? mix(neutral, primary, .27) : neutral;
+    int topBase = album ? mix(base, secondary, .13) : base;
+    surface = alpha(base, 239);
+    top = alpha(topBase, 239);
+    // High-alpha material: contrast must hold even over white/dark artwork.
+    int extreme = light ? 0xff000000 : 0xffffffff;
+    int lower = mix(base, extreme, 16 / 255.), upper = mix(topBase, extreme, 16 / 255.);
+    worstSurface = light == (luminance(lower) < luminance(upper)) ? lower : upper;
+    int tone = album ? secondary : (light ? 0xff545965 : 0xffbfc3cc);
+    icon = readable(mix(tone, text, .56), worstSurface, text);
+    time = readable(mix(tone, text, .42), worstSurface, text);
+    border = alpha(mix(album ? primary : tone, text, .28), 132);
+    int focusTone = album ? primary : (light ? 0xffb2b7c0 : 0xff606775);
+    focus = mix(base, focusTone, .32);
+    focusIcon = readable(icon, focus, text);
+    int coral = light ? 0xffab3026 : 0xffff9282;
+    active = readable(coral, worstSurface, text);
+    focusActive = readable(coral, focus, text);
+    int primaryAction = album ? primary : (artwork || theme != 0 ? accent : 0xffa5afbf);
+    int secondaryAction = album ? secondary : primaryAction;
+    playGlyph = 0xff14121e;
+    playStart = readable(mix(primaryAction, white, .55), playGlyph, white);
+    playEnd = readable(mix(secondaryAction, white, .68), playGlyph, white);
+    progress = readable(mix(secondaryAction, text, .48), worstSurface, text);
+    track = alpha(mix(base, time, .46), 220);
+  }
+}
