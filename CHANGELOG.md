@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.57 (desktop) / 1.4.63 (TV)
+
+- Desktop: Fit contrast surfaces closely to the track, transport and volume groups, leaving the gaps clear of the album and visualizer.
+- Android/Fire TV: Back only the track and transport groups, retaining the existing fullscreen action tile and every remote/touch target.
+
 ## 1.4.56
 
 - Mac: Center and compact the station filter to leave more space for artwork cards, while retaining keyboard navigation and clear search.
