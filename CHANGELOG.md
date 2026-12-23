@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.64 (TV only)
+
+- Move Full screen next to Stations, with a matching compact Exit control. Remove the duplicate ordinary-playback song badge; fullscreen metadata now has a measured, tight contrast card. Preserve remote navigation and direct touch.
+
 ## 1.4.57 (desktop) / 1.4.63 (TV)
 
 - Desktop: Fit contrast surfaces closely to the track, transport and volume groups, leaving the gaps clear of the album and visualizer.

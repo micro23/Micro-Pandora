@@ -16,7 +16,7 @@ When signed in, launch into a centered grid of up to 16 station covers. Move wit
 
 On a fresh install, the visualizer starts in **Random** and synced lyrics are **On**. Existing saved settings are left alone.
 
-During playback, press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. Press Down from the playback controls for a full-screen view. In full screen, the track, artist and album appear along the bottom. Press Left to show or hide synced lyrics. The current phrase stays in one color with a smaller preview below it. Fast lines stay together, long lines fit the available space, and the shading follows the width of the text. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
+During playback, choose the compact Full screen button beside Stations or press Down from the playback controls. The matching Exit button in full screen works by touch; remote Back, Up or Down still exits. Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. The track, artist and album appear in a tightly measured card only in full screen; the ordinary player does not duplicate its center song details. Press Left to show or hide synced lyrics. The current phrase stays in one color with a smaller preview below it. Fast lines stay together, long lines fit the available space, and the shading follows the width of the text. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
 
 From Play, press Left once for **Snooze (Tired of this song)**, again for **Thumbs down**, and once more to open **Stations**. Press Right from Play for Skip and again for **Thumbs up**. Press Select to use the highlighted button.
 
@@ -57,7 +57,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -encoding UTF-8 -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java tests/*.java
+javac -encoding UTF-8 -d build/tests AlbumPalette.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
