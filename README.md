@@ -18,7 +18,13 @@ Review the stable release when prompted. You need internet access and a Pandora 
 
 ## macOS and Windows
 
-Download **Micro-Pandora-macOS-arm64.zip** or **Micro-Pandora-Windows-x64.exe** from the [latest release](https://github.com/micro23/Micro-Pandora/releases/latest). On Apple silicon with macOS 26 or 27, extract and open Micro-Pandora.app. The Mac build is not notarized, so macOS may ask you to confirm the first launch. On Windows, open the EXE directly. It manages its own runtime in LocalAppData. The ZIP remains available for existing folder installations. Both apps use the same stations, playback, lyrics, visualizers and settings as the Omarchy player.
+Release and update tracks are separate:
+
+- **macOS (Apple silicon, macOS 26 or 27):** [1.4.57 Mac download](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.57) — use the canonical **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**, not the superseded layout archive. This Mac build is Developer ID signed, Apple-notarized and Gatekeeper verified. The Mac-specific **Preferences → App updates** lane selects the Mac asset even though the desktop release is marked prerelease. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
+- **Windows x64, Linux x64 and Omarchy:** [1.4.49 generic stable release](https://github.com/micro23/Micro-Pandora/releases/latest) remains the normal stable update lane. [1.4.57 desktop preview](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.57) is available for manual testing; native Windows/Linux build and smoke checks and Omarchy fixtures passed, but live platform playback and account validation are pending. Open the Windows EXE directly; it manages its runtime in LocalAppData. The ZIP remains available for existing folder installations. See the [standalone player guide](portable/README.md) and [Omarchy installation guide](docs/install.md).
+- **Fire TV and Android TV (ARM):** [TV 1.4.67](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.67) is the current separate TV-only stable release and update lane. See the [TV guide](portable/tv/README.md) for APK selection and updates.
+
+The desktop apps share the stations, playback, lyrics, visualizers and settings of the Omarchy player.
 
 ## First listen
 
