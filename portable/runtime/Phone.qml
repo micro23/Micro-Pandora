@@ -198,17 +198,20 @@ Window {
   }
   // Playback and album art come directly from the audio worker, including
   // while the phone sleeps. Swift pages the library into compact shortcuts.
-  readonly property var widgetStations: player.orderedStations.map(s => ({
+  // Only the app can browse a preview. Keep extensions on their existing
+  // loading state until Pandora has confirmed the full library.
+  readonly property bool previewingStations: player.status.stationPreview === true
+  readonly property var widgetStations: previewingStations ? [] : player.orderedStations.map(s => ({
     path: s.path, name: s.name || "Station", pinned: player.isPinned(s.path)
   }))
   readonly property string widgetState: !AppPlatform.widgetsEnabled ? "" : JSON.stringify({
-    restoring: player.sessionPending,
+    restoring: player.sessionPending || previewingStations,
     liveStation: drive.liveStation,
-    canEditPins: player.connected && player.currentPins.state === "ok",
+    canEditPins: !previewingStations && player.connected && player.currentPins.state === "ok",
     theme: mediaTheme,
     recentStations: recentPaths.slice(0, 3).map(path => widgetStations.find(s => s.path === path)).filter(Boolean),
     stations: widgetStations,
-    idleCover: !carPlayTrack && player.connected && library.resumeStation?.thumbnail
+    idleCover: !previewingStations && !carPlayTrack && player.connected && library.resumeStation?.thumbnail
       ? player.savedStationCover(library.resumeStation.thumbnail) : ""
   })
   onWidgetStateChanged: Qt.callLater(publishWidget)
@@ -233,7 +236,7 @@ Window {
     stationPalette: stationPalette,
     cardSize: drive.stationCardSize,
     keepCards: drive.keepCards,
-    canEditPins: player.connected && player.currentPins.state === "ok",
+    canEditPins: !previewingStations && player.connected && player.currentPins.state === "ok",
     frame: drive.artworkFrame,
     art: playerArt,
     styles: visualizer.modeOrder.map(id => ({ id: id, name: visualizer.modeLabels[id] })),
@@ -750,9 +753,9 @@ Window {
             visible: !!text
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: player.status.stationsPending ? "Loading stations…"
+            text: player.status.stationsPending && !library.filteredStations.length ? "Loading stations…"
                  : !player.stations.length ? "Choose Add station to get started"
-                 : !stationList.rows.length ? "No saved stations match your search. Choose Add station for help." : ""
+                 : !library.filteredStations.length ? "No saved stations match your search. Choose Add station for help." : ""
           }
           Player.StationDeck {
             visible: phone.showCards

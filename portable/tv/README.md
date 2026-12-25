@@ -12,7 +12,9 @@ Tap a station to play, hold a station to pin or unpin it, and swipe vertically t
 
 ## Using the remote
 
-When signed in, launch into a centered grid of up to 16 station covers. Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations, add a station or open Settings.
+When signed in, launch into a centered grid of up to 16 station covers. After the first successful load, the TV restores a private copy of your stations with your saved sign-in and refreshes it while you browse or start playback. Signing out clears that copy. On a first load with more than 50 stations, you can browse the first page while the others arrive.
+
+Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations, add a station or open Settings.
 
 On a fresh install, the visualizer starts in **Random** and synced lyrics are **On**. Existing saved settings are left alone.
 

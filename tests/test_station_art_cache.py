@@ -21,6 +21,17 @@ SEARCH = "https://cont-1.p-cdn.com/search"
 
 
 class StationArtTests(unittest.TestCase):
+    def test_preview_leaves_later_pages_intact_until_full_list(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED, REMOVED])
+            cache.get(REMOVED, download=lambda _: PHOTO)
+            target = cache.path(REMOVED)
+            cache.set_library([SAVED], partial=True)
+            self.assertTrue(target.exists())
+            cache.set_library([SAVED])
+            self.assertFalse(target.exists())
+
     def test_restart_loads_image_without_a_network_request(self):
         with TemporaryDirectory() as tmp:
             first = StationArtCache(Path(tmp) / "covers")

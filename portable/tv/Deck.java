@@ -21,7 +21,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final ImageView background;
   final SharedPreferences prefs;
   final Typeface sans, icons;
-  final Bitmap birds;
+  Bitmap birds;
+  boolean reportedGrid;
   final Paint brush = new Paint(7);
   int[] palette;
   AlbumPalette visualColors=AlbumPalette.DEFAULT;
@@ -82,7 +83,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   Envelope env = new Envelope();
   final FullScreen immersive = new FullScreen();
   final LyricStrip lyricStrip = new LyricStrip();
-  final Flight flight = new Flight();
+  Flight flight;
   int lastTrack = -1;
   float[] levels = env.display;
   boolean running;
@@ -126,7 +127,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     lyrics = prefs.getBoolean("lyrics", true);
     sans = Typeface.createFromAsset(p.getAssets(), "AdwaitaSans-Regular.ttf");
     icons = Typeface.createFromAsset(p.getAssets(), "JetBrainsMonoNLNerdFontMono-Regular.ttf");
-    birds = asset("starling-flight");
     setContentDescription("Micro-Pandora station library");
     setFocusable(true);
     setFocusableInTouchMode(true);
@@ -307,6 +307,34 @@ final class Deck extends View implements Choreographer.FrameCallback {
       full = false;
     }
     invalidate();
+  }
+
+  void refreshed(JSONArray data) {
+    // A search, filter, menu or station pick may be in progress. Replacing
+    // a cached library must not reset a user's active screen or focus.
+    JSONArray editing = popup == 5 ? p.rows.optJSONArray(editIndex) : null;
+    if (!results && (pressedArea == 2 || pressedArea == 5 || pressedArea == 6)) {
+      // A touch-down index may now point at another station.
+      pressedArea = -2;
+      targetCount = 0;
+    }
+    p.rows = data;
+    if (editing != null) {
+      int i = 0;
+      while (i < data.length() && !editing.optString(0).equals(data.optJSONArray(i).optString(0))) i++;
+      if (i < data.length()) editIndex = i;
+      else removeAction = false;
+    }
+    if (results) {
+      invalidate();
+      return;
+    }
+    StationGrid previous = grid;
+    int focus = sel;
+    int index = focus >= 0 && focus < entries.size() ? focus : previous.remembered;
+    String key = entries.isEmpty() ? "" : entries.get(index)[0];
+    rows(data, false);
+    sel = grid.resume(previous, focus, key, entries, sel);
   }
 
   void round(float x, float y, float w, float h, float r, int color) {
@@ -901,6 +929,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private float stationWidth;
 
   void stage(float left) {
+    if (viz == 3 && flight == null) {
+      flight = new Flight();
+      p.io.execute(() -> {
+        Bitmap atlas = asset("starling-flight");
+        p.ui(() -> {
+          birds = atlas;
+          invalidate();
+        });
+      });
+    }
     float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
     float reserve = lyrics && p.lrc.length() > 0 ? lyricStrip.prepare(this,full ? 928 : available) : 0;
     boolean singing = reserve > 0;
@@ -1397,6 +1435,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     c.restore();
     c = null;
+    if (libraryOnly && !reportedGrid) {
+      reportedGrid = true;
+      p.reportFullyDrawn();
+    }
     for (int i = longLabels.size() - 1; i >= 0; i--) {
       LongLabel label = longLabels.get(i);
       if (!label.seen) longLabels.remove(i);
@@ -1890,6 +1932,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void firstTrack() {
+    field.setVisibility(VISIBLE);
     // The launch grid isn't an open drawer. Only show it again on explicit request.
     if (side) closeStations();
     else {

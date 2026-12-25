@@ -70,8 +70,10 @@ def build():
     shutil.make_archive(str(ROOT / "dist" / "Micro-Pandora-Windows-x64"), "zip", folder.parent, folder.name)
     single = ROOT / "dist" / "Micro-Pandora-Windows-x64.exe"
     single.unlink(missing_ok=True)
+    # Favor fast verification and decompression on the first run of each
+    # package. The launcher's extra code is tiny next to the bundled runtime.
     subprocess.run([sys.executable, "-m", "ziglang", "build-exe", str(HERE / "single.zig"),
-                    str(resource), "-target", "x86_64-windows-gnu", "-O", "ReleaseSmall",
+                    str(resource), "-target", "x86_64-windows-gnu", "-O", "ReleaseFast",
                     "-fstrip", "--subsystem", "windows", "-luser32", "-femit-bin=" + str(single)],
                    cwd=folder.parent, check=True)
     from zipfile import ZIP_DEFLATED

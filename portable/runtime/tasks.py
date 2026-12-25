@@ -6,8 +6,6 @@ import os
 from math import ceil, exp
 import subprocess
 import sys
-from zipfile import BadZipFile
-from tarfile import TarError
 from pathlib import Path
 from queue import Full
 from threading import Event, Lock, Thread
@@ -15,10 +13,7 @@ from urllib.request import build_opener
 
 from PySide6.QtCore import QObject, Property, QIODevice, QRect, QSaveFile, QSettings, QTimer, QUrl, Signal, Slot, Qt
 from PySide6.QtGui import QDesktopServices, QImage, QPainter
-from PySide6.QtMultimedia import QMediaDevices
 
-import lyrics
-import release_update
 from audio import AudioEngine, Track
 from cover_art import cover_decoder, palette_from_rgba, prune_cache
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
@@ -172,7 +167,10 @@ class Platform(QObject):
 
     @Property(bool, constant=True)
     def nativeLinuxUpdateAvailable(self):
-        return sys.platform == "linux" and not self.is_tv and not self.is_mobile and bool(release_update.linux_install_root())
+        if sys.platform != "linux" or self.is_tv or self.is_mobile:
+            return False
+        import release_update
+        return bool(release_update.linux_install_root())
 
     def __init__(self, state, cache, mobile, client=None, tv=False):
         super().__init__()
@@ -209,7 +207,9 @@ class Platform(QObject):
             audio_control = lambda: Track(self.audio)
         self.backend = None
         self.stopping = Event()
-        self.client = client or DirectPandora(session_store=None if "--smoke-test" in sys.argv else vault(state))
+        self.client = client or DirectPandora(
+            session_store=None if "--smoke-test" in sys.argv else vault(state),
+            station_cache=(state if mobile else cache) / "station-library" / "stations.json")
         # Mobile OSes may purge their cache directory when the app is not running.
         # Saved artwork is bounded and pruned with the library, so keep it in app data.
         station_cache = None if client is not None else StationArtCache(
@@ -225,6 +225,13 @@ class Platform(QObject):
                            embedded_art=lambda image:embedded_artwork(cache/"personal-art",image),
                            **options))
         self.worker = Thread(target=self.serve, daemon=True)
+        # Only overlap an explicitly enabled desktop restore. Never probe a
+        # signed-out account, a personal library, or a missing preference.
+        if (client is None and not (mobile or tv or self.bridge.in_personal)
+                and self.client.session_store is not None):
+            settings = QSettings(str(state / "micro-pandora-native-session.ini"), QSettings.IniFormat)
+            if settings.value("Session/signedOutOrigins") == "[]" and settings.status() == QSettings.NoError:
+                self.client.prefetch_restore()
 
     @Slot(QObject, result=bool)
     def toggleDisplayFullscreen(self, window):
@@ -675,6 +682,7 @@ class PortableTask(QObject):
             if sys.platform == "ios":
                 quality = host.audio.output_description()
             else:
+                from PySide6.QtMultimedia import QMediaDevices
                 fmt = QMediaDevices.defaultAudioOutput().preferredFormat()
                 quality = f"{fmt.sampleRate() / 1000:g} kHz · {fmt.channelCount()} channels" if fmt.isValid() else ""
             self.complete(self.serial, 0, quality, "")
@@ -682,6 +690,7 @@ class PortableTask(QObject):
             self.background(options)
 
     def update(self, options):
+        import release_update
         # Keep the checked asset URL and digest even if GitHub's latest release changes.
         if options == ["check"]:
             self.offered_release = None
@@ -705,8 +714,11 @@ class PortableTask(QObject):
         action, serial = self.action, self.serial
 
         def run():
+            from zipfile import BadZipFile
+            from tarfile import TarError
             try:
                 if action == "lyrics":
+                    import lyrics
                     record = lyrics.lookup(*options)
                     result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":

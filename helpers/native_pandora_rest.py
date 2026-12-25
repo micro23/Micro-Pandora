@@ -14,7 +14,8 @@ from urllib.request import build_opener
 
 from native_pandora import ConnectionUnavailable, Item, MediaRedirects, PandoraError, STATION_ID, media_url
 from native_pandora_art import supported_url as supported_art_url
-from native_pandora_rest_session import FormatUnavailable, RestSession, SourceUnavailable
+from native_pandora_rest_session import FormatUnavailable, RestSession, SessionExpired, SourceUnavailable
+import station_library
 
 
 def _text(value, limit=512):
@@ -247,12 +248,48 @@ def _receipt(url):
         raise ConnectionUnavailable("Could not reach Pandora to confirm playback. Check your connection.") from None
 
 
+class StationRefresh:
+    """A read-only refresh. Only the owner thread may commit it or renew login."""
+
+    def __init__(self, client):
+        self.identity = (client._device, client.session, client._library_version)
+        self.reader = DirectPandora(session_store=None, connection=client.connection)
+        self.reader.session = client.session
+        self.reader._csrf = client._csrf
+        self.error = None
+
+    def fetch(self):
+        # No keyring, cache writes, playback queue or shared HTTP connection
+        # on this thread. A stale worker cannot sign the active listener out.
+        try:
+            self.rows = self.reader.stations()
+        except (PandoraError, OSError, ValueError, HTTPException) as error:
+            self.error = error
+
+    def apply(self, client):
+        if self.identity != (client._device, client.session, client._library_version):
+            return None
+        if isinstance(self.error, SessionExpired):
+            # Revalidate and renew only on the owner, using normal auth rules.
+            return client.stations()
+        if self.error:
+            raise self.error
+        reader = self.reader
+        if client._csrf is None:
+            client._csrf = reader._csrf
+        return client._accept_library(self.rows, reader.station_ids,
+                                      reader.station_images, reader.locked_stations)
+
+
 class DirectPandora(RestSession):
     _SOURCE = "/v1/playback/source"
     _FRAGMENT = "/v1/playlist/getFragment"
-    def __init__(self, *, receipt=_receipt, **kwargs):
+    def __init__(self, *, receipt=_receipt, station_cache=None, **kwargs):
         super().__init__(**kwargs)
         self.receipt = receipt
+        self.station_cache = station_cache
+        self._library_version = 0
+        self._library_names = None
         self._standard_only_routes = set()
         self.station_ids = {}
         self.locked_stations = set()
@@ -268,6 +305,10 @@ class DirectPandora(RestSession):
         self.started = False
 
     def _forget(self):
+        if self.station_cache and self._device:
+            station_library.clear(self.station_cache, self._device)
+        self._library_version += 1
+        self._library_names = None
         self._standard_only_routes.clear()
         self.station_ids.clear()
         self.locked_stations.clear()
@@ -281,7 +322,41 @@ class DirectPandora(RestSession):
         self.started = False
         return super()._forget()
 
-    def stations(self):
+    def cached_stations(self):
+        if not (self.station_cache and self.session and self.saved_session and self._device):
+            return None
+        records = station_library.read(self.station_cache, self._device)
+        if not records:
+            return None
+        ids, images, locked, rows = {}, {}, set(), []
+        for key, number, name, image, protected in records:
+            ids[key] = number
+            images[key] = image
+            if protected:
+                locked.add(key)
+            rows.append((key, name))
+        self._library_names = dict(rows)
+        self.station_ids.update(ids)
+        self.station_images, self.locked_stations = images, locked
+        return rows
+
+    def station_refresh(self):
+        return StationRefresh(self)
+
+    def _accept_library(self, rows, ids, images, locked):
+        self._library_version += 1
+        self._library_names = dict(rows)
+        self.station_ids.update(ids)
+        self.station_images, self.locked_stations = images, locked
+        self._save_library()
+        return rows
+
+    def _save_library(self):
+        if self.station_cache and self.saved_session and self._device and self._library_names is not None:
+            station_library.save(self.station_cache, self._device, list(self._library_names.items()),
+                                 self.station_ids, self.station_images, self.locked_stations)
+
+    def stations(self, *, first_page=None):
         ids, names, images = {}, {}, {}
         locked = set()
         for offset in range(0, 500, 50):
@@ -305,10 +380,14 @@ class DirectPandora(RestSession):
             total = result.get("totalStations")
             if len(rows) < 50 or len(ids) == before or (type(total) is int and len(ids) >= total):
                 break
-        self.locked_stations = locked
-        self.station_ids.update(ids)
-        self.station_images = images
-        return list(names.items())
+            if not offset and first_page is not None:
+                # Only the first page may be visible until the remaining
+                # requests finish. Never persist an incomplete collection.
+                self.station_ids.update(ids)
+                self.station_images = images.copy()
+                self.locked_stations = locked.copy()
+                first_page(list(names.items()))
+        return self._accept_library(list(names.items()), ids, images, locked)
 
     def edit_station(self, key, action, name):
         if not isinstance(key, str) or key not in self.station_ids:
@@ -327,6 +406,15 @@ class DirectPandora(RestSession):
             raise PandoraError("Invalid station edit.")
         if reply.get("success") is False:
             raise PandoraError("Pandora declined this station change.")
+        # Once an edit is accepted an older in-flight read must never put
+        # the old row back, even if the confirmation request goes offline.
+        self._library_version += 1
+        if self._library_names is not None and key in self._library_names:
+            if action == "remove":
+                self._library_names.pop(key)
+            else:
+                self._library_names[key] = name
+            self._save_library()
         rows = self.stations()
         names = {row[0]: row[1] for row in rows}
         if (action == "remove" and key in names) or (action == "rename" and names.get(key) != name):
@@ -395,9 +483,13 @@ class DirectPandora(RestSession):
         if not created or result.get("success") is False:
             raise PandoraError("Pandora did not confirm the station. Refresh your stations before retrying.")
         station, number, name = created
+        self._library_version += 1
         self.station_ids[station] = number
         self.station_images[station] = thumbnail(result) or self.search_images.get(factory, "")
         self.seeds.pop(factory)
+        if self._library_names is not None:
+            self._library_names[station] = name
+            self._save_library()
         return station, name
 
     def _station_audio(self, endpoint, payload):

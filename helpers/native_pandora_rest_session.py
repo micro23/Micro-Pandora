@@ -56,6 +56,7 @@ class RestSession:
         self.session_store = session_store
         self.connection = connection
         self.session = self._device = self._csrf = None
+        self._startup_read = None
         self.saved_session = False
         self.keep_signed_in = False
         self.restore_retryable = False
@@ -231,6 +232,7 @@ class RestSession:
             login = Login(email, password)
         except ValueError:
             raise PandoraError("Enter your Pandora email and password.") from None
+        self._startup_read = None
         self.session = self._authenticate(login)
         self._device = str(uuid4())
         self.session_notice = ""
@@ -257,8 +259,31 @@ class RestSession:
                     sleep(delay)
         self.session_notice = "Signed in for this session. Secure storage could not save your sign-in."
 
+    def _read_startup_session(self):
+        with self.session_store.transaction():
+            saved = self.session_store.load()
+        # Drop any remembered login immediately, just as on a normal restore.
+        return (saved.device, saved.token, saved.login is not None) if saved else None
+
+    def prefetch_restore(self):
+        """Overlap one secure store lookup with desktop window construction."""
+        if not self.session_store or self.session is not None or self._startup_read is not None:
+            return
+        from concurrent.futures import Future
+        from threading import Thread
+
+        pending = self._startup_read = Future()
+
+        def read():
+            try:
+                pending.set_result(self._read_startup_session())
+            except Exception as exc:
+                pending.set_exception(exc)
+
+        Thread(target=read, daemon=True).start()
+
     def restore(self):
-        """The bridge fetches stations immediately after restore to validate the token."""
+        """Only this operation may activate the saved session."""
         if not self.session_store or self.session is not None:
             return False
         self.restore_retryable = False
@@ -267,8 +292,8 @@ class RestSession:
         started = monotonic()
         for delay in (0.5, 2, 0):
             try:
-                with self.session_store.transaction():
-                    saved = self.session_store.load()
+                pending, self._startup_read = self._startup_read, None
+                saved = pending.result() if pending is not None else self._read_startup_session()
                 break
             except KeyringAccessDenied:
                 self.session_notice = ("Choose Unlock saved sign-in to reconnect to your Mac Keychain."
@@ -286,9 +311,8 @@ class RestSession:
                 sleep(delay)
         if saved is None:
             return False
-        self._device, self.session = saved.device, saved.token
+        self._device, self.session, self.keep_signed_in = saved
         self.saved_session = True
-        self.keep_signed_in = saved.login is not None
         self.restore_retryable = False
         self.session_notice = ""
         return True
@@ -386,6 +410,7 @@ class RestSession:
         device, token, saved = self._device, self.session, self.saved_session
         self.session = self._device = self._csrf = None
         self.high_quality_available = self.high_quality_enabled = None
+        self._startup_read = None
         self.saved_session = False
         self.keep_signed_in = False
         self.restore_retryable = False

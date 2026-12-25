@@ -70,9 +70,6 @@ Item {
   readonly property var canvasTones: Api.gradientSamples(colorStops, canvasSamples, "color")
   readonly property var canvasEdges: Api.gradientSamples(materialStops, canvasSamples, "edge")
   readonly property var canvasGlints: Api.gradientSamples(materialStops, canvasSamples, "shine")
-  // Diffuse gas blends neighboring pigments rather than reusing hard bar stops.
-  readonly property var nebulaTones: nebula.visible ? Api.diffuseSamples(canvasTones, .16) : []
-  readonly property var nebulaGlints: nebula.visible ? Api.diffuseSamples(canvasGlints, .16) : []
   property real nebulaClock: 0
   FrameAnimation {
     running: root.displayMode === 6 && root.animateLevels
@@ -120,8 +117,8 @@ Item {
   }
   // Leave room below the track details for the flock and the rear row of Echo.
   readonly property real reservedHeight: displayMode === 4 || displayMode === 5
-    ? scene.anchors.bottomMargin + scene.height + (displayMode === 5 ? scene.echoSkyPad : 0)
-    : displayMode === 7 ? centerHeight + prism.fanClearance * canvasScale
+    ? (stage.item ? stage.item.sceneHeight : centerHeight)
+    : displayMode === 7 ? centerHeight + (stage.item ? stage.item.fanClearance * canvasScale : 0)
     : centerHeight * (displayMode === 2 ? 1 : lyricsBelow ? 0.85 : 0.72)
   readonly property bool shouldCapture: active && playing && visualizing && streamName !== ""
   property bool initialized: false
@@ -137,7 +134,7 @@ Item {
   // Audio-route startup affects reactive bars, not Orbit's mechanical roll.
   readonly property bool motionAllowed: active && playing && visualizing
   readonly property bool animateLevels: shouldCapture && motionAllowed
-  readonly property bool trackPeaks: spectrum.visible
+  readonly property bool trackPeaks: stage.item ? stage.item.trackPeaks : displayMode === 0
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real canvasScale: 1
@@ -256,7 +253,7 @@ Item {
     }
     // A repeated input cannot trigger a rising edge. Always prime a new
     // detector after activation even if the signal was already steady.
-    if (prism.motionEnabled && (changed || !prism.previousBands.length)) prism.sample(next)
+    if (stage.item && displayMode === 7) stage.item.samplePrism(next, changed)
     if (audioEnv.active && (changed || !audioEnv.previous.length)) audioEnv.sample(next)
     else if (shouldCapture && changed) audioEnv.updateBands(next)
   }
@@ -316,13 +313,13 @@ Item {
 
   FrameAnimation {
     running: root.animateLevels && (root.settling || audioEnv.moving
-      || (echoLoader.item && echoLoader.item.history.length > 0))
+      || (stage.item && stage.item.echoActive))
     onTriggered: {
       const dt = Math.min(0.064, frameTime)
       const changed = root.settling
       if (changed) root.settleLevels(dt)
       audioEnv.present(root.displayLevels, dt, changed)
-      if (flockLoader.item) flockLoader.item.advance(dt)
+      if (stage.item && root.displayMode === 4) stage.item.advanceFlock(dt)
       if (root.displayMode === 5) root.displayFrame(root.displayLevels, dt)
     }
   }
@@ -333,7 +330,7 @@ Item {
   AudioEnvelope {
     id: audioEnv
     active: root.animateLevels
-    fineEnabled: mirror.visible
+    fineEnabled: !!stage.item && stage.item.showingMirror
     // A paused switch to Mirror has no subsequent audio tick to seed it.
     onFineEnabledChanged: if (fineEnabled && root.initialized) updateFine(root.displayLevels)
     lyricWordIndex: root.lyricWordIndex
@@ -426,314 +423,27 @@ Item {
     }
   }
 
-  // Each row is a mirrored ramp. Convert each pigment to text only once,
-  // then mirror the encoded pixels, retaining the center pixel on odd widths.
-  function paletteUrl(rows) {
-    const width = rows[0].length
-    const pixels = []
-    for (const row of rows) {
-      if (row.length !== width) return ""
-      const half = []
-      for (let i = 0; i < Math.ceil(width / 2); ++i) {
-        const c = row[i]
-        half.push(Math.round(c.r * 255) + " " + Math.round(c.g * 255) + " " + Math.round(c.b * 255))
-      }
-      pixels.push(half.join("\n"), half.slice(0, Math.floor(width / 2)).reverse().join("\n"))
+  // The station browser needs the mode names and controller, but no
+  // shaders, palettes or software meters. Load on first presentation and
+  // retain the scene so opening the drawer never resets an effect.
+  Loader {
+    id: stage
+    anchors.fill: parent
+    active: false
+    sourceComponent: VisualizerStage {
+      controller: root
+      runningEnvelope: audioEnv
+      quietEnvelope: silence
     }
-    return "data:image/x-portable-pixmap," + encodeURIComponent(
-      "P3\n" + width + " " + rows.length + "\n255\n" + pixels.join("\n") + "\n")
-  }
-
-  // Keep only this cover's encoded ramps. Revisiting an effect (including
-  // Random rotation) must not resample thousands of colors on the UI thread.
-  // A cover or background change replaces the entire memo in one binding.
-  readonly property var ramps: ({colors: colorStops, materials: materialStops})
-
-  // Three rows carry the same weighted positions for pigment, outline and glint.
-  Image {
-    id: strip
-    objectName: "visualizerPaletteStrip"
-    visible: false
-    smooth: true
-    cache: true
-    source: {
-      if (root.software || !(spectrum.visible || mirror.visible || echoLoader.active
-            || (orbit.visible && !orbit.appleSurface)) || !root.colorStops.length) return ""
-      const memo = root.ramps
-      if (!memo.standard) {
-        const width = 1024
-        memo.standard = root.paletteUrl([Api.gradientSamples(memo.colors, width, "color"),
-          Api.gradientSamples(memo.materials, width, "edge"),
-          Api.gradientSamples(memo.materials, width, "shine")])
-      }
-      return memo.standard
+    function ensureReady() {
+      if (root.active && root.visible && root.visualizing) active = true
     }
-  }
-
-  // Native Fire Stick's 512×4 palette layout, restricted to Orbit.
-  Image {
-    id: fireOrbitStrip
-    visible: false
-    cache: true
-    smooth: true
-    source: {
-      if (!orbit.appleSurface || !orbit.visible || root.software || !root.colorStops.length)
-        return ""
-      const memo = root.ramps
-      if (memo.orbit) return memo.orbit
-      const width = 512
-      const tones = Api.gradientSamples(memo.colors, width, "color")
-      const edge = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.08)))
-      const shine = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.43)))
-      const sky = Api.diffuseSamples(tones, .28)
-      memo.orbit = root.paletteUrl([tones, edge, shine, sky])
-      return memo.orbit
-    }
-  }
-
-  Image {
-    id: diffuseStrip
-    visible: false
-    smooth: true
-    cache: true
-    source: {
-      if (root.software || !nebula.visible || !root.nebulaTones.length) return ""
-      // Keep the same 3-row texture convention as the native shader.
-      return root.paletteUrl([root.nebulaTones, root.nebulaTones, root.nebulaGlints])
-    }
-  }
-
-  Item {
-    id: renderLayer
-
-    clip: true
-
-    // Software Shape rendering scales down on 4K displays; GPU shaders run at native resolution.
-    width: root.width / root.canvasScale
-    height: root.height / root.canvasScale
-    scale: root.canvasScale
-    transformOrigin: Item.TopLeft
-    visible: root.visualizing
-
-    readonly property real centerHeight: root.centerHeight / root.canvasScale
-    readonly property real protectedCenterX: root.protectedCenterX / root.canvasScale
-    readonly property real protectedWidth: root.protectedWidth / root.canvasScale
-    readonly property real targetCenterX: root.targetCenterX / root.canvasScale
-    function heightLimit(x, bandWidth) {
-      return root.heightLimit(x * root.canvasScale,
-        bandWidth * root.canvasScale) / root.canvasScale
-    }
-
-    SpectrumField {
-      id: spectrum
-      readonly property AudioEnvelope drive: visible ? audioEnv : silence
-      glintTones: Api.gradientSamples(root.materialStops, bands, "shine")
-      paletteTexture: strip
-      anchors.fill: parent
-      lyricsBelow: root.lyricsBelow
-      levels: visible ? root.displayLevels : []
-      peaks: visible ? root.peakLevels : []
-      tones: Api.gradientSamples(root.materialStops, bands, "glass")
-      litTones: Api.gradientSamples(root.materialStops, bands, "edge")
-      heightLimit: renderLayer.heightLimit
-      centerHeight: renderLayer.centerHeight
-      protectedCenterX: renderLayer.protectedCenterX
-      protectedWidth: renderLayer.protectedWidth
-      targetCenterX: renderLayer.targetCenterX
-      phase: drive.phase
-      flash: drive.flash
-      waveAge: drive.pulseAge
-      beatStrength: drive.pulseStrength
-      bass: drive.bass
-      highLevel: drive.high
-      lyricPulse: drive.lyricPulse
-      lyricPresence: drive.lyricPresence
-      vocal: drive.vocal
-      mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
-      playing: root.playing
-      opacity: root.displayMode === 0 ? 1 : 0
-      visible: root.displayMode === 0 || opacity > 0.01
-
-      Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
-      }
-    }
-
-    MirrorRibbon {
-      id: mirror
-      readonly property AudioEnvelope drive: visible ? audioEnv : silence
-      glintTones: root.canvasGlints
-      paletteTexture: strip
-      anchors.fill: parent
-      lyricsBelow: root.lyricsBelow
-      centerHeight: renderLayer.centerHeight
-      heightLimit: renderLayer.heightLimit
-      protectedCenterX: renderLayer.protectedCenterX
-      protectedWidth: renderLayer.protectedWidth
-      targetCenterX: renderLayer.targetCenterX
-      phase: drive.phase
-      flash: drive.flash
-      bass: drive.bass
-      mid: drive.mid
-      high: drive.high
-      midAccent: drive.midAccent
-      highAccent: drive.highAccent
-      waveAge: drive.pulseAge
-      beatStrength: drive.pulseStrength
-      lyricPulse: drive.lyricPulse
-      lyricPresence: drive.lyricPresence
-      vocal: drive.vocal
-      bands0: drive.bands0
-      bands1: drive.bands1
-      bands2: drive.bands2
-      bands3: drive.bands3
-      opacity: root.displayMode === 1 ? 1 : 0
-      visible: root.displayMode === 1 || opacity > 0.01
-      tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "silk")
-      litTones: root.canvasEdges
-      playing: root.playing
-
-      Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
-      }
-    }
-
-    OrbitBands {
-      id: orbit
-      paletteTexture: strip
-      firePaletteTexture: fireOrbitStrip
-      objectName: "orbitVisualizer"
-      originX: root.targetCenterX / root.canvasScale
-      moving: root.motionAllowed && root.displayMode === 2
-      fullscreen: root.immersive || root.Window.window && root.Window.window.visibility === Window.FullScreen
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: Math.min(renderLayer.height, renderLayer.centerHeight *
-        (fullscreen ? (root.lyricsBelow ? 1.37 : 1.65) : 1.22))
-      opacity: root.displayMode === 2 ? 1 : 0
-      visible: root.displayMode === 2 || opacity > 0.01
-      levels: visible ? root.displayLevels : []
-      tones: root.canvasTones
-      litTones: root.canvasEdges
-      envelope: visible ? audioEnv : silence
-
-      Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
-      }
-    }
-
-    NebulaVisualizer {
-      id: nebula
-      readonly property AudioEnvelope drive: visible ? audioEnv : silence
-      paletteTexture: diffuseStrip
-      anchors.fill: parent
-      tones: root.nebulaTones
-      litTones: root.nebulaGlints
-      playing: root.playing
-      centerHeight: renderLayer.centerHeight
-      protectedCenterX: renderLayer.protectedCenterX
-      protectedWidth: renderLayer.protectedWidth
-      targetCenterX: renderLayer.targetCenterX
-      phase: root.nebulaClock
-      bass: drive.bass
-      mid: drive.mid
-      high: drive.high
-      // The envelope holds the last attack amplitude for traveling waves.
-      // Fade this pulse too, so a single kick cannot light the cloud forever.
-      kick: Math.min(1, .91 * drive.flash + .32 * drive.pulseStrength * (1 - drive.pulseAge))
-      voice: drive.vocal
-      treble: drive.highAccent
-      beatAge: drive.pulseAge
-      immersive: root.immersive || root.Window.window && root.Window.window.visibility === Window.FullScreen
-        && !root.lyricsBelow
-      lowerBands: drive.lowerBands
-      upperBands: drive.upperBands
-      opacity: root.displayMode === 6 ? 1 : 0
-      visible: root.displayMode === 6 || opacity > 0.01
-
-      Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
-      }
-    }
-
-    PrismVisualizer {
-      id: prism
-      immersive: root.immersive
-      coverTones: Api.gradientSamples(root.materialStops, 8, "edge")
-      fanClearance: Math.max(0, Math.min(height * 0.20,
-        (renderLayer.height - height) / 2))
-      anchors.bottomMargin: fanClearance
-      motionEnabled: root.displayMode === 7 && root.animateLevels
-      anchors.bottom: parent.bottom
-      x: renderLayer.targetCenterX - width / 2
-      width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
-        renderLayer.width - renderLayer.targetCenterX), height * 7))
-      height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
-      envelope: visible ? audioEnv : silence
-      opacity: root.displayMode === 7 ? 1 : 0
-      visible: root.displayMode === 7 || opacity > 0.01
-
-      Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
-      }
-    }
-  }
-
-  // Center Starling and Echo on the play button and fit them in the space on both sides.
-  Item {
-    id: scene
-    objectName: "visualizerScene"
-    // Give the live bars room to peak, keeping the compact track details readable.
-    readonly property real echoSkyPad: Math.min(height * 0.72, Math.max(0, y),
-      Math.max(height * 0.15, y - Commons.Style.space(168)))
-    x: root.targetCenterX - width / 2
-    width: Math.max(0, 2 * Math.min(root.targetCenterX, root.width - root.targetCenterX))
-    height: root.immersive ? root.height : Math.min(root.height, root.centerHeight, width * 0.34)
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: root.immersive ? 0 : root.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
-    visible: renderLayer.visible && (root.displayMode === 4 || root.displayMode === 5)
-
-    Loader {
-      id: flockLoader
-      anchors.fill: parent
-      active: scene.visible && root.displayMode === 4
-      sourceComponent: StarlingVisualizer {
-        backdropColor: root.backdropColor
-        tones: root.canvasTones
-        litTones: root.canvasEdges
-        envelope: audioEnv
-      }
-    }
-
-    Loader {
-      id: echoLoader
-      anchors.fill: parent
-      active: scene.visible && root.displayMode === 5
-      sourceComponent: EchoVisualizer {
-        id: echo
-        skyPad: scene.echoSkyPad
-        pillarTones: Api.gradientSamples(root.materialStops, rearBands, "glass")
-        pillarEdges: Api.gradientSamples(root.materialStops, rearBands, "shine")
-        paletteTexture: strip
-        tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "terrain")
-        crestTones: root.canvasGlints
-        running: root.animateLevels
-        phase: audioEnv.phase
-        flash: audioEnv.flash
-        waveAge: audioEnv.pulseAge
-        beatStrength: audioEnv.pulseStrength
-        highLevel: audioEnv.high
-        lyricPulse: audioEnv.lyricPulse
-        lyricPresence: audioEnv.lyricPresence
-        vocal: audioEnv.vocal
-
-        Connections {
-          target: root
-          enabled: echo.running
-          function onDisplayFrame(bands, elapsed) { echo.sample(bands, elapsed) }
-        }
-      }
+    Component.onCompleted: Qt.callLater(ensureReady)
+    Connections {
+      target: root
+      function onVisibleChanged() { if (root.initialized) stage.ensureReady() }
+      function onActiveChanged() { if (root.initialized) stage.ensureReady() }
+      function onVisualizingChanged() { if (root.initialized) stage.ensureReady() }
     }
   }
 }

@@ -1,5 +1,6 @@
 """Exercise the disposable UI links and the native player's reconnect deadline."""
 
+from contextlib import nullcontext
 import fcntl
 import io
 import json
@@ -10,21 +11,24 @@ import stat
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 import time
 import unittest
 from unittest.mock import Mock, patch
 
 from test_native_pandora import AUDIO, ROOT, STATION, fixture_audio, playback_item
+from test_rest_session import TOKEN, head, response
 from native_pandora import render_audio
 from native_pandora_bridge import serve
-from native_pandora_link import PlayerSession, open_pipe, runtime_dir
+from native_pandora_link import PlayerSession, TOKEN_SIZE, open_pipe, runtime_dir
+from native_pandora_rest import DirectPandora
+from native_pandora_session import SavedSession
 
 
 class PlaybackSessionTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}))
+        self.enterContext(patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root), "XDG_CACHE_HOME": str(self.root)}))
 
     def test_private_directory_and_pipe_types(self):
         directory = runtime_dir()
@@ -104,6 +108,88 @@ class PlaybackSessionTests(unittest.TestCase):
             self.assertTrue(chunk, "Player closed the frozen UI link")
             received += chunk
         self.assertEqual(received.splitlines(), [b"initial", str(times[-1][0]).encode(), b"complete"])
+
+    def test_cached_station_is_playable_on_a_new_link_while_refresh_is_blocked(self):
+        self.enterContext(patch("native_pandora_bridge.signal.signal"))
+        store = Mock()
+        store.transaction.return_value = nullcontext()
+        store.load.return_value = SavedSession("4caae81a-9113-40fa-b296-b786b1b2d496", TOKEN)
+        connection = Mock()
+        library = {"stations": [{"stationId": "123", "pandoraId": STATION, "name": "Saved radio"}]}
+        connection.return_value.getresponse.side_effect = [head(), response(library)]
+        serve(DirectPandora(session_store=store, connection=connection),
+              io.StringIO('{"action":"restore"}\n'), io.StringIO())
+        self.assertTrue((self.root / "micro-pandora/stations.json").is_file())
+
+        # Start a new player with a slow station request, keeping only its XDG
+        # cache and saved sign-in. A Play command must pass the blocked fetch.
+        refreshing, release = Event(), Event()
+
+        def fetch():
+            refreshing.set()
+            if not release.wait(timeout=8):
+                raise TimeoutError
+            return response({"stations": [{"stationId": "123", "pandoraId": STATION, "name": "Updated radio"}]})
+
+        # The public handshake precedes the station request.
+        replies = iter((head, fetch))
+        connection.return_value.getresponse.side_effect = lambda: next(replies)()
+        player = DirectPandora(session_store=store, connection=connection)
+        player.select = Mock(return_value=playback_item())
+        player.event = Mock()
+
+        def play(url, progress, *, control):
+            progress(200)
+            while not control.cancelled:
+                time.sleep(0.02)
+
+        worker = Thread(target=serve, args=(player, io.StringIO(), io.StringIO()),
+                        kwargs={"session": self.make_session(), "render": play, "volume": lambda *_: 0.4},
+                        daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(release.set)
+        link = self.link()
+        self.assertFalse(self.read(link)["connected"])
+        link.stdin.write(b'{"action":"restore"}\n')
+        state = self.read(link)
+        self.assertTrue(state["stationPreview"])
+        self.assertEqual(state["stations"][0]["name"], "Saved radio")
+        self.assertTrue(refreshing.wait(timeout=2))
+        link.stdin.write((json.dumps({"action": "play", "value": state["stations"][0]["path"]}) + "\n").encode())
+        while state.get("status") != "Playing":
+            state = self.read(link)
+            self.assertNotEqual(state["type"], "error")
+        self.assertTrue(state["stationsPending"])
+        release.set()
+        while "stations" not in state:
+            state = self.read(link)
+        self.assertEqual(state["stations"][0]["name"], "Updated radio")
+        self.assertFalse(state["stationsPending"])
+        self.assertEqual(state["status"], "Playing")
+        player.select.assert_called_once_with(STATION)
+
+    def test_reopen_while_previous_player_is_exiting(self):
+        for consumed in (False, True):
+            with self.subTest(consumed=consumed), tempfile.TemporaryDirectory() as runtime, \
+                    patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}):
+                listener = runtime_dir() / "attach"
+                os.mkfifo(listener, 0o600)
+                # Simulate the old player still holding the lock during Quit.
+                fd = open_pipe(listener, os.O_RDWR)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    link = self.link()
+                    self.assertTrue(select.select([fd], [], [], 3)[0])
+                    if consumed:
+                        self.assertEqual(len(os.read(fd, TOKEN_SIZE)), TOKEN_SIZE)
+                finally:
+                    os.close(fd)
+                # There is no listener now. The same UI link must recover and
+                # start one new player without the 45-second startup timeout.
+                self.assertEqual(self.read(link)["type"], "state")
+                link.stdin.write(b'{"action":"quit"}\n')
+                self.assertEqual(link.wait(timeout=3), 0)
 
     def test_explicit_quit_releases_the_real_detached_player_and_can_reopen(self):
         first = self.link()

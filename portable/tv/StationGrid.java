@@ -30,6 +30,23 @@ final class StationGrid {
     first = Math.max(row - visible + 1, Math.min(first, row));
   }
 
+  // Keep the focused station (or the card reached by Down from a button)
+  // under the remote when a live refresh inserts, removes or reorders rows.
+  int resume(StationGrid previous, int focus, String key, java.util.List<String[]> cards, int fallback) {
+    int index = Math.min(count - 1, focus >= 0 && focus < previous.count ? focus : previous.remembered);
+    for (int i = 0; i < count; i++) {
+      if (cards.get(i)[0].equals(key)) {
+        index = i;
+        break;
+      }
+    }
+    first = Math.min(previous.first, rows - visible);
+    reveal(index);
+    if (focus < 0) return focus;
+    if (focus == previous.count) return count;
+    return index < 0 ? fallback : index;
+  }
+
   // Search, Add and Settings use the same indices as the compact drawer.
   int move(int index, int dx, int dy) {
     if (index < 0 || index == count) {

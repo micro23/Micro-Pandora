@@ -437,8 +437,8 @@ def verify(app, phone, store=None, unlock=None):
                    "assets": [asset(MAC_ZIP, 51_000_000), asset(MAC_SUMS, 96)]}
             unrelated = {"tag_name": "v9999.0.1", "draft": False, "prerelease": True,
                          "published_at": "2026-12-22T12:00:00Z", "assets": [{"name": "windows.exe"}]}
-            with patch("tasks.release_update.get_metadata", return_value=[unrelated, mac]) as metadata, \
-                    patch("tasks.release_update.install_macos", side_effect=ValueError("Verified fixture; no install")) as install:
+            with patch("release_update.get_metadata", return_value=[unrelated, mac]) as metadata, \
+                    patch("release_update.install_macos", side_effect=ValueError("Verified fixture; no install")) as install:
                 click("automaticUpdatesButton")
                 wait(5800)
                 expect('service.updater.latestVersion === "9999.0.0" && service.updater.updateAvailable')
@@ -1460,7 +1460,7 @@ def verify(app, phone, store=None, unlock=None):
             window.setGeometry(frame)
             wait(160)
         version = js("service.updater.currentVersion")
-        with patch("tasks.release_update.latest_desktop_release", return_value={"tag_name": "v" + version}), \
+        with patch("release_update.latest_desktop_release", return_value={"tag_name": "v" + version}), \
                 patch("windows_update.prepare"):
             js("service.updater.check()")
             expect("!service.updater.busy && service.updater.latestVersion !== ''")
@@ -1471,8 +1471,8 @@ def verify(app, phone, store=None, unlock=None):
             assert version in notice.property("message")
         if not phone and sys.platform in ("darwin", "win32"):
             offer = {"tag_name": "v9999.0.0", "assets": [{"digest": "checked"}]}
-            with patch("tasks.release_update.latest_desktop_release", return_value=offer) as latest, \
-                    patch("tasks.release_update.install_macos", side_effect=ValueError("Test stopped install")) as mac, \
+            with patch("release_update.latest_desktop_release", return_value=offer) as latest, \
+                    patch("release_update.install_macos", side_effect=ValueError("Test stopped install")) as mac, \
                     patch("windows_update.prepare") as windows:
                 js("service.updater.check()")
                 expect("!service.updater.busy && service.updater.updateAvailable")

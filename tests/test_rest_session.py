@@ -50,6 +50,33 @@ class RestSessionTests(unittest.TestCase):
     def reply(self, *responses):
         self.http.getresponse.side_effect = responses
 
+    def test_early_desktop_read_is_consumed_once_and_waits_for_restore(self):
+        from threading import Event
+        began, proceed = Event(), Event()
+
+        def lookup():
+            began.set()
+            self.assertTrue(proceed.wait(5))
+            return SavedSession("device", TOKEN)
+
+        self.store.load.side_effect = lookup
+        self.client.prefetch_restore()
+        self.client.prefetch_restore()
+        self.assertTrue(began.wait(3))
+        self.assertIsNone(self.client.session)
+        proceed.set()
+        self.assertTrue(self.client.restore())
+        self.assertEqual(self.client.session, TOKEN)
+        self.store.load.assert_called_once_with()
+        self.connection.assert_not_called()
+
+    def test_denied_prefetch_is_not_repeated(self):
+        self.store.load.side_effect = KeyringAccessDenied()
+        self.client.prefetch_restore()
+        self.assertFalse(self.client.restore())
+        self.store.load.assert_called_once_with()
+        self.assertFalse(self.client.restore_retryable)
+
     def test_only_explicit_login_sends_password_and_only_token_is_saved(self):
         self.reply(head(), login(), response({"stations": []}))
         self.client.login(EMAIL, PASSWORD)

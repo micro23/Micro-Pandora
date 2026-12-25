@@ -46,6 +46,7 @@ class PlaybackBridge:
         self.cover = {}
         self.cover_changed = True
         self.stations = {}
+        self.station_refresh = None
         self.stations_loaded = False
         self.library_changed = True
         self.factories = {}
@@ -90,7 +91,7 @@ class PlaybackBridge:
         # Even an unchanged library may have missed downloads or purged files.
         # Recheck on library refresh, never on a playback progress tick.
         self.station_art_scope = urls
-        self.station_art_generation = cache.set_library(urls)
+        self.station_art_generation = cache.set_library(urls, partial=bool(rows and not self.stations_loaded))
         self.station_art_paths = cache.paths()
         self.station_art_changed = True
         missing = [url for url in urls if url not in self.station_art_paths]
@@ -163,12 +164,12 @@ class PlaybackBridge:
             # Deliver the first image immediately. Coalesce subsequent arrivals
             # to avoid rebuilding every QML binding for each individual cover.
             if paths and (not remaining or len(paths) >= 12 or monotonic() >= deadline):
-                self._publish_artwork(("station-art", generation, paths), current)
+                self._publish_result(("station-art", generation, paths), current)
                 paths = {}
                 deadline = monotonic() + 0.060
 
-    def _publish_artwork(self, entry, current):
-        # A busy or closed consumer must not leave artwork workers blocked on
+    def _publish_result(self, entry, current):
+        # A busy or closed consumer must not leave background workers blocked on
         # a full inbox. Current results still arrive in order during playback.
         while not self.artwork_stopped.is_set() and current():
             try:
@@ -191,6 +192,8 @@ class PlaybackBridge:
         return f"native-{self.generation}" if self.item else ""
 
     def snapshot(self, *, switching_station=False):
+        if self.client.session is None or getattr(self, "in_personal", False):
+            self.station_refresh = None
         if self.client.session is None and self.stations:
             self.stations.clear()
             self.factories.clear()
@@ -214,6 +217,8 @@ class PlaybackBridge:
             "savedSession": bool(getattr(self.client, "saved_session", False)),
             "keepSignedIn": getattr(self.client, "keep_signed_in", False) is True,
             "restoreRetryable": getattr(self.client, "restore_retryable", False) is True,
+            "stationPreview": bool(self.stations and not self.stations_loaded),
+            "stationRefreshActive": self.station_refresh is not None,
             "stationsPending": self.client.session is not None and not self.stations_loaded,
             "status": "Paused" if self.paused or holding else "Playing" if self.started else "Stopped",
             "reconnecting": holding and not self.paused,
@@ -246,7 +251,7 @@ class PlaybackBridge:
         }
         if self.library_changed:
             snapshot["stations"] = [self.station_row(key, name) for key, name in self.stations.items()]
-            if self.stations_loaded or (self.client.session is None and self.station_art_scope is not None):
+            if self.stations or self.stations_loaded or (self.client.session is None and self.station_art_scope is not None):
                 self._station_art_library(snapshot["stations"])
             self.library_changed = False
             if self.station_art_cache is not None:
@@ -306,7 +311,7 @@ class PlaybackBridge:
                 with suppress(OSError, ValueError, HTTPException):
                     art = self.load_artwork(url)
                     if art:
-                        self._publish_artwork(("cover", generation, art),
+                        self._publish_result(("cover", generation, art),
                                               lambda: generation == self.generation)
                         break
 
@@ -457,23 +462,70 @@ class PlaybackBridge:
                 or not isinstance(value, dict)):
             raise PandoraError("Direct sign-in is unavailable for this session.")
         self.client.login(value.get("email"), value.get("password"), value.get("keepSignedIn") is True)
-        self.stations = dict(self.client.stations())
+        self._first_library()
+        self.snapshot()
+
+    def _preview(self, rows):
+        self.stations = dict(rows)
+        self.stations_loaded = False
+        self.library_changed = True
+        self.snapshot()
+
+    @property
+    def _has_station_cache(self):
+        return isinstance(getattr(self.client, "station_cache", None), (str, Path))
+
+    def _first_library(self):
+        if self._has_station_cache:
+            rows = self.client.stations(first_page=self._preview)
+        else:
+            rows = self.client.stations()
+        self.stations = dict(rows)
         self.stations_loaded = True
         self.library_changed = True
+
+    def _refresh_preview(self):
+        job = self.station_refresh = self.client.station_refresh()
+
+        def fetch():
+            job.fetch()
+            self._publish_result(("library", 0, job), lambda: self.station_refresh is job)
+
+        Thread(target=fetch, daemon=True).start()
+
+    def _finish_refresh(self, job):
+        if job is not self.station_refresh:
+            return
+        self.station_refresh = None
+        try:
+            rows = job.apply(self.client)
+        except (PandoraError, OSError, ValueError, HTTPException):
+            if self.client.session is None:
+                self.close()
+                raise
+            # Keep usable cached rows. The normal station retry timer can
+            # revalidate them without blocking play, pause or sign-out.
+            rows = None
+        if rows is not None:
+            self.stations = dict(rows)
+            self.stations_loaded = True
+            self.library_changed = True
         self.snapshot()
 
     def _restore(self):
         try:
-            # The session client returns False when already signed in. A
-            # reconnect must also preserve a stopped station for explicit Play.
+            # An already connected player may be reattaching after shell reload.
             if self.client.restore():
                 self.stopped_station = ""
                 self.stations_loaded = False
-                self.snapshot()  # Publish local sign-in before the network fetch.
+                rows = self.client.cached_stations() if self._has_station_cache else None
+                if rows:
+                    self._refresh_preview()
+                    self._preview(rows)
+                    return
+                self.snapshot()
                 try:
-                    self.stations = dict(self.client.stations())
-                    self.stations_loaded = True
-                    self.library_changed = True
+                    self._first_library()
                 except (PandoraError, OSError, ValueError, HTTPException):
                     if self.client.session is None:
                         raise
@@ -483,6 +535,7 @@ class PlaybackBridge:
             self.emit("authFinished", {"action": "restore"})
 
     def _sign_out(self):
+        self.station_refresh = None
         self.close()
         self.stations.clear()
         self.stations_loaded = False
@@ -744,6 +797,12 @@ class PlaybackBridge:
         elif name == "refresh-stations":
             if self.client.session is None:
                 raise PandoraError("Sign in to Pandora first.")
+            if self.station_refresh is not None:
+                return
+            if self.stations and not self.stations_loaded and self._has_station_cache:
+                self._refresh_preview()
+                self.snapshot()
+                return
             stations = dict(self.client.stations())
             self.stations = stations
             self.stations_loaded = True
@@ -834,7 +893,9 @@ class PlaybackBridge:
 
     def dispatch(self, kind, generation, value):
         try:
-            if kind == "station-art":
+            if kind == "library":
+                self._finish_refresh(value)
+            elif kind == "station-art":
                 if generation != self.station_art_generation:
                     return
                 # An overlapping refresh may retry the same library generation.
@@ -933,6 +994,8 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
         raise KeyboardInterrupt
 
     station_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    if hasattr(client, "station_cache") and client.station_cache is None:
+        client.station_cache = station_cache / "micro-pandora" / "stations.json"
     bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume,
                             station_art_cache=StationArtCache(station_cache / "micro-pandora-station-art"))
     signal.signal(signal.SIGTERM, interrupt)

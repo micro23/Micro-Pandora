@@ -983,6 +983,12 @@ Item {
           Item {
             id: sidebarSlot
             objectName: "stationSidebar"
+            // Do not build a second set of station delegates behind the
+            // launch grid. Keep them warm after the first drawer opening.
+            property bool openedOnce: false
+            onVisibleChanged: if (visible && width > 0) openedOnce = true
+            onWidthChanged: if (visible && width > 0) openedOnce = true
+            Component.onCompleted: if (visible && width > 0) openedOnce = true
             visible: !root.launchStations && !root.singlePaneMac
             anchors.left: parent.left
             width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(root.compactMac ? 8 : 12)
@@ -1158,7 +1164,7 @@ Item {
 
                         Repeater {
                           id: pinnedRepeater
-                          model: root.pinnedStations.length
+                          model: sidebarSlot.openedOnce ? root.pinnedStations.length : 0
 
                           StationTile {
                             required property int index
@@ -1234,7 +1240,7 @@ Item {
                         Keys.enabled: false
                         spacing: Style.space(2)
                         reuseItems: true
-                        model: root.unpinnedStations
+                        model: sidebarSlot.openedOnce ? root.unpinnedStations : []
                         ScrollBar.vertical: ScrollBar { id: stationScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
                         delegate: StationTile {
@@ -2847,15 +2853,19 @@ Item {
         }
       }
 
-      ShortcutGuide {
+      Loader {
         anchors.fill: parent
-        visible: root.shortcutHelpOpen
+        active: root.shortcutHelpOpen
+        focus: active
+        onLoaded: item.selectSection(0)
         z: 40
-        foreground: root.foreground
-        background: root.background
-        accent: root.accentAlt
-        secondaryAccent: root.accent
-        onDismissed: root.dismissShortcutHelp()
+        sourceComponent: ShortcutGuide {
+          foreground: root.foreground
+          background: root.background
+          accent: root.accentAlt
+          secondaryAccent: root.accent
+          onDismissed: root.dismissShortcutHelp()
+        }
       }
     }
   }

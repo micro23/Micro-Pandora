@@ -125,6 +125,8 @@ ShellRoot {
         }))
         root.check(new Set(visualizer.colorStops.map(s => String(s.color))).size === 16,
                    "The shared gradient retains every anchor on a strongly dominant cover")
+        root.check(!root.findVisualChild(visualizer, "prismVisualizer"), "Inactive controller must not load the renderer")
+        visualizer.active = true
         const prism = root.findVisualChild(visualizer, "prismVisualizer")
         root.check(prism.colors.length === 8 && prism.colors[0] === "#ff6253" && prism.colors[7] === "#c193f1",
                    "Prism retains its independent rainbow")

@@ -47,6 +47,17 @@ public final class StationGridTest {
     check(g.move(18, 0, -1) == 12);
     g.reveal(20);
     check(g.first == 1);
+    List<String[]> cards = new ArrayList<>();
+    for (int i = 0; i < 24; i++) cards.add(new String[]{"ST:" + i});
+    StationGrid fresh = new StationGrid(cards.size());
+    check(fresh.resume(g, 20, "ST:22", cards, 0) == 22);
+    check(fresh.first == 1);
+    for (int button : new int[]{-2, -1, g.count}) {
+      check(fresh.resume(g, button, "ST:22", cards, 0) == (button < 0 ? button : fresh.count));
+      check(fresh.move(button < 0 ? button : fresh.count, 0, 1) == 22);
+    }
+    check(new StationGrid(4).resume(g, 20, "ST:removed", cards.subList(0, 4), 0) == 3);
+    check(new StationGrid(0).resume(g, 20, "ST:removed", Collections.emptyList(), -1) == -1);
     g.reveal(0);
     check(g.first == 0);
     System.out.println("Station grid navigation passed for 0–500 stations");

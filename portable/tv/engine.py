@@ -8,7 +8,6 @@ from dataclasses import replace
 from subprocess import CompletedProcess
 from urllib.request import build_opener
 
-import lyrics
 from native_pandora import MediaRedirects, PandoraError, media_url
 from cover_art import cover_decoder
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
@@ -18,9 +17,11 @@ from station_art_cache import StationArtCache, cache_key, fetch_image
 
 
 class TVPandora(DirectPandora):
-    def sync_art(self):
+    def sync_art(self, *, partial=False):
         if station_cache is not None:
-            station_cache.set_library(public_thumbnail(url) for url in self.station_images.values())
+            station_cache.set_library(
+                (public_thumbnail(url) for url in self.station_images.values()), partial=partial
+            )
 
     def saved_row(self, key, name):
         url = self.station_images.get(key, "")
@@ -30,10 +31,29 @@ class TVPandora(DirectPandora):
             return key, name, url, cache_key(public_thumbnail(url))
         return key, name, url
 
-    def stations(self):
-        rows = super().stations()
-        self.sync_art()
+    def art_rows(self, rows, *, partial=False):
+        self.sync_art(partial=partial)
         return [self.saved_row(key, name) for key, name in rows]
+
+    def launch_library(self, preview, *, restore=False):
+        if restore:
+            rows = self.cached_stations()
+            if rows:
+                # The local copy can omit signed URLs. Defer the directory
+                # scan and pruning until the live response arrives.
+                return dict(rows=self.art_rows(rows, partial=True), cached=True)
+
+        # A new account (or an upgrade without a snapshot) can fill the TV's
+        # 16-card grid after the first page. Don't prune art for later pages.
+        paged = False
+
+        def show_page(rows):
+            nonlocal paged
+            preview.accept(json.dumps(self.art_rows(rows, partial=True)))
+            paged = True
+
+        rows = self.stations(first_page=show_page) if preview is not None else self.stations()
+        return dict(rows=self.art_rows(rows), paged=paged)
 
     def search_factories(self, text):
         rows = super().search_factories(text)
@@ -104,18 +124,21 @@ current = None
 station_cache = None
 
 
-def run(action, x="", y="", pos=0):
+def run(action, x="", y="", pos=0, preview=None):
     global client, current, station_cache
     if action in ("boot", "restore"):
         if action == "boot":
             if station_cache is None and y:
                 station_cache = StationArtCache(Path(y) / "saved-station-art")
             if client is None:
-                client = TVPandora(session_store=Store(x))
+                client = TVPandora(
+                    session_store=Store(x),
+                    station_cache=Path(y) / "saved-stations" / "library.json" if y else None,
+                )
         if client.session is None:
             client.restore()
         if client.session:
-            return dict(rows=client.stations())
+            return client.launch_library(preview, restore=True)
         if client.restore_retryable:
             return dict(retryRestore=True)
         return dict(notice=client.session_notice) if client.session_notice else {}
@@ -124,7 +147,7 @@ def run(action, x="", y="", pos=0):
         return dict(message="Connected to Pandora. Ready to sign in.")
     if action == "login":
         client.login(x.strip(), y, keep_signed_in=pos == 1)
-        return dict(rows=client.stations(), saved=client.saved_session)
+        return dict(**client.launch_library(preview), saved=client.saved_session)
     if action == "logout":
         current = None
         if station_cache is not None:
@@ -132,11 +155,16 @@ def run(action, x="", y="", pos=0):
         client.sign_out()
         return dict(notice=client.session_notice) if client.session_notice else {}
     if action == "stations":
-        return dict(rows=client.stations())
+        return dict(rows=client.art_rows(client.stations()))
+    if action == "refresh":
+        # Only apply on Player's serialized API worker. A manual refresh,
+        # edit or sign-out while the read was in flight supersedes this job.
+        rows = x.apply(client)
+        return {} if rows is None else dict(rows=client.art_rows(rows))
     if action in ("rename", "remove"):
         if action == "remove" and current and current.source == x:
             raise PandoraError("Play another station before removing this one.")
-        return dict(rows=client.edit_station(x, action, y))
+        return dict(rows=client.art_rows(client.edit_station(x, action, y)))
     if action == "search":
         return dict(results=client.search_factories(x))
     if action == "create":
@@ -261,6 +289,8 @@ def art(idx):
 
 def lyric_rows(lrc):
     """Keep Android's UTF-16 offsets and shift repeated choruses as a unit."""
+    import lyrics
+
     def stamp(tag):
         return round(lyrics.cue_seconds(tag) * 1000)
 
@@ -332,6 +362,8 @@ def lyric_rows(lrc):
 
 
 def lines(idx, seconds):
+    import lyrics
+
     item = current
     if item and item.index == idx and item.kind == "TrackItem":
         try:

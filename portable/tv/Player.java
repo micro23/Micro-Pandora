@@ -175,6 +175,15 @@ public class Player extends Activity {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    // Import the embedded runtime while Android builds the activity. Its
+    // result is posted to the main thread after onCreate has completed.
+    api.execute(this::startRuntime);
+    long launch = System.currentTimeMillis();
+    io.execute(() -> {
+      File[] files = getCacheDir().listFiles();
+      if (files != null) for (File f : files)
+        if (f.getName().startsWith("track-") && f.lastModified() < launch) f.delete();
+    });
     updates = new Updates(this);
     transport = new MediaSession(this, "Micro-Pandora TV");
     transport.setFlags(
@@ -248,24 +257,22 @@ public class Player extends Activity {
     setContentView(stack);
     personal=new PersonalMusic(this);
     if(personal.prefs.getBoolean("active",false)) enterPersonal();
-    api.execute(
-        () -> {
-          try {
-            for (File f : getCacheDir().listFiles())
-              if (f.getName().startsWith("track-")) f.delete();
-            if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
-            engine = Python.getInstance().getModule("engine");
-            ui(() -> {if(!personalActive) bootPandora();});
-          } catch (Throwable e) {
-            android.util.Log.e("MicroTV", "Runtime startup", e);
-            ui(() -> {
-              if(!personalActive) {
-                login();
-                status("Pandora could not start. Music sources are still available.");
-              }
-            });
-          }
-        });
+  }
+
+  private void startRuntime() {
+    try {
+      if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
+      engine = Python.getInstance().getModule("engine");
+      ui(() -> {if(!personalActive) bootPandora();});
+    } catch (Throwable e) {
+      android.util.Log.e("MicroTV", "Runtime startup", e);
+      ui(() -> {
+        if(!personalActive) {
+          login();
+          status("Pandora could not start. Music sources are still available.");
+        }
+      });
+    }
   }
 
   void ui(Runnable f) {
@@ -282,12 +289,27 @@ public class Player extends Activity {
   // A catalog error belongs to its dialog. It must not clear a pending track change.
   void request(String cmd, Object x, String y, int ms, Result callback, Consumer<String> failure) {
     final int epoch=sourceEpoch;
+    boolean launch = cmd.equals("boot") || cmd.equals("restore") || cmd.equals("login");
+    Consumer<String> preview = launch ? data -> {
+      try {
+        JSONArray page = new JSONArray(data);
+        ui(() -> {
+          if (epoch != sourceEpoch || personalActive) return;
+          changing = false;
+          signed = true;
+          rows = page;
+          stations(rows, false);
+        });
+      } catch (JSONException ignored) {
+        // The complete library still follows the normal response path.
+      }
+    } : null;
     Deck editing = cmd.equals("rename") || cmd.equals("remove") ? deck : null;
     api.execute(
         () -> {
           try {
             JSONObject result =
-                new JSONObject(engine.callAttr("dispatch", cmd, x, y, ms).toString());
+                new JSONObject(engine.callAttr("dispatch", cmd, x, y, ms, preview).toString());
             ui(
                 () -> {
                   if (epoch!=sourceEpoch || personalActive) return;
@@ -302,7 +324,8 @@ public class Player extends Activity {
                       failure.accept(result.optString("error"));
                       return;
                     }
-                    changing = false;
+                    // A later page may fail after a station pick is queued.
+                    if (!(launch && signed && mode == 4 && rows.length() > 0)) changing = false;
                     if (!signed && mode != 1) {
                       release();
                       login();
@@ -321,6 +344,7 @@ public class Player extends Activity {
                     status("Unable to show this response.");
                   }
                 });
+            if (result.optBoolean("cached")) refreshStations(epoch);
           } catch (Throwable e) {
             ui(
                 () -> {
@@ -337,8 +361,35 @@ public class Player extends Activity {
         });
   }
 
+  // Capture a read-only session on the API worker. The HTTPS pages can
+  // take seconds, so keep that worker free for a station pick or sign-out.
+  private void refreshStations(int epoch) {
+    try {
+      PyObject job = engine.get("client").callAttr("station_refresh");
+      if (job == null) return;
+      io.execute(() -> {
+        try {
+          job.callAttr("fetch");
+        } catch (PyException ignored) {
+          return; // An unexpected bridge failure must not close a usable grid.
+        }
+        ui(() -> {
+          if (epoch != sourceEpoch || personalActive || !signed || deck == null) return;
+          request("refresh", job, "", 0, result -> {
+            if (result.has("rows")) deck.refreshed(result.getJSONArray("rows"));
+          }, error -> {
+            if (!changing && track == null) status("Showing saved stations. " + error);
+          });
+        });
+      });
+    } catch (RejectedExecutionException | PyException ignored) {
+      // Closing the activity or missing the optional refresh is harmless.
+    }
+  }
+
   void bootResult(JSONObject j) {
-    changing=false;
+    // A selection from the first page may already be queued.
+    if (!j.optBoolean("paged")) changing=false;
     timer.removeCallbacks(checkUpdates);
     timer.postDelayed(checkUpdates, 2000);
     if (signed) {
@@ -470,6 +521,10 @@ public class Player extends Activity {
   }
 
   void library(JSONObject j) {
+    if (j.optBoolean("paged") && deck != null) {
+      deck.refreshed(j.optJSONArray("rows"));
+      return;
+    }
     rows = j.optJSONArray("rows");
     stations(rows, false);
   }
@@ -483,6 +538,9 @@ public class Player extends Activity {
       bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
       stack.addView(bg);
       Field gl = new Field(this);
+      // The launch grid is all Canvas. Wait for a song before allocating
+      // a full-screen TextureView surface, EGL context and render thread.
+      gl.setVisibility(View.GONE);
       stack.addView(gl);
       deck = new Deck(this, bg, gl);
       stack.addView(deck);

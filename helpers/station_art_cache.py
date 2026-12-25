@@ -156,7 +156,7 @@ class StationArtCache:
                 if total <= self.max_bytes:
                     break
 
-    def set_library(self, urls):
+    def set_library(self, urls, *, partial=False):
         # A revision replaces the mapping, so this snapshot stays immutable.
         previous = self.allowed
         allowed = {}
@@ -175,7 +175,11 @@ class StationArtCache:
                     self.needs_prune = True
                 self.generation += 1
                 self.allowed = allowed
-            if self.needs_prune:
+            # A preview may omit later pages. Keep those covers until the
+            # authoritative list arrives, even if it matches this preview.
+            if partial:
+                self.needs_prune = True
+            elif self.needs_prune:
                 try:
                     self._directory()
                     self._prune()

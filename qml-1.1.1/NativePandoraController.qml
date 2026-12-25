@@ -152,7 +152,7 @@ Item {
   function snooze() { return snapshot.canSnooze && snapshot.trackId && send("snooze", snapshot.trackId) }
 
   function refreshStations() {
-    if (ready && snapshot.connected && !refreshingStations)
+    if (ready && snapshot.connected && !refreshingStations && !snapshot.stationRefreshActive)
       refreshingStations = send("refresh-stations")
   }
   function rate(track, rating) { return send("rate", { track: track, rating: rating }) }
@@ -206,7 +206,7 @@ Item {
     interval: 3000
     onTriggered: {
       if (!root.ready || !root.snapshot.connected || root.snapshot.stationsPending !== true
-          || root.refreshingStations || root.signingOut)
+          || root.snapshot.stationRefreshActive || root.refreshingStations || root.signingOut)
         return
       root.refreshingStations = root.send("refresh-stations")
       interval = Math.min(30000, interval * 2)
@@ -233,6 +233,8 @@ Item {
     if (!snapshot.connected || snapshot.stationsPending !== true || signingOut) {
       stationRetryTimer.stop()
       stationRetryTimer.interval = 3000
+    } else if (snapshot.stationRefreshActive) {
+      stationRetryTimer.stop()
     } else if (ready && !refreshingStations && !stationRetryTimer.running) {
       stationRetryTimer.start()
     }
@@ -250,7 +252,7 @@ Item {
         if (!message) return
         if (message.type === "state") {
           backendRestartTimer.interval = 1000
-          if (Array.isArray(message.stations)) root.refreshingStations = false
+          if (Array.isArray(message.stations) || message.stationRefreshActive) root.refreshingStations = false
           if (message.artwork !== undefined) {
             root.cover = {
               artUrl: String(message.artwork.artUrl || ""),

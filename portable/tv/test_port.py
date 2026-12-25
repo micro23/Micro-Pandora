@@ -4,11 +4,13 @@ import json
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from dataclasses import replace
 from io import BytesIO
 import base64
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, "build/tv/assets/chaquopy/app.imy")
 from native_pandora_rest import _track
@@ -141,6 +143,101 @@ class Port(unittest.TestCase):
             return_value=dict(stations=[dict(stationId="1", name="Radio")]),
         ):
             self.assertEqual(call("stations")["rows"], [["ST:1", "Radio", ""]])
+
+    def launch(self, directory, preview=None):
+        engine.client = engine.station_cache = engine.current = None
+        return json.loads(engine.dispatch("boot", self.v, directory, 0, preview))
+
+    def test_first_page_is_available_before_the_rest_and_never_saved_alone(self):
+        self.v.value = json.dumps(["d57c4d27-9b18-46d2-aba8-9c363dde6599", "fixture"])
+        url = "https://cont-1.p-cdn.com/cover"
+        first = [dict(stationId=str(i), name=f"Radio {i}", artUrl=url) for i in range(1, 51)]
+        pages = []
+        preview = Mock()
+        preview.accept.side_effect = lambda payload: pages.append(json.loads(payload))
+
+        def serve(_, payload):
+            if payload["startIndex"] == 0:
+                return dict(stations=first, totalStations=51)
+            self.assertEqual(len(pages[0]), 50)
+            self.assertEqual(pages[0][0], ["ST:1", "Radio 1", url, station_art_cache.cache_key(url)])
+            self.assertFalse(engine.client.station_cache.exists())
+            self.assertEqual(engine.client.station_ids["ST:1"], "1")
+            return dict(stations=[dict(stationId="51", name="Last")], totalStations=51)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(engine.DirectPandora, "request", side_effect=serve):
+                response = self.launch(directory, preview)
+            self.assertTrue(response["paged"])
+            self.assertEqual(len(response["rows"]), 51)
+            preview.accept.assert_called_once()
+            with patch.object(engine.DirectPandora, "request") as request:
+                self.assertEqual(self.launch(directory)["rows"], response["rows"])
+                request.assert_not_called()
+
+    def test_saved_library_plays_before_background_refresh_returns(self):
+        self.v.value = json.dumps(["d57c4d27-9b18-46d2-aba8-9c363dde6599", "fixture"])
+        url = "https://cont-1.p-cdn.com/cover"
+        station = dict(stationId="2", pandoraId="ST:shared:42", name="Radio", artUrl=url)
+        song = dict(type="Track", index=9, trackToken="fixture", pandoraId="TR:1",
+                    audioUrl="https://audio.pandora.com/test", songName="Song")
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(engine.DirectPandora, "request", return_value=dict(stations=[station])):
+                live = self.launch(directory)
+            with patch.object(engine, "_station_image", return_value=PHOTO):
+                self.assertEqual(engine.station_art(url, True), PHOTO)
+            with patch.object(engine.DirectPandora, "request") as request:
+                saved = self.launch(directory)
+                self.assertTrue(saved["cached"])
+                self.assertEqual(saved["rows"], live["rows"])
+                self.assertEqual(engine.station_art(url, True, True), PHOTO)
+                request.assert_not_called()
+            job = engine.client.station_refresh()
+            fetching, release = Event(), Event()
+
+            def slow_read(*args):
+                fetching.set()
+                self.assertTrue(release.wait(5))
+                return dict(stations=[dict(station, name="Renamed")])
+
+            with ThreadPoolExecutor(1) as executor, patch.object(job.reader, "request", side_effect=slow_read):
+                worker = executor.submit(job.fetch)
+                try:
+                    self.assertTrue(fetching.wait(5))
+                    with patch.object(engine.client, "request", return_value=dict(item=song)) as play:
+                        track = call("play", "ST:shared:42")["track"]
+                    self.assertEqual(play.call_args.args[1]["sourceId"], "ST:shared:42")
+                    self.assertEqual(track["source"], "ST:shared:42")
+                finally:
+                    release.set()
+                worker.result(timeout=5)
+            self.assertEqual(call("refresh", job)["rows"][0][1], "Renamed")
+            self.assertEqual(engine.current.source, "ST:shared:42")
+
+    def test_late_or_failed_refresh_cannot_leak_a_previous_library(self):
+        self.v.value = json.dumps(["d57c4d27-9b18-46d2-aba8-9c363dde6599", "fixture"])
+        previous = dict(stations=[dict(stationId="1", name="Shuffle", isShuffle=True)])
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(engine.DirectPandora, "request", return_value=previous):
+                self.launch(directory)
+            self.assertTrue(self.launch(directory)["cached"])
+            offline = engine.client.station_refresh()
+            with patch.object(offline.reader, "request", side_effect=engine.PandoraError("Offline")):
+                offline.fetch()
+            self.assertEqual(call("refresh", offline), dict(error="Offline", signed=True))
+            self.assertIn("cannot be changed", call("remove", "ST:1")["error"])
+            late = engine.client.station_refresh()
+            with patch.object(late.reader, "request", return_value=previous):
+                late.fetch()
+            snapshot = engine.client.station_cache
+            with patch.object(engine.client, "_post", return_value={}):
+                call("logout")
+            self.assertFalse(snapshot.exists())
+            self.v.value = json.dumps(["f2dfe3a4-40ef-46fa-8e57-af4ab78e09bd", "other"])
+            with patch.object(engine.DirectPandora, "request", return_value=dict(stations=[])):
+                self.assertEqual(self.launch(directory)["rows"], [])
+            self.assertNotIn("rows", call("refresh", late))
+            self.assertFalse(engine.client.station_ids)
 
     def test_manage_stations(self):
         engine.client.session = "fixture"
@@ -435,7 +532,7 @@ class Port(unittest.TestCase):
             ),
         )
         text = "[offset:100]\n[00:02.00]<00:02.00>Moon 🌙 <00:02.50>rises\n[00:05.00]Daylight"
-        with patch.object(engine.lyrics, "lookup", return_value={"syncedLyrics": text}):
+        with patch("lyrics.lookup", return_value={"syncedLyrics": text}):
             self.assertEqual(
                 json.loads(engine.lines(7, 60)),
                 [
@@ -482,9 +579,8 @@ class Port(unittest.TestCase):
         ):
             f.return_value.open.return_value = BytesIO(b"example")
             self.assertEqual(Path(engine.audio(1, folder)).read_bytes(), b"example")
-        with patch.object(
-            engine.lyrics,
-            "lookup",
+        with patch(
+            "lyrics.lookup",
             return_value={"syncedLyrics": "[00:12.90]First line"},
         ):
             self.assertEqual(json.loads(engine.lines(1, 24)), [[12900, "First line"]])

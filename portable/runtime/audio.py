@@ -9,7 +9,6 @@ from urllib.error import HTTPError
 from urllib.request import build_opener
 
 from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt, QUrl
-from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaPlayer, QMediaMetaData
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
 from spectrum_feed import BAR_COUNT, RATE, WINDOW
@@ -99,9 +98,7 @@ class AudioEngine(QObject):
         self.track = None
         self.player = None
         self.volume = 1.0
-        self.output = QAudioOutput(self)
-        self.devices = QMediaDevices(self)
-        self.devices.audioOutputsChanged.connect(self.follow_default_output)
+        self._output = None
         self.capture = False
         self.artwork_stream = ""
         self.artwork = bytearray()
@@ -119,9 +116,20 @@ class AudioEngine(QObject):
         self.changed.connect(self.update, Qt.QueuedConnection)
         self.level.connect(self.set_level, Qt.QueuedConnection)
 
+    @property
+    def output(self):
+        # Import Qt Multimedia and enumerate devices on the GUI thread only
+        # when playback first needs them. Browsing stations needs neither.
+        if self._output is None:
+            from PySide6.QtMultimedia import QAudioOutput, QMediaDevices
+            self._output = QAudioOutput(self)
+            self.devices = QMediaDevices(self)
+            self.devices.audioOutputsChanged.connect(self.follow_default_output)
+        return self._output
+
     @Slot()
     def follow_default_output(self):
-        device = QMediaDevices.defaultAudioOutput()
+        device = self.devices.defaultAudioOutput()
         if not device.isNull() and device.id() != self.output.device().id():
             self.output.setDevice(device)
 
@@ -181,6 +189,7 @@ class AudioEngine(QObject):
         self.release()
         self.track = track
         self.progress = progress
+        from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QMediaPlayer
         self.player = player = QMediaPlayer(self)
         self.source = None
         if not isinstance(data,Path):
@@ -211,6 +220,7 @@ class AudioEngine(QObject):
         self.update(track)
 
     def personal_metadata(self, track):
+        from PySide6.QtMultimedia import QMediaMetaData
         if track is not self.track or self.player is None:
             return
         tags = self.player.metaData()
@@ -251,6 +261,7 @@ class AudioEngine(QObject):
             track.done.set()
 
     def status(self, track, status):
+        from PySide6.QtMultimedia import QMediaPlayer
         if status in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia):
             self.finish(track, status == QMediaPlayer.InvalidMedia)
 
@@ -272,7 +283,7 @@ class AudioEngine(QObject):
         elif paused:
             self.reset_analysis()
             self.player.pause()
-        elif self.player.playbackState() != QMediaPlayer.PlayingState:
+        elif self.player.playbackState() != self.player.PlaybackState.PlayingState:
             self.player.play()
 
     def car_video(self, action, stream):
@@ -343,7 +354,7 @@ class AudioEngine(QObject):
     @Slot()
     def analyze(self):
         collect = self.collecting_artwork()
-        if not (self.capture or collect) or not self.player or self.player.playbackState() != QMediaPlayer.PlayingState:
+        if not (self.capture or collect) or not self.player or self.player.playbackState() != self.player.PlaybackState.PlayingState:
             self.reset_analysis()
             return
         if self.spectra is None:

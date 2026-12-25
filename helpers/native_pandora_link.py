@@ -55,6 +55,40 @@ def write_all(fd, data, *, channel=None):
                 raise TimeoutError("Player connection stalled")
 
 
+def wait_for_player(listener, helper, token, response):
+    # A rapid reopen can catch a retiring player after it stopped listening
+    # but before it released the lock. Keep the FIFO open and take over only
+    # after it exits. A slow live player still receives exactly one request.
+    deadline = time.monotonic() + 45
+    control = open_pipe(listener, os.O_RDWR)
+    try:
+        sent = False
+        while True:
+            try:
+                fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not sent:
+                    os.write(control, token)
+                    sent = True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Player did not answer")
+                if select.select([response], [], [], min(0.1, remaining))[0]:
+                    return
+            else:
+                subprocess.Popen([sys.executable, str(helper), "--direct", "--session-fd", str(control)],
+                                 pass_fds=(control,), start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                # The old player may already have read the token. Repeating
+                # it is safe because _attach unlinks the pipes on first use.
+                os.write(control, token)
+                break
+    finally:
+        os.close(control)
+    if not select.select([response], [], [], max(0, deadline - time.monotonic()))[0]:
+        raise TimeoutError("Player did not answer")
+
+
 def connect(directory, helper):
     # The first shell hands the lock to the detached player. Overlapping
     # reloads only send a new pipe identifier, never spawn a second stream.
@@ -63,7 +97,6 @@ def connect(directory, helper):
         os.mkfifo(listener, 0o600)
     except FileExistsError:
         pass
-    control = open_pipe(listener, os.O_RDWR)
     token = os.urandom(TOKEN_SIZE // 2).hex()
     commands = directory / (token + ".in")
     events = directory / (token + ".out")
@@ -72,19 +105,7 @@ def connect(directory, helper):
         os.mkfifo(events, 0o600)
         request = open_pipe(commands, os.O_RDWR)
         response = open_pipe(events, os.O_RDONLY)
-        try:
-            fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            pass
-        else:
-            subprocess.Popen([sys.executable, str(helper), "--direct", "--session-fd", str(control)],
-                             pass_fds=(control,), start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.write(control, token.encode("ascii"))
-        os.close(control)
-        # Wait for the player's full snapshot before forwarding shell input.
-        if not select.select([response], [], [], 45)[0]:
-            raise TimeoutError("Player did not answer")
+        wait_for_player(listener, helper, token.encode("ascii"), response)
         while True:
             for fd in select.select([response, 0], [], [])[0]:
                 data = os.read(fd, 16384)

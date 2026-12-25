@@ -5,6 +5,7 @@ No Pandora account, HTTP service, or real device is used. Set MICRO_PANDORA_TEST
 to test a real square album cover under the station size limit.
 """
 import base64
+from contextlib import nullcontext
 import io
 import json
 import os
@@ -13,7 +14,8 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from threading import Event
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 URLS = [f"https://fixture.p-cdn.com/station-{n}.png" for n in range(1, 4)]
@@ -50,14 +52,25 @@ def player(mode, home, mobile):
         QTimer.singleShot(milliseconds, loop.quit)
         loop.exec()
 
-    class PandoraFixture(DirectPandora):
-        def restore(self):
-            self.session = "fixture"
-            return True
+    from native_pandora import PandoraError
+    from native_pandora_session import SavedSession
+    store = Mock()
+    store.transaction.side_effect = nullcontext
+    store.load.return_value = SavedSession("fixture-device", "fixture-token")
+    held, release = Event(), Event()
+    if not mobile:
+        prefs = home / "data/micro-pandora-native-session.ini"
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        origins = '["pandora-direct"]' if mode == "signed-out" else "[]"
+        prefs.write_text("[Session]\nsignedOutOrigins=" + json.dumps(origins) + "\n")
 
-        def stations(self):
-            self.station_images = {f"ST:{i}": url for i, url in enumerate(URLS, 1)}
-            return [(key, f"Station {i}") for i, key in enumerate(self.station_images, 1)]
+    def stations(endpoint, payload):
+        assert endpoint == "/v1/station/getStations" and payload["startIndex"] == 0
+        if not mobile and mode == "warm":
+            held.set()
+            assert release.wait(12), "Desktop held the library behind the live request"
+        return {"stations": [{"stationId": str(i), "name": f"Station {i}", "artUrl": url}
+                             for i, url in enumerate(URLS, 1)]}
 
     def location(kind):
         return str(home / ("os-cache" if kind == QStandardPaths.CacheLocation else "data"))
@@ -82,7 +95,7 @@ def player(mode, home, mobile):
     center = [reference.pixelColor(x, y).getRgb()[:3]
               for y in range(246, 255) for x in range(246, 255)]
     with patch("main.QStandardPaths.writableLocation", side_effect=location), \
-            patch("tasks.DirectPandora", PandoraFixture), patch("tasks.vault", return_value=None), \
+            patch.object(DirectPandora, "request", side_effect=stations), patch("tasks.vault", return_value=store), \
             patch("main.AppleMedia"), patch("main.WindowsKeys"), patch("main.tray_icon", return_value=None), \
             patch("station_art_cache.build_opener") as opener:
         opener.return_value.open.side_effect = (
@@ -169,9 +182,26 @@ def player(mode, home, mobile):
         try:
             js("service.updater.automaticChecks = false")
             if not mobile:
+                if mode == "signed-out":
+                    eventually(lambda: js('panel.currentTab === "setup" && !service.sessionPending'), wait)
+                    assert not js("service.connected || service.stations.length")
+                    store.load.assert_not_called()
+                    opener.assert_not_called()
+                    return
                 js("panel.playerWindow.width = 980; panel.playerWindow.height = 720")
                 eventually(lambda: js('panel.stationGridLayout && panel.currentTab === "stations"')
                            and all_local_covers(500), wait)
+                store.load.assert_called_once_with()
+                assert host.audio._output is None, "Browsing initialized the playback device"
+                if mode == "warm":
+                    eventually(held.is_set, wait)
+                    assert js("service.status.stationPreview && service.status.stationsPending")
+                    with patch.object(host.client, "select", side_effect=PandoraError("Test stop")) as select:
+                        js('panel.playStation("ST:1")')
+                        eventually(lambda: select.called, wait)
+                        select.assert_called_once_with("ST:1")
+                    release.set()
+                    eventually(lambda: js("!service.status.stationPreview && !service.status.stationsPending"), wait)
                 reopen(500)
                 # macOS also uses cards during windowed playback. Use its
                 # fullscreen mode to exercise the same list as Linux/Windows.
@@ -219,6 +249,7 @@ def player(mode, home, mobile):
                 opener.assert_not_called()
             assert not guard.requests, "Station tiles duplicated the worker download"
         finally:
+            release.set()
             host.shutdown()
             engine.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -286,6 +317,7 @@ def main():
         run("phone", "warm")
         run("desktop", "seed")
         run("desktop", "warm")
+        run("desktop", "signed-out")
         run("tv", "seed")
         run("tv", "warm")
 

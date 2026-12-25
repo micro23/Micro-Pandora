@@ -1,0 +1,197 @@
+"""Offline launch library checks, including delayed replies from previous sessions."""
+from contextlib import nullcontext
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
+from native_pandora import PandoraError
+from native_pandora_rest import DirectPandora
+from native_pandora_rest_session import SessionExpired
+from native_pandora_session import SavedSession
+import station_library
+
+
+DEVICE = "fixture-listener-device"
+TOKEN = "fixture-login-session"
+COVER = "https://cont-2.p-cdn.com/images/public/cover.jpg"
+STATION = {"stationId": "42", "pandoraId": "ST:0:42", "name": "Evening Radio", "artUrl": COVER}
+MIX = {"stationId": "7", "name": "Mélange", "isQuickMix": True}
+ROWS = [("ST:0:42", "Evening Radio"), ("ST:7", "Mélange")]
+
+
+class StationLibraryTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "library" / "stations.json"
+        self.client = self.restored()
+        self.assertEqual(self.fetch(self.client, STATION, MIX), ROWS)
+
+    def listener(self, device=DEVICE, token=TOKEN):
+        store = Mock()
+        store.transaction.side_effect = nullcontext
+        store.load.return_value = SavedSession(device, token)
+        return DirectPandora(session_store=store, station_cache=self.path,
+                             connection=Mock(side_effect=AssertionError("Unexpected network request")))
+
+    def restored(self, *args, **kwargs):
+        client = self.listener(*args, **kwargs)
+        self.assertTrue(client.restore())
+        return client
+
+    def fetch(self, client, *stations):
+        with patch.object(client, "request", return_value={"stations": list(stations)}):
+            return client.stations()
+
+    def test_restore_requires_the_saved_listener_but_allows_token_rotation(self):
+        raw = self.path.read_bytes()
+        self.assertNotIn(DEVICE.encode(), raw)
+        self.assertNotIn(TOKEN.encode(), raw)
+        client = self.listener(token="rotated")
+        self.assertIsNone(client.cached_stations())
+        self.assertTrue(client.restore())
+        self.assertEqual(client.cached_stations(), ROWS)
+        self.assertEqual(client.station_ids, {"ST:0:42": "42", "ST:7": "7"})
+        self.assertEqual(client.station_images["ST:0:42"], COVER)
+        self.assertEqual(client.locked_stations, {"ST:7"})
+        other = self.restored(device="another-listener")
+        self.assertIsNone(other.cached_stations())
+        self.assertFalse(other.station_ids)
+
+    def test_one_session_login_neither_reads_nor_overwrites_a_saved_library(self):
+        client = self.restored()
+        client.saved_session = False
+        self.assertIsNone(client.cached_stations())
+        self.assertEqual(self.fetch(client, MIX), ROWS[1:])
+        self.assertEqual(self.restored().cached_stations(), ROWS)
+
+    def test_changed_truncated_or_oversized_files_are_cache_misses(self):
+        original = self.path.read_bytes()
+        for raw in (original.replace(b"Evening", b"Morning"), original[:-1], b"",
+                    b"x" * (station_library.MAX_BYTES + 1)):
+            with self.subTest(size=len(raw)):
+                self.path.write_bytes(raw)
+                client = self.restored()
+                self.assertIsNone(client.cached_stations())
+                self.assertFalse(client.station_ids)
+                self.assertFalse(client.station_images)
+
+    @unittest.skipUnless(os.name == "posix", "Private directory modes require POSIX")
+    def test_untrusted_directory_and_symlink_are_ignored(self):
+        self.path.parent.chmod(0o755)
+        self.assertIsNone(self.restored().cached_stations())
+        self.fetch(self.client, MIX)
+        self.path.parent.chmod(0o700)
+        self.assertEqual(self.restored().cached_stations(), ROWS)
+        target = self.path.rename(self.path.with_suffix(".old"))
+        self.path.symlink_to(target)
+        self.assertIsNone(self.restored().cached_stations())
+        station_library.clear(self.path, DEVICE)
+        self.assertTrue(self.path.is_symlink())
+        self.assertTrue(target.exists())
+
+    def test_signed_artwork_preserves_only_unambiguous_public_paths(self):
+        images = [COVER + "?Signature=private-value&Expires=100",
+                  COVER + "?size=500&token=private-value",
+                  "https://cont-2.p-cdn.com/custom.jpg?token=private-value",
+                  COVER + "#private-value"]
+        self.fetch(self.client, *({"stationId": str(i), "artUrl": url} for i, url in enumerate(images, 1)))
+        raw = self.path.read_bytes()
+        self.assertNotIn(b"private-value", raw)
+        self.assertNotIn(b"Signature=", raw)
+        self.assertNotIn(b"token=", raw)
+        client = self.restored()
+        self.assertEqual(len(client.cached_stations()), len(images))
+        self.assertEqual(client.station_images, {"ST:1": COVER, "ST:2": "", "ST:3": "", "ST:4": COVER})
+
+    def test_empty_library_removes_old_preview(self):
+        self.assertEqual(self.fetch(self.client), [])
+        self.assertFalse(self.path.exists())
+        self.assertIsNone(self.restored().cached_stations())
+
+    def test_failed_second_page_never_replaces_completed_snapshot(self):
+        first = [{"stationId": str(i), "name": str(i)} for i in range(1, 51)]
+        preview = Mock()
+        with patch.object(self.client, "request", side_effect=[{"stations": first}, OSError("offline")]):
+            with self.assertRaises(OSError):
+                self.client.stations(first_page=preview)
+        preview.assert_called_once()
+        self.assertEqual(len(preview.call_args.args[0]), 50)
+        self.assertEqual(self.restored().cached_stations(), ROWS)
+
+    def test_created_station_appears_on_immediate_restart(self):
+        self.client.seeds["seed"] = ("code", "query")
+        created = {"stationId": "10", "name": "Morning Radio"}
+        with patch.object(self.client, "request", return_value=created):
+            self.client.create_station("seed")
+        self.assertEqual(self.restored().cached_stations(), ROWS + [("ST:10", "Morning Radio")])
+
+    def test_accepted_edit_survives_failed_confirmation_and_late_refresh(self):
+        for action, name in (("rename", "New name"), ("remove", "")):
+            job = self.client.station_refresh()
+            with patch.object(job.reader, "request", return_value={"stations": [STATION, MIX]}):
+                job.fetch()
+            with patch.object(self.client, "request", side_effect=[{"success": True}, OSError("offline")]):
+                with self.assertRaises(OSError):
+                    self.client.edit_station("ST:0:42", action, name)
+            self.assertIsNone(job.apply(self.client))
+            expected = [("ST:0:42", name)] if name else []
+            self.assertEqual(self.restored().cached_stations(), expected + [ROWS[1]])
+
+    def test_only_owner_applies_a_refresh_and_only_once(self):
+        job = self.client.station_refresh()
+        with patch.object(job.reader, "request", return_value={"stations": [MIX]}):
+            job.fetch()
+        self.assertEqual(self.restored().cached_stations(), ROWS)
+        self.assertEqual(self.client.station_images["ST:0:42"], COVER)
+        self.assertEqual(job.apply(self.client), ROWS[1:])
+        self.assertEqual(self.restored().cached_stations(), ROWS[1:])
+        self.assertIsNone(job.apply(self.client))
+
+    def test_newer_library_wins_over_late_reply(self):
+        job = self.client.station_refresh()
+        self.fetch(self.client, MIX)
+        with patch.object(job.reader, "request", return_value={"stations": [STATION]}):
+            job.fetch()
+        self.assertIsNone(job.apply(self.client))
+        self.assertEqual(self.restored().cached_stations(), ROWS[1:])
+        self.assertEqual(self.client.locked_stations, {"ST:7"})
+
+    def test_expired_reply_cannot_renew_or_clear_a_newer_token(self):
+        job = self.client.station_refresh()
+        with patch.object(job.reader, "request", side_effect=SessionExpired("expired")):
+            job.fetch()
+        self.client.session = "renewed"
+        self.assertIsNone(job.apply(self.client))
+        self.assertEqual(self.client.session, "renewed")
+        self.assertEqual(self.client.cached_stations(), ROWS)
+
+    def test_logout_clears_snapshot_even_if_remote_logout_fails_and_refresh_returns_late(self):
+        job = self.client.station_refresh()
+        with patch.object(self.client, "_post", side_effect=PandoraError("offline")):
+            self.client.sign_out()
+        self.client.session_store.clear.assert_called_once_with(expect_saved=True)
+        self.assertFalse(self.path.exists())
+        with patch.object(job.reader, "request", return_value={"stations": [MIX]}):
+            job.fetch()
+        self.assertIsNone(job.apply(self.client))
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.client.station_ids)
+
+    def test_signing_out_a_previous_listener_does_not_clear_another_library(self):
+        other = self.restored("other", "other-session")
+        self.fetch(other, MIX)
+        self.client.session_store.load.return_value = other.session_store.load.return_value
+        with patch.object(self.client, "_post", return_value={}) as revoke:
+            self.assertTrue(self.client.sign_out())
+        self.assertEqual(revoke.call_args.args[-1], TOKEN)
+        self.client.session_store.clear.assert_not_called()
+        self.assertEqual(other.cached_stations(), ROWS[1:])
+
+
+if __name__ == "__main__":
+    unittest.main()
