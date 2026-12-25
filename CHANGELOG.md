@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.61 (desktop) / 1.4.72 (TV)
+
+- Returning listeners can choose a saved station as soon as the app restores sign-in. Pandora refreshes the list in the background. On a first sync, large libraries show the first 50 stations while the rest load.
+- Desktop players wait to start audio and visual effects until needed. Windows unpacks new versions faster, and Omarchy recovers promptly when you reopen the player during shutdown.
+- Fire TV and Android TV start loading stations during app setup, preserve the selected station during refresh and wait for playback before starting the visualizer.
+
 ## 1.4.60 (desktop) / 1.4.71 (TV)
 
 - Saved station artwork stays available between visits and restarts. The player reuses covers when public image links rotate, avoids duplicate downloads and shows cached stations while other covers load.

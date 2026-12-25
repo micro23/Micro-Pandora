@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1047100" android:versionName="1.4.71-tv">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1047200" android:versionName="1.4.72-tv">
 <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
