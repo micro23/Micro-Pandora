@@ -98,24 +98,32 @@ void main()
     float limit = playing > 0.5 ? limitAt(px.x) : geom.z * 0.25;
     float colCenterX = (float(idx) + 0.5) * slotWidth;
     float colLimit = playing > 0.5 ? limitAt(colCenterX) : geom.z * 0.25;
-    float rawLevel = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
-    float level = rawLevel;
-    float peak = playing > 0.5 ? pow(peakAt(idx), 1.08) : level;
+    float level = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
+    float peak = playing > 0.5 ? peakAt(idx) : level;
+    // A shallow knee opens up quieter harmonics while silence stays zero.
+    level *= 1.24 - 0.24 * level;
+    peak *= 1.24 - 0.24 * peak;
 
     float barH = max(3.0, colLimit * level);
     float peakH = max(barH, colLimit * peak);
     float halfW = max(1.6, slotWidth * (0.235 + level * 0.125));
 
     float barU = (float(idx) + 0.5) / 32.0;
+    // Vocal/lyric crest wave weaving cleanly across the columns
+    float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
+    float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
+    float envLevel = envRaw * (1.24 - 0.24 * envRaw);
+    float envY = floorY - max(3.0, limit * envLevel * 0.90);
+    // Empty sky is usually the majority of the full-screen meter. Skip
+    // palette and glass lookups beyond the last visible bloom texel.
+    if (px.y < min(floorY - peakH, envY) - 46.0) {
+        fragColor = vec4(0.0);
+        return;
+    }
     vec4 colTone = paletteAt(barU);
     vec4 envTone = paletteAt(qt_TexCoord0.x);
     vec4 tipHighlight = inkAt(barU);
 
-    // Vocal/lyric crest wave weaving cleanly across the columns
-    float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
-    float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
-    float envLevel = envRaw;
-    float envY = floorY - max(3.0, limit * envLevel * 0.90);
     float underEnv = (1.0 - smoothstep(floorY - 4.0, floorY + 2.0, px.y)) * smoothstep(envY - 2.0, envY + 6.0, px.y);
     float envHeightNorm = clamp((floorY - px.y) / max(1.0, floorY - envY), 0.0, 1.0);
     vec4 light = envTone * underEnv * (0.018 + 0.040 * envLevel + 0.025 * envHeightNorm) * (0.42 + 0.58 * playing);
@@ -144,37 +152,48 @@ void main()
     float plate = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, downFace)).r;
     float polish = clamp(0.065 + 1.5 * plate, 0.0, 1.0) * (1.0 - 0.46 * downFace * (1.0 - downFace));
     float facet = 0.32 * smoothstep(0.62, 0.91, plate) + 0.26 * smoothstep(0.84, 1.0, plate);
-    vec4 pigment = mix(colTone, tipHighlight, 0.18);
+    vec4 pigment = mix(colTone, tipHighlight, 0.38);
     vec4 coloredGlint = shineAt(barU);
     float sideDistance = abs(faceU - 0.088) * 2.0 * halfW;
     float leadingEdge = (1.0 - smoothstep(0.22, 1.12, sideDistance))
                       * (0.27 + 0.24 * abs(2.0 * downFace - 1.0));
     float returnEdge = (1.0 - smoothstep(0.12, 0.90, abs(faceU - 0.71) * 2.0 * halfW))
                      * (0.12 + 0.16 * downFace);
-    vec4 glass = mix(pigment, coloredGlint, clamp(facet + leadingEdge + returnEdge, 0.0, 0.88));
+    // Grazing light travels down the face after an attack. Keep the
+    // bevel narrow so the original pigment survives on wide displays.
+    float frost = (1.0 - downFace) * (1.0 - downFace);
+    float bevel = 1.0 - smoothstep(0.25, 1.25, abs(abs(cellX) - halfW));
+    vec4 glass = mix(pigment, coloredGlint,
+                     clamp(facet + leadingEdge + returnEdge + 0.29 * frost + 0.28 * bevel, 0.0, 0.96));
     light = light * (1.0 - barBody * 0.94) + glass * barBody * polish * mix(0.35, 1.0, playing);
 
     float crestDist = length(vec2(max(0.0, abs(cellX) - halfW), px.y - crownY));
-    float bloomRadius = 2.5 + min(slotWidth * 0.30, barH * 0.08);
+    float bloomRadius = 3.0 + min(6.0, min(slotWidth * 0.30, barH * 0.08));
     float warmBloom = exp(-crestDist / bloomRadius) * (0.11 + 0.21 * level);
-    light += mix(pigment, coloredGlint, 0.19) * warmBloom * playing;
+    light += mix(pigment, coloredGlint, 0.36) * warmBloom * playing;
 
     // The peak keeps the previous attack visible as its column falls.
     if (playing > 0.5 && level > 0.045) {
         float peakY = floorY - peakH;
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), px.y - peakY));
-        float cap = 1.0 - smoothstep(0.65, 1.9, pd);
+        float glintY = abs(px.y - peakY);
+        float flare = exp(-glintY * 0.80) * (1.0 - smoothstep(0.0, 0.50, abs(cellX) / slotWidth));
+        float star = exp(-abs(cellX) * 0.66 - glintY * 0.46);
+        float cap = 1.0 - smoothstep(0.68, 1.7, pd);
         float separated = smoothstep(2.0, 6.0, peakH - barH);
-        light += mix(tipHighlight, coloredGlint, 0.31) * separated * (cap * 0.95 + exp(-pd * 0.36) * 0.30);
+        light += coloredGlint * separated * (flare * 0.48 + star * 0.68);
+        light += mix(tipHighlight, coloredGlint, 0.82) * separated * (cap + exp(-pd * 0.31) * 0.37);
     }
 
     if (px.y > floorY) {
         float depth = px.y - floorY;
         float refMax = max(8.0, min(fieldSize.y - floorY, barH * 0.68));
-        float spread = 0.60 + depth * 0.14;
+        float spread = 0.60 + depth * 0.17;
         float mask = 1.0 - smoothstep(-spread, spread, abs(cellX) - halfW);
         float foot = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, clamp(depth / refMax, 0.0, 1.0))).g;
-        vec4 reflection = mix(pigment, coloredGlint, 0.20 * smoothstep(0.45, 0.8, foot));
+        vec4 reflection = mix(pigment, coloredGlint, 0.30 * smoothstep(0.45, 0.8, foot));
+        float pool = exp(-depth / max(1.0, refMax * 0.53)) * mask;
+        light += tipHighlight * pool * (0.08 + 0.25 * level) * playing;
         light += reflection * mask * foot * (1.0 - smoothstep(0.78, 1.0, depth / refMax))
                * (0.57 + 0.30 * level) * mix(0.28, 1.0, playing);
     }
@@ -182,11 +201,12 @@ void main()
     // Horizon rail + kick shockwave
     float railDist = abs(px.y - floorY);
     float rail = 1.0 - smoothstep(0.4, 1.6, railDist);
-    float railGlow = exp(-railDist * 0.14) * 0.24;
+    float railGlow = exp(-railDist * 0.135) * 0.38;
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.15, abs(centerDist - wave.x * 1.15)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 14.0, railDist));
-    light += inkAt(qt_TexCoord0.x) * (rail * (0.28 + 0.34 * bass) + railGlow * (0.28 + 0.52 * bass));
+    light += tipHighlight * (rail * (0.42 + 0.32 * bass)
+                           + railGlow * (0.33 + 0.32 * bass + 0.35 * level));
     light += tipHighlight * shock * 0.85 * playing;
 
     // Fade the surrounding glow at the sides, while keeping the outer bars legible.

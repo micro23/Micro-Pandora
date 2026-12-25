@@ -51,6 +51,12 @@ Item {
       ctx.fillRect(0, 0, width, height)
       if (root.beveled && !reflected) {
         ctx.globalCompositeOperation = "source-over"
+        const crown = ctx.createLinearGradient(0, 0, 0, height)
+        crown.addColorStop(0, Qt.rgba(glint.r, glint.g, glint.b, 0.35))
+        crown.addColorStop(0.31, Qt.rgba(glint.r, glint.g, glint.b, 0.10))
+        crown.addColorStop(0.72, Qt.rgba(glint.r, glint.g, glint.b, 0))
+        ctx.fillStyle = crown
+        ctx.fillRect(0, 0, width, height)
         const edge = ctx.createLinearGradient(0, 0, width * 0.19, 0)
         edge.addColorStop(0, Qt.rgba(glint.r, glint.g, glint.b, 0.06))
         edge.addColorStop(0.46, Qt.rgba(glint.r, glint.g, glint.b, 0.47))

@@ -185,6 +185,42 @@ function luma(color) {
   return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
 
+
+// Lift an edge without changing the swatch or its share of the spectrum.
+// The maximum RGB channel is a poor contrast estimate for saturated blues.
+// Find the first readable tint in this color family once per stop, before
+// either renderer interpolates the gradient.
+function stageInk(ink, background) {
+  const dark = background < 0.18
+  // Preserve grayscale and reserve slightly cooler, more saturated light
+  // for the blue family. A navy edge would turn gray when mixed with white.
+  if (dark && chroma(ink) >= 0.09) {
+    const h = ink.hslHue
+    const blue = Math.max(0, 1 - Math.abs(h - 0.61) / 0.11)
+    ink = Qt.hsla(h - 0.055 * blue, Math.min(1, ink.hslSaturation * 1.38 + 0.16),
+                  Math.max(0.49, ink.hslLightness), 1)
+  }
+  const target = dark ? Math.min(0.84, (background + 0.05) * 6.6 - 0.05)
+                      : Math.max(0, (background + 0.05) / 4.5 - 0.05)
+  const readable = c => dark ? luma(c) >= target : luma(c) <= target
+  if (readable(ink)) return ink
+  let low = ink
+  let high = dark ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1)
+  if (dark && chroma(ink) >= 0.09) {
+    // Increase exposure before adding any white to the illuminated edge.
+    const peak = Math.max(ink.r, ink.g, ink.b)
+    const full = Qt.rgba(ink.r / peak, ink.g / peak, ink.b / peak, 1)
+    if (readable(full)) high = full
+    else low = full
+  }
+  for (let i = 0; i < 7; ++i) {
+    const mid = Qt.rgba((low.r + high.r) / 2, (low.g + high.g) / 2, (low.b + high.b) / 2, 1)
+    if (readable(mid)) high = mid
+    else low = mid
+  }
+  return high
+}
+
 // Lay out one half from the outside toward the center. Each swatch owns half
 // its share of the full width. Hue and lightness break ties in weight.
 function paletteStops(swatches, backdrop) {

@@ -156,6 +156,7 @@ Item {
       pigment: root.pillarTones[index] || "transparent"
       glint: root.pillarEdges[index] || pigment
       mirrored: index >= root.rearBands / 2
+      beveled: true
       opacity: root.running ? 1 : 0.32
     }
   }
@@ -170,6 +171,20 @@ Item {
     property var rows: root.contours
     property var pigments: root.tones
     property var highlights: root.crestTones
+    // A ridge changes position every frame, but its 129 color stops
+    // only change with the artwork. Cache the edge fade for all seven rows.
+    function faded(colors) {
+      if (!colors.length) return []
+      const stops = [{u: 0, color: "transparent"}]
+      for (let i = 0; i < colors.length; ++i) {
+        const u = (i + 0.5) / colors.length, c = colors[i]
+        stops.push({u, color: Qt.rgba(c.r, c.g, c.b, Math.min(1, u * 9, (1 - u) * 9))})
+      }
+      stops.push({u: 1, color: "transparent"})
+      return stops
+    }
+    readonly property var fieldStops: visible ? faded(pigments) : []
+    readonly property var crestStops: visible ? faded(highlights) : []
     onHighlightsChanged: if (visible) requestPaint()
     onProgressChanged: if (visible) requestPaint()
     onRowsChanged: if (visible) requestPaint()
@@ -185,20 +200,14 @@ Item {
       const activity = root.running ? 1 : 0.32
       ctx.lineJoin = "round"
 
-      function brush(left, span, colors) {
+      function brush(left, span, stops) {
         const g = ctx.createLinearGradient(left, 0, left + span, 0)
-        const first = colors[0], last = colors[colors.length - 1]
-        g.addColorStop(0, Qt.rgba(first.r, first.g, first.b, 0))
-        for (let i = 0; i < colors.length; ++i) {
-          const u = (i + 0.5) / colors.length, c = colors[i]
-          g.addColorStop(u, Qt.rgba(c.r, c.g, c.b, Math.min(1, u * 9.0, (1 - u) * 9.0)))
-        }
-        g.addColorStop(1, Qt.rgba(last.r, last.g, last.b, 0))
+        for (const stop of stops) g.addColorStop(stop.u, stop.color)
         return g
       }
       const crownLeft = (width - root.crownWidth) / 2
-      const fieldBrush = brush(0, width, pigments)
-      ctx.fillStyle = brush(crownLeft, root.crownWidth, pigments)
+      const fieldBrush = brush(0, width, fieldStops)
+      ctx.fillStyle = brush(crownLeft, root.crownWidth, fieldStops)
       ctx.globalAlpha = activity * (0.54 + root.bass * 0.30)
       ctx.fillRect(crownLeft, horizon, root.crownWidth, 1.4)
       ctx.strokeStyle = fieldBrush
@@ -218,7 +227,7 @@ Item {
       }
       ctx.stroke()
 
-      const crestPigments = highlights
+      const crestPigments = crestStops
       for (let row = 0; row < rows.length; ++row) {
         const slice = rows[row]
         if (!slice) continue
@@ -252,7 +261,7 @@ Item {
         ctx.lineTo(left + span, base)
         ctx.lineTo(left, base)
         ctx.closePath()
-        const pigment = brush(left, span, pigments)
+        const pigment = brush(left, span, fieldStops)
         ctx.fillStyle = pigment
         ctx.strokeStyle = brush(left, span, crestPigments)
         ctx.globalCompositeOperation = "destination-out"
@@ -262,35 +271,28 @@ Item {
         ctx.globalAlpha = fade * activity * (0.53 + 0.15 * d)
         ctx.fill()
 
-        // Shade the already-colored face once. This avoids the visible color
-        // steps caused by piling up many faint gradients on an 8-bit canvas.
-        ctx.save()
-        ctx.clip()
+        // Fade the face in contour space. Four traced veils replace
+        // hundreds of individually clipped gradients on the software backend.
         ctx.globalCompositeOperation = "destination-out"
-        const pitch = span / steps
-        // Two contour segments share a face gradient. The measured crest
-        // keeps its full resolution while the broad shading changes slowly.
-        for (let j = 0; j < steps; j += 2) {
-          const end = Math.min(steps, j + 2)
-          const x = left + j * pitch, y = base - elevations[j]
-          const slope = (elevations[j] - elevations[end]) / ((end - j) * pitch)
-          const vertical = (elevations[j] + elevations[end]) * 0.5 / (1 + slope * slope)
-          const shade = ctx.createLinearGradient(x, y, x - slope * vertical, y + vertical)
-          shade.addColorStop(0, "rgba(0,0,0,0)")
-          shade.addColorStop(0.38, "rgba(0,0,0,0.42)")
-          shade.addColorStop(1, "rgba(0,0,0,0.97)")
-          ctx.fillStyle = shade
-          const u = (j + end) * 0.5 / steps
-          ctx.globalAlpha = fade * 0.72 * Math.min(1, u * 14, (1 - u) * 14)
-          const start = Math.floor(x)
-          ctx.fillRect(start, 0, Math.floor(left + end * pitch) - start, base + 1)
+        ctx.fillStyle = "black"
+        for (let k = 1; k <= 4; ++k) {
+          trace(k / 5)
+          ctx.lineTo(left + span, base)
+          ctx.lineTo(left, base)
+          ctx.closePath()
+          ctx.globalAlpha = 0.23 * fade
+          ctx.fill()
         }
-        ctx.restore()
+        ctx.globalCompositeOperation = "source-over"
         trace(0)
-        ctx.globalAlpha = fade * activity * 0.24
+        const strength = fade * activity * (0.62 + 0.52 * d)
+        ctx.globalAlpha = strength * 0.09
+        ctx.lineWidth = 9
+        ctx.stroke()
+        ctx.globalAlpha = strength * 0.26
         ctx.lineWidth = 3.6
         ctx.stroke()
-        ctx.globalAlpha = fade * activity * 0.94
+        ctx.globalAlpha = Math.min(1, strength * 0.99)
         ctx.lineWidth = 1.05
         ctx.stroke()
       }

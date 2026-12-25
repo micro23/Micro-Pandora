@@ -51,6 +51,8 @@ layout(std140, binding = 0) uniform Params {
     vec4 s6d;
 };
 
+float square(float x) { return x * x; }
+
 vec4 paletteAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 1.0 / 6.0)); }
 vec4 inkAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 0.5)); }
 vec4 shineAt(float t) { return texture(paletteStrip, vec2(clamp(t, 0.0, 1.0), 5.0 / 6.0)); }
@@ -139,11 +141,15 @@ void main()
         float plate = texture(glassMap, vec2((0.5 + 47.0 * (bi < 16 ? faceU : 1.0 - faceU)) / 192.0, downFace)).r;
         float polish = clamp(0.09 + 1.42 * plate, 0.0, 1.0);
         float facet = 0.34 * smoothstep(0.60, 0.91, plate) + 0.25 * smoothstep(0.85, 1.0, plate);
-        vec4 pigment = mix(paletteAt(barU), inkAt(barU), 0.18);
-        light += mix(pigment, shineAt(barU), facet) * pillar * polish * mix(0.30, 1.0, playing);
+        vec4 pigment = mix(paletteAt(barU), inkAt(barU), 0.38);
+        vec4 glint = shineAt(barU);
+        float edge = 1.0 - smoothstep(0.0, 0.12, min(faceU, 1.0 - faceU));
+        float crown = 1.0 - smoothstep(0.5, 1.8, abs(px.y - horizonY + bH));
+        facet = min(1.0, facet + 0.23 * edge + 0.64 * crown + 0.22 * square(1.0 - downFace));
+        light += mix(pigment, glint, facet) * pillar * polish * mix(0.30, 1.0, playing);
         float crestDist = length(vec2(max(0.0, abs(face) - 0.28) * fieldSize.x * 0.78 / 32.0,
                                      px.y - horizonY + bH));
-        light += pigment * exp(-crestDist / max(2.5, fieldSize.y * 0.018)) * (0.05 + 0.13 * bVal) * playing;
+        light += glint * exp(-crestDist / max(2.5, fieldSize.y * 0.018)) * (0.06 + 0.18 * bVal) * playing;
     }
 
     vec4 gridLight = vec4(0.0);
@@ -168,10 +174,17 @@ void main()
         float d = clamp((float(i) + progress) / 7.0, 0.0, 1.0);
         float pPersp = pow(d, 1.35);
         float baseY = horizonY + floorH * (0.055 + 0.85 * pPersp);
+        // Ridges are drawn from back to front. Skip samples outside each
+        // row before fetching its 16-bin profile and three palette colors.
+        float amplitude = floorH * (0.38 + 0.34 * d);
+        if (px.y < baseY - floorH * 0.014 - amplitude - 24.0) continue;
         float rowScale = mix(0.42, 0.96, d);
         float rowU = (qt_TexCoord0.x - 0.5) / rowScale + 0.5;
         if (rowU < 0.0 || rowU > 1.0) continue;
 
+        // Analytic normal distance can exaggerate the vertical reach of a
+        // steep flank. Keep the glow local to that row on the floor.
+        if (px.y > baseY + 24.0) continue;
         float rowEdge = smoothstep(0.0, 0.115, min(rowU, 1.0 - rowU));
         float slope;
         // Keep the full bass and treble bins inside the slope; outside the
@@ -183,14 +196,15 @@ void main()
         float skirtSlope = 1.32 * edgeU * (1.0 - edgeU) * sign(0.5 - rowU) / 0.115;
         slope = slope * skirt / 0.89 + smoothedAmp * skirtSlope;
         smoothedAmp *= skirt;
-        float ridgeH = floorH * (0.014 + smoothedAmp * (0.38 + 0.34 * d));
+        float ridgeH = floorH * 0.014 + smoothedAmp * amplitude;
         float crestY = baseY - ridgeH;
 
         float ridgeDist = px.y - crestY;
         // Light catches the steep side of a hill and rolls away down its face.
-        float gradient = slope * floorH * (0.38 + 0.34 * d) / max(1.0, rowScale * fieldSize.x);
+        float gradient = slope * amplitude / max(1.0, rowScale * fieldSize.x);
         float normalY = inversesqrt(1.0 + gradient * gradient);
         float normalDist = ridgeDist * normalY;
+        if (normalDist < -24.0) continue;
         float facing = clamp(0.55 + 0.46 * gradient * normalY, 0.0, 1.0);
         float bodyMask = smoothstep(-1.0, 1.0, normalDist)
                        * (1.0 - smoothstep(baseY - 2.0, baseY + 2.0, px.y)) * rowEdge;
@@ -201,21 +215,25 @@ void main()
 
         vec4 rTone = paletteAt(rowU);
         vec4 rInk = inkAt(rowU);
-        float vocalWave = (1.0 - d * 0.75) * exp(-pow((rowU - 0.5) * 2.2, 2.0)) * (lyricPulse * 0.75 + vocal * 0.35);
+        float vocalWave = (1.0 - d * 0.75) * exp(-square((rowU - 0.5) * 2.2)) * (lyricPulse * 0.75 + vocal * 0.35);
         // The steeper windward slope reflects the key light, while adjoining
         // faces stay translucent enough to see the next ridge crossing them.
-        float crown = pow(normalY, 5.0) * smoothstep(0.12, 0.76, smoothedAmp);
+        float crown = square(square(normalY)) * normalY * smoothstep(0.12, 0.76, smoothedAmp);
         float browWidth = max(2.4, min(floorH * 0.081, ridgeH * 0.30));
         float belowRim = max(0.0, normalDist);
-        float shoulder = exp(-pow(belowRim / browWidth, 2.0));
-        float shade = (0.16 + 0.33 * facing) * pow(1.0 - descent, 1.18)
+        float shoulder = exp(-square(belowRim / browWidth));
+        float shade = (0.19 + 0.36 * facing) * pow(1.0 - descent, 1.18)
                     + shoulder * (0.15 + 0.22 * facing) + 0.075 * lip;
-        vec4 litRim = mix(rInk, shineAt(rowU), 0.19 + 0.42 * crown);
+        vec4 litRim = mix(rInk, shineAt(rowU), 0.43 + 0.37 * crown);
         vec4 slopeCol = mix(mix(rTone, rInk, 0.52), litRim, 0.12 * shoulder * crown) * shade;
-        float localBloom = exp(-abs(normalDist) / max(1.5, floorH * 0.032)) * crown * 0.25;
+        float localBloom = exp(-abs(normalDist) / clamp(floorH * 0.042, 2.0, 5.5))
+                         * (0.09 + 0.20 * crown + 0.13 * facing);
+        // Fade the glow into the base rather than letting a near-vertical
+        // ridge project light down through the next row.
+        localBloom *= 1.0 - smoothstep(0.0, 24.0, px.y - baseY);
         vec4 ridgeGlow = litRim * (line * (0.78 + 0.28 * smoothedAmp + 0.16 * vocalWave)
                                 + exp(-abs(normalDist) * 0.42) * (0.12 + 0.23 * crown) + localBloom) * rowEdge;
-        float distant = 0.66 + 0.34 * d;
+        float distant = 0.62 + 0.52 * d;
         float flank = smoothstep(0.02, 0.26, min(rowU, 1.0 - rowU));
         float occ = bodyMask * depthFade * (0.29 + 0.39 * flank + 0.18 * lip);
         gridVisibility *= 1.0 - bodyMask * depthFade * 0.94 * (1.0 - smoothstep(0.46, 0.95, descent));

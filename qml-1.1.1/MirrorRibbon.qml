@@ -35,7 +35,8 @@ Item {
 
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
-  readonly property real axis: height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
+  readonly property bool panoramic: centerHeight >= height - 0.5
+  readonly property real axis: panoramic ? height * 0.5 : height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
   readonly property real vocalDrive: Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
   readonly property real target: Math.min(0.9, Math.max(0.1, targetCenterX / Math.max(1, width)))
   readonly property real voiceCenter: target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * vocalDrive : 0)
@@ -51,7 +52,7 @@ Item {
       root.flash, root.playing ? 1 : 0)
     readonly property vector4d audio: Qt.vector4d(root.bass, root.mid, root.high, root.midAccent)
     readonly property vector4d wave: Qt.vector4d(root.waveAge, root.beatStrength, root.highAccent, 0)
-    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, 0)
+    readonly property vector4d lyric: Qt.vector4d(root.lyricPulse, root.lyricPresence, root.vocal, root.panoramic ? 1 : 0)
     readonly property vector4d b0: root.bands0
     readonly property vector4d b1: root.bands1
     readonly property vector4d b2: root.bands2
@@ -79,26 +80,35 @@ Item {
     const ribbons = [[], [], []]
     const count = Math.max(40, Math.min(288, Math.ceil(width / 6)))
     const drive = vocalDrive
+    const sweep = panoramic && playing
+    const profile = []
+    // Forward and reflected sampling use the same lattice.
+    for (let j = 0; j <= count; ++j) profile.push(bandAt(j / count))
     for (let j = 0; j <= count; ++j) {
       const u = j / count, x = width * u
       const across = Math.abs(u - target) / Math.max(target, 1 - target)
       const voiceU = (u - voiceCenter) / Math.max(target, 1 - target)
       const limit = playing ? Math.min(axis * 0.78, heightLimit(x, 0) * 0.68) : centerHeight * 0.24
-      const reverseBand = bandAt(1 - u)
-      const env = playing ? 0.9 * bandAt(u) + 0.1 * reverseBand : 0.12 + 0.05 * Math.sin(u * 12.56)
-      const main = Math.max(3, limit * (0.08 + env * 0.92) *
+      const reverseBand = profile[count - j]
+      const env = playing ? 0.9 * profile[j] + 0.1 * reverseBand : 0.12 + 0.05 * Math.sin(u * 12.56)
+      const lane = Math.min(1, Math.abs(voiceU) * 1.75)
+      const spread = sweep ? lane * (2 - lane) : 0
+      const knotDistance = Math.min(1, Math.abs(voiceU) * 6)
+      const pinch = sweep ? 0.08 + 0.92 * knotDistance * knotDistance * (3 - 2 * knotDistance) : 1
+      const widthDrive = spread * (0.18 + 0.25 * bass + 0.17 * drive)
+      const main = pinch * Math.max(3, limit * Math.min(1, 0.08 + env * 0.92 + widthDrive) *
         (0.84 + 0.16 * Math.sin(u * 11 - phase * 1.25) * Math.cos(across * 3.5 + phase * 0.5) + 0.14 * flash))
       const anchored = 0.68 + 0.32 * Math.sin(Math.abs(voiceU) * 14 - phase * 2.2)
       const traveling = 0.69 + 0.31 * Math.cos(voiceU * 12.3 - phase * 1.35 + 0.42 * reverseBand)
       const ripple = 0.56 * anchored + 0.44 * traveling + 0.06 * Math.exp(-across * across * 3.2) * drive
       const knot = Math.exp(-Math.pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2))
-      const voice = Math.max(2, limit * (0.05 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
-        ripple) + (playing ? limit * 0.145 * knot * drive : 0)
+      const voice = pinch * Math.max(2, limit * (0.05 + widthDrive * 0.82 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
+        ripple) + (playing ? pinch * limit * 0.145 * knot * drive : 0)
       const trebleBand = 0.66 * high + 0.34 * (playing ? reverseBand : env)
-      const treble = Math.max(1.5, limit * (0.04 + trebleBand * (0.56 + 0.22 * highAccent)) * (0.60 + 0.40 * Math.sin(u * 25 - phase * 2.8)))
+      const treble = pinch * Math.max(1.5, limit * (0.04 + widthDrive * 0.85 + trebleBand * (0.56 + 0.22 * highAccent)) * (0.60 + 0.40 * Math.sin(u * 25 - phase * 2.8)))
       const fold = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
       const twist = 0.5 + 0.5 * Math.cos(u * 20 + phase * 0.65)
-      const reflect = Math.min(0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
+      const reflect = Math.min(panoramic ? 1 : 0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
       ribbons[0].push([x, treble, Math.min(treble * 0.80, 1 + limit * (0.025 + 0.085 * fold)), reflect])
       ribbons[1].push([x, voice, Math.min(voice * 0.88, 2 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * drive)), reflect])
       const widthMain = Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env))
@@ -147,7 +157,7 @@ Item {
         const u = (i + 0.5) / colors.length
         const fade = Math.min(1, u * 15, (1 - u) * 15)
         const glint = highlights[i] || colors[i]
-        const tint = Qt.tint(rims[i] || colors[i], Commons.Util.alpha(glint, 0.16 + 0.22 * Math.sin(u * Math.PI)))
+        const tint = Qt.tint(rims[i] || colors[i], Commons.Util.alpha(glint, 0.34 + 0.26 * Math.sin(u * Math.PI)))
         brush.addColorStop(u, Commons.Util.alpha(colors[i], fade))
         const main = folds[2]
         const j = Math.min(main.length - 2, Math.floor(u * (main.length - 1)))
@@ -167,7 +177,7 @@ Item {
       ctx.lineJoin = "round"
 
       function ribbon(points, reflected, intensity, main) {
-        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? 0.62 : 1)
+        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? (root.panoramic ? 0.82 : 0.62) : 1)
         function y(p, depth) {
           return axis - (p[1] - depth * p[2]) * (reflected ? -p[3] : 1)
         }
@@ -219,17 +229,25 @@ Item {
           ctx.globalAlpha = strength * 0.16
           ctx.fill()
         }
-        face(1, 0.12)
-        for (let i = 1; i <= 7; i++)
-          face(i / 8, 0.11 * (1 - i / 9))
+        // A narrow reflected ribbon needs fewer coverage layers. Spend
+        // the saved draws on a feathered, brighter leading edge.
+        face(1, 0.15)
+        const steps = reflected ? 2 : main ? 5 : 3
+        for (let i = 1; i <= steps; i++)
+          face(i / (steps + 1), (0.86 / steps) * (1 - i / (steps + 2)))
         ctx.strokeStyle = reflected ? reflectedLit : lit
         trace(1)
         ctx.lineWidth = 1.05
         ctx.globalAlpha = strength * 0.23
         ctx.stroke()
         trace(0)
-        ctx.lineWidth = 3.5
-        ctx.globalAlpha = strength * 0.13
+        if (!reflected) {
+          ctx.lineWidth = 11
+          ctx.globalAlpha = strength * 0.06
+          ctx.stroke()
+        }
+        ctx.lineWidth = 4.5
+        ctx.globalAlpha = strength * 0.18
         ctx.stroke()
         ctx.lineWidth = 1.35
         ctx.globalAlpha = strength
@@ -251,13 +269,13 @@ Item {
               if (i === 0) ctx.moveTo(p[0], ypos)
               else ctx.lineTo(p[0], ypos)
             }
-            ctx.globalAlpha = strength * (reflected ? 0.07 : 0.14)
+            ctx.globalAlpha = strength * (reflected ? 0.10 : 0.23)
             ctx.lineWidth = 1.1
             ctx.stroke()
           }
         }
       }
-      const gains = [0.38 + 0.43 * root.high, 0.56 + 0.34 * root.vocal, 0.90]
+      const gains = [0.45 + 0.42 * root.high, 0.62 + 0.34 * root.vocal, 0.96]
       for (let i = 0; i < folds.length; ++i) {
         ribbon(folds[i], true, gains[i] * [0.36, 0.70, 1][i], i === 2)
         ribbon(folds[i], false, gains[i], i === 2)
@@ -288,6 +306,15 @@ Item {
         const x = root.voiceCenter * width
         const reach = width * (0.034 + 0.025 * root.vocalDrive)
         const glint = highlights[Math.max(0, Math.min(highlights.length - 1, Math.floor(root.voiceCenter * highlights.length)))]
+        if (root.panoramic) {
+          const pool = ctx.createRadialGradient(x, axis, 0, x, axis, reach * 2)
+          pool.addColorStop(0, Commons.Util.alpha(glint, 0.82))
+          pool.addColorStop(0.31, Commons.Util.alpha(glint, 0.28))
+          pool.addColorStop(1, Commons.Util.alpha(glint, 0))
+          ctx.fillStyle = pool
+          ctx.globalAlpha = 0.86
+          ctx.fillRect(x - 2 * reach, axis - 2 * reach, 4 * reach, 4 * reach)
+        }
         const shine = ctx.createLinearGradient(x - reach, 0, x + reach, 0)
         shine.addColorStop(0, Commons.Util.alpha(glint, 0))
         shine.addColorStop(0.5, glint)

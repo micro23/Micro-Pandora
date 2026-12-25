@@ -34,10 +34,15 @@ Item {
     || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
     || glassTexture.status === Image.Error
   readonly property int bands: b32.length
-  readonly property real floorY: height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
+  readonly property real floorY: centerHeight >= height - 0.5 ? height * 0.66 : height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
   readonly property real pitch: width / Math.max(1, bands)
-  readonly property var b32: visible ? Api.downsampleBands(levels, 32, 0.42) : []
-  readonly property var p32: visible ? Api.downsampleBands(peaks, 32, 0.72) : []
+  // The software falloff matches the level curve in spectrum.frag.
+  function downsample(values, weight) {
+    const result = Api.downsampleBands(values, 32, weight)
+    return software ? result.map(v => v * (1.24 - 0.24 * v)) : result
+  }
+  readonly property var b32: visible ? downsample(levels, 0.42) : []
+  readonly property var p32: visible ? downsample(peaks, 0.72) : []
 
   function vec4At(arr, q) {
     const i = q * 4
@@ -137,7 +142,9 @@ Item {
       ctx.fillStyle = brush
       ctx.globalAlpha = root.playing ? 0.06 : 0.02
       ctx.fill()
-      ctx.globalAlpha = root.playing ? 0.51 : 0.20
+      ctx.globalAlpha = root.playing ? 0.10 : 0.03
+      ctx.fillRect(0, floor - 2, width, 6)
+      ctx.globalAlpha = root.playing ? 0.61 : 0.20
       ctx.fillRect(0, floor + 1, width, 1)
     }
   }
@@ -188,7 +195,15 @@ Item {
         height: Math.max(1.4, Math.min(2.4, width * 0.26))
         y: Math.max(2, root.floorY - band.peakHeight)
         visible: root.playing && band.peakHeight - band.stemHeight > 3 && band.level > 0.045
-        color: Commons.Util.alpha(band.glint, 0.90)
+        radius: height / 2
+        color: band.glint
+        Rectangle {
+          anchors.centerIn: parent
+          width: parent.width * 1.66
+          height: parent.height * 2.5
+          radius: height / 2
+          color: Commons.Util.alpha(band.rim, 0.24)
+        }
       }
     }
   }

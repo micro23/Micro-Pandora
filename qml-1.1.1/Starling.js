@@ -55,10 +55,18 @@ function paint(ctx, width, height, flock) {
   const travel = flock.travel, wingPhase = flock.wingPhase
   const waveAge = flock.waveAge, waveStrength = flock.waveStrength
   const oldAge = flock.oldWaveAge, oldStrength = flock.oldWaveStrength
-  const scale = Math.min(height * 0.045, width * 0.012, 9.5)
+  const scale = Math.min(height * 0.049, width * 0.013, 13)
+  // A tall stage gives the nearest wingbeats space to read. Recede the
+  // distant silhouettes instead of drawing hundreds of overlapping wings.
+  const depth = Math.max(0, Math.min(1, (height - 130) / 180))
+  const bendReach = 0.078 + 0.080 * bend + 0.012 * Math.sin(t * 0.43)
+  const reachRate = 0.00516 * Math.cos(t * 0.43)
+  const turnHeight = 0.097 + 0.155 * bend
+  const glideTime = t * 0.64
   const foreground = []
   const middle = []
   for (const bird of flock.birds) {
+    if (!bird.leader && !bird.detailed && bird.depth < depth * 0.47) continue
     // A traveling compression bunches neighbors into shoals. Wrap in the
     // margin beyond the stage so individuals never pop into view.
     const speed = 0.76 + 0.23 * bird.depth
@@ -66,16 +74,15 @@ function paint(ctx, width, height, flock) {
     const du = speed * (0.080 + 0.040 * bass)
     const curl = 2 * tau * u - 0.16 * t + 0.50 + bird.offset * 0.26
     const curlRate = 2 * tau * du - 0.16
-    const reach = (0.078 + 0.080 * bend + 0.012 * Math.sin(t * 0.43)) * (bird.leader ? 0.61 : 1)
+    const reach = bendReach * (bird.leader ? 0.61 : 1)
     const edge = Math.min(1, 10 * Math.min(u, 1 - u))
     const gate = edge * edge * (3 - 2 * edge)
     const gateRate = 60 * edge * (1 - edge) * (u < 0.5 ? du : -du)
     const flightX = -0.085 + 1.17 * (u + gate * reach * Math.sin(curl))
     const sweep = tau * u - t * 0.34 - 0.80
     const twist = Math.sin(sweep + 1.1)
-    const turnHeight = 0.097 + 0.155 * bend
-    const spread = Math.max(kickFront(flightX, waveAge, waveStrength),
-                            0.65 * kickFront(flightX, oldAge, oldStrength))
+    const spread = Math.max(waveAge < 1 ? kickFront(flightX, waveAge, waveStrength) : 0,
+                            oldAge < 1 ? 0.65 * kickFront(flightX, oldAge, oldStrength) : 0)
     const rise = 0.132 * Math.sin(sweep) - turnHeight * Math.cos(curl)
     const separation = 0.050 * twist + 0.036 * bass + 0.21 * spread
     const gust = 0.022 * Math.sin(t * 0.90 + bird.roll)
@@ -94,19 +101,20 @@ function paint(ctx, width, height, flock) {
     // pass beside each other. The near portraits hold their own flight line.
     const shear = bird.leader ? 0 : 0.20
     const x = flightX + (0.5 - y) * shear
-    if (x < -0.035 || x > 1.035) continue
+    if (x < 0 || x > 1 || y < -0.20 || y > 1.20) continue
 
     // Follow the velocity around each turn, including the short return flight
     // on its far side. A tangent to y(x) would point those birds backward.
     const dx = 1.17 * (du + gate * reach * Math.cos(curl) * curlRate
-                       + (reach * gateRate + gate * 0.00516 * Math.cos(t * 0.43)) * Math.sin(curl))
+                       + (reach * gateRate + gate * reachRate * (bird.leader ? 0.61 : 1)) * Math.sin(curl))
     const dy = (0.132 * Math.cos(sweep) + bird.bank * 0.050 * Math.cos(sweep + 1.1))
                * (tau * du - 0.34) + turnHeight * Math.sin(curl) * curlRate + 2 * crossing * lift * du / 0.15
     const angle = Math.atan2(height * dy * (bird.leader ? 0.29 : 1), width * (dx - shear * dy)) + bird.bank * 0.65 * spread
     const flap = Math.sin(wingPhase + bird.wing + 0.48 * Math.sin(sweep + bird.roll))
     const bank = Math.sin(curl + bird.roll * 0.42 + bird.bank * 0.4)
     const depthScale = bird.closest ? (bird.slot === 3 ? 1.11 : 1.24) : (bird.leader && bird.slot === 2 ? 0.76 : 1)
-    const size = scale * bird.span * (0.98 + 0.16 * bank) * depthScale
+    const zoom = bird.leader ? 1.17 + 0.22 * depth : bird.detailed ? 1.10 : 1
+    const size = scale * bird.span * (0.98 + 0.16 * bank) * depthScale * zoom
     const index = Math.round(Math.max(0, Math.min(1, x)) * (colors.length - 1))
     const fade = Math.min(1, Math.max(0, x * 21), Math.max(0, (1 - x) * 21))
     if (bird.leader) {
@@ -126,13 +134,14 @@ function paint(ctx, width, height, flock) {
       const distance = Math.min(1, dx * dx + dy * dy)
       clearance = Math.min(clearance, distance * distance * (3 - 2 * distance))
     }
-    const face = (0.54 + 0.44 * bird.depth) * fade * clearance
+    if (clearance < 0.01) continue
+    const face = (0.48 + 0.44 * bird.depth) * fade * clearance
     if (bird.detailed) {
       // The next depth layer still exposes a breast, wrist and feather
       // groups. All of its portraits share one drawing surface and tint.
-      const glide = Math.max(0, Math.cos(t * 0.64 + bird.roll))
+      const glide = Math.max(0, Math.cos(glideTime + bird.roll))
       const frame = Math.round(8 * (1 + flap) * (1 - 0.59 * glide))
-      middle.push({x, y, size, angle, frame, pose: bird.pose,
+      middle.push({x, y, size, ca: Math.cos(angle), sa: Math.sin(angle), frame, pose: bird.pose,
         light: fade * clearance * (0.88 + 0.12 * (0.5 + 0.5 * bank))})
       continue
     }

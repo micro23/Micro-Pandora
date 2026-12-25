@@ -62,6 +62,29 @@ class VisualizerQualityTest(unittest.TestCase):
             with self.subTest(samples=n):
                 self.assertLess(fixture.error(n, radius), 1 / 65535)
 
+    def test_stage_ink_keeps_navy_and_neutrals_visible(self):
+        fixture = self.fixture(b"""
+            QtObject {
+                function edge(value, background) {
+                    return Api.stageInk(Qt.color(value), Api.luma(Qt.color(background)))
+                }
+                function contrast(value, background) {
+                    const l = Api.luma(edge(value, background))
+                    const b = Api.luma(Qt.color(background))
+                    return (Math.max(l, b) + .05) / (Math.min(l, b) + .05)
+                }
+            }
+        """)
+        for foreground, background in [("#071733", "#09121e"), ("#000000", "#111111"),
+                                       ("#0000ff", "#010101"), ("#fffffb", "#fafafa")]:
+            with self.subTest(foreground=foreground):
+                self.assertGreaterEqual(fixture.contrast(foreground, background), 4.48)
+        navy = fixture.edge("#071733", "#09121e")
+        self.assertGreater(navy.blue() - navy.red(), 130)
+        gray = fixture.edge("#151515", "#000000")
+        self.assertEqual(gray.red(), gray.green())
+        self.assertEqual(gray.blue(), gray.green())
+
     def test_mirror_paints_after_band_or_geometry_change(self):
         from PySide6.QtGui import QVector4D
         from PySide6.QtTest import QTest
@@ -86,19 +109,28 @@ class VisualizerQualityTest(unittest.TestCase):
         self.addCleanup(window.close)
 
         def capture():
-            QTest.qWait(120)
             image = window.grabWindow()
             self.assertFalse(image.isNull())
             return bytes(image.constBits())
 
+        def await_frame(previous):
+            # A threaded Canvas may be one swap behind the scene graph.
+            # Wait for a changed frame, then verify the exact restored one.
+            for _ in range(40):
+                QTest.qWait(25)
+                current = capture()
+                if current != previous:
+                    return current
+            self.fail("The Mirror canvas did not present its changed geometry")
+
+        QTest.qWait(160)
         quiet = capture()
         window.setProperty("treble", QVector4D(.25, .9, .5, .75))
-        hit = capture()
-        self.assertNotEqual(hit, quiet)
+        hit = await_frame(quiet)
         window.setProperty("center", 620)
-        self.assertNotEqual(capture(), hit)
+        moved = await_frame(hit)
         window.setProperty("center", 320)
-        self.assertEqual(capture(), hit)
+        self.assertTrue(await_frame(moved) == hit, "Restoring the center changed the rendered ribbon")
 
     def test_monochrome_cover_keeps_distinct_prism_rays(self):
         prism = self.fixture(b"""

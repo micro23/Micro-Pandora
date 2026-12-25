@@ -12,7 +12,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 motion;  // targetCenterPx, phase, flash, playing
     vec4 audio;   // bass, mid, high, midAccent
     vec4 wave;    // waveAge, beatStrength, highAccent, 0
-    vec4 lyric;   // lyricPulse, lyricPresence, vocal, 0
+    vec4 lyric;   // lyricPulse, lyricPresence, vocal, panoramic
     vec4 b0;
     vec4 b1;
     vec4 b2;
@@ -62,6 +62,8 @@ float limitAt(float xPx)
     return min(maxUp, mix(cH * 0.68, fieldSize.y * 0.68, eased));
 }
 
+float square(float value) { return value * value; }
+
 float softLine(float dist, float thickness)
 {
     return 1.0 - smoothstep(thickness * 0.30, thickness, abs(dist));
@@ -69,10 +71,9 @@ float softLine(float dist, float thickness)
 
 // Each fold has two distinct edges. Its width varies along the fabric, so
 // the highlights converge where the ribbon turns edge-on.
-vec4 silk(float y, float crest, float span, vec4 tone, vec4 ink, float strength)
+vec4 silk(float y, float crest, float span, vec4 tone, vec4 ink, float strength, float slope)
 {
     float distance = crest - y;
-    float slope = dFdx(crest);
     float normalY = inversesqrt(1.0 + slope * slope);
     float facing = 0.52 + 0.48 * slope * normalY;
     float face = clamp(distance / max(1.0, span), 0.0, 1.0);
@@ -80,11 +81,11 @@ vec4 silk(float y, float crest, float span, vec4 tone, vec4 ink, float strength)
                * (1.0 - smoothstep(-1.0, 1.0, (distance - span) * normalY));
     float top = abs(distance) * normalY;
     float lower = abs(distance - span) * normalY;
-    float material = mask * (0.06 + (0.27 + 0.22 * facing) * pow(1.0 - face, 2.3)
+    float material = mask * (0.09 + (0.31 + 0.24 * facing) * square(1.0 - face)
                           + 0.13 * (1.0 - facing) * face * face);
     float rim = (0.70 + 0.38 * facing) * softLine(top, 1.35) + (0.12 + 0.15 * (1.0 - facing)) * softLine(lower, 1.15);
-    return strength * (mix(tone, ink, 0.33) * material
-                     + ink * (rim + (0.14 + 0.14 * facing) * exp(-top / 4.0)));
+    return strength * (mix(tone, ink, 0.42) * material
+                     + ink * (rim + (0.19 + 0.18 * facing) * exp(-top / 5.0)));
 }
 
 void main()
@@ -124,24 +125,44 @@ void main()
     float traveling = 0.69 + 0.31 * cos(voiceU * 12.3 - phase * 1.35 + 0.42 * specMir);
     float vocalRipple = mix(anchored, traveling, 0.44) + 0.06 * vocalFocus * vocalDrive;
 
-    float ampMain = max(3.0, limit * (0.08 + env * 0.92) * (wave1 + 0.14 * flash));
-    float ampVocal = max(2.0, limit * (0.05 + (mid * 0.42 + vocalDrive * 0.58) * (0.45 + 0.55 * vocalFocus)) * vocalRipple);
-    float voiceKnot = exp(-pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2.0));
+    float lane = min(1.0, abs(voiceU) * 1.75);
+    float widthDrive = lyric.w * playing * lane * (2.0 - lane)
+                     * (0.18 + 0.25 * bass + 0.17 * vocalDrive);
+    float ampMain = max(3.0, limit * min(1.0, 0.08 + env * 0.92 + widthDrive) * (wave1 + 0.14 * flash));
+    float ampVocal = max(2.0, limit * (0.05 + widthDrive * 0.82 + (mid * 0.42 + vocalDrive * 0.58) * (0.45 + 0.55 * vocalFocus)) * vocalRipple);
+    float voiceKnot = exp(-square((u - voiceCenter) / (0.105 + 0.075 * mid)));
     ampVocal += limit * 0.145 * voiceKnot * vocalDrive * playing;
     // A high note lifts a separate, fine silk edge through the midrange fold.
     float trebleBand = mix(high, specMir, 0.34);
-    float ampHigh = max(1.5, limit * (0.04 + trebleBand * (0.56 + 0.22 * highAccent))
+    float ampHigh = max(1.5, limit * (0.04 + widthDrive * 0.85 + trebleBand * (0.56 + 0.22 * highAccent))
                   * (0.60 + 0.40 * sin(u * 25.0 - phase * 2.8)));
 
+    // The two planes meet at a shared, slowly traveling knot.
+    float pinch = mix(1.0, 0.08 + 0.92 * smoothstep(0.0, 1.0, abs(voiceU) * 6.0), lyric.w * playing);
+    ampMain *= pinch;
+    ampVocal *= pinch;
+    ampHigh *= pinch;
     float dy = px.y - axisY;
     float absDy = abs(dy);
     float isBelow = step(0.0, dy);
-    float mirrorScale = mix(1.0, min(0.60, maxDown / max(1.0, limit)), isBelow);
+    float mirrorScale = mix(1.0, min(0.60 + lyric.w * 0.40, maxDown / max(1.0, limit)), isBelow);
 
     float hMain = ampMain * mirrorScale;
     float hVocal = ampVocal * mirrorScale;
     float hHigh = ampHigh * mirrorScale;
 
+    // Evaluate derivatives in a uniform branch. Slopes are in logical
+    // coordinates even on a Retina display or a scaled desktop.
+    vec3 slopes = dFdx(vec3(hMain, hVocal, hHigh)) / max(0.001, dFdx(px.x));
+    vec3 reach = vec3(hMain, hVocal, hHigh)
+               + sqrt(1.0 + slopes * slopes) * vec3(27.0, max(27.0, 0.28 * limit), 27.0);
+    vec2 centerRay = vec2((u - voiceCenter) * fieldSize.x, dy * 1.25);
+    float glowRadius = max(0.08 * fieldSize.x, 1.0);
+    float focusDist = dot(centerRay, centerRay) / square(glowRadius);
+    if (absDy > max(reach.x, max(reach.y, reach.z)) && (lyric.w < 0.5 || focusDist > 1.0)) {
+        fragColor = vec4(0.0);
+        return;
+    }
     vec4 colA = paletteAt(u);
     vec4 edge = inkAt(u);
     vec4 glint = shineAt(u);
@@ -157,8 +178,8 @@ void main()
     // fabric between the leading edges catches the same light as the cover.
     float inside = clamp((hMain - absDy) / max(1.0, hMain), 0.0, 1.0);
     float veil = smoothstep(0.0, 0.08, inside) * (1.0 - smoothstep(0.48, 1.0, inside));
-    float gloss = exp(-pow((inside - 0.21 - 0.18 * fold) * 2.8, 2.0)) * veil;
-    vec4 reflectedLight = mix(edge, glint, 0.15 + 0.24 * vocalFocus);
+    float gloss = exp(-square((inside - 0.21 - 0.18 * fold) * 2.8)) * veil;
+    vec4 reflectedLight = mix(edge, glint, 0.34 + 0.26 * vocalFocus);
     vec4 light = mix(colA, reflectedLight, 0.33)
                * (veil * (0.10 + 0.10 * env) + gloss * (0.075 + 0.10 * vocalDrive));
     // The upper and vocal folds share a translucent field near their crossing.
@@ -166,17 +187,17 @@ void main()
     float gap = max(2.0, hMain - hVocal);
     float cavity = (absDy - hVocal) / gap;
     float bridge = smoothstep(-0.16, 0.22, cavity) * (1.0 - smoothstep(0.72, 1.10, cavity));
-    float core = exp(-pow((absDy - hVocal) / max(2.2, gap * 0.20), 2.0));
+    float core = exp(-square((absDy - hVocal) / max(2.2, gap * 0.20)));
     light += mix(colA, reflectedLight, 0.45) * bridge * voiceKnot * (0.14 + 0.10 * vocalDrive);
     light += reflectedLight * core * voiceKnot * (0.10 + 0.18 * vocalDrive);
     float throat = clamp(absDy / max(1.0, hVocal), 0.0, 1.0);
     light += colA * smoothstep(-1.0, 1.5, hVocal - absDy) * (0.10 + 0.19 * throat)
            * voiceKnot * (0.45 + 0.55 * vocalDrive);
-    light += silk(absDy, hHigh, widthHigh, colA, edge,
-                  (0.28 + 0.30 * high + 0.17 * highAccent) * mix(1.0, 0.36, isBelow));
+    light += silk(absDy, hHigh, widthHigh, colA, glint,
+                  (0.34 + 0.30 * high + 0.17 * highAccent) * mix(1.0, 0.36, isBelow), slopes.z);
     light += silk(absDy, hVocal, widthVocal, colA, reflectedLight,
-                  (0.50 + 0.37 * vocalDrive + 0.12 * midAccent) * mix(1.0, 0.70, isBelow));
-    light += silk(absDy, hMain, widthMain, colA, reflectedLight, 0.76 + 0.35 * env);
+                  (0.62 + 0.32 * vocalDrive + 0.12 * midAccent) * mix(1.0, 0.70, isBelow), slopes.y);
+    light += silk(absDy, hMain, widthMain, colA, reflectedLight, 0.89 + 0.27 * env, slopes.x);
     // Fine threads travel through the body of the main fold and cross
     // as its two faces turn. Keep their reflection low under the horizon.
     float weaveA = 0.38 + 0.26 * sin(u * 16.0 - phase * 0.78);
@@ -184,10 +205,14 @@ void main()
     float strandA = absDy - (hMain - widthMain * weaveA);
     float strandB = absDy - mix(hMain - widthMain * weaveB, hVocal - widthVocal * 0.20,
                                0.23 + 0.15 * sin(voiceU * 6.0 - phase * 0.73));
-    float threads = exp(-abs(strandA) / 1.65) * (0.09 + 0.08 * env)
-                  + exp(-abs(strandB) / 2.10) * (0.06 + 0.09 * vocalDrive);
-    light += reflectedLight * threads * smoothstep(3.0, 11.0, widthMain) * mix(1.0, 0.38, isBelow);
-    float voiceSlope = dFdx(hVocal);
+    float threads = exp(-abs(strandA) / 1.65) * (0.18 + 0.10 * env)
+                  + exp(-abs(strandB) / 2.10) * (0.14 + 0.13 * vocalDrive);
+    // The highlights follow the fabric and come together at its turning edge.
+    float crossing = mix(weaveA, weaveB, 0.5);
+    float glimmer = exp(-abs(absDy - hMain + widthMain * crossing) / 0.87);
+    light += (reflectedLight * threads + glint * glimmer * (0.12 + 0.15 * flash))
+             * smoothstep(3.0, 11.0, widthMain) * mix(1.0, 0.38, isBelow);
+    float voiceSlope = slopes.y;
     float vocalDist = abs(absDy - hVocal) * inversesqrt(1.0 + voiceSlope * voiceSlope);
     float litSeam = (1.0 - smoothstep(0.55, 2.10, vocalDist)) * voiceKnot
                   * (0.72 + 0.28 * vocalDrive);
@@ -196,7 +221,7 @@ void main()
     light = mix(light, mix(edge, glint, 0.90), litSeam);
     float reflection = (0.38 + 0.20 * exp(-absDy / max(4.0, maxDown * 0.64)) + 0.13 * litSeam)
                      * (0.84 + 0.17 * vocalFocus + 0.06 * env);
-    light *= mix(1.0, reflection, isBelow) * mix(0.38, 1.0, playing);
+    light *= mix(1.0, reflection + 0.23 * lyric.w, isBelow) * mix(0.38, 1.0, playing);
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);
@@ -206,10 +231,12 @@ void main()
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
     light += edge * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
     light += edge * shock * 0.85 * playing;
-    float caustic = exp(-pow((u - voiceCenter) / (0.034 + 0.025 * vocalDrive), 2.0));
+    float caustic = exp(-square((u - voiceCenter) / (0.034 + 0.025 * vocalDrive)));
     light += reflectedLight * exp(-absDy / 3.7) * voiceKnot * (0.12 + 0.18 * vocalDrive) * playing;
     light = mix(light, glint, caustic * exp(-absDy / 1.6) * (0.55 + 0.35 * bass) * playing);
 
+    float pool = exp(-6.0 * focusDist) * (0.43 + 0.25 * vocalDrive);
+    light += glint * pool * playing * lyric.w;
     light *= edgeFade;
     fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

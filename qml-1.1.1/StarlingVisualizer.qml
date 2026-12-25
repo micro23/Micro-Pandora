@@ -96,7 +96,7 @@ Item {
         for (const bird of birds) {
           if (!bird || (!near && bird.size < 8)) continue
           const span = (near ? 2.75 : 3.22) * bird.size
-          const ca = Math.cos(bird.angle), sa = Math.sin(bird.angle)
+          const ca = near ? Math.cos(bird.angle) : bird.ca, sa = near ? Math.sin(bird.angle) : bird.sa
           const edge = Math.max(0.55, Math.min(1.55, 0.017 * span))
           ctx.setTransform(ca, sa, -sa, ca, bird.x * width, bird.y * height)
           ctx.globalAlpha = root.underwingOpacity * (near ? bird.fade : 0.76 * bird.light)
@@ -135,7 +135,7 @@ Item {
       // highlights behind them to survive in the densest part of a turn.
       for (const bird of root.flight.middle) {
         const span = 3.22 * bird.size
-        const ca = Math.cos(bird.angle), sa = Math.sin(bird.angle)
+        const ca = bird.ca, sa = bird.sa
         ctx.setTransform(ca, sa, -sa, ca, bird.x * width, bird.y * height)
         ctx.globalAlpha = bird.light
         ctx.drawImage(root.atlas, bird.frame * 96, bird.pose * 96, 96, 96,
@@ -189,7 +189,14 @@ Item {
         }
         ctx.globalAlpha = 1
         ctx.globalCompositeOperation = "source-in"
-        ctx.fillStyle = bird.ink
+        // Light catches the upper feathers first, then falls away along
+        // the chest. Preserve the atlas alpha, including the flight tips.
+        const key = ctx.createLinearGradient(width * 0.70, height * 0.20, width * 0.39, height * 0.80)
+        key.addColorStop(0, Qt.tint(bird.ink, "#95ffffff"))
+        key.addColorStop(0.43, Qt.tint(bird.ink, "#40ffffff"))
+        key.addColorStop(0.59, bird.ink)
+        key.addColorStop(1, Qt.darker(bird.ink, 1.22))
+        ctx.fillStyle = key
         ctx.fillRect(0, 0, width, height)
       }
     }

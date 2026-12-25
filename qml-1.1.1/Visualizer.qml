@@ -53,24 +53,13 @@ Item {
   readonly property var materialStops: {
     const lamp = Math.max(coverLight.r, coverLight.g, coverLight.b)
     const background = Api.luma(backdropColor)
-    const minimum = 1.055 * Math.pow((background + 0.05) * 2.15 - 0.05, 1 / 2.4) - 0.055
-    function illuminate(c, value) {
-      const peak = Math.max(c.r, c.g, c.b)
-      if (value <= peak) return c
-      // Grazing light on charcoal remains neutral. Multiplying a one-code
-      // RGB difference in near-black pigment would create a colored rim.
-      if (Api.chroma(c) < 0.09)
-        return Qt.rgba(c.r + value - peak, c.g + value - peak, c.b + value - peak, 1)
-      return Qt.rgba(c.r * value / peak, c.g * value / peak, c.b * value / peak, 1)
-    }
+    const glint = background < 0.18 ? Qt.rgba(1, 1, 1, 0.18 + lamp * 0.19)
+                                    : Qt.rgba(0, 0, 0, 0.42)
     return colorStops.map(stop => {
-      const c = stop.ink, level = Api.luma(c)
-      const contrast = (Math.max(level, background) + 0.05) / (Math.min(level, background) + 0.05)
-      const edge = background < 0.12 && contrast < 2.15 ? illuminate(c, minimum) : c
-      const value = Math.max(edge.r, edge.g, edge.b)
-      const shine = illuminate(edge, Math.min(lamp, value + 0.24))
-      const glass = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.18))
-      const silk = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.33))
+      const edge = Api.stageInk(stop.ink, background)
+      const shine = Qt.tint(edge, glint)
+      const glass = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.38))
+      const silk = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.42))
       const terrain = Qt.tint(stop.color, Qt.rgba(edge.r, edge.g, edge.b, 0.52))
       return {at: stop.at, edge, shine, glass, silk, terrain}
     })
