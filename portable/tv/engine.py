@@ -14,23 +14,36 @@ from cover_art import cover_decoder
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
 from native_pandora_session import KeyringError, KeyringSessionStore
-from station_art_cache import StationArtCache, fetch_image
+from station_art_cache import StationArtCache, cache_key, fetch_image
 
 
 class TVPandora(DirectPandora):
+    def sync_art(self):
+        if station_cache is not None:
+            station_cache.set_library(public_thumbnail(url) for url in self.station_images.values())
+
+    def saved_row(self, key, name):
+        url = self.station_images.get(key, "")
+        # Keep the original URL for legacy fallback. Android's memory cache
+        # follows the exact same identity as the persistent cache.
+        if url and station_cache is not None:
+            return key, name, url, cache_key(public_thumbnail(url))
+        return key, name, url
+
     def stations(self):
         rows = super().stations()
-        if station_cache is not None:
-            station_cache.set_library(public_thumbnail(self.station_images.get(key, "")) for key, _ in rows)
-        return [(key, name, self.station_images.get(key, "")) for key, name in rows]
+        self.sync_art()
+        return [self.saved_row(key, name) for key, name in rows]
 
     def search_factories(self, text):
         rows = super().search_factories(text)
         return [(key, name, self.search_images.get(key, "")) for key, name in rows]
 
 
-def station_art(url, saved=False):
+def station_art(url, saved=False, disk_only=False):
     preferred = public_thumbnail(url)
+    if disk_only:
+        return station_cache.read(preferred) if saved and station_cache is not None else b""
 
     def download(wanted):
         image = _station_image(wanted)
@@ -45,6 +58,11 @@ def station_art(url, saved=False):
         # Missing or invalid images are retried only on the UI's normal schedule.
         return b""
     return download(preferred)
+
+
+def invalid_station_art(url):
+    if station_cache is not None:
+        station_cache.invalidate(public_thumbnail(url))
 
 
 def _station_image(url):
@@ -124,7 +142,12 @@ def run(action, x="", y="", pos=0):
     if action == "create":
         image = client.search_images.get(x, "")
         key, name = client.create_station(x)
-        return dict(created=[key, name, client.station_images.get(key) or image])
+        # A new station can be displayed immediately, without a library
+        # refresh. Admit its artwork only after the server confirms creation.
+        if not client.station_images.get(key):
+            client.station_images[key] = image
+        client.sync_art()
+        return dict(created=client.saved_row(key, name))
     if action == "play":
         item = client.select(x)
     elif current is None or current.index != int(x):

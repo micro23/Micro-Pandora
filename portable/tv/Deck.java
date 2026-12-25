@@ -278,6 +278,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void rows(JSONArray data, boolean search) {
     entries.clear();
     results = search;
+    String[] words = search || filter.isEmpty() ? null : filter.toLowerCase(Locale.ROOT).split(" +");
     for (int k = 0; k < (search ? 1 : 2); k++)
       for (int i = 0; i < data.length(); i++) {
         JSONArray row = data.optJSONArray(i);
@@ -285,18 +286,20 @@ final class Deck extends View implements Choreographer.FrameCallback {
         String id = row.optString(0), name = row.optString(1);
         if (!search && pins.contains(id) != (k == 0)) continue;
         boolean match = true;
-        if (!search)
-          for (String word : filter.toLowerCase(Locale.ROOT).split(" +"))
-            if (!name.toLowerCase(Locale.ROOT).contains(word)) match = false;
-        if (match) entries.add(new String[] {id, name, row.optString(2, "")});
+        if (words != null) {
+          String normalized = name.toLowerCase(Locale.ROOT);
+          for (String word : words)
+            if (!normalized.contains(word)) { match = false; break; }
+        }
+        if (match) entries.add(new String[] {id, name, row.optString(2, ""), row.optString(3, "")});
       }
     measureStationDrawer();
     grid = new StationGrid(entries.size());
     sel = 0;
     start = 0;
+    String last = p.stationId.isEmpty() ? sourcePreferences().getString("last", "") : p.stationId;
     for (int i = 0; i < entries.size(); i++)
-      if (entries.get(i)[0].equals(
-          p.stationId.isEmpty() ? sourcePreferences().getString("last", "") : p.stationId)) sel = i;
+      if (entries.get(i)[0].equals(last)) { sel = i; break; }
     if (entries.isEmpty()) sel = !p.personalActive && filter.isEmpty() ? -1 : -2;
     if (search || p.track == null) {
       zone = 2;
@@ -558,6 +561,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return true;
   }
 
+  void warmNeighbors(int first, int end, int distance) {
+    if (results || p.personalActive) return;
+    for (int i = max(0, first - distance); i < first; i++) stationArt.warm(entries.get(i));
+    for (int i = end; i < min(entries.size(), end + distance); i++) stationArt.warm(entries.get(i));
+  }
+
   void stationCards() {
     int count = entries.size();
     grid.reveal(sel);
@@ -600,7 +609,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         sleeveClip.addRoundRect(sleeveBounds, 8, 8, Path.Direction.CW);
         c.save();
         c.clipPath(sleeveClip);
-        image(stationArt.get(row[2], !results), x + 5, y + 5, art);
+        image(stationArt.get(row[2], row[3]), x + 5, y + 5, art);
         c.restore();
         if (pins.contains(row[0])) {
           round(x + width - 30, y + 9, 21, 21, 11, stationFocus);
@@ -615,6 +624,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
     }
     if (grid.rows > grid.visible) {
+      warmNeighbors(grid.first * grid.columns, (grid.first + grid.visible) * grid.columns, grid.columns);
       float h = max(18, 380f * grid.visible / grid.rows);
       round(940, 87, 3, 380, 2, alpha(ink, 35));
       round(940, 87 + (380 - h) * grid.first / (grid.rows - grid.visible), 3, h, 2, stationFocus);
@@ -686,6 +696,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
 
     start = max(0, min(count - VISIBLE_ROWS, sel - VISIBLE_ROWS / 2));
+    warmNeighbors(start, start + VISIBLE_ROWS, 2);
     for (int i = start; i < min(count, start + VISIBLE_ROWS); i++) {
       String[] row = entries.get(i);
       boolean selected = focus(2, i), active = row[0].equals(p.stationId),
@@ -707,7 +718,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       c.save();
       c.clipPath(sleeveClip);
       brush.setColor(-1);
-      Bitmap photo = stationArt.get(row[2], !results);
+      Bitmap photo = stationArt.get(row[2], row[3]);
       if (photo != null) c.drawBitmap(photo, null, sleeveBounds, brush);
       else {
         round(28, y - 15, 30, 30, 5, alpha(key, 35));
@@ -1035,7 +1046,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       boolean playing = row.optString(0).equals(p.stationId);
       round(46, y, 868, 53, 10, current ? mix(shell, accent, .24f) : alpha(ink, 15));
       if (current) outline(46, y, 868, 53, 10, true);
-      image(stationArt.get(row.optString(2), true), 54, y + 6, 41);
+      image(stationArt.get(row.optString(2), row.optString(3)), 54, y + 6, 41);
       text(row.optString(1), 112, y + 26, 16, ink, 495, false, current, false);
       boolean rename = current && !removeAction;
       boolean remove = current && removeAction;
@@ -1363,6 +1374,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     } else {
       stage(left);
     }
+    stationArt.begin();
     if (!full && popup != 5) {
       if (libraryOnly) stationCards();
       else {
@@ -1375,6 +1387,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (popup!=0) targetCount=0;
     if (popup == 5) manageStations();
     else if (popup > 0) drawMenu();
+    stationArt.end();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
       if (libraryOnly || popup == 5) round(20, 490, 920, 35, 10, shell);
       float w = min(649, notice.length() * 6.4f + 40);

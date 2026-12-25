@@ -242,6 +242,50 @@ class Port(unittest.TestCase):
             call("logout")
             self.assertFalse(list((Path(directory) / "saved-station-art").iterdir()))
 
+    def test_saved_thumbnails_reuse_rotated_links_and_detect_replacements(self):
+        base = "https://cont-1.p-cdn.com/images/public/int/1/c.jpg"
+        url = base + "?Expires=42&Signature=old&v=3"
+        rotated = base.replace("cont-1", "cont-2") + "?Expires=84&Signature=new&v=3"
+        updated = rotated.replace("v=3", "v=4")
+
+        def station(link):
+            response = {"stations": [{"stationId": "1", "name": "Station", "artUrl": link}]}
+            with patch.object(engine.client, "request", return_value=response):
+                return call("stations")["rows"][0]
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                engine, "_station_image", return_value=PHOTO) as fetch:
+            call("boot", self.v, directory)
+            row = station(url)
+            self.assertEqual(row[2], url)
+            self.assertFalse(engine.station_art(url, True, True))
+            fetch.assert_not_called()
+            self.assertEqual(engine.station_art(url, True), PHOTO)
+            engine.client = engine.station_cache = None
+            call("boot", self.v, directory)
+            self.assertEqual(station(rotated)[3], row[3])
+            self.assertEqual(engine.station_art(rotated, True, True), PHOTO)
+            self.assertFalse(engine.station_art(url, True))
+            self.assertNotEqual(station(updated)[3], row[3])
+            self.assertFalse(engine.station_art(updated, True, True))
+            fetch.assert_called_once_with(url)
+
+    def test_create_admits_art_before_refresh_and_invalid_decode_refills(self):
+        url = "https://cont-1.p-cdn.com/new"
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                engine, "_station_image", return_value=PHOTO) as fetch:
+            call("boot", self.v, directory)
+            engine.client.search_images["SF:mcR10"] = url
+            with patch.object(engine.client, "create_station", return_value=("ST:2", "New")):
+                created = call("create", "SF:mcR10")["created"]
+            self.assertEqual(created, ["ST:2", "New", url, station_art_cache.cache_key(url)])
+            self.assertEqual(engine.station_art(url, True), PHOTO)
+            self.assertEqual(engine.station_art(url, True, True), PHOTO)
+            engine.invalid_station_art(url)
+            self.assertFalse(engine.station_art(url, True, True))
+            self.assertEqual(engine.station_art(url, True), PHOTO)
+            self.assertEqual(fetch.call_count, 2)
+
     def test_session(self):
         with (
             patch.object(engine.client, "_authenticate", return_value="mock-session"),

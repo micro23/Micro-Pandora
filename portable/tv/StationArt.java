@@ -3,14 +3,14 @@ package org.micro23.micropandora.tv32;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.util.LruCache;
-import java.util.*;
 import java.util.concurrent.*;
 
-/** UI-thread cache. Only visible rows request work, with no backlog during fast scrolling. */
+/** Decode off the UI thread. The grid, drawer and editor share decoded images. */
 final class StationArt {
   private final Deck deck;
-  private final ExecutorService workers = Executors.newFixedThreadPool(2);
-  private final Set<String> pending = new HashSet<>();
+  private final StationArtQueue queue = new StationArtQueue();
+  private final ThreadPoolExecutor workers;
+  private final LruCache<String, Long> searchRetry = new LruCache<>(32);
   private final LruCache<String, Long> retry = new LruCache<>(100);
   private final LruCache<String, Bitmap> cache =
       new LruCache<String, Bitmap>(6 * 1024 * 1024) {
@@ -22,61 +22,108 @@ final class StationArt {
 
   StationArt(Deck deck) {
     this.deck = deck;
+    int limit = 2 * StationArtQueue.PER_LANE;
+    workers = new ThreadPoolExecutor(limit, limit, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(limit),
+        runnable -> new Thread(() -> {
+          android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+          runnable.run();
+        }, "StationArt"));
+    workers.allowCoreThreadTimeOut(true);
   }
 
-  Bitmap get(String url, boolean saved) {
-    if (url.isEmpty() || workers.isShutdown()) return null;
-    // Transient search artwork must not prevent the same cover being stored
-    // later once the station is actually in the saved collection.
-    String key = (saved ? "saved:" : "search:") + url;
+  void begin() {
+    queue.begin();
+  }
+
+  Bitmap get(String url, String savedKey) {
+    return lookup(url, savedKey, true);
+  }
+
+  void warm(String[] row) {
+    if (!row[3].isEmpty()) lookup(row[2], row[3], false);
+  }
+
+  private Bitmap lookup(String url, String savedKey, boolean visible) {
+    if (url.isEmpty()) return null;
+    boolean saved = !savedKey.isEmpty();
+    // Saved keys are digests. Search URLs are transient and cannot mask
+    // a future saved request to persist the same image.
+    String key = saved ? savedKey : url;
     Bitmap hit = cache.get(key);
-    if (hit != null || pending.size() >= 2 || pending.contains(key)) return hit;
-    Long after = retry.get(key);
-    if (after != null && SystemClock.elapsedRealtime() < after) return null;
-    pending.add(key);
-    workers.execute(
-        () -> {
-          Bitmap photo = load(url, saved);
-          deck.p.ui(
-              () -> {
-                if (workers.isShutdown()) return;
-                pending.remove(key);
-                if (photo != null) cache.put(key, photo);
-                else retry.put(key, SystemClock.elapsedRealtime() + 60000L);
-                if (deck.popup == 5 || (deck.side && !deck.full)) deck.invalidate();
-              });
-        });
+    if (hit != null) return hit;
+    Long after = (saved ? retry : searchRetry).get(url);
+    if (after == null || SystemClock.elapsedRealtime() >= after) {
+      // An eight-column grid uses ~190 physical pixels per cover at 1080p.
+      // Fit 16 cards and both adjacent rows within the same 6 MiB budget.
+      int count = saved ? deck.p.rows.length() : deck.entries.size();
+      queue.want(key, url, count > 16 ? 208 : 288, saved, visible);
+    }
     return null;
   }
 
-  private Bitmap load(String url, boolean saved) {
+  void end() {
+    queue.end();
+    pump();
+  }
+
+  private void pump() {
+    // onResume redraws the current viewport. Never drain an old page
+    // in the background while someone is using another app.
+    if (workers.isShutdown() || !deck.p.foreground) return;
+    StationArtQueue.Request next;
+    while ((next = queue.take()) != null) {
+      StationArtQueue.Request task = next;
+      workers.execute(() -> {
+        Bitmap photo = load(task);
+        deck.p.ui(() -> {
+          if (workers.isShutdown()) return;
+          boolean finished = photo != null || !task.disk;
+          queue.complete(task, photo != null);
+          if (photo != null) cache.put(task.key, photo);
+          else if (finished)
+            (task.saved ? retry : searchRetry).put(task.url, SystemClock.elapsedRealtime() + 60000L);
+          if (finished && task.visible && deck.p.foreground) deck.invalidate();
+          // Start the next load immediately. Do not wait for another frame.
+          pump();
+        });
+      });
+    }
+  }
+
+  private Bitmap load(StationArtQueue.Request task) {
     try {
-      byte[] bytes = deck.p.engine.callAttr("station_art", url, saved).toJava(byte[].class);
+      byte[] bytes = deck.p.engine.callAttr("station_art", task.url, task.saved, task.disk)
+          .toJava(byte[].class);
       if (bytes.length == 0) return null;
-      BitmapFactory.Options options = new BitmapFactory.Options();
-      options.inJustDecodeBounds = true;
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-      int edge = Math.max(options.outWidth, options.outHeight);
-      if (edge < 1 || edge > 8192) return null;
-      options.inJustDecodeBounds = false;
-      options.inSampleSize = 1;
-      // Fit 16 visible 288px ARGB cards plus two in-flight images.
-      // Cap the cached image so a full page still fits the Fire Stick cache.
-      while (edge / (options.inSampleSize * 2) >= 256) options.inSampleSize *= 2;
-      Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-      if (photo != null) {
-        int longest = Math.max(photo.getWidth(), photo.getHeight());
-        if (longest > 288) {
-          float scale = 288f / longest;
-          photo = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(photo.getWidth() * scale)),
-              Math.max(1, Math.round(photo.getHeight() * scale)), true);
-        }
-        photo.prepareToDraw();
-      }
-      return photo;
+      Bitmap image = decode(bytes, task.edge);
+      // Header probes cannot detect every truncated or unsupported image.
+      if (image == null && task.saved) deck.p.engine.callAttr("invalid_station_art", task.url);
+      return image;
     } catch (Exception ignored) {
       return null;
     }
+  }
+
+  private static Bitmap decode(byte[] bytes, int target) {
+    BitmapFactory.Options options = new BitmapFactory.Options();
+    options.inJustDecodeBounds = true;
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+    int edge = Math.max(options.outWidth, options.outHeight);
+    if (edge < 1 || edge > 8192) return null;
+    options.inJustDecodeBounds = false;
+    options.inSampleSize = 1;
+    while (edge / (options.inSampleSize * 2) >= Math.min(target, 256)) options.inSampleSize *= 2;
+    Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+    if (photo != null) {
+      int longest = Math.max(photo.getWidth(), photo.getHeight());
+      if (longest > target) {
+        float scale = (float) target / longest;
+        photo = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(photo.getWidth() * scale)),
+            Math.max(1, Math.round(photo.getHeight() * scale)), true);
+      }
+      photo.prepareToDraw();
+    }
+    return photo;
   }
 
   void close() {

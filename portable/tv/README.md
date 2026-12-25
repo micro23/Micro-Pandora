@@ -22,7 +22,7 @@ From Play, press Left once for **Snooze (Tired of this song)**, again for **Thum
 
 Stations closes when your selected station starts playing. Turn off **Settings → Auto-hide Stations** to keep the list open. From a station row, press Right for the rating controls or Back for Play. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume. The TV app does not offer a Previous song button for Pandora; supported Android Now Playing surfaces can show distinct Thumbs down, Snooze, and Thumbs up actions when Pandora allows them.
 
-The Stations panel shows seven rows. Visible rows load station artwork from Pandora in the background. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. **Filter** applies only to saved stations.
+The Stations panel shows seven rows. The grid, drawer and editor reuse decoded artwork. Saved station art also stays in private storage across restarts. The player loads nearby rows from disk and downloads missing covers when they become visible. Search art stays in memory. Removing a station or signing out clears saved images no longer in use. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. **Filter** applies only to saved stations.
 
 Choose **Add Station** and search Pandora for an artist, song or genre. Select a result, then choose **Add only** to keep listening or **Add and play** to switch stations. Press Back from the results to return to your saved stations and previous filter. If search is unavailable, add the station at pandora.com with the same account and choose **Add Station → Refresh** on the TV. Personal audio still has **Add Music**.
 
@@ -57,7 +57,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -encoding UTF-8 -d build/tests AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
+javac -encoding UTF-8 -d build/tests AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
