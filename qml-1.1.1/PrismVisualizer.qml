@@ -71,7 +71,7 @@ Item {
     x: start.x
     y: start.y - height / 2
     width: Math.hypot(end.x - start.x, end.y - start.y)
-    height: fadeIn ? 0.90 + 1.5 * strength : 0.95 + 4.0 * strength
+    height: (fadeIn ? 1.15 + 1.65 * strength : 1.45 + 3.6 * strength) * Math.max(1, Math.min(2, root.size / 265))
     transformOrigin: Item.Left
     rotation: Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI
 
@@ -149,6 +149,44 @@ Item {
     fadeIn: true
   }
 
+  // A small static pool of refracted light. Drive the compositor opacity
+  // with the music instead of repainting the reflections every frame.
+  Loader {
+    active: root.visible && root.immersive && root.size > 0
+    objectName: "prismFloor"
+    x: root.cx - width / 2
+    y: root.baseY - height * .12
+    width: root.size * 1.52
+    height: Math.max(1, Math.min(root.size * .39, root.height - root.baseY))
+    opacity: .67 + .33 * root.envelope.energy
+    sourceComponent: Canvas {
+      onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
+      onPaint: {
+        if (width < 1 || height < 1) return
+        const ctx = getContext("2d")
+        ctx.reset()
+        function caustic(x, y, rx, ry, skew, color) {
+          ctx.save()
+          ctx.translate(width * x, height * y)
+          ctx.rotate(Math.atan2(-skew * width, ry * height))
+          ctx.scale(rx * width, ry * height)
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+          g.addColorStop(0, color)
+          g.addColorStop(1, Qt.rgba(0,0,0,0))
+          ctx.fillStyle = g
+          ctx.fillRect(-1, -1, 2, 2)
+          ctx.restore()
+        }
+        caustic(.5,.16,.5,.40,0,Qt.rgba(.35,.72,1,.66))
+        caustic(.5,.15,.37,.045,0,Qt.rgba(.78,.92,1,.94))
+        caustic(.19,.19,.07,.7,.042,Qt.rgba(.45,.84,1,.84))
+        for (let i = 0; i < 8; ++i)
+          caustic(.78 - i*.006,.20,.062,.80,-.06 - i*.011,Commons.Util.alpha(root.colors[i],.52))
+      }
+    }
+  }
+
   // The glass plate stores only the cut faces. Entry, refraction, dispersion
   // and the moving tips are rendered independently from the audio bands.
   Image {
@@ -170,6 +208,26 @@ Item {
     tint: "#f7f9ff"
     strength: 0.26 + root.envelope.energy * 0.38
     taper: 1
+  }
+
+  // Catch the white beam where it strikes the cut surface. Keep the
+  // actual spectral split at the optical center for continuous ray joins.
+  Rectangle {
+    x: root.entry.x - width / 2
+    y: root.entry.y - height / 2
+    width: Math.max(3, root.size * .023)
+    height: width
+    radius: width / 2
+    color: "#f7ffff"
+    opacity: .76 + .24 * root.envelope.energy
+    scale: 1 + .6 * root.envelope.flash
+    Rectangle {
+      anchors.centerIn: parent
+      width: parent.width * 2.5
+      height: width
+      radius: width / 2
+      color: "#3558cfff"
+    }
   }
 
   // A raking highlight catches the bottom bevel. Keep its footprint inside
@@ -229,16 +287,20 @@ Item {
         const spectrum = root.colors[index]
         const artwork = root.coverTones[index]
         if (!artwork) return spectrum
-        // Keep rays distinct on monochrome covers. As the artwork gains
-        // chroma, desktop returns to the full album palette.
-        const mix = 0.29 + 0.71 * Api.clampUnit(Api.chroma(artwork) / 0.18)
-        return Qt.tint(spectrum, Commons.Util.alpha(artwork, mix))
+        // Keep the wavelengths ordered even when several bands draw the
+        // same dark pigment from the cover. Retain its hue at the glass.
+        const mix = .15 + .32 * Api.clampUnit(Api.chroma(artwork) / .32)
+        const dye = Qt.tint(spectrum, Commons.Util.alpha(artwork, mix))
+        const peak = Math.max(dye.r, dye.g, dye.b)
+        const floor = .62 * Math.min(dye.r, dye.g, dye.b)
+        const scale = .99 / Math.max(.01, peak - floor)
+        return Qt.rgba((dye.r-floor)*scale, (dye.g-floor)*scale, (dye.b-floor)*scale, 1)
       }
       // Preserve a white input; only the refracted material takes cover pigment.
       readonly property color tint: bandColor
       // Only the warm half opens on bass; the cool half opens on treble.
       // Shared endpoints keep the eight wavelengths in order as the fan bends.
-      readonly property real mouth: 0.055 + root.envelope.energy * 0.075
+      readonly property real mouth: 0.087 + root.envelope.energy * 0.076
       readonly property real facet: 0.56 + (0.5 - fraction) * mouth
       readonly property point exitPoint: root.rightFace(facet)
       readonly property point upperEdge: root.rightFace(facet - mouth / 14)
@@ -249,9 +311,9 @@ Item {
       readonly property real trebleSpread: Math.min(1, root.envelope.high * 1.30 + 0.24 * root.envelope.highAccent)
       readonly property bool warm: fraction < 0.5
       readonly property real fanRadius: Math.min(root.height * 0.48 + root.fanClearance,
-        root.height * (0.14 + 0.32 * (warm ? bassSpread : trebleSpread) + 0.28 * root.fanOpening))
-      readonly property real fanEndY: root.height * 0.5 + (1 - 2 * fraction) * fanRadius
-      readonly property real visibleReach: reach + 0.32 * root.fanOpening * (1 - reach)
+        root.height * (0.21 + 0.26 * (warm ? bassSpread : trebleSpread) + 0.28 * root.fanOpening))
+      readonly property real fanEndY: root.height * 0.5 + (1 - 2 * fraction) * fanRadius - Math.min(.065 * root.height, Math.max(0, root.height * .5 - fanRadius))
+      readonly property real visibleReach: reach + (0.60 + 0.21 * root.fanOpening) * (1 - reach)
       // Reflect the internal ray across the normal of the exit facet. Its
       // weak second image lands on the foot separately for each wavelength.
       readonly property real footX: {
@@ -266,13 +328,13 @@ Item {
       // Each ribbon shares an edge with its neighbor where it leaves the glass.
       Shape {
         anchors.fill: parent
-        opacity: 0.23 + 0.77 * ray.drive
+        opacity: 0.68 + 0.32 * ray.drive
         ShapePath {
           strokeWidth: -1
           startX: ray.upperEdge.x; startY: ray.upperEdge.y
           fillGradient: LinearGradient {
             x1: ray.exitPoint.x; y1: ray.exitPoint.y; x2: ray.footX; y2: root.baseY
-            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.09) }
+            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.04) }
             GradientStop { position: 0.57; color: Commons.Util.alpha(ray.tint, 0.025) }
             GradientStop { position: 1; color: Commons.Util.alpha(ray.tint, 0.12) }
           }
@@ -294,8 +356,8 @@ Item {
           startX: ray.upperEdge.x; startY: ray.upperEdge.y
           fillGradient: LinearGradient {
             x1: ray.exitPoint.x; x2: ray.tip.x; y1: ray.exitPoint.y; y2: ray.tip.y
-            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.32) }
-            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.16) }
+            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.52) }
+            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.33) }
             GradientStop { position: 1; color: Commons.Util.alpha(ray.tint, 0) }
           }
           PathLine { x: ray.tip.x; y: ray.tip.y - ray.tipHalf }
@@ -319,7 +381,7 @@ Item {
         end: ray.tip
         tint: ray.tint
         strength: 0.09 + 0.91 * ray.drive
-        opacity: 0.24 + 0.76 * ray.drive
+        opacity: 0.74 + 0.26 * ray.drive
         front: ray.travel
         attack: ray.impulse
       }

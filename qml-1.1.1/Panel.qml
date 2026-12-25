@@ -689,14 +689,15 @@ Item {
 
       AlbumBackdrop {
         id: windowBackdrop
+        effectStage: root.immersive && visualizer.visualizing
         orbitStage: root.currentTab === "nowplaying" && visualizer.displayMode === 2
         objectName: "windowAlbumBackdrop"
         anchors.fill: parent
         visible: root.opened
         fullWindow: true
         showArtwork: !root.useOmarchyTheme && root.connected
-        baseColor: orbitStage && !root.useOmarchyTheme ? Qt.darker(root.background, 2.25) : root.surface
-        secondaryColor: orbitStage && !root.useOmarchyTheme ? baseColor : Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
+        baseColor: (orbitStage || effectStage) && !root.useOmarchyTheme ? Qt.darker(root.background, 2.25) : root.surface
+        secondaryColor: (orbitStage || effectStage) && !root.useOmarchyTheme ? baseColor : Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
         artSource: root.opened && root.service ? String(root.service.artUrl || "") : ""
         // The running shell can retain an older keepLoaded Service after an
         // upgrade. Its status already carries the new helper's backdrop URL.
@@ -1729,6 +1730,8 @@ Item {
                   secondary: root.visualizerSwatches[Math.min(1, root.visualizerSwatches.length - 1)].color
                   bounceLight: root.visualizerSwatches[Math.min(2, root.visualizerSwatches.length - 1)].color
                   artworkVisible: windowBackdrop.silhouetteReady
+                  stageHeight: visualizer.height
+                  immersive: root.immersive
                   rimLight: root.visualizerSwatches[Math.min(5, root.visualizerSwatches.length - 1)].color
                   horizon: mode !== 2 ? 0.69 : root.immersive ? 0.56 : lyricsStage.visible
                     ? Math.max(.43, 1 - (lyricsStage.height + 16) / Math.max(1, height) - .11) : .85
@@ -1881,8 +1884,6 @@ Item {
                         font.letterSpacing: -Style.space(0.7)
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         wrapMode: Text.Wrap
-                        maximumLineCount: heroStage.tight ? (heroStage.height < Style.space(142) ? 1 : 2) : heroStage.compact ? 2 : 3
-                        elide: Text.ElideRight
                       }
 
                       PlayerButton {

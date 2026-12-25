@@ -66,6 +66,10 @@ void main() {
     float pressure=kick*(1.-beatAge)*exp(-waveOffset*waveOffset);
     float crest=.345+.09*sin(13.6*x-phase*.67)+.051*cos(28.*x+phase*.44)
                 +.019*sin(56.*x-phase*.38)+.145*low+.235*note+.122*pressure;
+    if (immersive>.5) {
+        crest=.48+.29*x+.14*sin(x*8.-phase*.48)+.055*cos(x*16.-phase*.34)
+            +.07*note+.05*pressure;
+    }
     float body=.62+.36*low+.22*mid;
     vec2 dxy=vec2(u*8.7,y*3.9);
     vec2 flow=vec2(lattice(dxy*.72+vec2(3.6,-phase*.43)),
@@ -80,7 +84,8 @@ void main() {
     vec2 dustUV=vec2(u+.037*flow.x+.013*sin(phase*.69+y*7.),.57-delta*1.82+.09*roll);
     float dust=texture(dustMap,clamp(dustUV,0.,1.)).a;
     float column=.40+.60*smoothstep(.20,.81,roll+.27*rag);
-    float plumes=pow(.52+.48*sin(25.*x+phase*.46+flow.y*2.),3.2);
+    float plume=.52+.48*sin(25.*x+phase*.46+flow.y*2.);
+    float plumes=plume*plume*plume;
     float loft=.092+.129*plumes+.115*mid+.065*note;
     float shelf=delta-loft-.056*flow.y;
     float veil=exp(-abs(delta-.017)/(body*(.10+.026*roll)))*
@@ -90,7 +95,7 @@ void main() {
     float top=blade(shelf,.034+highs*.016,aa)*column*(.42+.58*plumes);
     float wisps=blade(shelf-.058-.041*flow.x,.027,aa)*plumes*(.21+.44*rag);
     float under=blade(delta+.073+.031*coil,.049,aa)*(.24+.31*roll);
-    float grains=pow(coil,.9)*dust*exp(-abs(delta-.010)/.145)*
+    float grains=coil*dust*exp(-abs(delta-.010)/.145)*
                  (.096+.19*highs+.13*nebulaAttacks.z);
     vec2 cloudUV=vec2(u+.033*flow.x+.010*sin(phase*.62+y*7.),
                        .5-delta/(body*1.22)+.035*flow.y);
@@ -108,8 +113,26 @@ void main() {
     vec3 pigment=texture(paletteStrip,vec2(hue,1./6.)).rgb;
     vec3 crestTone=texture(paletteStrip,vec2(hue,5./6.)).rgb;
     pigment=mix(pigment,vec3(.20,.22,.26),.055);
-    vec3 smoke=pigment*.83;
-    vec3 light=mix(crestTone,vec3(1.),.08+.30*power);
+    // Reuse the warped noise and its derivatives for fine strands.
+    // The high-frequency veil stays attached to the audio-driven crest.
+    float filament=blade(delta+.079*flow.y-.047*rag,.0055,aa)*(.27+.66*coil);
+    hot+=filament*(.24+.36*power)+spine*.22;
+    if (immersive>.5) {
+        // Fold a second current through the same advected field, reusing
+        // the noise samples and keeping crossings luminous and irregular.
+        float stream=y-(.52-.52*x+.14*sin(x*11.+phase*.37)+.06*mid-.055*note)
+                    -.17*flow.y+.082*(rag-.5)+.027*(coil-.5);
+        float turbulence=.45+.75*smoothstep(.25,.72,roll);
+        float width2=clamp(fwidth(stream),.0025,.021);
+        float cloud=blade(stream,.071,width2)*turbulence;
+        float trace=blade(stream-.024*flow.x,.006,width2)*(.42+.58*coil);
+        float knot=exp(-14.*abs(stream)-16.*abs(delta));
+        mass+=cloud*.50;
+        hot+=trace*(.38+.49*power)+cloud*.22+knot*.62;
+    }
+    float peak=max(.2,max(pigment.r,max(pigment.g,pigment.b)));
+    vec3 smoke=pigment*mix(.95,.83/peak,.71);
+    vec3 light=mix(mix(crestTone,smoke,.42),vec3(1.),.09+.35*power);
     float sparkle=0.;
     if(immersive>.5) {
         vec2 grid=pos/21.;
@@ -120,7 +143,7 @@ void main() {
         sparkle=core*smoothstep(.84,.995,seed)*(.07+.18*highs)*(1.-.57*min(1.,mass));
     }
     float visibility=frame*mix(.41,1.,playing);
-    vec3 rgb=smoke*mass+light*hot+light*sparkle;
+    vec3 rgb=smoke*mass+light*(hot+sparkle);
     float alpha=min(1.,mass+hot+sparkle);
     fragColor=vec4(min(rgb,vec3(alpha)),alpha)*visibility*qt_Opacity;
 }

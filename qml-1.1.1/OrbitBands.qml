@@ -239,6 +239,7 @@ Item {
       ctx.translate(root.originX, root.centerY)
       const hw = root.ringWidth, hh = root.ringHeight, r = root.planetRadius * (.935 + .024 * root.beat)
       const tilt = root.tilt, time = root.seconds, beat = root.beat, bank = root.tones
+      const edgeBank = root.litTones
       const motion = root.moving || root.calmAudio ? root.levels : []
       const mix = (a, b, t) => a + (b - a) * t
       const unit = t => Math.max(0, Math.min(1,t))
@@ -262,19 +263,21 @@ Item {
             const detail = Math.max(0, note - .5 * (band(j-2) + band(j+3)))
             const loud = unit(1.19*note + .38*detail - .022)
             const peak = unit((loud + beat * (.035 + .22 * (1-bow)*(1-bow))) * mix(.64,1.23,person))
-            const lift = hh*(.009 + root.riseScale*peak*lane[6])
-            const half = pitch * (inner ? .374 : .404)
+            const lift = hh*(.014 + root.riseScale*peak*lane[6])
+            const half = pitch * (inner ? .405 : .436)
             const a = theta - half, b = theta + half
             const axis = root.appleSurface ? -1 : 1
             const ca = Math.cos(a), cb = Math.cos(b), sa = axis * .29 * Math.sin(a) - tilt * ca
             const sb = axis * .29 * Math.sin(b) - tilt * cb
             const xa = hw*radius*ca, xb = hw*radius*cb, ya = hh*radius*sa, yb = hh*radius*sb
-            const dye = tone((lane[4] + (id * lane[5] % (count * 2)) + .5) / 1000)
+            const position = (lane[4] + (id * lane[5] % (count * 2)) + .5) / 1000
+            const dye = tone(position)
+            const glint = edgeBank[Math.round(position*(edgeBank.length-1))] || dye
             ctx.globalAlpha = (near ? .84 : .70) + peak*.11
-            ctx.fillStyle = trim(dye, .88+peak*.36, .036)
+            ctx.fillStyle = trim(dye, .95+peak*.45, .065)
             ctx.beginPath()
             ctx.moveTo(xa,ya); ctx.lineTo(xb,yb); ctx.lineTo(xb,yb-lift); ctx.lineTo(xa,ya-lift); ctx.closePath(); ctx.fill()
-            ctx.fillStyle = trim(dye,1.02+peak*.40,.10+peak*.08)
+            ctx.fillStyle = trim(glint,1.02+peak*.30,.07+peak*.06)
             ctx.beginPath()
             ctx.moveTo(xa,ya-lift); ctx.lineTo(xb,yb-lift)
             ctx.lineTo(hw*(radius-thickness)*cb,hh*(radius-thickness)*sb-lift)
@@ -288,6 +291,7 @@ Item {
       const ink = root.orbitLight
       const halo = ctx.createRadialGradient(0, 0, r*.935, 0, 0, r*1.14)
       halo.addColorStop(0, Qt.rgba(ink.r,ink.g,ink.b,.77))
+      halo.addColorStop(.45, Qt.rgba(ink.r,ink.g,ink.b,.22))
       halo.addColorStop(1, "transparent")
       ctx.fillStyle = halo
       ctx.fillRect(-r*1.14,-r*1.14,2.28*r,2.28*r)
@@ -302,7 +306,7 @@ Item {
       if (isImageLoaded(atlasUrl)) {
         // Preprojected local-X rotation from the identical 3D atlas. Blend
         // adjacent samples rather than projecting a scrolling flat texture.
-        ctx.globalCompositeOperation = "soft-light"
+        ctx.globalCompositeOperation = "overlay"
         const angle = root.globeTurns * disc.rotations
         const nearest = Math.floor(angle)
         const second = (nearest + 1) % disc.rotations
@@ -321,12 +325,18 @@ Item {
       }
       ctx.globalAlpha = 1
       const night = ctx.createLinearGradient(-r*.82,-r*.9,r*.86,r*.79)
-      night.addColorStop(0,Qt.rgba(.62,.99,1,.55))
-      night.addColorStop(.55,Qt.rgba(0,0,0,.05))
+      night.addColorStop(0,Qt.rgba(.62,.99,1,.37))
+      night.addColorStop(.47,Qt.rgba(0,0,0,.08))
+      night.addColorStop(.72,Qt.rgba(0,0,0,.65))
       night.addColorStop(1,Qt.rgba(0,0,0,.94))
       ctx.fillStyle = night
       ctx.fillRect(-r,-r,2*r,2*r)
       ctx.restore()
+      ctx.beginPath()
+      ctx.arc(0,0,r,0,Math.PI*2)
+      ctx.strokeStyle = Qt.rgba(ink.r,ink.g,ink.b,.59)
+      ctx.lineWidth = Math.max(1,r*.008)
+      ctx.stroke()
       ring(true)
       ctx.globalAlpha = 1
     }

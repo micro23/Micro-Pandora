@@ -68,11 +68,11 @@ void main() {
     pigmentU=(area+rank+.5)/1000.;
 
     // Geometry is tilted; bar extrusion remains vertical in screen space.
-    float halfPitch=3.14159265/count*(inner?.374:.404);
+    float halfPitch=3.14159265/count*(inner?.405:.436);
     float end=theta+(right?-halfPitch:halfPitch)*(nearPass>.5?1.:-1.);
     float row=floor(qt_MultiTexCoord0.y*2.+.5);
     vec2 point=projected(end,radius-(row>1.5?thickness:0.));
-    if(row>.5) point.y-=.009+motion.z*drive*depth;
+    if(row>.5) point.y-=.014+motion.z*drive*depth;
     facet=vec2(right?1.:0.,row*.5);
     gl_Position=qt_Matrix*vec4(geometry.xy+point*geometry.zw,qt_Vertex.z,qt_Vertex.w);
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.58] (desktop) / 1.4.68 (TV)
+
+- All seven visualizers have clearer colors and react to quieter bands. Spectrum gains glass highlights and reflections, Mirror converges around a brighter center, Orbit has a lit rim and a more detailed sky, Starling shows more depth, Echo gains brighter contours, Nebula has crossing currents, and Prism separates its refracted rays on dark and monochrome covers.
+- Fullscreen artwork steps back so lettering stays behind the animation. The player has clearer lyrics, controls and station artwork, and the effect menu fits smaller windows. Keyboard users can move through the picker with Home, End and arrow keys.
+- Hidden effects do less work. Palette smoothing and native spectrum processing run faster. If the optional color extractor fails, the player keeps the decoded cover.
+- TV effects use less ribbon memory and pause idle redraws. Right cycles the effects while Off remains available in the picker.
+
 ## 1.4.67 (TV only)
 
 - Remove the fullscreen Exit pill so the top-left remains clear. Remote Back, Up or Down and tapping the visualizer still return to the player; the music-note touch target still toggles lyrics.

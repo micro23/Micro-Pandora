@@ -52,7 +52,7 @@ void main() {
     float march=1.-abs(2.*identity-1.);
     float pitch=3.14159265/count;
     float theta=cell*pitch;
-    float halfPitch=pitch*(inner?.374:.404);
+    float halfPitch=pitch*(inner?.405:.436);
     float a=theta-halfPitch,b=theta+halfPitch;
     float character=fract((barId+17.*sweepOffset)*.618033989);
     float frequency=clamp(march*55.+(character-.5)*4.,0.,55.);
@@ -64,7 +64,7 @@ void main() {
     float kick=motion.w*(.035+.22*(1.-march)*(1.-march));
     float peak=clamp((loud+kick)*mix(.64,1.23,character),0.,1.);
     float depthGain=radius>.965?1.:radius>.90?.88:radius>.80?.82:.72;
-    float lift=.009+motion.z*peak*depthGain;
+    float lift=.014+motion.z*peak*depthGain;
     vec2 q0=project(vec2(cos(a),sin(a))*(radius-thickness));
     vec2 q1=project(vec2(cos(b),sin(b))*(radius-thickness));
     vec2 q2=project(vec2(cos(b),sin(b))*radius);

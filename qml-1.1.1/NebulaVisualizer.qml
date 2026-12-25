@@ -133,7 +133,11 @@ Item {
       const glint = kick > 0.05 ? ctx.createLinearGradient(0, 0, width, 0) : lip
       for (let i = 0; i < colors.length; i++) {
         const u = i / Math.max(1, colors.length - 1)
-        const c = colors[i]
+        const shine = colors[i]
+        const ink = pigments[Math.min(i, pigments.length - 1)] || shine
+        const gain = .65 / Math.max(.20, ink.r, ink.g, ink.b)
+        const c = Qt.rgba(ink.r*gain + shine.r*.34,
+                          ink.g*gain + shine.g*.34, ink.b*gain + shine.b*.34, 1)
         const edge = Math.min(1, 10 * u, 10 * (1 - u))
         const alpha = edge * edge * (3 - 2 * edge)
         lip.addColorStop(u, Qt.rgba(c.r, c.g, c.b, alpha))
@@ -159,7 +163,11 @@ Item {
         const note = audioAt(u)
         const offset = (Math.abs(x) - (0.04 + 0.49 * age)) / 0.118
         const pressure = kick * (1 - age) * Math.exp(-offset * offset)
-        const lift = 0.345 + 0.09 * Math.sin(13.6 * x - time * 0.67)
+        // In open space two independent currents meet near the center.
+        // The compact route keeps the original geometry clear of metadata.
+        const lift = immersive ? .48 + .29 * x + .14 * Math.sin(x*8 - time*.48)
+                   + .055 * Math.cos(x*16 - time*.34) + .07*note + .05*pressure
+                   : 0.345 + 0.09 * Math.sin(13.6 * x - time * 0.67)
                    + 0.051 * Math.cos(28 * x + time * 0.44)
                    + 0.019 * Math.sin(56 * x - time * 0.38)
                    + 0.145 * low + 0.235 * note + 0.122 * pressure
@@ -168,13 +176,15 @@ Item {
         const coil = noise(x * 71 + time * 0.09)
         const near = height - span * (lift - 0.10 * roll - 0.043 * rag - 0.012 * coil)
         const plume = Math.pow(0.52 + 0.48 * Math.sin(25 * x + time * 0.46 + roll * 2), 3.2)
-        const far = near - span * (0.092 + 0.129 * plume + 0.115 * mid + 0.065 * note + 0.056 * roll)
+        const far = immersive ? height - span * (.52 - x*.52 + .14*Math.sin(x*11 + time*.37)
+                    + .06*mid - .08*rag + .064*plume - .055*note)
+                    : near - span * (0.092 + 0.129 * plume + 0.115 * mid + 0.065 * note + 0.056 * roll)
         const power = unit(0.80 * note + 0.55 * kick + 0.20 * low)
         points.push({x: px, near, span, power,
           center: Math.exp(-x * x / 0.0324), curl: near - span * (0.047 + 0.024 * rag),
           far, veil: 0.42 + 0.58 * plume,
-          branch: far - span * (0.058 + 0.041 * rag),
-          below: near + span * (0.073 + 0.031 * coil)})
+          branch: far - span * (0.058 + 0.041 * rag + (immersive ? .074*Math.sin(18*x-time*.7) : 0)),
+          below: near + span * (0.073 + 0.031 * coil + (immersive ? .085*Math.cos(13*x+time*.4) : 0))})
       }
       if (isImageLoaded(cloudUrl)) {
         // Shear overlapping columns of the same continuous density atlas with
@@ -198,8 +208,9 @@ Item {
       // Overlapping smoke puffs provide a soft volume below the delicate
       // ridges. Their centers follow the cloud, so the haze and crest move
       // together even at a compact stage size.
-      for (let j = 0; j < 96; j++) {
-        const u = (j + 0.5) / 96
+      const puffs = Math.max(24, Math.min(80, Math.ceil(width / 12)))
+      for (let j = 0; j < puffs; j++) {
+        const u = (j + 0.5) / puffs
         const p = points[Math.round(u * steps)]
         const size = 0.065 + 0.15 * hash(j + 47)
         const r = Math.max(5, p.span * size * (0.86 + 0.28 * p.power))
@@ -242,19 +253,19 @@ Item {
       sheet("branch", 0.025, 0.15)
       sheet("far", 0.12, 0.15)
       sheet("far", 0.065, 0.15)
-      sheet("far", 0.023, 0.22)
+      sheet("far", 0.023, immersive ? .45 : .22)
       sheet("below", 0.067, 0.047)
       sheet("below", 0.027, 0.070)
       sheet("near", 0.117, 0.075)
       sheet("near", 0.062, 0.135)
       sheet("near", 0.034, 0.205)
-      sheet("near", 0.013 + 0.003 * low, 0.26 + 0.28 * kick + 0.11 * low)
-      sheet("curl", 0.012, 0.30)
+      sheet("near", 0.013 + 0.003 * low, 0.43 + 0.28 * kick + 0.11 * low)
+      sheet("curl", 0.012, 0.46)
       if (kick > 0.05) sheet("near", 0.004 + 0.002 * high, 0.54 * kick, glint)
       // Short strands gather in some folds and vanish in others. Each one
       // follows the bank between two local points and tapers at both ends.
       ctx.fillStyle = lip
-      for (let j = 0; j < 100; j++) {
+      for (let j = 0; j < Math.min(100, steps / 2); j++) {
         const a = Math.floor(hash(j + 312) * (steps - 3))
         const b = Math.min(steps, a + 2 + Math.floor((0.012 + 0.063 * hash(j + 85)) * steps))
         const near = points[a], far = points[b]

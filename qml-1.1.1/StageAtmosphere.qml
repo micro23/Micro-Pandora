@@ -10,6 +10,8 @@ Canvas {
   property color rimLight: primary
   property color bounceLight: secondary
   property bool artworkVisible: false
+  property bool immersive: false
+  onImmersiveChanged: requestPaint()
   property real lighting: artworkVisible ? 0 : 1
   property real centerX: width / 2
   property real horizon: 0.80
@@ -23,6 +25,8 @@ Canvas {
   onBounceLightChanged: requestPaint()
   onLightingChanged: requestPaint()
   onHorizonChanged: requestPaint()
+  property real stageHeight: height
+  onStageHeightChanged: if (immersive && mode < 2) requestPaint()
   onCenterXChanged: if (mode < 3) requestPaint()
   onModeChanged: requestPaint()
   onCornerRadiusChanged: requestPaint()
@@ -31,7 +35,7 @@ Canvas {
   onVisibleChanged: if (visible) requestPaint()
 
   Behavior on lighting {
-    enabled: root.mode !== 2
+    enabled: root.mode !== 2 && !root.immersive
     NumberAnimation { duration: Commons.Style.duration(245); easing.type: Easing.OutCubic }
   }
 
@@ -41,12 +45,12 @@ Canvas {
     glow.addColorStop(0.46, Commons.Util.alpha(color, strength * 0.46))
     glow.addColorStop(1, Commons.Util.alpha(color, 0))
     ctx.fillStyle = glow
-    ctx.fillRect(0, 0, width, height)
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
   }
 
   // Render once at rest. Only the real bars, globe and rings animate.
   // A fixed seed keeps the same sky through resizing and crossfades.
-  function orbitSky(ctx) {
+  function nightSky(ctx) {
     let seed = 947
     function sample() {
       seed = Math.imul(1664525, seed) + 1013904223 >>> 0
@@ -69,39 +73,70 @@ Canvas {
     const amber = Qt.tint(rimLight, "#9cffa580")
     const center = centerX / width
     const angle = Math.atan2(height * .54, width * .36)
-    // Feather two narrow clouds up toward the outside edges.
-    for (let side = 0; side < 2; ++side) {
-      const tone = side ? amber : cyan
-      const direction = side ? -1 : 1
-      const edge = side ? 1 : 0
-      haze(edge + direction * .10, .36, .36, .32, direction * angle, tone, .27)
-      for (let i = 0; i < 24; ++i) {
-        const t = i / 24
-        const x = .025 + t * .31
-        const y = .16 + .40 * (1 - Math.pow(1 - t, 2)) + (sample() - .5) * .05
-        haze(edge + direction*x, y, .09 + .08 * sample(), .026 + .11 * (1-t),
-          direction * angle * (1-t), tone, .13 * Math.sin(t * Math.PI))
+    // A tilted dust lane behind the flock and a cooler pocket of gas
+    // behind Saturn. This is a cached background, independent of the beat.
+    if (immersive && (mode === 4 || mode === 2)) {
+      const x0 = mode === 4 ? .72 : .13
+      const y0 = mode === 4 ? .51 : .24
+      const scale = mode === 4 ? 1 : .52
+      const blue = Qt.tint(secondary, "#bc1879f8")
+      haze(x0, y0, .56 * scale, .12 * scale, -.49, blue, .19)
+      for (let i = 0; i < 65; i++) {
+        const dx = (sample() + sample() - 1) * .5 * scale
+        const dy = (sample() - .5) * .12 * scale
+        const pressure = Math.max(0, 1 - Math.abs(dx) / (.52 * scale))
+        haze(x0 + dx, y0 - .52 * dx * width / height + dy,
+          (.044 + .08 * sample()) * scale, (.006 + sample() * .05) * scale,
+          -.37 - .35 * sample(), i % 7 ? blue : cyan, .13 * pressure)
+      }
+      haze(x0, y0, .17 * scale, .038 * scale, -.49, cyan, .42)
+      for (let j = 0; j < 480; ++j) {
+        const dx = (sample() + sample() - 1) * .42 * scale
+        const dy = (sample() + sample() - 1) * .12 * scale
+        const x = x0 + dx
+        const y = y0 - .52 * dx * width / height + dy
+        const brilliance = Math.max(0, 1 - 2 * Math.abs(dx) - 6 * Math.abs(dy))
+        ctx.fillStyle = Qt.rgba(.78,.91,1,brilliance * sample() * .78)
+        ctx.fillRect(x * width, y * height, 1.25, 1.25)
+        if (j % 6 === 0)
+          haze(x, y, .016, .007, -.48, j % 12 ? cyan : "#ecf5ff", brilliance * .23)
       }
     }
+    if (!immersive && mode === 2) {
+      // Feather two narrow clouds up toward the outside edges.
+      for (let side = 0; side < 2; ++side) {
+        const tone = side ? amber : cyan
+        const direction = side ? -1 : 1
+        const edge = side ? 1 : 0
+        haze(edge + direction * .10, .36, .36, .32, direction * angle, tone, .27)
+        for (let i = 0; i < 24; ++i) {
+          const t = i / 24
+          const x = .025 + t * .31
+          const y = .16 + .40 * (1 - Math.pow(1 - t, 2)) + (sample() - .5) * .05
+          haze(edge + direction*x, y, .09 + .08 * sample(), .026 + .11 * (1-t),
+            direction * angle * (1-t), tone, .13 * Math.sin(t * Math.PI))
+        }
+      }
 
-    haze(center, horizon, .53, .19, 0, cyan, .20)
-    haze(center, horizon, .39, .061, -.02, cyan, .35)
-    // Reflected light falls off before it reaches the lyric baseline.
-    haze(center, horizon + .07, .32, .095, 0, cyan, .10)
-    for (let i = 0; i < 12; ++i) {
-      const dx = (sample() - .5) * .85
-      haze(center + dx, horizon - .06 * dx + .03 * (sample() - .5),
-        .035 + sample() * .08, .008 + sample() * .02, -.05, i % 4 ? cyan : amber, .10)
+      haze(center, horizon, .53, .19, 0, cyan, .20)
+      haze(center, horizon, .39, .061, -.02, cyan, .35)
+      // Reflected light falls off before it reaches the lyric baseline.
+      haze(center, horizon + .07, .32, .095, 0, cyan, .10)
+      for (let i = 0; i < 12; ++i) {
+        const dx = (sample() - .5) * .85
+        haze(center + dx, horizon - .06 * dx + .03 * (sample() - .5),
+          .035 + sample() * .08, .008 + sample() * .02, -.05, i % 4 ? cyan : amber, .10)
+      }
     }
-    const count = Math.min(2900, Math.floor(width * height / 310))
+    const count = Math.min(2900, Math.floor(width * height / (immersive ? 190 : 310)))
     for (let i = 0; i < count; ++i) {
       const x = sample()
       const y = sample()
-      const dust = i % 3 === 0
+      const dust = !immersive && i % 3 === 0
       const py = dust ? horizon + (y - .5) * .16 : y * .84
       const distance = Math.abs(x - center)
       const hot = sample()
-      const alpha = (.22 + hot * hot * .72) * Math.min(1, distance * 5)
+      const alpha = (.22 + hot * hot * .72) * Math.min(1, distance * 5) * (immersive ? .68 : 1)
       const size = hot > .992 ? 1.75 : hot > .87 ? 1.2 : .84
       ctx.fillStyle = Commons.Util.alpha(hot > .85 ? "#ffffff" : cyan, alpha)
       ctx.fillRect(x * width, py * height, size, size)
@@ -152,7 +187,15 @@ Canvas {
     light(ctx, centerX, height * 0.89, width * 0.48, bounceLight,
       (mode === 2 ? 0.12 : 0.085) * lighting)
 
-    if (mode === 2 && shade === 1) orbitSky(ctx)
+    if (shade === 1 && (mode === 2 || (immersive && (mode === 4 || mode === 6)))) nightSky(ctx)
+    if (shade === 1 && immersive && (mode === 0 || mode === 1 || mode === 5)) {
+      const line = mode === 0 ? .66 : mode === 1 ? .5 : .74
+      ctx.save()
+      ctx.translate(centerX, line * stageHeight)
+      ctx.scale(1, .26)
+      light(ctx, 0, 0, width * .46, Qt.tint(secondary, "#816ecfff"), .135)
+      ctx.restore()
+    }
 
     var edgeLight = ctx.createLinearGradient(0, 0, width, 0)
     edgeLight.addColorStop(0, Commons.Util.alpha(secondary, 0))
@@ -163,13 +206,13 @@ Canvas {
     ctx.fillStyle = edgeLight
     ctx.fillRect(radius, 0, Math.max(0, width - radius * 2), 1)
 
-    if (mode >= 3) return
+    if (mode >= 3 || (mode === 1 && immersive)) return
 
-    var y = height * (mode === 2 ? horizon + .05 : horizon)
+    var y = (immersive && mode < 2 ? stageHeight : height) * (mode === 2 ? horizon + .05 : immersive ? (mode === 0 ? .66 : .5) : horizon)
     var grid = ctx.createLinearGradient(0, y, 0, height)
     grid.addColorStop(0, Commons.Util.alpha(secondary, 0))
-    grid.addColorStop(0.38, mode === 2 ? Qt.rgba(.32,.84,.95,.19) : Commons.Util.alpha(secondary, 0.09))
-    grid.addColorStop(1, mode === 2 ? Qt.rgba(.32,.84,.95,.02) : Commons.Util.alpha(primary, 0.15))
+    grid.addColorStop(0.38, mode === 2 || immersive ? Qt.rgba(.32,.76,.95,immersive ? .115 : .19) : Commons.Util.alpha(secondary, 0.09))
+    grid.addColorStop(1, mode === 2 || immersive ? Qt.rgba(.32,.84,.95,.02) : Commons.Util.alpha(primary, 0.15))
     ctx.strokeStyle = grid
     ctx.lineWidth = 1
     ctx.beginPath()
