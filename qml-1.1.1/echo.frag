@@ -167,6 +167,16 @@ void main()
         gridLight = gridCol * (railLine * 0.25 + crossLine * 0.17) * gridFade * mix(0.32, 1.0, playing);
     }
 
+    // The nearest two history rows cast a reflection onto the floor.
+    // Limit these texture reads to the reflective region only.
+    if (vDepth > 0.46 && inGrid > 0.0 && lyric.w > 0.0) {
+        float lane = clamp((qt_TexCoord0.x - 0.09) / 0.82, 0.0, 1.0) * 15.0;
+        int bin = int(floor(lane + 0.5));
+        float lift = mix(sliceBand(7, bin), sliceBand(6, bin), progress);
+        float pool = exp(-square((vDepth - 0.79) / 0.17) - square((lane - float(bin)) * 1.9));
+        gridLight += horTone * pool * playing * (0.09 + 0.34 * lift) * inGrid;
+    }
+
     // 7 scrolling 3D mountain ridges painted back-to-front with crisp album hues & lyric highlight
     float ridgeAlpha = 0.0;
     for (int i = 0; i < 7; i++) {
@@ -208,7 +218,7 @@ void main()
         float facing = clamp(0.55 + 0.46 * gradient * normalY, 0.0, 1.0);
         float bodyMask = smoothstep(-1.0, 1.0, normalDist)
                        * (1.0 - smoothstep(baseY - 2.0, baseY + 2.0, px.y)) * rowEdge;
-        float line = 1.0 - smoothstep(0.30, 1.18, abs(normalDist));
+        float line = 1.0 - smoothstep(0.35, 1.25 + 0.48 * d, abs(normalDist));
         float lip = exp(-max(0.0, normalDist) / max(2.0, floorH * 0.045));
         float descent = clamp(ridgeDist / max(1.0, ridgeH), 0.0, 1.0);
         float depthFade = smoothstep(0.0, 0.12, d) * (1.0 - smoothstep(0.86, 1.0, d));
@@ -227,13 +237,15 @@ void main()
         vec4 litRim = mix(rInk, shineAt(rowU), 0.43 + 0.37 * crown);
         vec4 slopeCol = mix(mix(rTone, rInk, 0.52), litRim, 0.12 * shoulder * crown) * shade;
         float localBloom = exp(-abs(normalDist) / clamp(floorH * 0.042, 2.0, 5.5))
-                         * (0.09 + 0.20 * crown + 0.13 * facing);
+                         * (0.14 + 0.20 * crown + 0.16 * facing);
         // Fade the glow into the base rather than letting a near-vertical
         // ridge project light down through the next row.
         localBloom *= 1.0 - smoothstep(0.0, 24.0, px.y - baseY);
         vec4 ridgeGlow = litRim * (line * (0.78 + 0.28 * smoothedAmp + 0.16 * vocalWave)
                                 + exp(-abs(normalDist) * 0.42) * (0.12 + 0.23 * crown) + localBloom) * rowEdge;
-        float distant = 0.62 + 0.52 * d;
+        float shine = exp(-square((rowU - 0.5) * 21.0) - abs(normalDist) * 0.40);
+        ridgeGlow += litRim * shine * (0.49 + 0.38 * d);
+        float distant = 0.66 + 0.54 * d;
         float flank = smoothstep(0.02, 0.26, min(rowU, 1.0 - rowU));
         float occ = bodyMask * depthFade * (0.29 + 0.39 * flank + 0.18 * lip);
         gridVisibility *= 1.0 - bodyMask * depthFade * 0.94 * (1.0 - smoothstep(0.46, 0.95, descent));

@@ -66,7 +66,7 @@ function paint(ctx, width, height, flock) {
   const foreground = []
   const middle = []
   for (const bird of flock.birds) {
-    if (!bird.leader && !bird.detailed && bird.depth < depth * 0.47) continue
+    if (!bird.leader && !bird.detailed && bird.depth < depth * 0.56) continue
     // A traveling compression bunches neighbors into shoals. Wrap in the
     // margin beyond the stage so individuals never pop into view.
     const speed = 0.76 + 0.23 * bird.depth
@@ -74,7 +74,7 @@ function paint(ctx, width, height, flock) {
     const du = speed * (0.080 + 0.040 * bass)
     const curl = 2 * tau * u - 0.16 * t + 0.50 + bird.offset * 0.26
     const curlRate = 2 * tau * du - 0.16
-    const reach = bendReach * (bird.leader ? 0.61 : 1)
+    const reach = bendReach * (bird.leader ? 0.56 : 1 - 0.31 * depth)
     const edge = Math.min(1, 10 * Math.min(u, 1 - u))
     const gate = edge * edge * (3 - 2 * edge)
     const gateRate = 60 * edge * (1 - edge) * (u < 0.5 ? du : -du)
@@ -93,7 +93,7 @@ function paint(ctx, width, height, flock) {
     const crossing = (u - 0.49) / 0.15
     const lift = bird.leader ? 0 : (0.045 + 0.075 * bend) * Math.exp(-crossing * crossing)
     const y = 0.51 + rise + bird.bank * separation + altitudeOffset - lift
-              + bird.offset * (0.059 + 0.063 * Math.abs(twist)) + gust
+              + bird.offset * (0.059 + 0.063 * Math.abs(twist) + 0.074 * depth) + gust
               + (bird.depth - 0.48) * 0.091 * Math.sin(curl + 0.65)
               + (bird.leader ? (bird.closest ? 0.12 : 0.074) * bird.bank
                  : 0.034 * Math.sin(bird.roll + t * 0.28) + bird.bank * 0.021)
@@ -106,14 +106,14 @@ function paint(ctx, width, height, flock) {
     // Follow the velocity around each turn, including the short return flight
     // on its far side. A tangent to y(x) would point those birds backward.
     const dx = 1.17 * (du + gate * reach * Math.cos(curl) * curlRate
-                       + (reach * gateRate + gate * reachRate * (bird.leader ? 0.61 : 1)) * Math.sin(curl))
+                       + (reach * gateRate + gate * reachRate * (bird.leader ? 0.56 : 1 - 0.31 * depth)) * Math.sin(curl))
     const dy = (0.132 * Math.cos(sweep) + bird.bank * 0.050 * Math.cos(sweep + 1.1))
                * (tau * du - 0.34) + turnHeight * Math.sin(curl) * curlRate + 2 * crossing * lift * du / 0.15
     const angle = Math.atan2(height * dy * (bird.leader ? 0.29 : 1), width * (dx - shear * dy)) + bird.bank * 0.65 * spread
     const flap = Math.sin(wingPhase + bird.wing + 0.48 * Math.sin(sweep + bird.roll))
     const bank = Math.sin(curl + bird.roll * 0.42 + bird.bank * 0.4)
     const depthScale = bird.closest ? (bird.slot === 3 ? 1.11 : 1.24) : (bird.leader && bird.slot === 2 ? 0.76 : 1)
-    const zoom = bird.leader ? 1.17 + 0.22 * depth : bird.detailed ? 1.10 : 1
+    const zoom = bird.leader ? 1.14 + 0.12 * depth : bird.detailed ? 1.10 : 1
     const size = scale * bird.span * (0.98 + 0.16 * bank) * depthScale * zoom
     const index = Math.round(Math.max(0, Math.min(1, x)) * (colors.length - 1))
     const fade = Math.min(1, Math.max(0, x * 21), Math.max(0, (1 - x) * 21))

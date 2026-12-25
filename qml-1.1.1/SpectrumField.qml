@@ -117,6 +117,8 @@ Item {
     visible: root.software && root.visible
     property var points: root.envelope
     property var colors: root.litTones
+    property var peaks: root.p32
+    onPeaksChanged: if (visible && root.playing) requestPaint()
     onPointsChanged: if (visible) requestPaint()
     onColorsChanged: if (visible) requestPaint()
     onVisibleChanged: if (visible) requestPaint()
@@ -124,7 +126,7 @@ Item {
       const ctx = getContext("2d")
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-      if (!points.length) return
+      if (!points.length || width <= 0 || height <= 0) return
       const brush = Api.paletteBrush(ctx, colors, 0, width)
       const floor = root.floorY
       ctx.beginPath()
@@ -144,8 +146,48 @@ Item {
       ctx.fill()
       ctx.globalAlpha = root.playing ? 0.10 : 0.03
       ctx.fillRect(0, floor - 2, width, 6)
-      ctx.globalAlpha = root.playing ? 0.61 : 0.20
-      ctx.fillRect(0, floor + 1, width, 1)
+      ctx.globalAlpha = root.playing ? 0.80 : 0.20
+      ctx.fillRect(0, floor + 1, width, 1.5)
+      if (!root.playing) return
+
+      // Reuse the envelope pass for light on the floor and on each live
+      // peak. Only active bins need a glint or a widening reflection.
+      const levels = root.b32, limits = root.headroom
+      const pitch = root.pitch, glints = root.glintTones
+      const extent = height - floor
+      for (let i = 0; i < levels.length; ++i) {
+        const level = levels[i]
+        if (level < 0.035 || !limits[i]) continue
+        const x = (i + 0.5) * pitch
+        const tone = colors[i] || root.mid
+        const h = Math.min(extent, 8 + limits[i] * level * 0.80)
+        if (h > 5) {
+          const light = ctx.createLinearGradient(0, floor, 0, floor + h)
+          light.addColorStop(0, Commons.Util.alpha(tone, 0.68))
+          light.addColorStop(0.38, Commons.Util.alpha(tone, 0.21))
+          light.addColorStop(1, Commons.Util.alpha(tone, 0))
+          ctx.fillStyle = light
+          ctx.globalAlpha = 0.56 + 0.39 * level
+          ctx.beginPath()
+          ctx.moveTo(x - pitch * 0.25, floor)
+          ctx.lineTo(x + pitch * 0.25, floor)
+          ctx.lineTo(x + pitch * 0.47, floor + h)
+          ctx.lineTo(x - pitch * 0.47, floor + h)
+          ctx.closePath()
+          ctx.fill()
+        }
+        const tip = x - pitch * 0.05
+        const y = Math.max(2, floor - limits[i] * Math.max(level, peaks[i] || 0))
+        const radius = Math.min(18, pitch * 0.57)
+        const flare = ctx.createRadialGradient(tip, y, 0, tip, y, radius)
+        flare.addColorStop(0, glints[i] || tone)
+        flare.addColorStop(0.33, Commons.Util.alpha(tone, 0.30))
+        flare.addColorStop(1, Commons.Util.alpha(tone, 0))
+        ctx.globalAlpha = 0.67 + 0.33 * level
+        ctx.fillStyle = flare
+        ctx.fillRect(tip - radius, y - radius, radius * 2, radius * 2)
+        ctx.fillRect(tip - radius, y, radius * 2, 1.25)
+      }
     }
   }
 
@@ -187,22 +229,22 @@ Item {
         reflected: true
         pigment: band.tone
         glint: band.glint
-        opacity: (0.57 + band.level * 0.30) * (root.playing ? 1 : 0.30)
+        opacity: (0.71 + band.level * 0.28) * (root.playing ? 1 : 0.30)
       }
 
       Rectangle {
         width: parent.width
         height: Math.max(1.4, Math.min(2.4, width * 0.26))
-        y: Math.max(2, root.floorY - band.peakHeight)
-        visible: root.playing && band.peakHeight - band.stemHeight > 3 && band.level > 0.045
+        y: Math.max(2, root.floorY - Math.max(band.peakHeight, band.stemHeight))
+        visible: root.playing && band.level > 0.045
         radius: height / 2
         color: band.glint
         Rectangle {
           anchors.centerIn: parent
-          width: parent.width * 1.66
-          height: parent.height * 2.5
-          radius: height / 2
-          color: Commons.Util.alpha(band.rim, 0.24)
+          width: Math.min(parent.width, 2 * parent.height)
+          height: width
+          radius: width / 2
+          color: Qt.tint(band.glint, "#abffffff")
         }
       }
     }

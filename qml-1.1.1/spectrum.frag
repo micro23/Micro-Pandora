@@ -177,23 +177,27 @@ void main()
         float peakY = floorY - peakH;
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), px.y - peakY));
         float glintY = abs(px.y - peakY);
-        float flare = exp(-glintY * 0.80) * (1.0 - smoothstep(0.0, 0.50, abs(cellX) / slotWidth));
+        float flare = exp(-glintY * 0.64) * (1.0 - smoothstep(0.0, 0.50, abs(cellX) / slotWidth));
         float star = exp(-abs(cellX) * 0.66 - glintY * 0.46);
         float cap = 1.0 - smoothstep(0.68, 1.7, pd);
         float separated = smoothstep(2.0, 6.0, peakH - barH);
-        light += coloredGlint * separated * (flare * 0.48 + star * 0.68);
+        float point = exp(-0.16 * (cellX * cellX + glintY * glintY));
+        light += coloredGlint * (flare * 0.74 + star * 0.86);
+        light = mix(light, mix(coloredGlint, vec4(1.), 0.82), point);
         light += mix(tipHighlight, coloredGlint, 0.82) * separated * (cap + exp(-pd * 0.31) * 0.37);
     }
 
     if (px.y > floorY) {
         float depth = px.y - floorY;
-        float refMax = max(8.0, min(fieldSize.y - floorY, barH * 0.68));
+        float refMax = max(8.0, min(fieldSize.y - floorY, barH * 0.80));
         float spread = 0.60 + depth * 0.17;
         float mask = 1.0 - smoothstep(-spread, spread, abs(cellX) - halfW);
         float foot = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, clamp(depth / refMax, 0.0, 1.0))).g;
         vec4 reflection = mix(pigment, coloredGlint, 0.30 * smoothstep(0.45, 0.8, foot));
-        float pool = exp(-depth / max(1.0, refMax * 0.53)) * mask;
-        light += tipHighlight * pool * (0.08 + 0.25 * level) * playing;
+        float reflectedU = abs(cellX) / max(1.0, halfW + 0.065 * depth);
+        float pool = exp(-depth / max(1.0, refMax * 0.53) - reflectedU * reflectedU);
+        pool *= 1.0 - smoothstep(0.72, 1.0, depth / refMax);
+        light += tipHighlight * pool * (0.17 + 0.45 * level) * playing;
         light += reflection * mask * foot * (1.0 - smoothstep(0.78, 1.0, depth / refMax))
                * (0.57 + 0.30 * level) * mix(0.28, 1.0, playing);
     }
@@ -205,7 +209,7 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.15, abs(centerDist - wave.x * 1.15)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 14.0, railDist));
-    light += tipHighlight * (rail * (0.42 + 0.32 * bass)
+    light += tipHighlight * (rail * (0.63 + 0.32 * bass)
                            + railGlow * (0.33 + 0.32 * bass + 0.35 * level));
     light += tipHighlight * shock * 0.85 * playing;
 

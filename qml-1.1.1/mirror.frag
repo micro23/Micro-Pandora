@@ -212,6 +212,15 @@ void main()
     float glimmer = exp(-abs(absDy - hMain + widthMain * crossing) / 0.87);
     light += (reflectedLight * threads + glint * glimmer * (0.12 + 0.15 * flash))
              * smoothstep(3.0, 11.0, widthMain) * mix(1.0, 0.38, isBelow);
+    // Analytic threads remain sharp in wide folds and fade where the
+    // silk turns edge-on. Avoid undersampling when the slope grows steep.
+    float fiberPitch = widthMain / 8.0;
+    float fiberV = (hMain - absDy) / max(1.0, widthMain);
+    float fiber = abs(fract(fiberV * 8.0 + 0.22 * fold) - 0.5) * fiberPitch;
+    float footprint = sqrt(1.0 + slopes.x * slopes.x);
+    float threadsAA = (1.0 - smoothstep(0.0, footprint, fiber))
+                    * smoothstep(2.0, 4.0, fiberPitch / footprint) * veil;
+    light += glint * threadsAA * mix(0.21, 0.12, isBelow);
     float voiceSlope = slopes.y;
     float vocalDist = abs(absDy - hVocal) * inversesqrt(1.0 + voiceSlope * voiceSlope);
     float litSeam = (1.0 - smoothstep(0.55, 2.10, vocalDist)) * voiceKnot
@@ -225,7 +234,7 @@ void main()
 
     // Mirror horizon axis with kick shockwave
     float axisLine = softLine(dy, 1.4);
-    float axisGlow = exp(-absDy * 0.16) * 0.22;
+    float axisGlow = exp(-absDy * 0.16) * 0.31;
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
@@ -237,6 +246,7 @@ void main()
 
     float pool = exp(-6.0 * focusDist) * (0.43 + 0.25 * vocalDrive);
     light += glint * pool * playing * lyric.w;
+    light = mix(light, glint, 0.64 * voiceKnot * axisLine * playing);
     light *= edgeFade;
     fragColor = light / max(1.0, light.a) * qt_Opacity;
 }

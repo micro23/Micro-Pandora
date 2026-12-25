@@ -194,10 +194,18 @@ Item {
         const key = ctx.createLinearGradient(width * 0.70, height * 0.20, width * 0.39, height * 0.80)
         key.addColorStop(0, Qt.tint(bird.ink, "#95ffffff"))
         key.addColorStop(0.43, Qt.tint(bird.ink, "#40ffffff"))
-        key.addColorStop(0.59, bird.ink)
-        key.addColorStop(1, Qt.darker(bird.ink, 1.22))
+        key.addColorStop(0.55, bird.ink)
+        key.addColorStop(0.66, Qt.darker(bird.ink, 1.78))
+        key.addColorStop(1, Qt.darker(bird.ink, 1.15))
         ctx.fillStyle = key
         ctx.fillRect(0, 0, width, height)
+        // Use the atlas itself for a thin sunlit edge along the leading
+        // feathers. Only five foreground birds need this extra small pass.
+        ctx.globalCompositeOperation = "destination-over"
+        ctx.globalAlpha = 0.53
+        ctx.drawImage(root.atlas, Math.round(bird.frame) * width, row, width, height,
+                      0.35, -0.95, width, height)
+        ctx.globalCompositeOperation = "source-over"
       }
     }
   }

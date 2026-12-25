@@ -69,7 +69,11 @@ Item {
       const delta = level - (previous ? previous[i] : 0)
       const neighbors = (slice[Math.max(0, i - 1)] + slice[Math.min(bands - 1, i + 1)]) * 0.5
       const relief = 0.51 * Math.max(0, delta) + 0.28 * Math.min(0, delta) + 0.16 * (level - neighbors)
-      return Math.max(0, Math.min(1, level + relief))
+      // Place a soft shoulder beside a strong isolated note. Negative
+      // relief otherwise clips both neighbors to zero and the interpolated
+      // slope ends in a vertical kink. Keep the recorded history untouched.
+      const shoulder = 0.31 * neighbors
+      return Math.max(shoulder, Math.min(1, level + relief))
     }) : null
     const rows = [audible ? slice : null].concat(history.slice(0, depth - 1))
     history = rows.some(row => row !== null) ? rows : []
@@ -194,7 +198,7 @@ Item {
       const ctx = getContext("2d")
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-      if (!pigments.length) return
+      if (!pigments.length || !highlights.length) return
       const horizon = root.skyPad + root.horizonY
       const floorHeight = root.height - root.horizonY
       const activity = root.running ? 1 : 0.32
@@ -228,6 +232,29 @@ Item {
       ctx.stroke()
 
       const crestPigments = crestStops
+      // The front rows cast a soft reflection ahead of the surface. Blend
+      // the two nearest histories in time to avoid jumping every 95 ms.
+      const front = rows[root.depth - 1], next = rows[root.depth - 2]
+      if ((front || next) && floorHeight > 20 && width > 0) {
+        const y = horizon + floorHeight * 0.79
+        const pitch = width * 0.82 / 15
+        const reach = floorHeight * 0.34
+        for (let i = 0; i < 16; ++i) {
+          const lift = (front ? front[i] : 0) * (1 - progress) + (next ? next[i] : 0) * progress
+          if (lift < 0.04 && i !== 7 && i !== 8) continue
+          const x = width * 0.09 + i * pitch
+          const tint = highlights[Math.round(i * (highlights.length - 1) / 15)]
+          ctx.setTransform(pitch, 0, 0, reach, x, y)
+          const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+          pool.addColorStop(0, tint)
+          pool.addColorStop(0.38, Qt.rgba(tint.r, tint.g, tint.b, 0.46))
+          pool.addColorStop(1, Qt.rgba(tint.r, tint.g, tint.b, 0))
+          ctx.globalAlpha = activity * (0.08 + 0.33 * lift)
+          ctx.fillStyle = pool
+          ctx.fillRect(-1, -1, 2, 2)
+        }
+        ctx.resetTransform()
+      }
       for (let row = 0; row < rows.length; ++row) {
         const slice = rows[row]
         if (!slice) continue
@@ -286,15 +313,28 @@ Item {
         ctx.globalCompositeOperation = "source-over"
         trace(0)
         const strength = fade * activity * (0.62 + 0.52 * d)
-        ctx.globalAlpha = strength * 0.09
-        ctx.lineWidth = 9
+        ctx.globalAlpha = strength * 0.14
+        ctx.lineWidth = 11
         ctx.stroke()
-        ctx.globalAlpha = strength * 0.26
+        ctx.globalAlpha = strength * 0.32
         ctx.lineWidth = 3.6
         ctx.stroke()
         ctx.globalAlpha = Math.min(1, strength * 0.99)
-        ctx.lineWidth = 1.05
+        ctx.lineWidth = 1.25 + 0.65 * d
         ctx.stroke()
+        // A narrow specular accent moves forward with the measured row.
+        const cx = width / 2, cy = base - elevations[Math.round(steps / 2)]
+        const glint = highlights[Math.floor(highlights.length / 2)]
+        const reach = span * 0.082
+        const flare = ctx.createLinearGradient(cx - reach, 0, cx + reach, 0)
+        flare.addColorStop(0, Qt.rgba(glint.r, glint.g, glint.b, 0))
+        flare.addColorStop(0.5, glint)
+        flare.addColorStop(1, Qt.rgba(glint.r, glint.g, glint.b, 0))
+        ctx.fillStyle = flare
+        ctx.globalAlpha = strength * 0.24
+        ctx.fillRect(cx - reach, cy - 2.5, reach * 2, 5)
+        ctx.globalAlpha = strength * 0.62
+        ctx.fillRect(cx - reach, cy - 0.6, reach * 2, 1.2)
       }
     }
   }

@@ -243,16 +243,35 @@ Item {
         trace(0)
         if (!reflected) {
           ctx.lineWidth = 11
-          ctx.globalAlpha = strength * 0.06
+          ctx.globalAlpha = strength * 0.10
           ctx.stroke()
         }
         ctx.lineWidth = 4.5
-        ctx.globalAlpha = strength * 0.18
+        ctx.globalAlpha = strength * 0.24
         ctx.stroke()
         ctx.lineWidth = 1.35
         ctx.globalAlpha = strength
         ctx.stroke()
         if (main) {
+          // Interleave parallel threads through the main sweep. Batch the
+          // narrow paths into a single stroke, including their turning points.
+          const count = reflected ? 4 : 7
+          ctx.beginPath()
+          for (let strand = 1; strand <= count; ++strand) {
+            const depth = strand / (count + 1)
+            for (let i = 0; i < points.length; ++i) {
+              const p = points[i]
+              const outer = y(p, depth)
+              const inner = y(folds[1][i], depth)
+              const pull = depth * (0.15 + p[4] * 0.6)
+              const position = outer + (inner - outer) * pull
+              if (i === 0) ctx.moveTo(p[0], position)
+              else ctx.lineTo(p[0], position)
+            }
+          }
+          ctx.globalAlpha = strength * (reflected ? 0.095 : 0.15)
+          ctx.lineWidth = 0.78
+          ctx.stroke()
           for (let j = 0; j < 2; ++j) {
             ctx.beginPath()
             for (let i = 0; i < points.length; ++i) {
@@ -269,7 +288,7 @@ Item {
               if (i === 0) ctx.moveTo(p[0], ypos)
               else ctx.lineTo(p[0], ypos)
             }
-            ctx.globalAlpha = strength * (reflected ? 0.10 : 0.23)
+            ctx.globalAlpha = strength * (reflected ? 0.18 : 0.33)
             ctx.lineWidth = 1.1
             ctx.stroke()
           }
@@ -296,7 +315,7 @@ Item {
           }
           const strength = (0.72 + 0.28 * root.vocalDrive) * (reflected ? 0.53 : 1)
           ctx.lineWidth = 6
-          ctx.globalAlpha = 0.15 * strength
+          ctx.globalAlpha = 0.25 * strength
           ctx.stroke()
           ctx.lineWidth = 1.65
           ctx.globalAlpha = strength
@@ -315,6 +334,14 @@ Item {
           ctx.globalAlpha = 0.86
           ctx.fillRect(x - 2 * reach, axis - 2 * reach, 4 * reach, 4 * reach)
         }
+        const span = reach * 2.4
+        const beam = ctx.createLinearGradient(x - span, axis, x + span, axis)
+        beam.addColorStop(0, Commons.Util.alpha(glint, 0))
+        beam.addColorStop(0.50, glint)
+        beam.addColorStop(1, Commons.Util.alpha(glint, 0))
+        ctx.fillStyle = beam
+        ctx.globalAlpha = 0.40 + 0.31 * root.vocalDrive
+        ctx.fillRect(x - span, axis - 0.6, span * 2, 1.2)
         const shine = ctx.createLinearGradient(x - reach, 0, x + reach, 0)
         shine.addColorStop(0, Commons.Util.alpha(glint, 0))
         shine.addColorStop(0.5, glint)
