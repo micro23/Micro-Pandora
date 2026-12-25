@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.59 (desktop) / 1.4.70 (TV)
+
+- Starling now moves hundreds of small, equally sized European starlings together. Bass sends a wave through the flock, mids deepen its turns and treble speeds up the wingbeats.
+- Prism now renders faceted glass, a continuous spectrum and a tapered reflection. Eight frequency bands control the light and its traveling pulses.
+- Longer track, artist, album and station names stay readable. The player uses available space and scrolls longer credits when needed.
+
 ## [1.4.58] (desktop) / 1.4.68 (TV)
 
 - All seven visualizers have clearer colors and react to quieter bands. Spectrum gains glass highlights and reflections, Mirror converges around a brighter center, Orbit has a lit rim and a more detailed sky, Starling shows more depth, Echo gains brighter contours, Nebula has crossing currents, and Prism separates its refracted rays on dark and monochrome covers.
