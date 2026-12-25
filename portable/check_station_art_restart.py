@@ -1,7 +1,8 @@
-"""Exercise the released phone QML and TV bridge across separate processes.
+"""Exercise the desktop and phone QML and TV bridge across separate processes.
 
 Run with the portable build dependencies installed: python portable/check_station_art_restart.py
-No Pandora account, HTTP service, or real device is used.
+No Pandora account, HTTP service, or real device is used. Set MICRO_PANDORA_TEST_COVER
+to test a real square album cover under the station size limit.
 """
 import base64
 import io
@@ -21,6 +22,11 @@ PHOTO = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z/AfAAQAAf8iCjrwAAAAAElFTkSuQmCC")
 
 
+COVER = os.environ.get("MICRO_PANDORA_TEST_COVER")
+if COVER:
+    PHOTO = Path(COVER).read_bytes()
+
+
 def eventually(assertion, wait):
     for _ in range(40):
         if assertion():
@@ -29,10 +35,11 @@ def eventually(assertion, wait):
     assert assertion()
 
 
-def phone(mode, home):
-    from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QStandardPaths, QTimer
-    from PySide6.QtQml import QQmlEngine, QQmlExpression
-    from PySide6.QtGui import QGuiApplication
+def player(mode, home, mobile):
+    from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QStandardPaths, QTimer, QUrl
+    from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlEngine, QQmlExpression
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
 
     sys.path.insert(0, str(home / "staged"))
     from main import create
@@ -55,15 +62,36 @@ def phone(mode, home):
     def location(kind):
         return str(home / ("os-cache" if kind == QStandardPaths.CacheLocation else "data"))
 
-    app = QGuiApplication([])
+    class RemoteGuard(QQmlAbstractUrlInterceptor):
+        def __init__(self):
+            super().__init__()
+            self.requests = []
+
+        def intercept(self, url, kind):
+            if url.toString() in URLS:
+                self.requests.append(url.toString())
+                return QUrl()
+            return url
+
+    app = QApplication([])
+    reference = QImage.fromData(PHOTO)
+    assert not reference.isNull() and len(PHOTO) <= 1024 * 1024
+    reference = reference.scaled(500, 500)
+    # Allow for subpixel placement and the filtering of a real album image.
+    tolerance = 12 if COVER else 0
+    center = [reference.pixelColor(x, y).getRgb()[:3]
+              for y in range(246, 255) for x in range(246, 255)]
     with patch("main.QStandardPaths.writableLocation", side_effect=location), \
             patch("tasks.DirectPandora", PandoraFixture), patch("tasks.vault", return_value=None), \
-            patch("main.AppleMedia"), patch("station_art_cache.build_opener") as opener:
+            patch("main.AppleMedia"), patch("main.WindowsKeys"), patch("main.tray_icon", return_value=None), \
+            patch("station_art_cache.build_opener") as opener:
         opener.return_value.open.side_effect = (
             (lambda *args, **kwargs: io.BytesIO(PHOTO)) if mode == "seed"
             else AssertionError("No HTTP fetch is necessary on warm startup")
         )
-        engine, host = create(app, mobile=True)
+        engine, host = create(app, mobile=mobile)
+        guard = RemoteGuard()
+        engine.addUrlInterceptor(guard)
         root, = engine.rootObjects()
         context = QQmlEngine.contextForObject(root)
 
@@ -74,21 +102,33 @@ def phone(mode, home):
                 raise AssertionError(expr.error().toString())
             return value
 
-        # Decoding alone can pass even when a GPU layer hides the cover.
-        def all_local_covers(size):
-            return js("""(function() {
-              const ready = new Set()
-              function walk(item) {
+        def local_covers(size):
+            # Inspect the requested viewport only. A desktop playback drawer
+            # alongside the list can show a second copy of the same station.
+            return js("""(function(surface, viewport, size, mobile) {
+              const images = []
+              const files = new Set()
+              function walk(item, inside) {
+                if (!item.visible) return
+                inside = inside || item.objectName === viewport
                 const source = String(item.source)
-                if (item.visible && source.startsWith("file:") && source.endsWith(".station-image")
-                    && item.status === 1 && item.sourceSize.width === SIZE
-                    && (SIZE !== 500 || item.parent.directPhoto)) ready.add(source)
-                for (const child of Array.from(item.children)) walk(child)
+                if (inside && source.startsWith("file:") && source.endsWith(".station-image")
+                    && item.status === 1 && item.sourceSize.width === size
+                    && (size !== 500 || !mobile || item.parent.directPhoto) && !files.has(source)) {
+                  images.push(item)
+                  files.add(source)
+                }
+                for (const child of Array.from(item.children)) walk(child, inside)
               }
-              walk(phone.contentItem)
-              return ready.size === 3
-            })()""".replace("SIZE", str(size)))
+              walk(surface, false)
+              return images
+            })(""" + ("phone.contentItem" if mobile else "panel.playerWindow.contentItem") +
+               f', "{("launchDeck" if size == 500 else "stationList")}", {size}, {str(mobile).lower()})')
 
+        def all_local_covers(size):
+            return local_covers(size).property("length").toInt() == len(URLS)
+
+        # Decoding alone can pass even when a GPU layer hides the cover.
         def all_cards_painted():
             points = json.loads(js("""(function() {
               const points = []
@@ -106,13 +146,48 @@ def phone(mode, home):
                 return False
             grid = root.grabWindow()
             scale = grid.devicePixelRatio()
-            return all(grid.pixelColor(round(x * scale), round(y * scale)).name() == "#ff00ff"
-                       for x, y in points)
+            for x, y in points:
+                actual = grid.pixelColor(round(x * scale), round(y * scale)).getRgb()[:3]
+                if not any(max(abs(a - b) for a, b in zip(actual, sample)) <= tolerance for sample in center):
+                    return False
+            return True
+
+        def reopen(size):
+            # The same delegates must remain decoded during a trip to another
+            # page. A second cache hit after creating new Images would flash.
+            images = local_covers(size)
+            assert images.property("length").toInt() == len(URLS)
+            js('openPage("setup")' if mobile else 'panel.chooseTab("setup")')
+            wait(100)
+            for index in range(len(URLS)):
+                photo = images.property(index)
+                assert photo.isQObject() and not photo.property("visible").toBool()
+                assert photo.property("status").toInt() == 1
+            js('openPage("stations")' if mobile else 'panel.chooseTab("stations")')
+            assert all_local_covers(size)
 
         try:
             js("service.updater.automaticChecks = false")
+            if not mobile:
+                js("panel.playerWindow.width = 980; panel.playerWindow.height = 720")
+                eventually(lambda: js('panel.stationGridLayout && panel.currentTab === "stations"')
+                           and all_local_covers(500), wait)
+                reopen(500)
+                # macOS also uses cards during windowed playback. Use its
+                # fullscreen mode to exercise the same list as Linux/Windows.
+                js('service.status = Object.assign({}, service.status, '
+                   '{stationPath:"ST:1", trackId:"native-1", title:"Fixture"}); '
+                   'panel.playerWindow.showFullScreen(); panel.focusSearch()')
+                eventually(lambda: js('!panel.stationGridLayout && panel.currentTab === "stations"')
+                           and all_local_covers(256), wait)
+                reopen(256)
+                assert len(list((home / "os-cache/station-art").glob("*.station-image"))) == len(URLS)
+                assert opener.return_value.open.call_count == (len(URLS) if mode == "seed" else 0)
+                assert not guard.requests, "Desktop tiles duplicated the worker download"
+                return
             eventually(lambda: js('showCards && page === "stations"') and all_local_covers(500), wait)
             eventually(all_cards_painted, wait)
+            reopen(500)
             assert len(list((home / "data/station-art").glob("*.station-image"))) == 3
             # Inspect what the audio worker sends to WidgetKit. The local
             # cover path is a separate input to the artwork encoder.
@@ -140,7 +215,9 @@ def phone(mode, home):
                 js('service.status = Object.assign({}, service.status, '
                    '{stationPath:"ST:1", trackId:"native-1", title:"Fixture"}); openPage("stations")')
                 eventually(lambda: js('!showCards && page === "stations"') and all_local_covers(256), wait)
+                reopen(256)
                 opener.assert_not_called()
+            assert not guard.requests, "Station tiles duplicated the worker download"
         finally:
             host.shutdown()
             engine.deleteLater()
@@ -183,7 +260,10 @@ def tv(mode, home):
 def main():
     if len(sys.argv) == 4:
         platform, mode, directory = sys.argv[1:]
-        {"phone": phone, "tv": tv}[platform](mode, Path(directory))
+        if platform == "tv":
+            tv(mode, Path(directory))
+        else:
+            player(mode, Path(directory), platform == "phone")
         print(f"{platform}: {mode} passed")
         return
 
@@ -204,6 +284,8 @@ def main():
         # A later purge of throwaway cache must not erase the saved art.
         shutil.rmtree(home / "os-cache")
         run("phone", "warm")
+        run("desktop", "seed")
+        run("desktop", "warm")
         run("tv", "seed")
         run("tv", "warm")
 
