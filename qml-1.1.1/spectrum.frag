@@ -220,5 +220,9 @@ void main()
     float joint = smoothstep(0.66, 0.94, faceU) * min(2.2, halfW * 0.32);
     float capLine = (1.0 - smoothstep(0.30, 1.15, abs(px.y - crownY - joint))) * barBody;
     light = mix(light, mix(tipHighlight, coloredGlint, 0.63), capLine * playing * (0.56 + 0.42 * plate));
-    fragColor = light / max(1.0, light.a) * qt_Opacity;
+    // Soft shoulder on overlapping highlights, retaining the hue.
+    light /= max(1.0, light.a);
+    vec3 excess = max(light.rgb - .76, vec3(0.));
+    light.rgb = min(light.rgb, vec3(.76)) + (.24 * excess) / (.24 + excess);
+    fragColor = light * qt_Opacity;
 }

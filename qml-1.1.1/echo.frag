@@ -259,5 +259,9 @@ void main()
     light += gridLight * gridVisibility;
     light *= edgeFade;
     light.a = max(light.a, ridgeAlpha * 0.36 * edgeFade);
-    fragColor = light / max(1.0, light.a) * qt_Opacity;
+    // Soft shoulder on overlapping highlights, retaining the hue.
+    light /= max(1.0, light.a);
+    vec3 excess = max(light.rgb - .76, vec3(0.));
+    light.rgb = min(light.rgb, vec3(.76)) + (.24 * excess) / (.24 + excess);
+    fragColor = light * qt_Opacity;
 }

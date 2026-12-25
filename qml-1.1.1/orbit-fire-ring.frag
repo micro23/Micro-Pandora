@@ -34,7 +34,8 @@ void main() {
     vec2 bevel=max(vec2(.086),min(.24*footprint,vec2(.32)));
     float rim=1.-smoothstep(0.,1.,min(edgeDist.x/bevel.x,edgeDist.y/bevel.y));
     vec3 prism=mix(hue,vec3(1.),.42);
-    lit+=prism*rim*(.22+.18*level+.19*step(1.9,layer));
+    lit+=prism*rim*(.27+.20*level+.14*step(1.9,layer));
+    lit+=vec3(.18,.46,.63)*rim*nearPass*.16;
     float opacity=(.75+.12*tint.z+.085*level)*mix(.78,1.,wall);
     vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
                      layer>1.5?1.-facetUV.y:facetUV.y);

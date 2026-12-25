@@ -157,7 +157,7 @@ Item {
     x: root.cx - width / 2
     y: root.baseY - height * .12
     width: root.size * 1.52
-    height: Math.max(1, Math.min(root.size * .39, root.height - root.baseY))
+    height: Math.max(1, Math.min(root.size * .41, (root.height - root.baseY) * 1.1))
     opacity: .67 + .33 * root.envelope.energy
     sourceComponent: Canvas {
       onWidthChanged: requestPaint()
@@ -169,7 +169,7 @@ Item {
         function caustic(x, y, rx, ry, skew, color) {
           ctx.save()
           ctx.translate(width * x, height * y)
-          ctx.rotate(Math.atan2(-skew * width, ry * height))
+          ctx.rotate(Math.atan2(-skew * width, Math.max(1, ry * height)))
           ctx.scale(rx * width, ry * height)
           const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
           g.addColorStop(0, color)
@@ -178,11 +178,11 @@ Item {
           ctx.fillRect(-1, -1, 2, 2)
           ctx.restore()
         }
-        caustic(.5,.16,.5,.40,0,Qt.rgba(.35,.72,1,.66))
+        caustic(.5,.16,.5,.67,0,Qt.rgba(.35,.72,1,.66))
         caustic(.5,.15,.37,.045,0,Qt.rgba(.78,.92,1,.94))
-        caustic(.19,.19,.07,.7,.042,Qt.rgba(.45,.84,1,.84))
+        caustic(.19,.19,.036,.94,.014,Qt.rgba(.45,.84,1,.84))
         for (let i = 0; i < 8; ++i)
-          caustic(.78 - i*.006,.20,.062,.80,-.06 - i*.011,Commons.Util.alpha(root.colors[i],.52))
+          caustic(.78 - i*.006,.20,.039,.95,-.04 - i*.007,Commons.Util.alpha(root.colors[i],.52))
       }
     }
   }
@@ -215,7 +215,7 @@ Item {
   Rectangle {
     x: root.entry.x - width / 2
     y: root.entry.y - height / 2
-    width: Math.max(3, root.size * .023)
+    width: Math.max(3, root.size * .029)
     height: width
     radius: width / 2
     color: "#f7ffff"
@@ -226,7 +226,7 @@ Item {
       width: parent.width * 2.5
       height: width
       radius: width / 2
-      color: "#3558cfff"
+      color: "#476acfff"
     }
   }
 
@@ -356,8 +356,8 @@ Item {
           startX: ray.upperEdge.x; startY: ray.upperEdge.y
           fillGradient: LinearGradient {
             x1: ray.exitPoint.x; x2: ray.tip.x; y1: ray.exitPoint.y; y2: ray.tip.y
-            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.52) }
-            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.33) }
+            GradientStop { position: 0; color: Commons.Util.alpha(ray.tint, 0.59) }
+            GradientStop { position: 0.62; color: Commons.Util.alpha(ray.tint, 0.42) }
             GradientStop { position: 1; color: Commons.Util.alpha(ray.tint, 0) }
           }
           PathLine { x: ray.tip.x; y: ray.tip.y - ray.tipHalf }

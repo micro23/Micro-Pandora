@@ -238,7 +238,7 @@ void main()
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
-    light += edge * (axisLine * (0.45 + 0.45 * bass) + axisGlow * (0.30 + 0.65 * bass));
+    light += edge * (axisLine * (0.32 + 0.35 * bass) + axisGlow * (0.30 + 0.65 * bass));
     light += edge * shock * 0.85 * playing;
     float caustic = exp(-square((u - voiceCenter) / (0.034 + 0.025 * vocalDrive)));
     light += reflectedLight * exp(-absDy / 3.7) * voiceKnot * (0.12 + 0.18 * vocalDrive) * playing;
@@ -248,5 +248,9 @@ void main()
     light += glint * pool * playing * lyric.w;
     light = mix(light, glint, 0.64 * voiceKnot * axisLine * playing);
     light *= edgeFade;
-    fragColor = light / max(1.0, light.a) * qt_Opacity;
+    // Soft shoulder on overlapping highlights, retaining the hue.
+    light /= max(1.0, light.a);
+    vec3 excess = max(light.rgb - .76, vec3(0.));
+    light.rgb = min(light.rgb, vec3(.76)) + (.24 * excess) / (.24 + excess);
+    fragColor = light * qt_Opacity;
 }

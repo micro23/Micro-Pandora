@@ -55,7 +55,7 @@ void main(){
   vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
   vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
-  base+=rimTone*shoulder*(.30+.74*litEdge+.15*beat);
+  base+=rimTone*shoulder*(.44+.66*litEdge+.15*beat);
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   fragColor=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque))*qt_Opacity;
 }

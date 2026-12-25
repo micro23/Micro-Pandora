@@ -128,7 +128,8 @@ void main() {
         float trace=blade(stream-.024*flow.x,.006,width2)*(.42+.58*coil);
         float knot=exp(-14.*abs(stream)-16.*abs(delta));
         mass+=cloud*.50;
-        hot+=trace*(.38+.49*power)+cloud*.22+knot*.62;
+        float braid=blade(stream+.056*flow.x+.041*(rag-.5),.011,width2);
+        hot+=trace*(.28+.36*power)+braid*(.12+.23*rag)+cloud*.15+knot*.32;
     }
     float peak=max(.2,max(pigment.r,max(pigment.g,pigment.b)));
     vec3 smoke=pigment*mix(.95,.83/peak,.71);
@@ -145,5 +146,9 @@ void main() {
     float visibility=frame*mix(.41,1.,playing);
     vec3 rgb=smoke*mass+light*(hot+sparkle);
     float alpha=min(1.,mass+hot+sparkle);
+    // A chord can stack both folds, dust and the illuminated crest.
+    // Compress all channels by the same amount to retain the album hue.
+    float excess=max(0.,max(rgb.r,max(rgb.g,rgb.b))-.56);
+    rgb*= (.56+.44*excess/(.44+excess))/(.56+excess);
     fragColor=vec4(min(rgb,vec3(alpha)),alpha)*visibility*qt_Opacity;
 }

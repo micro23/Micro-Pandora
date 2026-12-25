@@ -33,7 +33,7 @@ void main() {
   vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 body=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)),vec2(-.64,.77)));
-  body+=rimTone*shoulder*(.30+.74*litEdge+.15*sphereGeometry.w);
+  body+=rimTone*shoulder*(.44+.66*litEdge+.15*sphereGeometry.w);
   float coverage = smoothstep(0.,max(.11,1.12 * fwidth(n.z)), n.z);
   fragColor = vec4(body * coverage, coverage) * qt_Opacity;
 }
