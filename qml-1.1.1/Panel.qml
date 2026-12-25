@@ -472,6 +472,12 @@ Item {
 
   function focusStationField() {
     if (!opened || currentTab !== "stations") return
+    // focusSearch selects the first station. Retained views still remember
+    // the previous scroll offset, so align the visible one after layout.
+    if (stationMode === "library" && stationCursor === 0) {
+      if (launchGrid.visible) launchGrid.positionViewAtBeginning()
+      else if (searchFlick.visible) searchFlick.positionViewAtBeginning()
+    }
     if (tv && launchStations && stationMode === "library") {
       keyRoot.forceActiveFocus()
       return
