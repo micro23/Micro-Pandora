@@ -16,6 +16,13 @@ final class StationGrid {
     return Math.min(columns, count - row * columns);
   }
 
+  String hint(boolean results, boolean pinned, boolean touch) {
+    if (results) return touch ? "Tap to add" : "Select to add   ·   Back to your stations";
+    String action = pinned ? "unpin" : "pin";
+    if (touch) return "Tap to play   ·   Hold to " + action + (rows > visible ? "   ·   Swipe to scroll" : "");
+    return "Select to play   ·   Menu to " + action;
+  }
+
   void reveal(int index) {
     if (index < 0 || index >= count) return;
     remembered = index;

@@ -11,6 +11,7 @@ Rectangle {
   property string backdropSource: ""
   property string failedBackdrop: ""
   property bool fullWindow: false
+  property bool orbitStage: false
   property bool holdArtworkDuringGap: true
   property bool showArtwork: true
   readonly property string silhouetteSource: backdropSource && backdropSource !== failedBackdrop
@@ -43,7 +44,9 @@ Rectangle {
       decodeSize: 960
       fillMode: Image.PreserveAspectCrop
       clip: true
-      artworkOpacity: 0.93
+      // Bright lettering on a real sleeve can compete with the metadata.
+      artworkOpacity: root.orbitStage ? 0.035 : 0.44
+      Behavior on artworkOpacity { NumberAnimation { duration: Commons.Style.duration(250) } }
       holdUntilReplaced: root.holdArtworkDuringGap
       requestedSource: root.silhouetteSource
       onSourceFailed: function(source) {

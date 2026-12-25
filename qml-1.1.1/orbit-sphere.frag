@@ -21,7 +21,7 @@ void main() {
   vec2 p = n.xy * (.935 + .024 * sphereGeometry.w);
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,.875)).rgb+vec3(.025);
-  vec3 rimTone=mix(mineral,vec3(1.),.12);
+  vec3 rimTone=mix(mineral,vec3(.52,.95,1.),.56);
   vec3 cloud=texture(uAtmosphere,materialUV).rgb;
   float day=clamp(dot(n,vec3(-.66,.55,.51)),0.,1.);
   float ember=clamp(dot(n,vec3(.30,-.35,.15)),0.,1.);
@@ -30,10 +30,10 @@ void main() {
   float streak=smoothstep(.31,.79,atlas);
   vec3 cloudTone=mix(mineral,mix(mineral,vec3(1.),.34),streak*.57);
   vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
-  vec3 dusk=mineral*(.065+.18*atlas);
+  vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 body=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)),vec2(-.64,.77)));
-  body+=rimTone*shoulder*(.13+.42*litEdge+.15*sphereGeometry.w);
+  body+=rimTone*shoulder*(.30+.74*litEdge+.15*sphereGeometry.w);
   float coverage = smoothstep(0.,max(.11,1.12 * fwidth(n.z)), n.z);
   fragColor = vec4(body * coverage, coverage) * qt_Opacity;
 }

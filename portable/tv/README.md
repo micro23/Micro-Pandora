@@ -63,6 +63,23 @@ for test in tests/*Test.java; do
 done
 ```
 
+### Contour geometry checks
+
+Use JDK 17, the Android 35 platform jar, and the pinned Chaquopy jar from
+`fetch.sh`. This exercises the actual Spectrum, Mirror and Echo mesh builders on
+the host, with no graphics context or signing step.
+
+```sh
+sdk="${ANDROID_JAR:-$ANDROID_HOME/platforms/android-35/android.jar}"
+mkdir -p build/geometry
+javac --release 8 -encoding UTF-8 -cp "$sdk:deps/chaquopy_java.jar" -d build/geometry *.java tests/render/ContourBench.java
+java -cp "build/geometry:$sdk:deps/chaquopy_java.jar" org.micro23.micropandora.tv32.ContourBench
+```
+
+Compare hashes on the same JDK to check vertex parity. The median includes
+geometry generation and the direct buffer copy. It excludes GPU and display
+time, so it cannot establish frame rates on a TV.
+
 ### Nebula render performance
 
 Generate the local WebGL2 A/B page with `python3 tests/nebula_proxy.py /tmp/nebula.html`

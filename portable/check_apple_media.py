@@ -41,6 +41,16 @@ def check_spectrum():
     assert not any(actual[0]) and max(actual[26]) > 65
     error = max(abs(a - b) for x, y in zip(expected, actual) for a, b in zip(x, y))
     assert error <= 1, error
+    # AudioEngine.read supplies bytearray slices. Consecutive frames can
+    # arrive in the same timer tick and must remain independent lists.
+    class Tap(io.BytesIO):
+        def read(self, count):
+            return bytearray(super().read(count))
+
+    frames = apple_spectrum.mac_spectra(Tap(pcm))
+    first = next(frames)
+    assert isinstance(first, list) and first == actual[0]
+    assert list(frames) == actual[1:] and first == actual[0]
     # Starting the next item must discard all samples from the previous one.
     assert list(apple_spectrum.mac_spectra(io.BytesIO(bytes(2 * WINDOW)))) == [[0] * BAR_COUNT]
     with patch.object(apple_spectrum, "_bridge", return_value=None):

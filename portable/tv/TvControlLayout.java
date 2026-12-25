@@ -7,6 +7,10 @@ final class TvControlLayout {
   static final float FULLSCREEN_WIDTH = 84, BADGE_RIGHT = 736, TEXT_PADDING = 6;
   static final float DETAIL_SEPARATOR = 16, CLOCK_RIGHT = 876, CLOCK_TEXT_LIMIT = 124;
 
+  static float protectedWidth(float cover, float station, float title, float credits, float available) {
+    return min(available, max(max(cover + 22, station + 12), max(title, credits) + 16));
+  }
+
   static float footerTimeWidth(float extent) { return extent + 6; }
 
   static float footerTrackStart(float elapsedWidth) { return max(367, 350 + elapsedWidth / 2 + 6); }

@@ -27,8 +27,8 @@ void main() {
     float face=step(.5,facet.y);
     float side=min(facet.x,1.-facet.x);
     float rim=1.-smoothstep(.01,.12,min(side,min(abs(facet.y-.5)*3.,1.-facet.y)));
-    vec3 shade=mineral*(.43+.49*high+.41*drive+.19*face);
-    shade+=mix(mineral,vec3(1.),.34)*(.18*rim+.22*face+.12*drive*high);
+    vec3 shade=mineral*(.49+.44*high+.41*drive+.19*face);
+    shade+=mix(mineral,vec3(1.),.34)*(.23*rim+.22*face+.12*drive*high);
     float alpha=(.69+.14*nearPass+.11*drive)*(.78+.22*high);
     // The narrow bars remain solid inside; only fade their rasterized edges.
     // Do not soften the interior crease at facet.y == .5.

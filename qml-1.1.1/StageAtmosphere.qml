@@ -7,6 +7,7 @@ Canvas {
   required property color baseColor
   required property color primary
   required property color secondary
+  property color rimLight: primary
   property color bounceLight: secondary
   property bool artworkVisible: false
   property real lighting: artworkVisible ? 0 : 1
@@ -18,6 +19,7 @@ Canvas {
   onBaseColorChanged: requestPaint()
   onPrimaryChanged: requestPaint()
   onSecondaryChanged: requestPaint()
+  onRimLightChanged: if (mode === 2) requestPaint()
   onBounceLightChanged: requestPaint()
   onLightingChanged: requestPaint()
   onHorizonChanged: requestPaint()
@@ -29,6 +31,7 @@ Canvas {
   onVisibleChanged: if (visible) requestPaint()
 
   Behavior on lighting {
+    enabled: root.mode !== 2
     NumberAnimation { duration: Commons.Style.duration(245); easing.type: Easing.OutCubic }
   }
 
@@ -39,6 +42,76 @@ Canvas {
     glow.addColorStop(1, Commons.Util.alpha(color, 0))
     ctx.fillStyle = glow
     ctx.fillRect(0, 0, width, height)
+  }
+
+  // Render once at rest. Only the real bars, globe and rings animate.
+  // A fixed seed keeps the same sky through resizing and crossfades.
+  function orbitSky(ctx) {
+    let seed = 947
+    function sample() {
+      seed = Math.imul(1664525, seed) + 1013904223 >>> 0
+      return seed / 4294967296
+    }
+    function haze(x, y, rx, ry, angle, tint, opacity) {
+      ctx.save()
+      ctx.translate(x * width, y * height)
+      ctx.rotate(angle)
+      ctx.scale(rx * width, ry * height)
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+      g.addColorStop(0, Commons.Util.alpha(tint, opacity))
+      g.addColorStop(.45, Commons.Util.alpha(tint, opacity * .51))
+      g.addColorStop(1, Commons.Util.alpha(tint, 0))
+      ctx.fillStyle = g
+      ctx.fillRect(-1, -1, 2, 2)
+      ctx.restore()
+    }
+    const cyan = Qt.tint(secondary, "#c333e5f3")
+    const amber = Qt.tint(rimLight, "#9cffa580")
+    const center = centerX / width
+    const angle = Math.atan2(height * .54, width * .36)
+    // Feather two narrow clouds up toward the outside edges.
+    for (let side = 0; side < 2; ++side) {
+      const tone = side ? amber : cyan
+      const direction = side ? -1 : 1
+      const edge = side ? 1 : 0
+      haze(edge + direction * .10, .36, .36, .32, direction * angle, tone, .27)
+      for (let i = 0; i < 24; ++i) {
+        const t = i / 24
+        const x = .025 + t * .31
+        const y = .16 + .40 * (1 - Math.pow(1 - t, 2)) + (sample() - .5) * .05
+        haze(edge + direction*x, y, .09 + .08 * sample(), .026 + .11 * (1-t),
+          direction * angle * (1-t), tone, .13 * Math.sin(t * Math.PI))
+      }
+    }
+
+    haze(center, horizon, .53, .19, 0, cyan, .20)
+    haze(center, horizon, .39, .061, -.02, cyan, .35)
+    // Reflected light falls off before it reaches the lyric baseline.
+    haze(center, horizon + .07, .32, .095, 0, cyan, .10)
+    for (let i = 0; i < 12; ++i) {
+      const dx = (sample() - .5) * .85
+      haze(center + dx, horizon - .06 * dx + .03 * (sample() - .5),
+        .035 + sample() * .08, .008 + sample() * .02, -.05, i % 4 ? cyan : amber, .10)
+    }
+    const count = Math.min(2900, Math.floor(width * height / 310))
+    for (let i = 0; i < count; ++i) {
+      const x = sample()
+      const y = sample()
+      const dust = i % 3 === 0
+      const py = dust ? horizon + (y - .5) * .16 : y * .84
+      const distance = Math.abs(x - center)
+      const hot = sample()
+      const alpha = (.22 + hot * hot * .72) * Math.min(1, distance * 5)
+      const size = hot > .992 ? 1.75 : hot > .87 ? 1.2 : .84
+      ctx.fillStyle = Commons.Util.alpha(hot > .85 ? "#ffffff" : cyan, alpha)
+      ctx.fillRect(x * width, py * height, size, size)
+      if (hot > .997 && distance > .12) {
+        haze(x, py, 6 / width, 6 / height, 0, cyan, .36)
+        ctx.fillStyle = Qt.rgba(1, 1, 1, alpha * .44)
+        ctx.fillRect(x * width - 2, py * height + .5, 6, .7)
+        ctx.fillRect(x * width + .5, py * height - 2, .7, 6)
+      }
+    }
   }
 
   onPaint: {
@@ -79,6 +152,8 @@ Canvas {
     light(ctx, centerX, height * 0.89, width * 0.48, bounceLight,
       (mode === 2 ? 0.12 : 0.085) * lighting)
 
+    if (mode === 2 && shade === 1) orbitSky(ctx)
+
     var edgeLight = ctx.createLinearGradient(0, 0, width, 0)
     edgeLight.addColorStop(0, Commons.Util.alpha(secondary, 0))
     edgeLight.addColorStop(0.23, Commons.Util.alpha(secondary, 0.32))
@@ -90,11 +165,11 @@ Canvas {
 
     if (mode >= 3) return
 
-    var y = height * horizon
+    var y = height * (mode === 2 ? horizon + .05 : horizon)
     var grid = ctx.createLinearGradient(0, y, 0, height)
     grid.addColorStop(0, Commons.Util.alpha(secondary, 0))
-    grid.addColorStop(0.38, Commons.Util.alpha(secondary, 0.09))
-    grid.addColorStop(1, Commons.Util.alpha(primary, 0.15))
+    grid.addColorStop(0.38, mode === 2 ? Qt.rgba(.32,.84,.95,.19) : Commons.Util.alpha(secondary, 0.09))
+    grid.addColorStop(1, mode === 2 ? Qt.rgba(.32,.84,.95,.02) : Commons.Util.alpha(primary, 0.15))
     ctx.strokeStyle = grid
     ctx.lineWidth = 1
     ctx.beginPath()

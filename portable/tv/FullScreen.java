@@ -70,8 +70,9 @@ final class FullScreen {
       d.outline(38, 459, 45, 45, 5, false);
     }
     d.target(9, 0, 880, 456, 56, 54);
-    d.round(886, 464, 36, 36, 18, d.alpha(tint, d.lyrics ? 65 : 22));
-    d.icon("󰎈", 904, 482, 20, d.lyrics ? tint : secondary);
+    // The note must read against any cover as the effect moves underneath it.
+    d.round(886, 464, 36, 36, 18, d.lyrics ? d.transport.playStart : d.transport.surface);
+    d.icon("󰎈", 904, 482, 20, d.lyrics ? d.transport.playGlyph : secondary);
     d.text(title, left, titleY, 20, primary, width, false, true, false);
     if (details) {
       if (artist.isEmpty() || album.isEmpty()) {

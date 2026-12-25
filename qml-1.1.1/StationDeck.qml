@@ -59,6 +59,7 @@ GridView {
     border.width: 2
     StationCover {
       id: draggedArt
+      stationKey: parent.visible ? grid.panel.filteredStations[grid.moving].path : ""
       anchors.left: parent.left
       anchors.leftMargin: 7
       anchors.verticalCenter: parent.verticalCenter
@@ -181,6 +182,8 @@ GridView {
     required property var modelData
     readonly property string name: modelData.name || "Station"
     readonly property bool radio: /.+ Radio$/i.test(name)
+    readonly property bool currentStation: !!grid.service && grid.service.hasMedia
+      && grid.service.stationPath === modelData.path
     readonly property bool pinned: !!grid.service && grid.service.isPinned(modelData.path)
     readonly property bool highlighted: grid.moving >= 0 ? grid.destination === index
       : grid.panel.stationCursor === index || hover.hovered
@@ -205,6 +208,7 @@ GridView {
       Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
       Accessible.role: grid.desktopCards ? Accessible.ListItem : Accessible.Button
       Accessible.name: grid.desktopCards ? slot.name : "Play " + slot.name
+      Accessible.description: slot.currentStation ? (grid.service.playing ? "Now playing" : "Paused") : ""
       Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.modelData.path)
       HoverHandler { id: hover }
       MouseArea {
@@ -274,7 +278,7 @@ GridView {
         cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
         tone: grid.panel.selectionAccent
         decodeSize: width > 230 ? 960 : 500
-        monogram: slot.name.charAt(0).toUpperCase()
+        stationKey: slot.modelData.path || slot.name
         radius: Style.space(10)
         TransportButton {
           id: playButton
@@ -309,6 +313,23 @@ GridView {
             text: "󰐊"
             color: "white"
           }
+        }
+      }
+
+      Rectangle {
+        objectName: "launchCurrent_" + slot.index
+        anchors.left: art.left
+        anchors.bottom: art.bottom
+        anchors.margins: 5
+        width: 28
+        height: 22
+        radius: 7
+        visible: slot.currentStation
+        color: "#e010121d"
+        PlaybackIndicator {
+          anchors.centerIn: parent
+          playing: slot.currentStation && grid.service.playing
+          tone: "white"
         }
       }
 
@@ -364,6 +385,9 @@ GridView {
         }
         foreground: slot.pinned ? (Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white") : "white"
         accent: foreground
+        Accessible.name: tooltipText + ", " + slot.name
+        Accessible.checkable: true
+        Accessible.checked: slot.pinned
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
         visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
         onClicked: grid.service.togglePin(slot.modelData)

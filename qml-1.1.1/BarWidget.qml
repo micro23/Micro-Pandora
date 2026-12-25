@@ -641,7 +641,7 @@ BarWidget {
                   cachedThumbnail: root.pandora && root.pandora.savedStationCover
                     ? root.pandora.savedStationCover(thumbnail) : ""
                   tone: popup.accentAlt
-                  monogram: label.text.charAt(0).toUpperCase()
+                  stationKey: tile.modelData.path || label.text
                   radius: Style.space(7)
                 }
                 ColumnLayout {

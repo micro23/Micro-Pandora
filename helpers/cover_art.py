@@ -158,23 +158,28 @@ def visualizer_swatches(pixels, limit=7):
 
 
 def ranked_swatches(pixels, count):
-    if not shutil.which("magick"):
-        # Group similar RGB values and average the original colors in each bin.
-        bins = {}
-        for rgb in pixels:
-            key = tuple(channel >> 5 for channel in rgb)
-            n, r, g, b = bins.get(key, (0, 0, 0, 0))
-            bins[key] = n + 1, r + rgb[0], g + rgb[1], b + rgb[2]
-        return [(n, (round(r / n), round(g / n), round(b / n)))
-                for n, r, g, b in sorted(bins.values(), reverse=True)[:count]]
-    source = bytes(channel for pixel in pixels for channel in pixel)
-    output = magick(source, "-size", f"{len(pixels)}x1", "-depth", "8", "RGB:-",
-                    "-colorspace", "sRGB", "+dither", "-colors", str(count),
-                    "-depth", "8", "RGB:-").stdout
-    if len(output) != len(source):
-        raise ValueError("Invalid palette output.")
-    population = Counter(zip(output[::3], output[1::3], output[2::3]))
-    return [(frequency, rgb) for rgb, frequency in population.most_common()]
+    # The standalone player has already decoded the artwork. A missing
+    # library or failed quantizer must not discard a usable cover.
+    if shutil.which("magick"):
+        source = bytes(channel for pixel in pixels for channel in pixel)
+        try:
+            output = magick(source, "-size", f"{len(pixels)}x1", "-depth", "8", "RGB:-",
+                            "-colorspace", "sRGB", "+dither", "-colors", str(count),
+                            "-depth", "8", "RGB:-").stdout
+            if len(output) == len(source):
+                population = Counter(zip(output[::3], output[1::3], output[2::3]))
+                return [(frequency, rgb) for rgb, frequency in population.most_common()]
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # Group similar RGB values and average the original colors in each bin.
+    bins = {}
+    for rgb in pixels:
+        key = tuple(channel >> 5 for channel in rgb)
+        n, r, g, b = bins.get(key, (0, 0, 0, 0))
+        bins[key] = n + 1, r + rgb[0], g + rgb[1], b + rgb[2]
+    return [(n, (round(r / n), round(g / n), round(b / n)))
+            for n, r, g, b in sorted(bins.values(), reverse=True)[:count]]
 
 
 def swatch_coordinates(rgb):

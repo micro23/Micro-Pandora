@@ -17,10 +17,10 @@ void main(){
   float radius=.935 + .024*beat;
   float edgeWidth=max(uPixel,1.14*fwidth(distance));
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)), vec2(-.64,.77)));
-  float halo=exp(-abs(distance-radius)*27.)*(.14+.23*litEdge+.10*beat);
+  float halo=exp(-abs(distance-radius)*27.)*(.23+.43*litEdge+.10*beat);
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,uDrive.w > .5 ? .875 : .5)).rgb+vec3(.025);
-  vec3 rimTone=mix(mineral,vec3(1.),.12);
+  vec3 rimTone=mix(mineral,vec3(.52,.95,1.),.56);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;
     fragColor=vec4(rim,halo)*qt_Opacity;
@@ -53,9 +53,9 @@ void main(){
   float streak=smoothstep(.31,.79,atlas);
   vec3 cloudTone=mix(mineral,mix(mineral,vec3(1.),.34),streak*.57);
   vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
-  vec3 dusk=mineral*(.065+.18*atlas);
+  vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
-  base+=rimTone*shoulder*(.13+.42*litEdge+.15*beat);
+  base+=rimTone*shoulder*(.30+.74*litEdge+.15*beat);
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   fragColor=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque))*qt_Opacity;
 }

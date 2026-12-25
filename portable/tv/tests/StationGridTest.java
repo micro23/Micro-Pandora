@@ -36,6 +36,13 @@ public final class StationGridTest {
       check(g.move(n, -1, 0) == -1);
     }
     StationGrid g = new StationGrid(21);
+    check(g.hint(false, false, false).contains("Menu to pin"));
+    check(g.hint(false, true, false).contains("Menu to unpin"));
+    check(g.hint(false, true, true).contains("Hold to unpin"));
+    check(g.hint(false, false, true).contains("Swipe"));
+    check(!new StationGrid(5).hint(false, false, true).contains("Swipe"));
+    check(g.hint(true, false, false).contains("Select to add"));
+    check(g.hint(true, false, true).contains("Tap to add"));
     check(g.move(8, 0, 1) == 16 && g.move(15, 0, 1) == 20);
     check(g.move(18, 0, -1) == 12);
     g.reveal(20);

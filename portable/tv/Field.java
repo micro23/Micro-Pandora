@@ -448,7 +448,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     Bitmap lastBackdrop;
     float sx, sy;
     int sizeChanges; // Guarded by Field.this.
-    final Contours contours = new Contours();
+    Contours contours; // Allocated only for effects that upload CPU-built ribbons.
     SaturnRenderer saturn;
     boolean saturnBad;
     int saturnVariant;
@@ -604,8 +604,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (programs[m] < 0) return;
       if (m == 0 || m == 6) {
         use(programs[m]);
-        if (m == 0) contours.draw(a, sx, sy);
-        else prism(a);
+        if (m == 0) {
+          if (contours == null) contours = new Contours();
+          contours.draw(a, sx, sy);
+        } else prism(a);
         return;
       }
       float x = a.left, w = a.right - x, h = a.bottom - a.top, c = a.center - x, sp = a.space;

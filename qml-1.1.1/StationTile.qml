@@ -5,6 +5,7 @@ import qs.Ui
 Button {
   id: root
 
+  property alias stationKey: cover.stationKey
   property string thumbnail: ""
   property string cachedThumbnail: ""
   property bool stationRow: false

@@ -13,10 +13,24 @@ Item {
   required property color muted
   required property color accent
   property color controlSurface: "#05070a"
-  property real slotWidth: Style.space(74)
+  property string effectName: ""
   property bool compactStyle: false
   property bool touchLayout: false
-  readonly property real rowHeight: touchLayout ? 44 : Style.space(39)
+  // Nine rows must fit even at the desktop minimum of 560 × 400.
+  // mapToItem alone does not notify bindings when a toolbar moves.
+  readonly property point sceneOrigin: {
+    let left = 0, top = 0
+    for (let item = root; item; item = item.parent) {
+      left += item.x
+      top += item.y
+    }
+    return Qt.point(left, top)
+  }
+  readonly property real room: Window.window
+    ? Window.window.height - sceneOrigin.y - height - Style.space(14) : 500
+  readonly property real rowHeight: touchLayout ? 44 : Math.min(Style.space(41),
+    Math.max(26, Math.floor((room - Style.space(19) - (modes.length - 1) * Style.space(2)) / Math.max(1, modes.length))))
+  readonly property bool shuffling: currentLabel === "Random" && !!effectName
   property bool menuOpen: false
   property bool returnToTrigger: false
   property int highlighted: current
@@ -48,10 +62,10 @@ Item {
       case "Mirror": return "Liquid waves"
       case "Orbit": return "Celestial rings"
       case "Starling": return "Banking flock"
-      case "Echo": return "32 bars · ridges"
+      case "Echo": return "Rolling ridges"
       case "Nebula": return "Drifting aurora"
-      case "Prism": return "Bass below · treble above"
-      case "Random": return "Shuffle every 30 seconds"
+      case "Prism": return "Split light"
+      case "Random": return shuffling ? "Now · " + effectName : "Shuffle every 30s"
       case "Off": return "Hide visualizer"
       default: return ""
     }
@@ -117,7 +131,7 @@ Item {
       Text {
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: root.currentLabel
+        text: root.shuffling ? root.effectName : root.currentLabel
         color: root.isOff ? root.muted : root.foreground
         font.family: "Adwaita Sans"
         font.pixelSize: root.touchLayout ? 14 : Style.font.title
@@ -149,7 +163,7 @@ Item {
     }
 
     Accessible.role: Accessible.ComboBox
-    Accessible.name: "Visualizer: " + root.currentLabel
+    Accessible.name: "Visualizer: " + root.currentLabel + (root.shuffling ? ", now " + root.effectName : "")
     Accessible.onPressAction: root.menuOpen ? root.close() : root.openMenu(true)
 
     PanelToolTip {
@@ -165,12 +179,17 @@ Item {
   BorderSurface {
     id: menuSurface
     z: 100
-    x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)
+    objectName: "visualizerMenu"
+    readonly property real screenWidth: root.Window.window ? root.Window.window.width : Style.space(370)
+    readonly property real origin: root.sceneOrigin.x
+    x: root.touchLayout ? (screenWidth - width) / 2 - origin
+      : Math.max(8 - origin, Math.min(screenWidth - 8 - width - origin,
+          LayoutMirroring.enabled ? 0 : root.width - width))
     y: root.height + Style.space(6)
-    width: Style.space(329)
+    width: Math.min(Style.space(344), screenWidth - (root.touchLayout ? 24 : 16))
     height: menuColumn.implicitHeight + Style.space(12)
     radius: Style.space(13)
-    color: Qt.tint(Util.alpha(root.controlSurface, 0.96), Util.alpha(root.accent, 0.06))
+    color: Qt.tint(Util.alpha(root.controlSurface, 0.99), Util.alpha(root.accent, 0.06))
     borderSpec: Border.flat(Util.alpha(root.foreground, 0.16), 1)
     opacity: root.menuOpen ? 1 : 0
     scale: root.menuOpen ? 1 : 0.96
@@ -201,6 +220,9 @@ Item {
         if (event.key === Qt.Key_Escape) {
           root.close()
           event.accepted = true
+        } else if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+          root.highlighted = event.key === Qt.Key_Home ? 0 : root.modes.length - 1
+          event.accepted = true
         } else if (event.key === Qt.Key_Down || event.text === "j") {
           root.highlighted = (root.highlighted + 1) % root.modes.length
           event.accepted = true
@@ -226,7 +248,7 @@ Item {
           required property string modelData
           readonly property bool isOffRow: modelData === "Off"
           readonly property bool selected: index === root.current
-          readonly property bool hot: rowHover.hovered || index === root.highlighted
+          readonly property bool hot: index === root.highlighted
           Accessible.role: Accessible.MenuItem
           Accessible.name: modelData
           Accessible.description: root.modeHint(modelData)
@@ -259,8 +281,8 @@ Item {
             color: entryWrap.selected
               ? Util.alpha(root.accent, 0.22)
               : entryWrap.hot ? Util.alpha(root.accent, 0.11) : "transparent"
-            border.width: entryWrap.selected ? 1 : 0
-            border.color: Util.alpha(root.accent, 0.38)
+            border.width: entryWrap.hot || entryWrap.selected ? 1 : 0
+            border.color: entryWrap.hot ? root.accent : Util.alpha(root.accent, 0.38)
 
             Behavior on color { ColorAnimation { duration: Style.duration(120) } }
 
@@ -270,13 +292,28 @@ Item {
               anchors.rightMargin: Style.space(10)
               spacing: Style.space(9)
 
-              Text {
-                textFormat: Text.PlainText
-                text: root.modeGlyph(entryWrap.modelData)
-                color: entryWrap.selected ? root.accent : entryWrap.isOffRow ? root.muted : root.foreground
-                opacity: entryWrap.selected ? 1 : 0.82
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
+              Item {
+                Layout.preferredWidth: Style.space(38)
+                Layout.preferredHeight: Math.min(root.rowHeight - 4, Style.space(24))
+                readonly property bool symbol: entryWrap.isOffRow || entryWrap.modelData === "Random"
+                Text {
+                  anchors.centerIn: parent
+                  visible: parent.symbol
+                  textFormat: Text.PlainText
+                  text: root.modeGlyph(entryWrap.modelData)
+                  color: entryWrap.isOffRow ? root.muted : root.accent
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.iconLarge
+                }
+                Loader {
+                  anchors.fill: parent
+                  active: menuSurface.visible && !parent.symbol
+                  sourceComponent: EffectMark {
+                    effect: entryWrap.modelData
+                    ink: root.accent
+                    highlight: root.foreground
+                  }
+                }
               }
 
               Text {
@@ -298,9 +335,8 @@ Item {
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
                 color: root.muted
-                opacity: 1
                 font.family: "Adwaita Sans"
-                font.pixelSize: Style.font.title
+                font.pixelSize: Style.font.body + 1
               }
 
               Text {

@@ -251,22 +251,31 @@ function gradientSamples(stops, count, role) {
   return samples.concat(samples.slice(0, Math.floor(count / 2)).reverse())
 }
 
-// Apply a symmetric finite impulse response to an already weighted ramp.
+// Two moving sums give exactly the triangular kernel [1, 2, ..., reach+1,
+// ..., 2, 1]. Extend the outermost pigments before either pass so edges
+// keep their full weight, even on a sharply divided cover.
 function diffuseSamples(samples, radius) {
-  if (samples.length < 2) return samples
-  const reach = Math.max(1, Math.round(samples.length * radius))
-  return samples.map((_, i) => {
-    let red = 0, green = 0, blue = 0, mass = 0
-    for (let offset = -reach; offset <= reach; offset++) {
-      const c = samples[Math.max(0, Math.min(samples.length - 1, i + offset))]
-      const weight = reach + 1 - Math.abs(offset)
-      red += c.r * weight
-      green += c.g * weight
-      blue += c.b * weight
-      mass += weight
+  const count = samples.length
+  if (count < 2) return samples
+  const reach = Math.max(1, Math.round(count * radius))
+  const mass = (reach + 1) * (reach + 1)
+  function blur(channel) {
+    const boxes = [], result = []
+    let box = reach * samples[0][channel], total = 0
+    for (let i = 0; i < count + reach; ++i) {
+      box += samples[Math.min(i, count - 1)][channel]
+      boxes.push(box)
+      box -= samples[Math.max(0, i - reach)][channel]
+      total += boxes[i]
+      if (i >= reach) {
+        result.push(total / mass)
+        total -= boxes[i - reach]
+      }
     }
-    return Qt.rgba(red / mass, green / mass, blue / mass, 1)
-  })
+    return result
+  }
+  const red = blur("r"), green = blur("g"), blue = blur("b")
+  return red.map((v, i) => Qt.rgba(v, green[i], blue[i], 1))
 }
 
 function paletteBrush(ctx, colors, left, width) {

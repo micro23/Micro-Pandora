@@ -7,6 +7,7 @@ Item {
 
   // Keep the unlayered two-buffer path for software rendering and full-window backdrops.
   property real cornerRadius: 0
+  property color surround: "transparent"
   layer.enabled: cornerRadius > 0 && GraphicsInfo.api !== GraphicsInfo.Software
   layer.effect: MultiEffect {
     maskEnabled: true
@@ -124,4 +125,25 @@ Item {
 
   Buffer { id: first; bufferIndex: 0 }
   Buffer { id: second; bufferIndex: 1 }
+
+  // Software Qt Quick cannot draw the mask shader. Cover the four
+  // corners with the surrounding frame, keeping both image buffers direct.
+  Loader {
+    active: GraphicsInfo.api === GraphicsInfo.Software && root.hasArtwork
+            && root.cornerRadius > 0 && root.surround.a > 0
+    anchors.fill: parent
+    z: 2
+    clip: true
+    sourceComponent: Item {
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: -border.width
+        radius: root.cornerRadius + border.width
+        border.width: Math.ceil(root.cornerRadius)
+        border.color: root.surround
+        color: "transparent"
+        antialiasing: true
+      }
+    }
+  }
 }

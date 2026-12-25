@@ -54,6 +54,14 @@ class ArtworkFallbackTests(unittest.TestCase):
             swatches = cover_art.extract_art_palette(path.as_uri())["swatches"]
             self.assertEqual([entry["color"] for entry in swatches], ["#003355", "#aa4422"])
 
+    def test_decoded_palette_survives_a_broken_optional_quantizer(self):
+        pixels = [(0, 40, 90)] * 10 + [(255, 190, 60)] * 3
+        expected = [(10, (0, 40, 90)), (3, (255, 190, 60))]
+        with patch("cover_art.shutil.which", return_value="magick"), patch("cover_art.magick") as run:
+            run.side_effect = [OSError(), subprocess.CalledProcessError(1, "magick"), Mock(stdout=b"")]
+            for _ in range(3):
+                self.assertEqual(cover_art.ranked_swatches(pixels, 2), expected)
+
     def test_no_cache_for_truncated_image(self):
         self.use_only("ffmpeg")
         opener = Mock()

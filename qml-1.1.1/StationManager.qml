@@ -120,6 +120,7 @@ Item {
         }
         StationCover {
           tone: manager.panel.accentAlt
+          stationKey: row.modelData.path || ""
           thumbnail: row.modelData.thumbnail || ""
           cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
           Layout.preferredWidth: Style.space(manager.compact ? 36 : 46)
@@ -196,6 +197,7 @@ Item {
       Layout.preferredWidth: Math.max(0, Math.min(Style.space(124), manager.height - Style.space(215)))
       Layout.preferredHeight: Layout.preferredWidth
       tone: manager.panel.accentAlt
+      stationKey: manager.target ? manager.target.path || "" : ""
       thumbnail: manager.target ? manager.target.thumbnail || "" : ""
       cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
     }

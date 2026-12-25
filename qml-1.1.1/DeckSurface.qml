@@ -11,17 +11,17 @@ BorderSurface {
   property bool emphasized: false
   property bool litEdge: false
   property color secondaryAccent: accent
-  property real materialOpacity: 0.88
+  property real materialOpacity: litEdge && !lightSurface ? 0.78 : 0.88
   readonly property bool lightSurface: baseColor.hslLightness > 0.55
 
   radius: Style.space(11)
   color: Util.alpha(root.baseColor, 0.83)
-  borderSpec: Border.flat(Util.alpha(root.accent, root.emphasized ? 0.52 : 0.19), 1)
+  borderSpec: Border.flat(Util.alpha(root.accent, root.emphasized ? 0.52 : root.litEdge ? 0.45 : 0.19), 1)
   gradient: root.themed ? wash : null
 
   Gradient {
     id: wash
-    GradientStop { position: 0; color: Util.alpha(Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.21 : 0.12)), root.materialOpacity) }
+    GradientStop { position: 0; color: Util.alpha(Qt.tint(root.baseColor, Util.alpha(root.accent, root.emphasized ? 0.21 : root.litEdge ? 0.18 : 0.12)), root.materialOpacity) }
     GradientStop { position: 0.40; color: Util.alpha(Qt.tint(root.baseColor, Util.alpha(root.accent, 0.028)), root.materialOpacity) }
     GradientStop { position: 1; color: Util.alpha(Qt.tint(Qt.darker(root.baseColor, root.lightSurface ? 1.025 : 1.22), Util.alpha(root.secondaryAccent, 0.05)), root.materialOpacity) }
   }

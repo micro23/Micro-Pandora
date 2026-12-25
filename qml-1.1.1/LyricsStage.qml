@@ -10,6 +10,7 @@ Item {
   property bool playing: false
   property bool active: visible
   property bool touchLayout: false
+  property bool darkSky: false
   readonly property real previewSize: Math.round(typeSize * (touchLayout ? .83 : .78))
   property color background: "#10121a"
   property color foreground: "white"
@@ -28,8 +29,8 @@ Item {
     Math.min(width - sidePad - phraseWidth / 2, targetCenterX))
   readonly property real typeSize: touchLayout ? (width < 340 ? 17 : width < 400 ? 19 : 21)
     : Math.round(Commons.Style.space(1) * Math.max(21, Math.min(34, 17 + phraseWidth / Commons.Style.space(62))))
-  FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: Font.DemiBold }
-  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize; font.weight: Font.Medium }
+  FontMetrics { id: metrics; font.family: stage.fontFamily; font.pixelSize: stage.typeSize; font.weight: stage.darkSky ? Font.Medium : Font.DemiBold }
+  FontMetrics { id: previewMetrics; font.family: stage.fontFamily; font.pixelSize: stage.previewSize; font.weight: stage.darkSky ? Font.Normal : Font.Medium }
   readonly property int layoutWidth: Math.max(64, Math.floor((phraseWidth - 4) / 8) * 8)
   readonly property var score: {
     // advanceWidth() alone doesn't tell the binding when the underlying fonts
@@ -50,7 +51,7 @@ Item {
   readonly property real lineHeight: Math.ceil(metrics.height)
   readonly property int singingRows: score.rows
   readonly property int previewRows: score.previewRows
-  readonly property real rowGap: touchLayout ? 3 : Commons.Style.space(4)
+  readonly property real rowGap: touchLayout ? 3 : Commons.Style.space(darkSky ? 2 : 4)
   // Use the actual row counts for this recording. Changing a cue must never
   // move the album, transport or visualizer.
   implicitHeight: singingRows * lineHeight + previewRows * Math.ceil(previewMetrics.height) + rowGap + 12
@@ -100,6 +101,7 @@ Item {
 
   Rectangle {
     objectName: "lyricBackdrop"
+    opacity: stage.darkSky ? 0.16 : 1
     readonly property real horizontalPad: stage.touchLayout ? 9 : Commons.Style.space(10)
     readonly property real verticalPad: stage.touchLayout ? 4 : Commons.Style.space(5)
     // Measure the laid-out lines so the backdrop also fits wrapped lyrics.
@@ -127,6 +129,8 @@ Item {
     text: stage.page ? stage.page.display : stage.showNext ? stage.upcoming.display : ""
     textFormat: Text.PlainText
     horizontalAlignment: Text.AlignHCenter
+    style: stage.darkSky ? Text.Raised : Text.Normal
+    styleColor: "#aa000000"
     font: metrics.font
     color: stage.foreground
     Accessible.role: Accessible.StaticText
@@ -142,6 +146,8 @@ Item {
     width: stage.phraseWidth
     text: !stage.showNext ? "" : stage.page ? stage.upcoming.preview : "♪  " + stage.secondsUntilEntry
     textFormat: Text.PlainText
+    style: stage.darkSky ? Text.Raised : Text.Normal
+    styleColor: "#aa000000"
     font: previewMetrics.font
     color: Qt.tint(stage.foreground, Commons.Util.alpha(stage.accentAlt, 0.26))
     opacity: 0.88

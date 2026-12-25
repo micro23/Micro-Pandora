@@ -689,13 +689,14 @@ Item {
 
       AlbumBackdrop {
         id: windowBackdrop
+        orbitStage: root.currentTab === "nowplaying" && visualizer.displayMode === 2
         objectName: "windowAlbumBackdrop"
         anchors.fill: parent
         visible: root.opened
         fullWindow: true
         showArtwork: !root.useOmarchyTheme && root.connected
-        baseColor: root.surface
-        secondaryColor: Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
+        baseColor: orbitStage && !root.useOmarchyTheme ? Qt.darker(root.background, 2.25) : root.surface
+        secondaryColor: orbitStage && !root.useOmarchyTheme ? baseColor : Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
         artSource: root.opened && root.service ? String(root.service.artUrl || "") : ""
         // The running shell can retain an older keepLoaded Service after an
         // upgrade. Its status already carries the new helper's backdrop URL.
@@ -1173,6 +1174,7 @@ Item {
                             stationRow: true
                             pinnedInDrawer: true
                             height: Style.space(root.compactMac ? 35 : 47)
+                            stationKey: pin && pin.path || ""
                             thumbnail: pin && pin.thumbnail || ""
                             cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1248,6 +1250,7 @@ Item {
                           centeredTitle: modelData.name || "Station"
                           stationRow: true
                           height: Style.space(root.compactMac ? 35 : 47)
+                          stationKey: modelData.path || ""
                           thumbnail: modelData.thumbnail || ""
                           cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
@@ -1425,6 +1428,7 @@ Item {
                 Layout.preferredHeight: headerActionsPill.implicitHeight
                 modes: visualizer.modeNames
                 current: visualizer.modeSlot
+                effectName: visualizer.modeLabels[visualizer.displayMode] || ""
                 foreground: root.foreground
                 muted: root.muted
                 accent: root.accent
@@ -1714,7 +1718,7 @@ Item {
                 color: "transparent"
                 radius: Style.space(18)
                 borderSpec: Border.flat(Util.alpha(root.accentAlt,
-                  root.sidebarCollapsed || root.browseTarget !== "player" ? 0.21 : 0.43), 1)
+                  root.sidebarCollapsed || root.browseTarget !== "player" ? 0.32 : 0.48), 1)
 
                 StageAtmosphere {
                   objectName: "stageAtmosphere"
@@ -1725,7 +1729,9 @@ Item {
                   secondary: root.visualizerSwatches[Math.min(1, root.visualizerSwatches.length - 1)].color
                   bounceLight: root.visualizerSwatches[Math.min(2, root.visualizerSwatches.length - 1)].color
                   artworkVisible: windowBackdrop.silhouetteReady
-                  horizon: 0.69
+                  rimLight: root.visualizerSwatches[Math.min(5, root.visualizerSwatches.length - 1)].color
+                  horizon: mode !== 2 ? 0.69 : root.immersive ? 0.56 : lyricsStage.visible
+                    ? Math.max(.43, 1 - (lyricsStage.height + 16) / Math.max(1, height) - .11) : .85
                   centerX: visualizer.x + visualizer.targetCenterX - x
                   mode: visualizer.displayMode
                   cornerRadius: Style.space(16)
@@ -1734,15 +1740,20 @@ Item {
                 Flickable {
                   id: heroStage
                   visible: !root.immersive
-                  readonly property bool compact: height < Style.space(360)
+                  // Orbit reserves the upper rim separately. Keep a centered
+                  // sleeve while the vertical layout still has room for it.
+                  readonly property bool compact: height < Style.space(visualizer.displayMode === 2 ? 316 : 360)
+                  readonly property bool tight: height < Style.space(183)
+                  readonly property bool shortWindow: parent.height < Style.space(330)
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
                   anchors.margins: Style.space(28)
-                  anchors.topMargin: Style.space(28)
+                  anchors.topMargin: Style.space(shortWindow ? 12 : 28)
                   anchors.bottomMargin: (visualizer.visualizing
-                      ? visualizer.reservedHeight
+                      ? visualizer.reservedHeight + (visualizer.displayMode === 2
+                        ? Math.ceil(visualizer.centerHeight * .10) + Style.space(5) : 0)
                       : Style.space(6))
                     + (lyricsStage.visible ? lyricsStage.height + Style.space(18) : Style.space(8))
                   contentWidth: width
@@ -1758,7 +1769,7 @@ Item {
                     y: nowPlayingHero.y + nowPlayingMeta.y - height * 0.14
                     width: nowPlayingMeta.width * 1.33
                     height: nowPlayingMeta.height * 1.40
-                    visible: windowBackdrop.silhouetteReady
+                    visible: windowBackdrop.silhouetteReady && visualizer.displayMode !== 2
                     z: -1
                     readonly property color tone: root.controlSurface
                     onToneChanged: requestPaint()
@@ -1793,7 +1804,7 @@ Item {
                           + Math.max(textWidth, heroTitle.implicitWidth))
                       : Math.min(heroStage.width, centeredLimit, Math.max(coverSize, textWidth, heroTitle.implicitWidth + Style.space(32)))
                     rowSpacing: Style.space(20)
-                    columnSpacing: Style.space(34)
+                    columnSpacing: Style.space(heroStage.tight ? 18 : 34)
                     readonly property real coverSize: heroStage.compact
                       ? Math.max(1, Math.min(Style.space(264), heroStage.height, heroStage.width * 0.36))
                       : Math.min(Style.space(432), heroStage.width * 0.60,
@@ -1805,18 +1816,19 @@ Item {
                       Layout.preferredWidth: nowPlayingHero.coverSize
                       Layout.preferredHeight: nowPlayingHero.coverSize
                       Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-                      radius: Style.space(15)
+                      radius: Style.space(18)
                       color: Qt.darker(root.background, 1.32)
                       foreground: root.foreground
                       accent: root.accent
-                      accentAlt: root.artAccent
+                      accentAlt: lyricsStage.darkSky ? Qt.tint(root.artAccent, "#a366edf9") : root.artAccent
                       tinted: true
                       glow: heroArt.hasArtwork
                       lightLevel: visualizer.stageEnergy
 
                       CoverTransition {
                         id: heroArt
-                        cornerRadius: Style.space(13)
+                        surround: root.background
+                        cornerRadius: Style.space(16)
                         objectName: "nowPlayingCover"
                         anchors.fill: parent
                         anchors.margins: Style.space(1)
@@ -1836,11 +1848,12 @@ Item {
 
                     Column {
                       id: nowPlayingMeta
+                      objectName: "nowPlayingMetadata"
                       Layout.preferredWidth: heroStage.compact
                         ? nowPlayingHero.width - nowPlayingHero.coverSize - nowPlayingHero.columnSpacing
                         : nowPlayingHero.width
                       Layout.alignment: heroStage.compact ? Qt.AlignLeft | Qt.AlignVCenter : Qt.AlignHCenter
-                      spacing: Style.space(5)
+                      spacing: Style.space(heroStage.tight ? 2 : 4)
 
                       TrackFade {
                         trackKey: heroTitle.text + "\n" + (root.service ? root.service.artist : "")
@@ -1848,7 +1861,7 @@ Item {
                         shown: root.opened && root.currentTab === "nowplaying"
                       }
 
-                      Text {
+                      ElidedLabel {
                         id: heroTitle
                         objectName: "nowPlayingTitle"
                         width: parent.width
@@ -1860,13 +1873,16 @@ Item {
                         style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
-                        font.pixelSize: Math.round(Math.min(Style.font.displayLarge * 2.52,
+                        font.pixelSize: heroStage.tight ? Math.round(Style.font.title * 1.52)
+                          : Math.round(Math.min(Style.font.displayLarge * 2.52,
                           Math.max(Style.font.displayLarge * 1.10, heroStage.height * 0.112),
                           heroStage.compact ? nowPlayingHero.textWidth * 0.18 : heroStage.width * 0.112))
                         font.weight: Font.DemiBold
                         font.letterSpacing: -Style.space(0.7)
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         wrapMode: Text.Wrap
+                        maximumLineCount: heroStage.tight ? (heroStage.height < Style.space(142) ? 1 : 2) : heroStage.compact ? 2 : 3
+                        elide: Text.ElideRight
                       }
 
                       PlayerButton {
@@ -1898,7 +1914,7 @@ Item {
                         style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
-                        font.pixelSize: Math.round(Style.font.title * 1.88)
+                        font.pixelSize: Math.round(Style.font.title * (heroStage.tight ? 1.22 : 1.88))
                         font.weight: Font.Medium
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         elide: Text.ElideRight
@@ -1906,7 +1922,7 @@ Item {
 
                       ElidedLabel {
                         width: parent.width
-                        visible: root.service && Api.metadataIsDistinct(root.service.album,
+                        visible: heroStage.height >= Style.space(112) && root.service && Api.metadataIsDistinct(root.service.album,
                           [root.service.title, root.service.artist])
                         textFormat: Text.PlainText
                         text: root.service ? root.service.album : ""
@@ -1914,7 +1930,7 @@ Item {
                         style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
-                        font.pixelSize: Math.round(Style.font.title * 1.46)
+                        font.pixelSize: Math.round(Style.font.title * (heroStage.tight ? 1.02 : 1.46))
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         elide: Text.ElideRight
                       }
@@ -1925,12 +1941,12 @@ Item {
                           ? (LayoutMirroring.enabled ? nowPlayingMeta.width - width : 0)
                           : (nowPlayingMeta.width - width) / 2
                         width: Math.min(nowPlayingMeta.width, stationBadgeContent.implicitWidth + Style.space(18))
-                        height: Style.space(34)
+                        height: Style.space(heroStage.tight ? 28 : 34)
                         visible: root.service && Api.metadataIsDistinct(root.service.stationName,
                           [root.service.title, root.service.artist, root.service.album])
                         radius: height / 2
-                        color: Qt.tint(Util.alpha(root.controlSurface, 0.72), Util.alpha(root.accentAlt, 0.16))
-                        borderSpec: Border.flat(Util.alpha(root.accentAlt, 0.28), 1)
+                        color: Qt.tint(Util.alpha(root.controlSurface, lyricsStage.darkSky ? 0.50 : 0.72), Util.alpha(root.accentAlt, 0.16))
+                        borderSpec: Border.flat(Util.alpha(root.accentAlt, lyricsStage.darkSky ? 0.48 : 0.28), 1)
 
                         Row {
                           id: stationBadgeContent
@@ -1984,6 +2000,7 @@ Item {
 
                 LyricsStage {
                   id: lyricsStage
+                  darkSky: visualizer.displayMode === 2 && root.background.hslLightness < 0.55
                   background: root.controlSurface
                   objectName: "playerLyrics"
                   anchors.left: parent.left
@@ -1991,7 +2008,7 @@ Item {
                   anchors.bottom: parent.bottom
                   anchors.leftMargin: Style.space(15)
                   anchors.rightMargin: Style.space(15)
-                  anchors.bottomMargin: Style.space(10)
+                  anchors.bottomMargin: Style.space(darkSky && stage.height > Style.space(480) ? 16 : 10)
                   // The lyric row shares the content area's width (which
                   // shrinks and shifts with the station sidebar), while the
                   // transport group is centered over the full player footer.
@@ -2275,6 +2292,7 @@ Item {
                               objectName: "stationResult_" + searchResult.index
                               text: searchResult.station.name || "Station"
                               stationRow: true
+                              stationKey: searchResult.station.path || ""
                               thumbnail: searchResult.station.thumbnail || ""
                               foreground: root.foreground
                               accent: root.selectionAccent
@@ -2471,6 +2489,7 @@ Item {
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
+          anchors.bottomMargin: root.compactMac ? 0 : Style.space(7)
           height: Style.space(root.compactMac ? 72 : 96)
 
           Item {
@@ -2542,6 +2561,7 @@ Item {
 
                   CoverTransition {
                     id: footerArtImage
+                    surround: root.surface
                     cornerRadius: Style.space(6)
                     anchors.fill: parent
                     anchors.margins: Style.space(2)
@@ -2678,7 +2698,7 @@ Item {
                   glyphSize: root.tv ? Style.font.iconLarge * 1.62 : Math.min(controlSize * 0.72, Style.font.iconLarge * 1.62)
                   foreground: root.foreground
                   accent: root.accent
-                  accentAlt: root.volumeAccent
+                  accentAlt: lyricsStage.darkSky ? Qt.tint(root.accentAlt, "#8492ffee") : root.accentAlt
                   primary: true
                   tooltipText: root.service && root.service.reconnecting ? "Cancel automatic resume"
                     : root.service && root.service.playing ? "Pause" : "Play"

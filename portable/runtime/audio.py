@@ -24,6 +24,9 @@ else:
 # levels cross the bridge, never song samples or a second audio stream.
 ARTWORK_BYTES = 4 * RATE // (WINDOW // 2) * BAR_COUNT
 
+# Reuse the decimal byte strings for the 56-band QML display signal.
+_LEVEL_TEXT = tuple(map(str, range(256)))
+
 
 class Track(AudioControl):
     def __init__(self, engine):
@@ -354,4 +357,4 @@ class AudioEngine(QObject):
                     collect = False
                     self.artworkReady.emit(self.artwork_stream, bytes(self.artwork), self.player.position() / 1000)
         if latest is not None and self.capture:
-            self.spectrum.emit(";".join(map(str, latest)))
+            self.spectrum.emit(";".join([_LEVEL_TEXT[value] for value in latest]))

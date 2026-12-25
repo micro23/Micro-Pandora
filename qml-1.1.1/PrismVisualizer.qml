@@ -225,7 +225,15 @@ Item {
       }
       readonly property real fraction: index / 7
       readonly property real level: root.bands[index]
-      readonly property color bandColor: root.coverTones[index] || root.colors[index]
+      readonly property color bandColor: {
+        const spectrum = root.colors[index]
+        const artwork = root.coverTones[index]
+        if (!artwork) return spectrum
+        // Keep rays distinct on monochrome covers. As the artwork gains
+        // chroma, desktop returns to the full album palette.
+        const mix = 0.29 + 0.71 * Api.clampUnit(Api.chroma(artwork) / 0.18)
+        return Qt.tint(spectrum, Commons.Util.alpha(artwork, mix))
+      }
       // Preserve a white input; only the refracted material takes cover pigment.
       readonly property color tint: bandColor
       // Only the warm half opens on bass; the cool half opens on treble.

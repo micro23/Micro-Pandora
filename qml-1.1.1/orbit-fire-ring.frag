@@ -24,15 +24,17 @@ void main() {
     float tracer=pow(.5+.5*cos(6.283185*(tint.x*3.-.30)),14.);
     vec3 hue=pigment*.96+vec3(.023);
     vec3 highlight=mix(hue,vec3(1.),.34);
-    float shade=layer>1.9?1.12:(layer>.9?.55:.78);
+    float shade=layer>1.9?1.12:(layer>.9?.63:.81);
     float top=pow(wall,1.7);
     vec3 lit=hue*(.47+.50*top+.49*level)*shade;
     lit+=mix(hue,highlight,.36)*.68*top*(.16+.54*level);
     lit+=mix(highlight,hue,.38)*tracer*top*(.17+.32*level);
     vec2 edgeDist=min(facetUV,1.-facetUV);
-    float rim=1.-smoothstep(0.,.086,min(edgeDist.x,edgeDist.y));
+    // A subpixel bevel keeps the narrow front facets visible in shadow.
+    vec2 bevel=max(vec2(.086),min(.24*footprint,vec2(.32)));
+    float rim=1.-smoothstep(0.,1.,min(edgeDist.x/bevel.x,edgeDist.y/bevel.y));
     vec3 prism=mix(hue,vec3(1.),.42);
-    lit+=prism*rim*(.17+.25*level+.17*step(1.9,layer));
+    lit+=prism*rim*(.22+.18*level+.19*step(1.9,layer));
     float opacity=(.75+.12*tint.z+.085*level)*mix(.78,1.,wall);
     vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
                      layer>1.5?1.-facetUV.y:facetUV.y);

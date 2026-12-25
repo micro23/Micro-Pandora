@@ -53,9 +53,6 @@ def assemble(*, build_mac_media=True, destination=STAGE):
     adapt("BarWidget", [("root.QsWindow.window", "root.Window.window"),
                         ("root.QsWindow ?", "root.Window.window ?"),
                         ("id: popup", "id: popup\n    cardColor: surface")])
-    adapt("ModePicker", [("width: Style.space(329)", "width: AppPlatform.mobile ? Math.min(329, root.Window.window.width - 26) : Style.space(329)"),
-                         ("x: LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)",
-                          "x: AppPlatform.mobile ? (root.Window.window.width - width) / 2 - root.mapToItem(null, 0, 0).x : LayoutMirroring.enabled ? 0 : Math.min(0, root.width - width)")])
     adapt("PlayerSettings", [
         ("Add Micro-Pandora to the Omarchy launcher to open the player from app search.",
          "Open the folder containing Micro-Pandora to add it to your launcher."),

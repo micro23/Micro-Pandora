@@ -56,6 +56,14 @@ class FullscreenTouchRouting(unittest.TestCase):
         self.assertIn('Tap the visualizer or press Back to return', deck)
 
 
+    def test_fullscreen_right_uses_the_visible_effect_cycle(self):
+        # AudioTest exhausts Shuffle.nextSelection. Ensure the remote uses it
+        # rather than advancing through every menu item (including Off).
+        deck = (Path(__file__).resolve().parent / "Deck.java").read_text()
+        handler = deck.split("void nextVisualizer() {", 1)[1].split("}", 1)[0]
+        self.assertIn("rotation.nextSelection()", handler)
+        self.assertIn("nextVisualizer();", deck.split("boolean key(int key, int repeat)", 1)[1])
+
     def test_footer_keeps_targets_without_shared_pill(self):
         deck = (Path(__file__).resolve().parent / "Deck.java").read_text()
         self.assertNotIn("footerPlate(", deck)

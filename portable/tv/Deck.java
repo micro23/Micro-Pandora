@@ -47,7 +47,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     setMode(i);
   }
   void nextVisualizer() {
-    chooseVisualizer((visualizerChoice()+1)%vizOptions.length);
+    // Off stays in the picker. Private builds retain their extra comparison choices.
+    chooseVisualizer(orbitComparison ? (visualizerChoice() + 1) % vizOptions.length
+                                     : rotation.nextSelection());
   }
   final Shuffle rotation = new Shuffle();
 
@@ -213,6 +215,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
     transport = new TransportPalette(theme, b != null, visualColors.colors[0],
         visualColors.colors[min(1, visualColors.colors.length - 1)], accent);
+    float playX = CONTROL_X[PlaybackControls.PLAY.ordinal()];
+    playGradient = new LinearGradient(playX - 16, 485, playX + 18, 507,
+        transport.playStart, transport.playEnd, Shader.TileMode.CLAMP);
     int base = mix(panel, shell, .46f);
     int primary = theme == 0 ? palette[0] : accent;
     int secondary = theme == 0 ? palette[3] : accent;
@@ -259,10 +264,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
     sourcePreferences().edit().putStringSet("pins",new HashSet<>(pins)).apply();
   }
 
+  private final Runnable expireNotice = this::invalidate;
+
   void say(String s) {
     notice = s;
     until = SystemClock.uptimeMillis() + 4000;
-    if (launchGrid() && !s.isEmpty()) postInvalidateDelayed(4000);
+    // Paused and station-management screens have no regular redraws.
+    removeCallbacks(expireNotice);
+    if (!s.isEmpty()) postDelayed(expireNotice, 4000);
     invalidate();
   }
 
@@ -314,7 +323,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(x, y, w, h, 6, focus);
   }
 
-  void text(
+  // Return the same fitted extent used by the paint pass for metadata layout.
+  float text(
       String s,
       float x,
       float y,
@@ -324,25 +334,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
       boolean center,
       boolean bold,
       boolean glyph) {
-    if (s == null || s.isEmpty()) return;
+    if (s == null || s.isEmpty()) return 0;
     brush.setColor(color);
     brush.setTextSize(size);
     brush.setTypeface(glyph ? icons : sans);
     brush.setFakeBoldText(bold);
     brush.setTextAlign(center ? Paint.Align.CENTER : Paint.Align.LEFT);
-    if (!glyph) s = fitText(s, size, width);
+    float extent = glyph ? 0 : brush.measureText(s);
+    if (extent > width && !glyph) {
+      s = fitOverflow(s, size, width, extent);
+      extent = brush.measureText(s);
+    }
     c.drawText(s, x, y - (brush.ascent() + brush.descent()) * .5f, brush);
     brush.setFakeBoldText(false);
+    return extent;
   }
 
   // Use the same fitting and ellipsis calculation for painting and measuring.
   // A text plate must follow the rendered line, not the width of its slot.
-  private String fitText(String s, float size, float width) {
-    if (brush.measureText(s) > width) {
-      brush.setTextSize(max(size * .81f, size * width / brush.measureText(s)));
-      if (brush.measureText(s) > width)
-        s = s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null)) + "…";
-    }
+  private String fitOverflow(String s, float size, float width, float original) {
+    brush.setTextSize(max(size * .81f, size * width / original));
+    if (brush.measureText(s) > width)
+      s = s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null)) + "…";
     return s;
   }
 
@@ -351,7 +364,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     brush.setTypeface(sans);
     brush.setTextSize(size);
     brush.setFakeBoldText(bold);
-    float measured = brush.measureText(fitText(s, size, width));
+    float measured = brush.measureText(s);
+    if (measured > width) measured = brush.measureText(fitOverflow(s, size, width, measured));
     brush.setFakeBoldText(false);
     return measured;
   }
@@ -364,14 +378,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
     text(s, x, y, size, color, width, false, false, false);
   }
 
-  void center(String s, float x, float y, float size, int color, float width) {
-    text(s, x, y, size, color, width, true, false, false);
+  float center(String s, float x, float y, float size, int color, float width) {
+    return text(s, x, y, size, color, width, true, false, false);
   }
+
+  private final RectF imageBounds = new RectF();
 
   void image(Bitmap b, float x, float y, float size) {
     if (b != null) {
       brush.setColor(-1);
-      c.drawBitmap(b, null, new RectF(x, y, x + size, y + size), brush);
+      imageBounds.set(x, y, x + size, y + size);
+      c.drawBitmap(b, null, imageBounds, brush);
     } else {
       round(x, y, size, size, 4, panel);
       icon("󰝚", x + size / 2, y + size / 2, size * .38f, accent);
@@ -569,9 +586,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
       round(940, 87, 3, 380, 2, alpha(ink, 35));
       round(940, 87 + (380 - h) * grid.first / (grid.rows - grid.visible), 3, h, 2, stationFocus);
     }
-    String hint = results ? "Select to add   ·   Back to your stations" : "Tap to play   ·   Hold to pin   ·   Swipe to scroll";
-    if (sel >= 0 && sel < count) hint = entries.get(sel)[1] + "     ·     " + hint;
-    center(hint, 480, 508, 14, muted, 890);
+    // Keep the remote actions readable even with a long station title.
+    if (sel >= 0 && sel < count) {
+      String[] row = entries.get(sel);
+      String hint = grid.hint(results, pins.contains(row[0]), isInTouchMode());
+      text(row[1], 32, 508, 16, ink, 490, false, true, false);
+      float extent = fittedTextWidth(hint, 14, false, 388);
+      label(hint, 928 - extent, 508, 14, muted, 388);
+    } else {
+      center(isInTouchMode() ? "Tap a station to play" : "Press Down to return to the station grid",
+          480, 508, 14, muted, 890);
+    }
   }
 
   void stationList(float width) {
@@ -741,36 +766,34 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return p.track == null ? "" : p.track.optString(k);
   }
 
-  void footerTime(String stamp, float centerX) {
+  private static final float[] CONTROL_X = {408, 442, 480, 518, 552};
+  private static final PlaybackControls[] CONTROLS = PlaybackControls.values();
+  private int elapsedSecond = -1, totalSecond = -1;
+  private String elapsed, total;
+  private LinearGradient playGradient;
+
+  float footerTime(String stamp, float centerX) {
     float extent = fittedTextWidth(stamp, 9.5f, false, 44);
     float width = TvControlLayout.footerTimeWidth(extent);
     round(centerX - width / 2, 517, width, 14, 5, transport.surface);
     center(stamp, centerX, 524, 9.5f, transport.time, 44);
+    return width;
   }
 
   void footer() {
     // No shared player pill. Keep contrast immediately beneath the glyphs
     // and time/progress, while leaving the intervening artwork uncovered.
-    float[] xs = {408, 442, 480, 518, 552};
     for (int k = 0; k < 5; k++) {
-      boolean enabled = p.controlEnabled(PlaybackControls.values()[k]);
+      boolean enabled = p.controlEnabled(CONTROLS[k]);
       boolean rated = (k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP"));
-      float x = xs[k];
+      float x = CONTROL_X[k];
       target(0,k,x-17,478,34,41);
       boolean focused = focus(0, k);
       int color = rated ? (focused ? transport.focusActive : transport.active)
           : focused ? transport.focusIcon : transport.icon;
       if (!enabled) color = alpha(color, 104);
       if (k == 2) {
-        brush.setShader(
-            new LinearGradient(
-                x - 16,
-                485,
-                x + 18,
-                507,
-                transport.playStart,
-                transport.playEnd,
-                Shader.TileMode.CLAMP));
+        brush.setShader(playGradient);
         round(x - 17, 482, 34, 34, 17, -1);
         brush.setShader(null);
         if (focused) outline(x - 19, 480, 38, 38, 19, true);
@@ -789,11 +812,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
       }
     }
-    String elapsed = p.stamp(pos), total = p.stamp(duration);
-    float elapsedWidth = TvControlLayout.footerTimeWidth(fittedTextWidth(elapsed, 9.5f, false, 44));
-    float totalWidth = TvControlLayout.footerTimeWidth(fittedTextWidth(total, 9.5f, false, 44));
-    footerTime(elapsed, 350);
-    footerTime(total, 610);
+    if (elapsedSecond != pos / 1000) {
+      elapsedSecond = pos / 1000;
+      elapsed = p.stamp(pos);
+    }
+    if (totalSecond != duration / 1000) {
+      totalSecond = duration / 1000;
+      total = p.stamp(duration);
+    }
+    float elapsedWidth = footerTime(elapsed, 350);
+    float totalWidth = footerTime(total, 610);
     float start = TvControlLayout.footerTrackStart(elapsedWidth);
     float end = TvControlLayout.footerTrackEnd(totalWidth);
     float length = end - start;
@@ -820,10 +848,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (p.ready && duration <= 0) duration = max(0, p.player.getDuration());
     viz = rotation.tick(SystemClock.elapsedRealtime(), running);
-    if (running && viz != 7) env.step(p.bands, pos, viz);
+    if (running && viz != 7 && popup != 5) env.step(p.bands, pos, viz);
   }
 
   private static final float[] STAGE_SIZES={215,215,187,179,118,212,165,227};
+
+  private String measuredStation;
+  private float stationWidth;
 
   void stage(float left) {
     float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
@@ -850,7 +881,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.bottom = bottom;
     a.center = cx;
     a.space = space;
-    a.safe = max(size + 22, min(available * .65f, name.length() * title * .51f));
     layoutFrame = a;
     if (full) {
       a.left = 2;
@@ -880,15 +910,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
     image(cover, cx - size / 2, 54, size);
     brush.clearShadowLayer();
     if (theme != 2) brush.setShadowLayer(4, 0, 2, 0xff000000);
-    text(name, cx, ty, title, ink, available, true, true, false);
-    center(artist, cx, ay, 16, ink, available);
-    center(album, cx, by, 13, muted, available);
+    float titleWidth = text(name, cx, ty, title, ink, available, true, true, false);
+    float artistWidth = center(artist, cx, ay, 16, ink, available);
+    float albumWidth = center(album, cx, by, 13, muted, available);
     brush.clearShadowLayer();
     if (p.track == null) {
       center(p.station, cx, ty + 37, 15, muted, available);
       return;
     }
-    float sw = min(available, min(299, max(104, 41 + p.station.length() * 5.6f)));
+    if (!p.station.equals(measuredStation)) {
+      measuredStation = p.station;
+      stationWidth = min(299, max(104, fittedTextWidth(p.station, 10.2f, true, 269) + 36));
+    }
+    float sw = min(available, stationWidth);
+    // Keep tall peaks away from wide titles and credits, including non-Latin text.
+    a.safe = TvControlLayout.protectedWidth(size, sw, titleWidth, max(artistWidth, albumWidth), available);
     round(cx - sw / 2, sy - 10, sw, 20, 10, shell);
     outline(cx - sw / 2, sy - 10, sw, 20, 10, focus(3, 0));
     indicator(cx - sw / 2 + 10, sy);
@@ -1145,6 +1181,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void drawMenu() {
+    if (popup == 2) {
+      preferences();
+      return;
+    }
     String[] list = options();
     final boolean compact = popup == 1 && orbitComparison;
     final int row = compact ? 29 : 39, first = compact ? 49 : 61;
@@ -1152,17 +1192,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
         h = first + list.length * row + 1,
         x = popup == 1 ? (orbitComparison ? 554 : 590) : (960 - w) * .5f,
         y = popup == 1 ? 42 : (540 - h) * .5f;
-    if (popup == 2) {
-      preferences();
-      return;
-    }
     if (popup != 1) c.drawColor(0x77000000);
     round(x, y, w, h, 11, mix(panel, shell, .6f));
     outline(x, y, w, h, 11, false);
     text(
         popup == 1
             ? "Visualizer"
-            : popup == 2 ? "Settings" : popup == 4 ? "Sign out?" : "Remote controls",
+            : popup == 4 ? "Sign out?" : "Remote controls",
         x + 16,
         y + 20,
         15,
@@ -1171,21 +1207,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
         false,
         true,
         false);
+    if (popup == 1 && rotation.random && p.track != null)
+      center(vizOptions[viz], x + w - 56, y + 20, 13, muted, 88);
     for (int k = 0; k < list.length; k++) {
       float yy = y + first + row * k;
       target(4,k,x,yy-row*.5f,w,row-1);
-      if (choice == k) tile(x + 9, yy - (row-5)*.5f, w - 18, row-5, true, shell);
+      boolean focused = choice == k;
+      if (focused) round(x + 9, yy - (row-5)*.5f, w - 18, row-5, 7, stationFocus);
       if (popup == 1) {
-        icon(marks[OrbitComparison.mode(k,orbitComparison)], x + 25, yy, 12, accent);
-        if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 12, accent);
+        int detail = focused ? stationText : accent;
+        icon(marks[OrbitComparison.mode(k,orbitComparison)], x + 25, yy, 15, detail);
+        if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 15, detail);
       }
-      label(
-          popup == 1 && k == Shuffle.RANDOM_SELECTION ? "Random   ·   30s" : list[k],
-          x + (popup == 1 ? 42 : 19),
-          yy,
-          15,
-          ink,
-          w - 49);
+      text(popup == 1 && k == Shuffle.RANDOM_SELECTION ? "Random   ·   30s" : list[k],
+          x + (popup == 1 ? 42 : 19), yy, 15, focused ? stationText : ink,
+          w - (popup == 1 ? 82 : 38), false, focused, false);
     }
   }
 
@@ -1227,14 +1263,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.vocal = env.vocal;
     a.visualColors = visualColors;
 
-    if (viz == 0 || viz == 4) a.values = levels.clone();
-    if (viz == 0) a.peaks = env.caps.clone();
-    if (viz == 1 || viz == 2) a.latest = env.trail[0].clone();
-    if (viz == 4) {
+    int mode = a.mode;
+    if (mode == 0 || mode == 4) a.values = levels.clone();
+    if (mode == 0) a.peaks = env.caps.clone();
+    if (mode == 1 || mode == 2) a.latest = env.trail[0].clone();
+    if (mode == 4) {
       a.history = env.trail.clone();
       a.history[0] = env.trail[0].clone();
     }
-    if (viz == 2) {
+    if (mode == 2) {
       a.orbitAttack = new float[56];
       for (int i = 0; i < 56; i++) {
         float fast = env.previous[i];
@@ -1242,11 +1279,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
         a.orbitAttack[i] = Math.min(1, Math.max(.70f * fast + .30f * held, .62f * held));
       }
     }
-    if (viz == 6) {
+    if (mode == 6) {
       a.front = env.rayAge.clone();
       a.impulse = env.rayPower.clone();
     }
-    if (viz == 5 || viz == 6) a.coarse = env.coarse.clone();
+    if (mode == 5 || mode == 6) a.coarse = env.coarse.clone();
     field.submit(a);
     boolean direct = DirectPresentationPolicy.useDirect(orbitComparison, directVisuals,
         directPresentationDevice, field.hasRendererGles3(), a.full, a.mode);
@@ -1271,7 +1308,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     // The idle library only redraws for focus, artwork and status changes.
     if (!scheduled && !launchGrid() && p.foreground && isAttachedToWindow()) {
       scheduled = true;
-      Choreographer.getInstance().postFrameCallbackDelayed(this, running && viz != 7 ? 0 : 150);
+      Choreographer.getInstance().postFrameCallbackDelayed(this, running && viz != 7 && popup != 5 ? 0 : 150);
     }
   }
 
@@ -1280,17 +1317,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
     scheduled = false;
     if (!p.foreground || !isAttachedToWindow() || launchGrid()) return;
     // Choreographer already follows the active display cadence.
-    int old = viz;
+    int previousPosition = pos, previousDuration = duration, previousTrack = lastTrack;
     boolean active = running;
     meter();
-    if (old != viz
-        || active != running
-        || viz == 3
-        || viz == 6
-        || layoutFrame.mode != viz
-        || SystemClock.uptimeMillis() - lastDraw >= (lyrics && p.lrc.length() > 0 ? 65 : 160)) {
+    if (popup != 5 && (previousTrack != lastTrack || previousDuration != duration
+        || (!running && pos != previousPosition) || active != running
+        || layoutFrame.redrawDeck(running, p.track == null ? 7 : viz,
+            SystemClock.uptimeMillis() - lastDraw, lyrics && p.lrc.length() > 0))) {
       invalidate();
-    } else if (running && viz != 7) publish();
+    } else if (popup != 5 && running && layoutFrame.mode != 7) publish();
     schedule();
   }
 
@@ -1298,6 +1333,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   protected void onDetachedFromWindow() {
     field.updateDirect(false, null, backdropRevision);
     field.pauseOrbit();
+    removeCallbacks(expireNotice);
     dismissCatalog();
     Choreographer.getInstance().removeFrameCallback(this);
     scheduled = false;
@@ -1346,13 +1382,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     c = null;
     String description =
         popup == 1
-            ? "Visualizer picker"
+            ? "Visualizer picker, " + vizOptions[choice] + (choice == selected() ? ", selected" : "")
             : popup == 2
                 ? "Settings"
                 : popup == 5 ? "Manage stations" : popup != 0
                     ? "Dialog"
-                    : results && zone == 2 ? "Pandora search, " + entries.size() + " results"
-                        + (sel >= 0 && sel < entries.size() ? ", " + entries.get(sel)[1] : "")
+                    : zone == 2 ? stationDescription()
                     : p.track == null
                         ? "Micro-Pandora station library"
                         : running ? "Playing with " + visualizerName() : "Paused";
@@ -1360,6 +1395,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (!description.equals(getContentDescription())) setContentDescription(description);
     publish();
     schedule();
+  }
+
+  String stationDescription() {
+    if (sel == -2) return results ? "Search Pandora" : "Filter stations";
+    if (sel == -1) return results ? "My stations" : p.personalActive ? "Add music" : "Add station";
+    if (sel >= entries.size()) return "Settings";
+    String[] row = entries.get(sel);
+    return (results ? "Pandora search, " : "Stations, ") + (sel + 1) + " of " + entries.size()
+        + ", " + row[1] + (!results && pins.contains(row[0]) ? ", pinned" : "");
   }
 
   void library() {

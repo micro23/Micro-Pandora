@@ -16,6 +16,11 @@ public final class TvControlLayoutTest {
       check(TvControlLayout.fullScreenX(x) == x + 78);
       check(TvControlLayout.fullScreenX(x) + TvControlLayout.FULLSCREEN_WIDTH + 6 < 737);
     }
+    check(TvControlLayout.protectedWidth(215, 104, 90, 80, 600) == 237);
+    check(TvControlLayout.protectedWidth(165, 299, 70, 80, 600) == 311);
+    check(TvControlLayout.protectedWidth(165, 104, 540, 80, 600) == 556);
+    check(TvControlLayout.protectedWidth(165, 104, 90, 570, 600) == 586);
+    check(TvControlLayout.protectedWidth(165, 104, 90, 600, 600) == 600);
     check(TvControlLayout.textPlateWidth(110) == 122);
     check(TvControlLayout.textPlateWidth(300) == 312);
     // Short title and long detail line get separate plates, not equal widths.

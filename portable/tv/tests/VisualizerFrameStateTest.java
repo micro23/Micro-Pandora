@@ -32,6 +32,15 @@ public final class VisualizerFrameStateTest {
     check(current.needsRedraw(prior), "clear stale GLES scene when turned off");
     prior.mode = 7;
     check(!current.needsRedraw(prior), "unchanged Off stays idle");
+    for (int mode = 0; mode < 8; mode++) {
+      current.mode = mode;
+      check(!current.redrawDeck(false, mode, 9000, true), "paused deck redraw " + mode);
+      check(current.redrawDeck(false, (mode + 1) % 8, 0, false), "paused mode switch " + mode);
+      check(current.redrawDeck(true, mode, 0, false) == (mode == 3 || mode == 6),
+          "only Starling + Prism animate the Canvas every frame");
+      check(current.redrawDeck(true, mode, 65, true), "lyrics refresh " + mode);
+      check(current.redrawDeck(true, mode, 160, false), "progress refresh " + mode);
+    }
     System.out.println("Active TV frames draw without a cadence cap; paused layout and Off behave correctly");
   }
 }

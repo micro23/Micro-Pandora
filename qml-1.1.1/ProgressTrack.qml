@@ -12,6 +12,10 @@ Item {
   required property color accent
   required property color accentAlt
   property bool inlineTimes: true
+  // Reserve equal gutters so long tracks and larger caption fonts keep
+  // both clocks clear of the knob, without drifting off the play axis.
+  readonly property real clockInset: inlineTimes ? Math.max(Style.space(42),
+    Math.max(elapsed.implicitWidth, total.implicitWidth) + Style.space(10)) : 0
   // These are the range properties read by Qt's accessibility bridge.
   readonly property real minimumValue: 0
   readonly property real maximumValue: 100
@@ -26,8 +30,8 @@ Item {
     id: line
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: root.inlineTimes ? Style.space(42) : 0
-    anchors.rightMargin: root.inlineTimes ? Style.space(42) : 0
+    anchors.leftMargin: root.clockInset
+    anchors.rightMargin: root.clockInset
     anchors.verticalCenter: root.inlineTimes ? parent.verticalCenter : undefined
     anchors.top: root.inlineTimes ? undefined : parent.top
     height: Style.space(4)
@@ -51,12 +55,12 @@ Item {
       }
 
       Rectangle {
-        anchors.right: parent.right
+        x: Math.max(0, Math.min(line.width - width, parent.width - width / 2))
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(8)
         height: width
         radius: width / 2
-        visible: parent.width >= width
+        visible: root.duration > 0 && line.width >= width
         color: Qt.tint(root.accent, Util.alpha(root.foreground, 0.41))
 
         Rectangle {
@@ -85,9 +89,9 @@ Item {
       anchors.left: parent.left
       textFormat: Text.PlainText
       text: Api.millisecondsToClock(root.position * 1000)
-      color: root.muted
+      color: root.foreground
       font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Math.max(Style.font.caption, Style.space(12))
     }
 
     Text {
@@ -97,7 +101,7 @@ Item {
       text: Api.millisecondsToClock(root.duration * 1000)
       color: root.muted
       font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Math.max(Style.font.caption, Style.space(12))
     }
   }
 }

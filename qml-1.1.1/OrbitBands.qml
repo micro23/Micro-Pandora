@@ -23,7 +23,8 @@ Item {
   // leave a lone planet when one of its passes cannot be drawn.
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     || rear.status === ShaderEffect.Error || front.status === ShaderEffect.Error
-    || globe.status === ShaderEffect.Error || (appleSurface && sphere.status === ShaderEffect.Error) || paletteTexture?.status === Image.Error
+    || globe.status === ShaderEffect.Error || (appleSurface && sphere.status === ShaderEffect.Error)
+    || (appleSurface ? firePaletteTexture : paletteTexture)?.status === Image.Error
     || cloudAtlas.status === Image.Error
   readonly property real ringWidth: {
     const pad = appleSurface && fullscreen ? 13 : 9
@@ -87,6 +88,46 @@ Item {
     visible: false
     smooth: true
     source: root.drawable && GraphicsInfo.api !== GraphicsInfo.Software ? "orbit-spin-albedo.jpg" : ""
+  }
+
+  readonly property color orbitLight: Qt.tint(litTones[Math.floor(litTones.length * .33)] || "#bce8ff", "#b367f6ff")
+  // Keep the light around the orbit in a narrow, cached strip. Shear
+  // the texture with the same projection as the bar vertices at draw time.
+  Loader {
+    id: ringLight
+    active: root.drawable && root.tones.length > 0
+    readonly property real scaleFactor: root.appleSurface && !root.software ? .96 : 1
+    readonly property real rx: root.ringWidth * scaleFactor
+    readonly property real ry: root.ringHeight * scaleFactor
+    width: 2 * rx + 28
+    height: .58 * ry + 28
+    x: root.originX - width / 2
+    y: root.centerY - height / 2
+    transform: Matrix4x4 {
+      readonly property real slope: -root.tilt * root.ringHeight / Math.max(1, root.ringWidth)
+      matrix: Qt.matrix4x4(1, 0, 0, 0,
+                           slope, 1, 0, -slope * ringLight.width / 2,
+                           0, 0, 1, 0,
+                           0, 0, 0, 1)
+    }
+    sourceComponent: Canvas {
+      readonly property color light: root.orbitLight
+      onLightChanged: requestPaint()
+      onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
+      onPaint: {
+        const ctx = getContext("2d")
+        ctx.reset()
+        ctx.beginPath()
+        ctx.ellipse(13, 13, width - 26, height - 26)
+        for (let band = 12; band > 0; --band) {
+          ctx.lineWidth = band * 2 - 1
+          const alpha = band === 1 ? .96 : .46 / (band * band * .40)
+          ctx.strokeStyle = Qt.rgba(light.r, light.g, light.b, alpha)
+          ctx.stroke()
+        }
+      }
+    }
   }
 
   component SaturnBars: ShaderEffect {
@@ -244,9 +285,9 @@ Item {
       }
       ring(false)
       ctx.globalAlpha = 1
-      const ink = root.litTones[Math.floor(root.litTones.length * .33)] || tone(.33)
-      const halo = ctx.createRadialGradient(0, 0, r*.92, 0, 0, r*1.14)
-      halo.addColorStop(0, Qt.rgba(ink.r,ink.g,ink.b,.34))
+      const ink = root.orbitLight
+      const halo = ctx.createRadialGradient(0, 0, r*.935, 0, 0, r*1.14)
+      halo.addColorStop(0, Qt.rgba(ink.r,ink.g,ink.b,.77))
       halo.addColorStop(1, "transparent")
       ctx.fillStyle = halo
       ctx.fillRect(-r*1.14,-r*1.14,2.28*r,2.28*r)
@@ -280,9 +321,9 @@ Item {
       }
       ctx.globalAlpha = 1
       const night = ctx.createLinearGradient(-r*.82,-r*.9,r*.86,r*.79)
-      night.addColorStop(0,"transparent")
+      night.addColorStop(0,Qt.rgba(.62,.99,1,.55))
       night.addColorStop(.55,Qt.rgba(0,0,0,.05))
-      night.addColorStop(1,Qt.rgba(0,0,0,.81))
+      night.addColorStop(1,Qt.rgba(0,0,0,.94))
       ctx.fillStyle = night
       ctx.fillRect(-r,-r,2*r,2*r)
       ctx.restore()

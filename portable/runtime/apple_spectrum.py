@@ -31,6 +31,8 @@ def mac_spectra(audio):
         bars = (ct.c_uint8 * BAR_COUNT)()
         while len(hop := audio.read(2 * WINDOW)) == 2 * WINDOW:
             bridge.analyzeMacSpectrum(analyzer, bytes(hop), bars)
-            yield list(bars)
+            # Slice the ctypes buffer in bulk. The caller owns a stable
+            # list even when another frame is analyzed in the same tick.
+            yield bars[:]
     finally:
         bridge.destroyMacSpectrum(analyzer)

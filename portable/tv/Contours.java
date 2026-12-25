@@ -19,8 +19,10 @@ final class Contours {
           + "layout(location=0) in vec2 point;layout(location=1) in vec4 color;out lowp vec4"
           + " tint;void"
           + " main(){gl_Position=vec4(point.x/480.-1.,1.-point.y/270.,0.,1.);tint=color;}";
+  // Mirror is the largest batch: 39 strips of 386 vertices plus joins and rails.
+  private static final int MAX_VERTICES = 16384;
   final FloatBuffer buffer =
-      ByteBuffer.allocateDirect(32000 * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+      ByteBuffer.allocateDirect(MAX_VERTICES * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
   final float[] vertices = new float[buffer.capacity()];
   final float[] y = new float[193], slope = new float[193];
   final float[] leftLevels=new float[193], rightLevels=new float[193];
@@ -119,7 +121,9 @@ final class Contours {
     float slot = w * (rear ? .78f : 1) / 32, startX = (w - 32 * slot) / 2;
     for (int i = 0; i < 32; i++) {
       float x = startX + slot * (i + .5f);
-      float level = f.playing ? f.values[i] : .07f;
+      // Pausing freezes the sampled envelope, including its caps and ribbon.
+      // Keep the bars attached instead of collapsing only their stems.
+      float level = f.values[i];
       float maxH = rear ? f.space * .62f : min(floor - 6, limit(x) * .88f);
       float height = max(2, maxH * level * (rear ? 2 - level : 1));
       float top = floor - height, r = slot * (rear ? .29f : .235f + .125f * level);
@@ -144,12 +148,26 @@ final class Contours {
     }
   }
 
-  // The two rows enclose one gradient along the sampled curve. Vertical
-  // feather width increases on steep slopes to keep apparent weight constant.
+  // A ribbon reuses the same x positions, mirrored palette and edge fade
+  // for every highlight, shadow and reflection. Evaluate them once per span.
+  final float[] column = new float[193], feather = new float[193];
+  final float[] reds = new float[193], greens = new float[193], blues = new float[193];
+
+  void prepareSpan(int count, float left, float span) {
+    for (int i = 0; i <= count; i++) {
+      float u = (float) i / count, x = left + span * u;
+      column[i] = x;
+      feather[i] = smooth(16 * min(u, 1 - u));
+      color(x / w);
+      reds[i] = red;
+      greens[i] = green;
+      blues[i] = blue;
+    }
+  }
+
+  // Vertical feather width increases on steep slopes to keep apparent weight constant.
   void band(
       int count,
-      float left,
-      float span,
       float base,
       float amp,
       float a,
@@ -160,30 +178,36 @@ final class Contours {
       float opacity) {
     start = true;
     for (int i = 0; i <= count; i++) {
-      float u = (float) i / count, x = left + span * u;
-      color(x / w);
-      float fade = opacity * smooth(16 * min(u, 1 - u));
+      red = reds[i];
+      green = greens[i];
+      blue = blues[i];
       float height = y[i] * amp;
-      point(x, base - height * a + from * slope[i], fade, light);
-      point(x, base - height * b + to * slope[i], 0, light);
+      point(column[i], base - height * a + from * slope[i], opacity * feather[i], light);
+      // Premultiplied color on the transparent edge is always zero.
+      vertices[n++] = column[i] + f.left;
+      vertices[n++] = base - height * b + to * slope[i] + f.top;
+      vertices[n++] = 0;
+      vertices[n++] = 0;
+      vertices[n++] = 0;
+      vertices[n++] = 0;
     }
   }
 
   void ribbon(
-      int count, float left, float span, float base, float amp, float opacity, boolean silk) {
+      int count, float span, float base, float amp, float opacity, boolean silk) {
     for (int i = 0; i <= count; i++) {
       float dy = (y[min(count, i + 1)] - y[max(0, i - 1)]) * amp * count / (2 * span);
       slope[i] = min(8, (float) sqrt(1 + dy * dy));
     }
-    band(count, left, span, base, amp, 1, 0, 0, 0, .06f, .42f * opacity);
+    band(count, base, amp, 1, 0, 0, 0, .06f, .42f * opacity);
     if (silk) {
-      band(count, left, span, base, amp, .80f, 1, 0, 0, .37f, .38f * opacity);
-      band(count, left, span, base, amp, .80f, .48f, 0, 0, .37f, .38f * opacity);
-      band(count, left, span, base, amp, .91f, .91f, 0, 1.1f, .8f, .65f * opacity);
+      band(count, base, amp, .80f, 1, 0, 0, .37f, .38f * opacity);
+      band(count, base, amp, .80f, .48f, 0, 0, .37f, .38f * opacity);
+      band(count, base, amp, .91f, .91f, 0, 1.1f, .8f, .65f * opacity);
     }
     for (int s = -1; s <= 1; s += 2) {
-      band(count, left, span, base, amp, 1, 1, 0, s * 5, .28f, opacity * .29f);
-      band(count, left, span, base, amp, 1, 1, 0, s * 1.28f, .72f, opacity);
+      band(count, base, amp, 1, 1, 0, s * 5, .28f, opacity * .29f);
+      band(count, base, amp, 1, 1, 0, s * 1.28f, .72f, opacity);
     }
   }
 
@@ -192,14 +216,16 @@ final class Contours {
     for (int i = 0; i <= 160; i++)
       y[i] =
           min(base - 8, limit(w * i / 160f) * .86f) * sample(f.values, (32 * i / 160f - .5f) / 31);
-    ribbon(160, 0, w, base, 1, .42f, false);
+    prepareSpan(160, 0, w);
+    ribbon(160, w, base, 1, .42f, false);
     bars(base, false);
     rail(base);
   }
 
   void mirror() {
     float axis = h - f.space * .48f;
-    for(int i=0;i<=192;i++) {
+    prepareSpan(192, 0, w);
+    for (int i = 0; i <= 192; i++) {
       float u=i/192f;
       leftLevels[i]=sample(f.latest,u);
       rightLevels[i]=sample(f.latest,1-u);
@@ -224,11 +250,11 @@ final class Contours {
           power =
               (.04f + (.66f * f.high + .34f * opposite) * (.56f + .22f * f.air))
                   * (.6f + .4f * (float) sin(u * 25 - f.phase * 2.8));
-        y[i] = max(1.5f, min(axis * .86f, limit(x) * .71f) * power) * smooth(min(u, 1 - u) * 16);
+        y[i] = max(1.5f, min(axis * .86f, limit(x) * .71f) * power) * feather[i];
       }
       float strength = 1 - layer * .18f;
-      ribbon(192, 0, w, axis, 1, strength, true);
-      ribbon(192, 0, w, axis, -min(.66f, (h - axis) / max(1, axis * .86f)), strength * .62f, false);
+      ribbon(192, w, axis, 1, strength, true);
+      ribbon(192, w, axis, -min(.66f, (h - axis) / max(1, axis * .86f)), strength * .62f, false);
     }
     rail(axis);
   }
@@ -261,8 +287,9 @@ final class Contours {
         float u = j / 120f, v = sample(f.history[i], (u - .055f) / .89f);
         y[j] = depth * (.014f + v * (.38f + .34f * d)) * smooth(min(u, 1 - u) * 9);
       }
-      band(120, left, span, base, 1, 1, 0, 0, 0, -.90f, a * .85f);
-      ribbon(120, left, span, base, 1, a, false);
+      prepareSpan(120, left, span);
+      band(120, base, 1, 1, 0, 0, 0, -.90f, a * .85f);
+      ribbon(120, span, base, 1, a, false);
     }
   }
 

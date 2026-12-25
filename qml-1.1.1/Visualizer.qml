@@ -82,8 +82,8 @@ Item {
   readonly property var canvasEdges: Api.gradientSamples(materialStops, canvasSamples, "edge")
   readonly property var canvasGlints: Api.gradientSamples(materialStops, canvasSamples, "shine")
   // Diffuse gas blends neighboring pigments rather than reusing hard bar stops.
-  readonly property var nebulaTones: Api.diffuseSamples(canvasTones, .16)
-  readonly property var nebulaGlints: Api.diffuseSamples(canvasGlints, .16)
+  readonly property var nebulaTones: nebula.visible ? Api.diffuseSamples(canvasTones, .16) : []
+  readonly property var nebulaGlints: nebula.visible ? Api.diffuseSamples(canvasGlints, .16) : []
   property real nebulaClock: 0
   FrameAnimation {
     running: root.displayMode === 6 && root.animateLevels
@@ -148,7 +148,7 @@ Item {
   // Audio-route startup affects reactive bars, not Orbit's mechanical roll.
   readonly property bool motionAllowed: active && playing && visualizing
   readonly property bool animateLevels: shouldCapture && motionAllowed
-  readonly property bool trackPeaks: displayMode <= 1
+  readonly property bool trackPeaks: spectrum.visible
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
   readonly property real canvasScale: 1
@@ -277,20 +277,22 @@ Item {
     const release = 1 - Math.exp(-dt / (pitchHalo ? 0.275 : displayMode === 7 ? 0.36 : 0.23))
     const holdDecay = Math.exp(-dt / 0.070)
     const peakAttack = 1 - Math.exp(-dt / 0.035)
+    const source = levels, heldSource = heldLevels, previousLevels = displayLevels
+    const oldPeaks = trackPeaks ? peakLevels : null
     const next = [], held = [], peaks = []
     let moving = false
     for (let i = 0; i < barCount; ++i) {
-      const input = levels[i] || 0
-      const target = Math.max(input, heldLevels[i] || 0)
-      const previous = displayLevels[i] || 0
+      const input = source[i] || 0
+      const target = Math.max(input, heldSource[i] || 0)
+      const previous = previousLevels[i] || 0
       let value = previous + (target - previous) * (target > previous ? attack : release)
       const remaining = target * holdDecay
       held.push(remaining > 0.001 ? remaining : 0)
       if (held[i] <= input && Math.abs(value - input) < 0.001) value = input
       next.push(value)
       moving = moving || value !== input || held[i] > input
-      if (trackPeaks) {
-        const old = peakLevels[i] || 0
+      if (oldPeaks) {
+        const old = oldPeaks[i] || 0
         const peak = Math.max(value, target > old ? old + (target - old) * peakAttack : old - dt * 0.78)
         peaks.push(peak)
         moving = moving || Math.abs(peak - value) > 0.001
@@ -298,7 +300,7 @@ Item {
     }
     displayLevels = next
     heldLevels = held
-    if (trackPeaks) peakLevels = peaks
+    if (oldPeaks) peakLevels = peaks
     settling = moving
   }
 
@@ -334,6 +336,9 @@ Item {
     }
   }
 
+  // Keep hidden effects detached from the per-frame audio bindings. During
+  // a crossfade both visible effects continue to receive live values.
+  AudioEnvelope { id: silence }
   AudioEnvelope {
     id: audioEnv
     active: root.animateLevels
@@ -427,6 +432,24 @@ Item {
     }
   }
 
+  // Each row is a mirrored ramp. Convert each pigment to text only once,
+  // then mirror the encoded pixels, retaining the center pixel on odd widths.
+  function paletteUrl(rows) {
+    const width = rows[0].length
+    const pixels = []
+    for (const row of rows) {
+      if (row.length !== width) return ""
+      const half = []
+      for (let i = 0; i < Math.ceil(width / 2); ++i) {
+        const c = row[i]
+        half.push(Math.round(c.r * 255) + " " + Math.round(c.g * 255) + " " + Math.round(c.b * 255))
+      }
+      pixels.push(half.join("\n"), half.slice(0, Math.floor(width / 2)).reverse().join("\n"))
+    }
+    return "data:image/x-portable-pixmap," + encodeURIComponent(
+      "P3\n" + width + " " + rows.length + "\n255\n" + pixels.join("\n") + "\n")
+  }
+
   // Three rows carry the same weighted positions for pigment, outline and glint.
   Image {
     id: strip
@@ -435,12 +458,12 @@ Item {
     smooth: true
     cache: false
     source: {
-      if (root.software || !root.colorStops.length) return ""
+      if (root.software || !(spectrum.visible || mirror.visible || echoLoader.active
+            || (orbit.visible && !orbit.appleSurface)) || !root.colorStops.length) return ""
       const width = 1024
-      const tones = Api.gradientSamples(root.colorStops, width, "color")
-        .concat(Api.gradientSamples(root.materialStops, width, "edge"), Api.gradientSamples(root.materialStops, width, "shine"))
-      const pixels = tones.map(c => [c.r, c.g, c.b].map(channel => Math.round(channel * 255)).join(" "))
-      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 3\n255\n" + pixels.join("\n") + "\n")
+      return root.paletteUrl([Api.gradientSamples(root.colorStops, width, "color"),
+        Api.gradientSamples(root.materialStops, width, "edge"),
+        Api.gradientSamples(root.materialStops, width, "shine")])
     }
   }
 
@@ -451,16 +474,14 @@ Item {
     cache: false
     smooth: true
     source: {
-      if (!orbit.appleSurface || root.displayMode !== 2 || root.software || !root.colorStops.length)
+      if (!orbit.appleSurface || !orbit.visible || root.software || !root.colorStops.length)
         return ""
       const width = 512
       const tones = Api.gradientSamples(root.colorStops, width, "color")
       const edge = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.08)))
       const shine = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.43)))
       const sky = Api.diffuseSamples(tones, .28)
-      const pixels = tones.concat(edge, shine, sky).map(c =>
-        [c.r,c.g,c.b].map(v => Math.round(v*255)).join(" "))
-      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n512 4\n255\n" + pixels.join("\n") + "\n")
+      return root.paletteUrl([tones, edge, shine, sky])
     }
   }
 
@@ -470,12 +491,9 @@ Item {
     smooth: true
     cache: false
     source: {
-      if (root.software || root.displayMode !== 6 || !root.nebulaTones.length) return ""
+      if (root.software || !nebula.visible || !root.nebulaTones.length) return ""
       // Keep the same 3-row texture convention as the native shader.
-      const width = root.nebulaTones.length
-      const colors = root.nebulaTones.concat(root.nebulaTones, root.nebulaGlints)
-      const pixels = colors.map(c => [c.r,c.g,c.b].map(v => Math.round(255 * v)).join(" "))
-      return "data:image/x-portable-pixmap," + encodeURIComponent("P3\n" + width + " 3\n255\n" + pixels.join("\n") + "\n")
+      return root.paletteUrl([root.nebulaTones, root.nebulaTones, root.nebulaGlints])
     }
   }
 
@@ -501,6 +519,8 @@ Item {
     }
 
     SpectrumField {
+      id: spectrum
+      readonly property AudioEnvelope drive: visible ? audioEnv : silence
       glintTones: Api.gradientSamples(root.materialStops, bands, "shine")
       paletteTexture: strip
       anchors.fill: parent
@@ -514,15 +534,15 @@ Item {
       protectedCenterX: renderLayer.protectedCenterX
       protectedWidth: renderLayer.protectedWidth
       targetCenterX: renderLayer.targetCenterX
-      phase: audioEnv.phase
-      flash: audioEnv.flash
-      waveAge: audioEnv.pulseAge
-      beatStrength: audioEnv.pulseStrength
-      bass: audioEnv.bass
-      highLevel: audioEnv.high
-      lyricPulse: audioEnv.lyricPulse
-      lyricPresence: audioEnv.lyricPresence
-      vocal: audioEnv.vocal
+      phase: drive.phase
+      flash: drive.flash
+      waveAge: drive.pulseAge
+      beatStrength: drive.pulseStrength
+      bass: drive.bass
+      highLevel: drive.high
+      lyricPulse: drive.lyricPulse
+      lyricPresence: drive.lyricPresence
+      vocal: drive.vocal
       mid: root.linearTones[Math.floor(root.linearTones.length / 2)] || root.dimColor
       playing: root.playing
       opacity: root.displayMode === 0 ? 1 : 0
@@ -534,6 +554,8 @@ Item {
     }
 
     MirrorRibbon {
+      id: mirror
+      readonly property AudioEnvelope drive: visible ? audioEnv : silence
       glintTones: root.canvasGlints
       paletteTexture: strip
       anchors.fill: parent
@@ -543,22 +565,22 @@ Item {
       protectedCenterX: renderLayer.protectedCenterX
       protectedWidth: renderLayer.protectedWidth
       targetCenterX: renderLayer.targetCenterX
-      phase: audioEnv.phase
-      flash: audioEnv.flash
-      bass: audioEnv.bass
-      mid: audioEnv.mid
-      high: audioEnv.high
-      midAccent: audioEnv.midAccent
-      highAccent: audioEnv.highAccent
-      waveAge: audioEnv.pulseAge
-      beatStrength: audioEnv.pulseStrength
-      lyricPulse: audioEnv.lyricPulse
-      lyricPresence: audioEnv.lyricPresence
-      vocal: audioEnv.vocal
-      bands0: audioEnv.bands0
-      bands1: audioEnv.bands1
-      bands2: audioEnv.bands2
-      bands3: audioEnv.bands3
+      phase: drive.phase
+      flash: drive.flash
+      bass: drive.bass
+      mid: drive.mid
+      high: drive.high
+      midAccent: drive.midAccent
+      highAccent: drive.highAccent
+      waveAge: drive.pulseAge
+      beatStrength: drive.pulseStrength
+      lyricPulse: drive.lyricPulse
+      lyricPresence: drive.lyricPresence
+      vocal: drive.vocal
+      bands0: drive.bands0
+      bands1: drive.bands1
+      bands2: drive.bands2
+      bands3: drive.bands3
       opacity: root.displayMode === 1 ? 1 : 0
       visible: root.displayMode === 1 || opacity > 0.01
       tones: Api.gradientSamples(root.materialStops, root.canvasSamples, "silk")
@@ -588,7 +610,7 @@ Item {
       levels: visible ? root.displayLevels : []
       tones: root.canvasTones
       litTones: root.canvasEdges
-      envelope: audioEnv
+      envelope: visible ? audioEnv : silence
 
       Behavior on opacity {
         NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
@@ -596,6 +618,8 @@ Item {
     }
 
     NebulaVisualizer {
+      id: nebula
+      readonly property AudioEnvelope drive: visible ? audioEnv : silence
       paletteTexture: diffuseStrip
       anchors.fill: parent
       tones: root.nebulaTones
@@ -606,17 +630,19 @@ Item {
       protectedWidth: renderLayer.protectedWidth
       targetCenterX: renderLayer.targetCenterX
       phase: root.nebulaClock
-      bass: audioEnv.bass
-      mid: audioEnv.mid
-      high: audioEnv.high
-      kick: Math.min(1, .91 * audioEnv.flash + .32 * audioEnv.pulseStrength)
-      voice: audioEnv.vocal
-      treble: audioEnv.highAccent
-      beatAge: audioEnv.pulseAge
+      bass: drive.bass
+      mid: drive.mid
+      high: drive.high
+      // The envelope holds the last attack amplitude for traveling waves.
+      // Fade this pulse too, so a single kick cannot light the cloud forever.
+      kick: Math.min(1, .91 * drive.flash + .32 * drive.pulseStrength * (1 - drive.pulseAge))
+      voice: drive.vocal
+      treble: drive.highAccent
+      beatAge: drive.pulseAge
       immersive: root.immersive || root.Window.window && root.Window.window.visibility === Window.FullScreen
         && !root.lyricsBelow
-      lowerBands: audioEnv.lowerBands
-      upperBands: audioEnv.upperBands
+      lowerBands: drive.lowerBands
+      upperBands: drive.upperBands
       opacity: root.displayMode === 6 ? 1 : 0
       visible: root.displayMode === 6 || opacity > 0.01
 
@@ -638,7 +664,7 @@ Item {
       width: Math.max(0, Math.min(2 * Math.min(renderLayer.targetCenterX,
         renderLayer.width - renderLayer.targetCenterX), height * 7))
       height: Math.min(renderLayer.height, renderLayer.centerHeight * 1.10)
-      envelope: audioEnv
+      envelope: visible ? audioEnv : silence
       opacity: root.displayMode === 7 ? 1 : 0
       visible: root.displayMode === 7 || opacity > 0.01
 

@@ -14,7 +14,7 @@ BorderSurface {
 
   borderSpec: {
     if (!root.tinted) return Border.controlSpec("normal", root.foreground, root.accent)
-    var outline = Border.flat(Util.alpha(root.accent, 0.55), Math.max(1, Style.space(2)))
+    var outline = Border.flat(Util.alpha(root.glow ? root.accentAlt : root.accent, root.glow ? 0.91 : 0.55), Math.max(1, Style.space(2)))
     outline.gradient = {
       colors: [Util.alpha(root.foreground, 0.50), Util.alpha(root.accentAlt, 0.62),
         Util.alpha(root.foreground, 0.20), Util.alpha(root.accent, 0.64)],
@@ -54,8 +54,19 @@ BorderSurface {
         if (!ctx || width <= 0 || height <= 0) return
         ctx.reset()
         ctx.clearRect(0, 0, width, height)
-        spot(ctx, width * 0.37, height * 0.57, width * 0.48, glowLeft)
-        spot(ctx, width * 0.66, height * 0.54, width * 0.44, glowRight)
+        // Follow the artwork silhouette with a tight, feathered light.
+        for (let i = 1; i <= 16; ++i) {
+          const spread = i * 0.86
+          const inset = Style.space(48) - spread
+          ctx.beginPath()
+          ctx.roundedRect(inset, inset, width - inset * 2, height - inset * 2,
+                          root.radius + spread, root.radius + spread)
+          ctx.strokeStyle = Util.alpha(glowLeft, .21 * Math.pow(1 - i / 17, 2))
+          ctx.lineWidth = 3.5
+          ctx.stroke()
+        }
+        spot(ctx, width * 0.37, height * 0.57, width * 0.36, glowLeft)
+        spot(ctx, width * 0.66, height * 0.54, width * 0.33, glowRight)
       }
     }
   }

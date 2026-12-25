@@ -3,6 +3,7 @@ from dataclasses import replace
 import io
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import struct
@@ -556,6 +557,34 @@ def verify(app, phone, store=None, unlock=None):
             expect("!service.playing")
             assert not view.property("motionAllowed") and not view.property("animateLevels")
             assert view.property("canvasScale") == 1, "Keep the renderer at full logical size"
+            # Hold the chooser open through a resize. Cached scene coordinates
+            # used to leave Off below the window or shift the menu off-screen.
+            js("service.visualizerMode = 8")
+            click("visualizerMenuTrigger")
+            picker = locate("phoneVisualizerPicker" if phone else "visualizerPicker", window.contentItem())
+            assert picker.property("shuffling")
+            assert picker.property("effectName") == modes[view.property("displayMode")]
+            for width, height in ([(320, 568), (393, 852)] if phone else [(560, 400), (1120, 800)]):
+                window.resize(width, height)
+                wait(400)
+                for name in ["visualizerMenu", "modeOption_Spectrum", "modeOption_Off"]:
+                    item = locate(name, window.contentItem())
+                    assert item and item.isEnabled(), name
+                    origin = item.mapToScene(QPoint(0, 0))
+                    assert min(origin.x(), origin.y()) >= 0, (name, origin)
+                    assert origin.x() + item.width() <= window.width() + 1, (name, origin)
+                    assert origin.y() + item.height() <= window.height() + 1, (name, origin)
+                    if phone and name.startswith("modeOption_"):
+                        assert item.height() >= 44
+            if phone:
+                click("modeOption_Off")
+            else:
+                QTest.keyClick(window, Qt.Key_Home)
+                assert picker.property("highlighted") == 0
+                QTest.keyClick(window, Qt.Key_End)
+                QTest.keyClick(window, Qt.Key_Return)
+            expect("service.visualizerMode === 3")
+            assert not picker.property("popupOpen")
             print("All seven visualizers received audio and drew changing frames; Random, Pause and Off passed")
             return
         if phone and "--cold-first-track" in sys.argv:
@@ -2082,8 +2111,10 @@ if __name__ == "__main__":
             patch("tasks.build_opener") as opener, \
             patch("audio.download", return_value=tone()), \
             patch("lyrics.lookup", return_value={"syncedLyrics": "[00:00.01]A test line\n[00:02.00]Next line"}):
-        opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(
-            (STAGE / "assets" / "micro-pandora.png").read_bytes())
+        # Opt in to a local album cover for visual review without committing artwork.
+        cover = Path(os.environ.get("MICRO_PANDORA_TEST_COVER", STAGE / "assets" / "micro-pandora.png"))
+        cover_bytes = cover.read_bytes()
+        opener.return_value.open.side_effect = lambda *args, **kwargs: io.BytesIO(cover_bytes)
         if "--cards" in sys.argv and "--phone" not in sys.argv:
             # A v1.4.30 view preference can still exist on disk after update.
             # It must not keep a station out of the library in the new UI.

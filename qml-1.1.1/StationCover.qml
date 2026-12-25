@@ -15,12 +15,12 @@ Rectangle {
   property bool cachedFailed: false
   onCachedThumbnailChanged: cachedFailed = false
   property int decodeSize: 256
-  property string monogram: ""
+  property string stationKey: ""
   radius: Style.space(6)
   color: Util.alpha(tone, 0.15)
 
   OpticalGlyph {
-    visible: !root.monogram && photo.status !== Image.Ready
+    visible: !root.stationKey && photo.status !== Image.Ready
     anchors.centerIn: parent
     width: parent.width * 0.56
     height: width
@@ -29,14 +29,13 @@ Rectangle {
     fontFamily: Style.font.family
     fontSize: width
   }
-  Text {
-    textFormat: Text.PlainText
-    anchors.centerIn: parent
-    visible: !!root.monogram && photo.status !== Image.Ready
-    text: root.monogram
-    color: root.tone
-    font.pixelSize: Math.round(Math.min(root.width, root.height) * 0.46)
-    font.bold: true
+  Loader {
+    anchors.fill: parent
+    active: root.visible && !!root.stationKey && (photo.status === Image.Null || photo.status === Image.Error)
+    sourceComponent: StationSleeve {
+      stationKey: root.stationKey
+      cornerRadius: root.radius
+    }
   }
   Rectangle {
     id: mask
