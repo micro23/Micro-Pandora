@@ -116,7 +116,7 @@ class VisualizerQualityTest(unittest.TestCase):
 
     def test_mirror_paints_after_band_or_geometry_change(self):
         from PySide6.QtGui import QVector4D
-        from PySide6.QtTest import QTest
+        from PySide6.QtTest import QSignalSpy, QTest
 
         window = self.fixture(b"""
             Window {
@@ -136,6 +136,11 @@ class VisualizerQualityTest(unittest.TestCase):
             }
         """)
         self.addCleanup(window.close)
+        # The offscreen buffer can still contain the previous window's pixels.
+        # A nonuniform image alone cannot establish the initial quiet frame.
+        ribbon, = window.contentItem().childItems()
+        canvas = next(item for item in ribbon.childItems() if hasattr(item, "painted"))
+        painted = QSignalSpy(canvas.painted)
 
         def capture():
             image = window.grabWindow()
@@ -143,10 +148,10 @@ class VisualizerQualityTest(unittest.TestCase):
             return bytes(image.constBits())
 
         def await_frame(previous=None):
-            # Wait for an actual ribbon, including the initial quiet one. On
-            # busy machines Canvas.Threaded can still be blank after 160 ms.
             for _ in range(160):
                 QTest.qWait(25)
+                if not painted.count():
+                    continue
                 current = capture()
                 if current != previous and current != current[:4] * (len(current) // 4):
                     return current

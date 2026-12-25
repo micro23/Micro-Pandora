@@ -19,23 +19,44 @@ The suite validates the manifest and text rendering, runs the Python tests, and 
 
 Check the bar, compact and full layouts, station selection, feedback, skip handling, mute, lyrics, and visualizers. Report live listening separately from fixture tests. Keep credentials, tokens, and private listening history out of fixtures and screenshots. Maintain the standard Omarchy install path and the empty dependency list.
 
+### Check station startup and rendering
+
+Use the pinned [portable dependencies](portable/requirements.txt). Run from a disposable checkout because staging replaces `build/app`. Set `MICRO_PANDORA_TEST_COVER` to an absolute path to a real square album cover on the test machine. The restart test otherwise uses a tiny fixture that cannot establish visual quality.
+
+```sh
+export MICRO_PANDORA_TEST_COVER
+test -r "${MICRO_PANDORA_TEST_COVER:?Choose a real square album cover}" || exit 1
+python3 -m unittest discover -s tests -p 'test_station*.py'
+python3 -m unittest discover -s tests -p 'test_full_label.py'
+python3 -m unittest discover -s tests -p 'test_starling.py'
+python3 -m unittest discover -s tests -p 'test_visualizer_quality.py'
+./scripts/check-shaders.sh
+python3 portable/check_station_art_restart.py
+python3 portable/stage.py
+```
+
+Measure time to the first **selectable** station. Compare fresh and returning sessions separately. In a test account, hold the station response open and select a saved card. Confirm one play request goes through before the refresh completes. Then check sign-out, a different account, corrupt cache and an edit during refresh. A first sync and streaming require a connection. Separate OS and secure-store startup from network time. Record hardware, renderer and whether the test used a fixture or a device.
+
+After staging, run each of `python3 portable/check.py --restore`, `--cards`, `--transport-controls` and `--visualizers` as a separate invocation. Exercise the native renderer as well as the offscreen tests. Run the [TV tests](portable/tv/README.md#tests) for the Java and Python paths. A desktop render cannot verify TV performance. Use [PrismBench](portable/tv/README.md#prism-render-performance) and check a real remote on the target device when available.
+
 ## Publish a release
 
-Update the manifest, its versioned QML paths, the screenshot gallery, and [changelog](CHANGELOG.md). Push the release to `main` with the exact subject `Release vMAJOR.MINOR.PATCH`. The release workflow checks the manifest and publishes the matching changelog entry at that commit.
+1. Update the affected versions, [changelog](CHANGELOG.md) and install notes. Verify that the manifest points at the intended QML directory. Keep unrelated platform versions unchanged. Freeze the release commit and verify its tag. The legacy `Release v…` subject triggers a separate changelog-only publisher on manifest changes. Avoid it for packaged releases.
+2. For desktop, dispatch [native desktop packages](.github/workflows/native-desktop.yml) at the exact desktop tag and check the run SHA. Prepare the Apple silicon archive from the same revision. Follow the [signing checks](portable/README.md#release-setup-on-another-mac), verify the app and helper, test secure sign-in, notarize and staple. Verify the extracted final archive again.
+3. Stage the macOS ZIP, Windows x64 EXE and ZIP, Linux x64 archive, Omarchy plugin, source and checksums in a draft. Compare packaged assets against staged output. Compare uploaded sizes and SHA-256 digests to local files before publishing desktop as Latest. Recheck the public checksum download and install links.
+4. [TV distribution](portable/tv/README.md) uses its own tag and `--latest=false`. Check package ID, increasing version code, ABI and signer against the previous APK. Verify the universal and two ARM downloads, both update-feed entries and rollback copy. Check the target device identity before any authorized in-place update. Report installed version and actual playback separately.
 
-Confirm the release, the Pages install command, and the hosted byte comparisons for the release commit. Include the exact SHA and workflow link in the [Marketplace verification request](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
+For Marketplace updates, include the exact SHA and workflow link in the [verification request](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md).
 
 ## Update visualizer shaders
 
-For visualizer shader changes, regenerate the matching `.frag.qsb`
-from its `.frag` source. Run this in the active QML directory.
+In the active QML directory, regenerate changed fragment **and vertex** bundles with the pinned Qt tools. To rebuild all bundles, run the following in Bash.
 
 ```bash
-for shader in spectrum mirror orbit echo nebula; do
-  qsb --qt6 --qsbversion 64 -o "$shader.frag.qsb" "$shader.frag"
+compiler=$(command -v qsb || command -v pyside6-qsb || echo /usr/lib/qt6/bin/qsb)
+for source in *.frag *.vert; do
+  "$compiler" --qt6 --qsbversion 64 -o "$source.qsb" "$source" || exit 1
 done
 ```
 
-Commit both the source and the baked shader so installation requires no compiler.
-
-Run `./scripts/check-shaders.sh` to rebuild all fragment shaders in a temporary directory. It prints SHA-256 digests for the sources, shipped files and fresh builds, then compares each pair byte for byte. The current bundles reproduce with Arch `qt6-shadertools 6.12.1-1`. The **Verify bundled visualizers** workflow records the tested commit and tool version. The compiler is a development tool only.
+Commit the corresponding source and baked bundles together. Run `./scripts/check-shaders.sh` at the repository root to compare every pair byte for byte, including Orbit vertex shaders and Prism. The compiler is a development tool only. The **Verify bundled visualizers** workflow records the tested commit and tool version.
