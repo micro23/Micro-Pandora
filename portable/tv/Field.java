@@ -441,6 +441,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     return false;
   }
 
+  // Keep the optical order identical to PrismVisualizer.qml on monochrome sleeves.
+  private static final int[] DISPERSION = {0xffff6253, 0xffff9350, 0xffffd66c, 0xffa5de89,
+      0xff55d8be, 0xff67c5ff, 0xff929bff, 0xffc193f1};
+
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done, gles3;
@@ -798,13 +802,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         float radius = h * Math.min(.49f, .14f + .32f * spread + .28f * open);
         float end = x + (cx + span * .98f - x) * (reach + .32f * open * (1 - reach));
         glUniform1f(u("colorBand"),i);
-        beam(cx, ey, x, y, 0xffffffff, drive * .52f, false, true, 1, 0);
+        beam(cx, ey, x, y, DISPERSION[i], drive * .52f, false, true, 1, 0);
         beam(
             x,
             y,
             end,
             cy + (1 - 2 * f) * radius,
-            0xffffffff,
+            DISPERSION[i],
             .09f + .91f * drive,
             false,
             false,

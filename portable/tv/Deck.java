@@ -935,6 +935,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (singing) lyricStrip.draw(this, a, cx, 462, ink, muted);
   }
 
+  private LinearGradient prismFoot;
+  private float prismFootX, prismFootY, prismSize;
+
   void prism(float x, float y, float span, float h) {
     float size = min(span * .50f, h * .94f);
     // The GL pass composites glass and rays together. Only light the optical center here.
@@ -950,15 +953,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(x - 42, splitY - 42, 84, 84, 42, -1);
     brush.setShader(null);
     float foot = size * .415f + y;
-    brush.setShader(
-        new LinearGradient(
-            x - size * .43f,
-            foot,
-            x + size * .43f,
-            foot,
-            new int[] {0x00ffffff, 0x99e8f0ff, 0x00ffffff},
-            null,
-            Shader.TileMode.CLAMP));
+    if (prismFoot == null || prismFootX != x || prismFootY != foot || prismSize != size) {
+      prismFootX = x; prismFootY = foot; prismSize = size;
+      prismFoot = new LinearGradient(x - size * .43f, foot, x + size * .43f, foot,
+          new int[] {0x00ffffff, 0xced9f5ff, 0x00ffffff}, null, Shader.TileMode.CLAMP);
+    }
+    brush.setShader(prismFoot);
     round(x - size * .43f, foot, size * .86f, 1 + env.energy, 1, -1);
     brush.setShader(null);
   }

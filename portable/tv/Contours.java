@@ -25,7 +25,7 @@ final class Contours {
       ByteBuffer.allocateDirect(MAX_VERTICES * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
   final float[] vertices = new float[buffer.capacity()];
   final float[] y = new float[193], slope = new float[193];
-  final float[] leftLevels=new float[193], rightLevels=new float[193];
+  final float[] levels=new float[193], headroom=new float[193], falloff=new float[193];
   final int[] vbo = new int[1];
   int n;
   boolean start;
@@ -33,7 +33,10 @@ final class Contours {
   float w, h, red, green, blue;
 
   void color(float u) {
-    int argb=f.visualColors.balanced(u);
+    pigment(f.visualColors.luminous(u));
+  }
+
+  void pigment(int argb) {
     red=(argb>>16&255)*(1f/255f);
     green=(argb>>8&255)*(1f/255f);
     blue=(argb&255)*(1f/255f);
@@ -124,7 +127,7 @@ final class Contours {
       // Pausing freezes the sampled envelope, including its caps and ribbon.
       // Keep the bars attached instead of collapsing only their stems.
       float level = f.values[i];
-      float maxH = rear ? f.space * .62f : min(floor - 6, limit(x) * .88f);
+      float maxH = rear ? f.space * (f.full ? .36f : .62f) : min(floor - 6, limit(x) * .88f);
       float height = max(2, maxH * level * (rear ? 2 - level : 1));
       float top = floor - height, r = slot * (rear ? .29f : .235f + .125f * level);
       color((i + .5f) / 32);
@@ -134,14 +137,27 @@ final class Contours {
         point(px, top, .96f, polish[j]);
         point(px, floor, rear ? .28f : .64f, polish[j] - .12f);
       }
-      rect(x - r, x + r, top, top + height * .25f, .34f, 0, .56f);
+      // A soft cap and a tight white edge read separately at 720p.
+      rect(x - r, x + r, top, top + height * .27f, .43f, 0, .62f);
+      if (!rear && height > 8)
+        rect(x - r, x + r, top, top + 1.25f, .93f, 0, .89f);
       rect(x - r, x + r, top - 1, top + .6f, 0, .95f, .72f);
       rect(x - r, x + r, top - 6, top, .0f, .24f, .32f);
       if (!rear) {
         float cap = floor - maxH * f.peaks[i];
         if (top - cap > 2) {
-          rect(x - r, x + r, cap - 1.4f, cap, 0, 1, .66f);
-          rect(x - r, x + r, cap, cap + 1.4f, 1, 0, .66f);
+          if (level > .42f) {
+            // Feather from the center of the peak in both axes.
+            for (int sign = -1; sign <= 1; sign += 2) {
+              start = true;
+              point(x - r * 1.85f, cap, 0, 0);
+              point(x, cap + 4 * sign, 0, 0);
+              point(x, cap, .96f, .68f);
+              point(x + r * 1.85f, cap, 0, 0);
+            }
+          }
+          rect(x - r, x + r, cap - 1.6f, cap, 0, 1, .84f);
+          rect(x - r, x + r, cap, cap + 1.6f, 1, 0, .84f);
         }
         rect(x - r, x + r, floor, floor + min(h - floor, height * .56f), .42f, 0, .12f);
       }
@@ -158,7 +174,7 @@ final class Contours {
       float u = (float) i / count, x = left + span * u;
       column[i] = x;
       feather[i] = smooth(16 * min(u, 1 - u));
-      color(x / w);
+      pigment(f.visualColors.ribbon(x / w));
       reds[i] = red;
       greens[i] = green;
       blues[i] = blue;
@@ -176,13 +192,23 @@ final class Contours {
       float to,
       float light,
       float opacity) {
+    if (opacity == 0) return;
     start = true;
+    float white = max(0, light), weight = 1 - abs(light);
     for (int i = 0; i <= count; i++) {
-      red = reds[i];
-      green = greens[i];
-      blue = blues[i];
       float height = y[i] * amp;
-      point(column[i], base - height * a + from * slope[i], opacity * feather[i], light);
+      float alpha = opacity * feather[i];
+      if (i == 0) {
+        red = reds[i]; green = greens[i]; blue = blues[i];
+        point(column[i], base - height * a + from * slope[i], alpha, light);
+      } else {
+        vertices[n++] = column[i] + f.left;
+        vertices[n++] = base - height * a + from * slope[i] + f.top;
+        vertices[n++] = (reds[i] * weight + white) * alpha;
+        vertices[n++] = (greens[i] * weight + white) * alpha;
+        vertices[n++] = (blues[i] * weight + white) * alpha;
+        vertices[n++] = alpha;
+      }
       // Premultiplied color on the transparent edge is always zero.
       vertices[n++] = column[i] + f.left;
       vertices[n++] = base - height * b + to * slope[i] + f.top;
@@ -197,7 +223,7 @@ final class Contours {
       int count, float span, float base, float amp, float opacity, boolean silk) {
     for (int i = 0; i <= count; i++) {
       float dy = (y[min(count, i + 1)] - y[max(0, i - 1)]) * amp * count / (2 * span);
-      slope[i] = min(8, (float) sqrt(1 + dy * dy));
+      slope[i] = min(6, (float) sqrt(1 + dy * dy));
     }
     band(count, base, amp, 1, 0, 0, 0, .06f, .42f * opacity);
     if (silk) {
@@ -206,13 +232,13 @@ final class Contours {
       band(count, base, amp, .91f, .91f, 0, 1.1f, .8f, .65f * opacity);
     }
     for (int s = -1; s <= 1; s += 2) {
-      band(count, base, amp, 1, 1, 0, s * 5, .28f, opacity * .29f);
-      band(count, base, amp, 1, 1, 0, s * 1.28f, .72f, opacity);
+      band(count, base, amp, 1, 1, 0, s * 6, .32f, opacity * .33f);
+      band(count, base, amp, 1, 1, 0, s * 1.32f, .58f, opacity);
     }
   }
 
   void spectrum() {
-    float base = h - min(30, f.space * .28f);
+    float base = h - min(f.full ? 62 : 30, f.space * .28f);
     for (int i = 0; i <= 160; i++)
       y[i] =
           min(base - 8, limit(w * i / 160f) * .86f) * sample(f.values, (32 * i / 160f - .5f) / 31);
@@ -227,13 +253,18 @@ final class Contours {
     prepareSpan(192, 0, w);
     for (int i = 0; i <= 192; i++) {
       float u=i/192f;
-      leftLevels[i]=sample(f.latest,u);
-      rightLevels[i]=sample(f.latest,1-u);
+      // Reuse the same cubic samples backwards for the opposing wave.
+      levels[i]=sample(f.latest,u);
+      float dist=(column[i]-f.center+f.left)/w;
+      // Gather the reflected layers into one optical waist in full screen.
+      float waist=f.full ? .045f+.955f*smooth(abs(dist)*4.2f) : 1;
+      headroom[i]=min(axis * .86f, limit(column[i]) * .71f)*waist;
+      falloff[i]=(.45f + .55f * (float) exp(-13 * dist * dist));
     }
     for (int layer = 0; layer < 3; layer++) {
       for (int i = 0; i <= 192; i++) {
         float u = i / 192f, x = w * u;
-        float level=leftLevels[i], opposite=rightLevels[i];
+        float level=levels[i], opposite=levels[192-i];
         float dist = (x - f.center + f.left) / w;
         float power;
         if (layer == 0)
@@ -244,23 +275,23 @@ final class Contours {
           power =
               (.05f
                       + (.42f * f.mid + .58f * f.vocal + .25f * f.voice)
-                          * (.45f + .55f * (float) exp(-13 * dist * dist)))
+                          * falloff[i])
                   * (.68f + .32f * (float) cos(dist * 24 - f.phase * 1.35 + opposite * .42f));
         else
           power =
               (.04f + (.66f * f.high + .34f * opposite) * (.56f + .22f * f.air))
                   * (.6f + .4f * (float) sin(u * 25 - f.phase * 2.8));
-        y[i] = max(1.5f, min(axis * .86f, limit(x) * .71f) * power) * feather[i];
+        y[i] = max(1.5f, headroom[i] * power) * feather[i];
       }
       float strength = 1 - layer * .18f;
       ribbon(192, w, axis, 1, strength, true);
-      ribbon(192, w, axis, -min(.66f, (h - axis) / max(1, axis * .86f)), strength * .62f, false);
+      ribbon(192, w, axis, -min(f.full ? .90f : .66f, (h - axis) / max(1, axis * .86f)), strength * .62f, false);
     }
     rail(axis);
   }
 
   void echo() {
-    float depth = f.space * .372f, sky = h - depth, t = (f.position % 95) / 95f;
+    float depth = f.space * (f.full ? .59f : .372f), sky = h - depth, t = (f.position % 95) / 95f;
     bars(sky, true);
     rail(sky);
     for (int i = -4; i <= 4; i++) {
@@ -283,9 +314,10 @@ final class Contours {
       float d = (i + t) / 7, base = sky + depth * (.055f + .85f * (float) pow(d, 1.35));
       float span = w * (.42f + .54f * d), left = (w - span) / 2;
       float a = smooth(d / .12f) * smooth((1 - d) / .14f);
+      if (a == 0) continue;
       for (int j = 0; j <= 120; j++) {
         float u = j / 120f, v = sample(f.history[i], (u - .055f) / .89f);
-        y[j] = depth * (.014f + v * (.38f + .34f * d)) * smooth(min(u, 1 - u) * 9);
+        y[j] = depth * (.014f + v * (.36f + .31f * d)) * smooth(min(u, 1 - u) * 9);
       }
       prepareSpan(120, left, span);
       band(120, base, 1, 1, 0, 0, 0, -.90f, a * .85f);

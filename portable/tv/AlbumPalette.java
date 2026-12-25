@@ -11,7 +11,20 @@ final class AlbumPalette {
   });
   final int[] colors, counts; // descending visible pixel counts, except the fixed default
   final int total;
-  private final int[] ramp = new int[SIZE];
+  private final int[] ramp = new int[SIZE], lights = new int[SIZE], silk = new int[SIZE];
+
+  // Preserve the area-weighted colors verbatim for materials. Luminous
+  // strokes need headroom on white records and a floor on near-black ones.
+  static int illuminated(int c) {
+    int r=c>>16&255, g=c>>8&255, b=c&255;
+    int hi=Math.max(r, Math.max(g,b));
+    // Scale dark swatches along their original hue instead of adding gray.
+    // Use a cool, faint rim for neutral shadows that have no usable hue.
+    int scale=Math.min(960, 256*222/Math.max(1,hi));
+    int floor=Math.max(0,76-(hi*scale>>8));
+    return 0xff000000 | ((r*scale>>8)+floor*3/5)<<16
+        | ((g*scale>>8)+floor*4/5)<<8 | ((b*scale>>8)+floor);
+  }
 
   private AlbumPalette(int[] colors,int[] counts,int total) {
     this.colors=colors; this.counts=counts; this.total=total;
@@ -19,6 +32,10 @@ final class AlbumPalette {
     for(int i=0;i<SIZE;i++) {
       while(k+1<colors.length && (2L*i+1)*total >= 2L*cumulative*SIZE) cumulative+=counts[++k];
       ramp[i]=colors[k];
+      lights[i]=illuminated(colors[k]);
+      // Blend before drawing continuous ribbons. A hard swatch boundary
+      // would otherwise appear as a vertical seam through every layer.
+      silk[i]=illuminated(atmosphere(i));
     }
   }
 
@@ -31,6 +48,8 @@ final class AlbumPalette {
   int at(float u) {return ramp[Math.min(SIZE-1,Math.max(0,(int)(u*SIZE)))];}
   static float inward(float x) {return 1f-Math.abs(2f*x-1f);}
   int balanced(float x) {return at(inward(x));}
+  int luminous(float x) {return lights[Math.min(SIZE-1,Math.max(0,(int)(inward(x)*SIZE)))];}
+  int ribbon(float x) {return silk[Math.min(SIZE-1,Math.max(0,(int)(inward(x)*SIZE)))];}
   int texel(int i) {return ramp[i];}
 
   // Planet atmosphere uses a soft version of the same ramp. This runs only

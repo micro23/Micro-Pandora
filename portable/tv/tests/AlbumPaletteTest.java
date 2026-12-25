@@ -50,6 +50,16 @@ public final class AlbumPaletteTest {
     check(jump<=4,"the atmosphere should not jump at a ring color boundary");
     AlbumPalette gray=AlbumPalette.sample(pixels(new int[]{0xff000000,0xff555555,0xffffffff},new int[]{40,35,25}));
     verify(gray,0xff000000,40);verify(gray,0xff555555,35);verify(gray,0xffffffff,25);
+    int darkest=AlbumPalette.illuminated(0xff000000);
+    check((darkest & 255)>=64 && (darkest >>> 24)==255,"black cover has visible luminous edges");
+    int lightest=AlbumPalette.illuminated(0xffffffff);
+    check((lightest & 255)<240 && (lightest & 255)>190,"white leaves room for specular peaks");
+    check(gray.texel(0)==0xff000000,"lighting must preserve the unmodified material ramp");
+    for(int i=0;i<=AlbumPalette.SIZE;i++) {
+      float u=i/(float)AlbumPalette.SIZE;
+      check(dark.luminous(u)==dark.luminous(1-u),"mirrored edge palette");
+      check(dark.ribbon(u)==dark.ribbon(1-u),"mirrored ribbon palette");
+    }
     AlbumPalette many=AlbumPalette.sample(new int[]{0xff000000,0xffff0000,0xffffc000,0xff218c23,
         0xff00cccc,0xff6822ff,0xff0016ff,0xffe812bc,0xffaaaaaa,0xffffffff});
     check(many.colors.length==7 && Arrays.stream(many.counts).sum()==10,"seven colors; every pixel counted");

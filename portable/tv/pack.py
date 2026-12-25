@@ -135,10 +135,14 @@ void main() {
         // width at any fractional color boundary so small accents survive.
         float crossRay = (colorBand + clamp(d * 0.42 + 0.5, 0.0, 1.0)) / 8.0;
         float stripe = 1.0 - abs(2.0 * crossRay - 1.0);
-        material = texture(paletteStrip, vec2(stripe, 0.125)).rgb;
+        vec3 cover = texture(paletteStrip, vec2(stripe, 0.125)).rgb;
+        float chroma = max(cover.r, max(cover.g, cover.b)) - min(cover.r, min(cover.g, cover.b));
+        material = mix(pigment.rgb, cover, 0.30 + 0.46 * smoothstep(0.04, 0.36, chroma));
     }
     vec3 light = mix(material""",
         )
+        if "vec3 light = mix(material" not in code or "uniform bool drawPlate" not in code:
+            raise ValueError("Prism shader interface changed; update the TV conversion")
     if p.stem == "orbit":
         # Only fragments near the planet need cloud, atmosphere and shadow sampling.
         code = (

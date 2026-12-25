@@ -111,7 +111,7 @@ void main() {
     float top=blade(shelf,.034+highs*.016,aa)*column*(.42+.58*plumes);
     float wisps=blade(shelf-.058-.041*flow.x,.027,aa)*plumes*(.21+.44*rag);
     float under=blade(delta+.073+.031*coil,.049,aa)*(.24+.31*roll);
-    float grains=pow(coil,.9)*dust*exp(-abs(delta-.010)/.145)*
+    float grains=coil*dust*exp(-abs(delta-.010)/.145)*
                  (.096+.19*highs+.13*nebulaAttacks.z);
     vec2 cloudUV=vec2(u+.033*flow.x+.010*sin(phase*.62+y*7.),
                        .5-delta/(body*1.22)+.035*flow.y);
@@ -119,9 +119,11 @@ void main() {
     float material=painted*(.78+.37*roll)*exp(-abs(delta-.037)/.535);
     float power=clamp(.80*note+.55*kick+.20*low,0.,1.);
     float mass=(veil*.64+top*.32+wisps*.31+under*.30+material*1.08)*(.84+.25*power);
-    float spine=blade(delta,.0035+note*.003,aa*.7)*smoothstep(.48,.87,rag);
+    // A fine traveling core on the existing silk ridge. Squaring silk
+    // keeps its width tied to pixel coverage without another exponential.
+    float spine=silk*silk*smoothstep(.39,.83,rag);
     float hot=(silk*.20+nearby*.29+top*.30+wisps*.38+grains*.92+material*material*.83)
-              *(.44+.91*power)+spine*power*.28;
+              *(.46+.91*power)+spine*(.13+.37*power);
 
     // Blurred CDF row: the cloud blends the actual cover colors in soft layers
     // rather than drawing the hard assignments intended for discrete bars.
@@ -129,8 +131,9 @@ void main() {
     vec3 pigment=texture(paletteStrip,vec2(hue,.875)).rgb;
     vec3 crestTone=texture(paletteStrip,vec2(clamp(hue+.16+.19*(roll-.5),0.,1.),.875)).rgb;
     pigment=mix(pigment,vec3(.20,.22,.26),.055);
-    vec3 smoke=pigment*.83;
-    vec3 light=mix(crestTone,vec3(1.),.08+.30*power);
+    // Retain saturated wisps on dark covers and keep crest detail on white.
+    vec3 smoke=pigment*1.04;
+    vec3 light=mix(crestTone,vec3(.84,.95,1.),.20+.36*power);
     float sparkle=0.;
 #ifndef NEBULA_FULLSCREEN
     if(immersive>.5)
@@ -148,7 +151,8 @@ void main() {
         }
     }
     float visibility=frame*mix(.41,1.,playing);
-    vec3 rgb=smoke*mass+light*hot+light*sparkle;
+    vec3 rgb=smoke*mass+light*(hot+sparkle);
+    rgb=rgb/(1.+.37*max(0.,max(rgb.r,max(rgb.g,rgb.b))-.62));
     float alpha=min(1.,mass+hot+sparkle);
     fragColor=vec4(min(rgb,vec3(alpha)),alpha)*visibility*qt_Opacity;
 }
