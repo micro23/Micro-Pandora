@@ -66,7 +66,7 @@ GridView {
       width: 40; height: 40
       tone: grid.panel.selectionAccent
       thumbnail: parent.visible ? grid.panel.filteredStations[grid.moving].thumbnail || "" : ""
-      cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
+      cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail, true) : ""
     }
     FullLabel {
       anchors.left: draggedArt.right
@@ -84,7 +84,12 @@ GridView {
     }
   }
   objectName: "launchDeck"
-  model: visible ? panel.filteredStations : []
+  // Keep the bounded GridView viewport alive between Stations visits.
+  // Never instantiate hidden cards before opening the deck for the first time.
+  property bool openedOnce: false
+  Component.onCompleted: if (visible) openedOnce = true
+  onVisibleChanged: if (visible) openedOnce = true
+  model: openedOnce ? panel.filteredStations : []
   clip: true
   cellWidth: Math.max(1, Math.floor(width / columns))
   // Keep the desktop card proportions as the phone's safe area and keyboard
@@ -275,9 +280,11 @@ GridView {
         width: parent.width - 2 * y
         height: Math.max(1, parent.height - Style.space(grid.compactCards ? 55 : grid.touchLayout ? 72 : 80))
         thumbnail: slot.modelData.thumbnail || ""
-        cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
+        cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail, true) : ""
         tone: grid.panel.selectionAccent
-        decodeSize: width > 230 ? 960 : 500
+        // Match the station API target. Resizing the window should never churn
+        // between a 500px texture and an upsampled 960px copy of the same art.
+        decodeSize: 500
         stationKey: slot.modelData.path || slot.name
         radius: Style.space(10)
         TransportButton {

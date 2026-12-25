@@ -1165,7 +1165,7 @@ Item {
                             height: Style.space(root.compactMac ? 35 : 47)
                             stationKey: pin && pin.path || ""
                             thumbnail: pin && pin.thumbnail || ""
-                            cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
+                            cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
                             playingStation: currentStation && !!(root.service && root.service.playing)
                             foreground: root.foreground
                             accent: root.selectionAccent
@@ -1241,7 +1241,7 @@ Item {
                           height: Style.space(root.compactMac ? 35 : 47)
                           stationKey: modelData.path || ""
                           thumbnail: modelData.thumbnail || ""
-                          cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail) : ""
+                          cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
                           foreground: root.foreground
                           accent: root.selectionAccent
@@ -2226,8 +2226,10 @@ Item {
                       clip: true
                       reuseItems: true
                       spacing: Style.space(4)
-                      rows: !root.stationGridLayout && root.currentTab === "stations" && root.stationMode === "library"
-                        ? root.filteredStations : []
+                      property bool openedOnce: false
+                      Component.onCompleted: if (visible) openedOnce = true
+                      onVisibleChanged: if (visible) openedOnce = true
+                      rows: openedOnce ? root.filteredStations : []
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: searchScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
 
@@ -2283,6 +2285,7 @@ Item {
                               stationRow: true
                               stationKey: searchResult.station.path || ""
                               thumbnail: searchResult.station.thumbnail || ""
+                              cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
                               foreground: root.foreground
                               accent: root.selectionAccent
                               active: searchResult.selected

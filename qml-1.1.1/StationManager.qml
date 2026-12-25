@@ -122,7 +122,7 @@ Item {
           tone: manager.panel.accentAlt
           stationKey: row.modelData.path || ""
           thumbnail: row.modelData.thumbnail || ""
-          cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
+          cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail, true) : ""
           Layout.preferredWidth: Style.space(manager.compact ? 36 : 46)
           Layout.alignment: Qt.AlignLeft
           Layout.preferredHeight: Layout.preferredWidth
@@ -199,7 +199,7 @@ Item {
       tone: manager.panel.accentAlt
       stationKey: manager.target ? manager.target.path || "" : ""
       thumbnail: manager.target ? manager.target.thumbnail || "" : ""
-      cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
+      cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail, true) : ""
     }
     FullLabel {
       Layout.fillWidth: true

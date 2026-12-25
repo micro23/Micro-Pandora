@@ -1,4 +1,5 @@
 import base64
+import hashlib
 from pathlib import Path
 from queue import Queue
 from tempfile import TemporaryDirectory
@@ -9,7 +10,7 @@ from unittest.mock import Mock, patch
 from threading import Event, Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
-from station_art_cache import MAX_IMAGE, StationArtCache, fetch_image, public_url
+from station_art_cache import MAX_IMAGE, StationArtCache, cache_key, fetch_image, public_url
 from native_pandora_bridge import PlaybackBridge
 
 
@@ -32,6 +33,136 @@ class StationArtTests(unittest.TestCase):
             offline = Mock(side_effect=AssertionError("network called on a cache hit"))
             self.assertEqual(second.get(SAVED, download=offline), PHOTO)
             self.assertTrue(second.path(SAVED).is_file())
+
+    def test_public_cdn_rotation_reuses_previous_release_cache_without_aliasing_other_covers(self):
+        original = "https://cont-2.p-cdn.com/images/public/123.jpg?size=500&Signature=a&Expires=10"
+        rotated = "https://cont-3.p-cdn.com/images/public/123.jpg?size=500&Signature=b&Expires=20"
+        self.assertEqual(cache_key(original), cache_key(rotated))
+        self.assertNotEqual(cache_key(original), cache_key(rotated.replace("500", "128")))
+        self.assertNotEqual(cache_key(original), cache_key(rotated.replace("123", "124")))
+        self.assertNotEqual(cache_key(original), cache_key(rotated + "&version=2"))
+        self.assertNotEqual(cache_key(SAVED + "?token=1"), cache_key(SAVED + "?token=2"))
+        self.assertEqual(cache_key("https://example.org/images/public/123.jpg"), "")
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "covers"
+            directory.mkdir(mode=0o700)
+            legacy = directory / (hashlib.sha256(original.encode()).hexdigest() + ".station-image")
+            legacy.write_bytes(PHOTO)
+            old = StationArtCache(directory)
+            old.set_library([original])
+            target = old.path(original)
+            self.assertTrue(target.is_file())
+            self.assertFalse(legacy.exists())
+            new = StationArtCache(directory)
+            new.set_library([rotated])
+            self.assertEqual(new.paths(), {rotated: target.as_uri()})
+            self.assertEqual(new.read(rotated), PHOTO)
+            self.assertFalse(new.read(original))  # The exact URL must still be authorized.
+            new.invalidate(rotated)
+            self.assertFalse(new.read(rotated))
+            self.assertFalse(target.exists())
+
+    def test_one_directory_scan_and_no_repeated_file_opens_on_warm_refresh(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            urls = [f"{SAVED}-{n}" for n in range(32)]
+            with patch.object(cache, "_prune", wraps=cache._prune) as scans:
+                cache.set_library(urls)
+                for url in urls:
+                    cache.get(url, download=lambda _: PHOTO)
+                with patch.object(Path, "open", side_effect=AssertionError("warm file reopened")):
+                    for _ in range(3):
+                        cache.set_library(urls)
+                        self.assertEqual(len(cache.paths()), len(urls))
+                scans.assert_called_once()
+            cache.path(urls[0]).unlink()
+            self.assertNotIn(urls[0], cache.paths())
+
+    def test_concurrent_aliases_share_one_download_and_disk_only_lookup_does_not_wait(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            first = "https://cont-1.p-cdn.com/images/public/art.jpg?Signature=a"
+            second = first.replace("=a", "=b")
+            cache.set_library([first, second])
+            active, release = Event(), Event()
+
+            def download(_):
+                active.set()
+                release.wait(3)
+                return PHOTO
+
+            fetch = Mock(side_effect=download)
+            results = []
+            threads = [Thread(target=lambda u=url: results.append(cache.get(u, download=fetch)))
+                       for url in [first, second]]
+            threads[0].start()
+            try:
+                self.assertTrue(active.wait(2))
+                threads[1].start()
+                self.assertEqual(cache.read(second), b"")
+            finally:
+                release.set()
+                for worker in threads:
+                    worker.join(3)
+            self.assertEqual(results, [PHOTO, PHOTO])
+            fetch.assert_called_once_with(first)
+            self.assertEqual(cache.path(first), cache.path(second))
+
+    def test_slow_first_cover_does_not_block_others_or_duplicate_qml_downloads(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            client = SimpleNamespace(session="active", station_images={"ST:1": SAVED, "ST:2": REMOVED})
+            events = []
+            bridge = PlaybackBridge(client, lambda _, payload: events.append(payload), station_art_cache=cache)
+            bridge.stations = {"ST:1": "Slow", "ST:2": "Fast"}
+            bridge.stations_loaded = True
+            fetching, release = Event(), Event()
+
+            def fetch(url, **kwargs):
+                if url == SAVED:
+                    fetching.set()
+                    release.wait(5)
+                return original(url, **kwargs)
+
+            original = cache.get
+            with patch.object(cache, "get", side_effect=lambda url, **kw:
+                              fetch(url, download=lambda _: PHOTO, **kw)):
+                try:
+                    bridge.snapshot()
+                    self.assertEqual(events[-1]["stationCoverFiles"], {SAVED: None, REMOVED: None})
+                    self.assertTrue(fetching.wait(2))
+                    bridge.dispatch(*bridge.inbox.get(timeout=2))
+                    self.assertEqual(events[-1]["stationCoverFiles"],
+                                     {SAVED: None, REMOVED: cache.path(REMOVED).as_uri()})
+                    release.set()
+                    bridge.dispatch(*bridge.inbox.get(timeout=2))
+                    self.assertEqual(events[-1]["stationCoverFiles"], cache.paths())
+                finally:
+                    release.set()
+                    bridge.shutdown()
+
+    def test_unreadable_file_releases_pending_tile_and_worker_retries_after_refresh(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            client = SimpleNamespace(session="active", station_images={"ST:1": SAVED})
+            events = []
+            bridge = PlaybackBridge(client, lambda _, payload: events.append(payload), station_art_cache=cache)
+            bridge.stations = {"ST:1": "Station"}
+            bridge.stations_loaded = True
+            try:
+                with patch.object(cache, "get", side_effect=OSError("unreadable")):
+                    bridge.snapshot()
+                    bridge.dispatch(*bridge.inbox.get(timeout=2))
+                    self.assertEqual(events[-1]["stationCoverFiles"], {})
+                original = cache.get
+                with patch.object(cache, "get", side_effect=lambda url, **kw:
+                                  original(url, download=lambda _: PHOTO, **kw)):
+                    bridge.library_changed = True
+                    bridge.snapshot()
+                    bridge.dispatch(*bridge.inbox.get(timeout=2))
+                    self.assertEqual(events[-1]["stationCoverFiles"], {SAVED: cache.path(SAVED).as_uri()})
+            finally:
+                bridge.shutdown()
 
     def test_removed_and_search_results_do_not_stay_on_disk(self):
         with TemporaryDirectory() as tmp:

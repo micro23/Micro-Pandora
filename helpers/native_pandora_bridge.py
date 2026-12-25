@@ -19,6 +19,7 @@ from native_pandora_pulse import pulse_volume
 
 
 MAX_COMMAND = 16384
+STATION_ART_WORKERS = 4
 
 
 class PlaybackBridge:
@@ -40,6 +41,7 @@ class PlaybackBridge:
         self.station_art_scope = None
         self.station_art_generation = 0
         self.station_art_paths = {}
+        self.station_art_pending = set()
         self.station_art_changed = False
         self.cover = {}
         self.cover_changed = True
@@ -89,10 +91,10 @@ class PlaybackBridge:
         # Recheck on library refresh, never on a playback progress tick.
         self.station_art_scope = urls
         self.station_art_generation = cache.set_library(urls)
-        self.station_art_paths = {url: path.as_uri() for url in urls
-                                  if (path := cache.path(url)) is not None}
+        self.station_art_paths = cache.paths()
         self.station_art_changed = True
         missing = [url for url in urls if url not in self.station_art_paths]
+        self.station_art_pending = set(missing)
         with suppress(Empty):
             self.station_art_requests.get_nowait()
         if missing:
@@ -101,28 +103,69 @@ class PlaybackBridge:
                 self.station_art_worker = Thread(target=self._load_station_art, daemon=True)
                 self.station_art_worker.start()
 
-    def _load_station_art(self):
+    def _fetch_station_art(self, work):
         cache = self.station_art_cache
+        while not self.artwork_stopped.is_set():
+            task = work.get()
+            if task is None:
+                return
+            generation, url, ready = task
+            if not cache.current(generation):
+                continue
+            path = ""
+            try:
+                if cache.get(url, generation=generation):
+                    target = cache.path(url)
+                    if target is not None:
+                        path = target.as_uri()
+            except Exception:
+                # Every current request must complete, even for a bad individual
+                # cache entry. An empty path enables the tile's normal fallback.
+                pass
+            ready.put_nowait((url, path))
+
+    def _load_station_art(self):
+        # Reuse the same bounded daemon pool even when the library changes
+        # during a slow download. Shutdown never waits for a network timeout.
+        work = Queue()
+        workers = 0
         while True:
             request = self.station_art_requests.get()
             if request is None or self.artwork_stopped.is_set():
+                for _ in range(workers):
+                    work.put_nowait(None)
                 return
             generation, urls = request
-            paths = {}
+            with suppress(Empty):
+                while True:
+                    work.get_nowait()  # Discard queued work from a retired revision.
+            while workers < min(STATION_ART_WORKERS, len(urls)):
+                Thread(target=self._fetch_station_art, args=(work,), daemon=True).start()
+                workers += 1
+            ready = Queue()
             for url in urls:
-                if self.artwork_stopped.is_set():
-                    return
-                if not cache.current(generation):
-                    break
-                if cache.get(url, generation=generation) and (path := cache.path(url)) is not None:
-                    paths[url] = path.as_uri()
-                    if len(paths) >= 4:
-                        self._publish_artwork(("station-art", generation, paths),
-                                              lambda: cache.current(generation))
-                        paths = {}
-            if paths:
-                self._publish_artwork(("station-art", generation, paths),
-                                      lambda: cache.current(generation))
+                work.put_nowait((generation, url, ready))
+            self._publish_station_batch(generation, len(urls), ready)
+
+    def _publish_station_batch(self, generation, remaining, ready):
+        def current():
+            return not self.artwork_stopped.is_set() and self.station_art_cache.current(generation)
+
+        paths = {}
+        deadline = 0
+        while remaining and current():
+            try:
+                url, path = ready.get(timeout=max(0, deadline - monotonic()) if paths else 0.1)
+                paths[url] = path
+                remaining -= 1
+            except Empty:
+                pass
+            # Deliver the first image immediately. Coalesce subsequent arrivals
+            # to avoid rebuilding every QML binding for each individual cover.
+            if paths and (not remaining or len(paths) >= 12 or monotonic() >= deadline):
+                self._publish_artwork(("station-art", generation, paths), current)
+                paths = {}
+                deadline = monotonic() + 0.060
 
     def _publish_artwork(self, entry, current):
         # A busy or closed consumer must not leave artwork workers blocked on
@@ -209,7 +252,9 @@ class PlaybackBridge:
             if self.station_art_cache is not None:
                 self.station_art_changed = True
         if self.station_art_changed:
-            snapshot["stationCoverFiles"] = self.station_art_paths
+            # Null means the cache owns an in-flight download. A missing entry
+            # permits the tile to fall back to its public URL after a failure.
+            snapshot["stationCoverFiles"] = {**dict.fromkeys(self.station_art_pending), **self.station_art_paths}
             self.station_art_changed = False
         if self.cover_changed:
             snapshot["artwork"] = self.cover
@@ -790,8 +835,9 @@ class PlaybackBridge:
     def dispatch(self, kind, generation, value):
         try:
             if kind == "station-art":
-                if generation == self.station_art_generation:
-                    self.station_art_paths = {**self.station_art_paths, **value}
+                if generation == self.station_art_generation and self.station_art_pending.intersection(value):
+                    self.station_art_pending.difference_update(value)
+                    self.station_art_paths.update((url, path) for url, path in value.items() if path)
                     self.station_art_changed = True
                     self.snapshot()
             elif kind == "network":

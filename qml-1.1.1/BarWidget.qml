@@ -618,7 +618,7 @@ BarWidget {
                   Layout.preferredHeight: Layout.preferredWidth
                   thumbnail: tile.modelData.thumbnail || ""
                   cachedThumbnail: root.pandora && root.pandora.savedStationCover
-                    ? root.pandora.savedStationCover(thumbnail) : ""
+                    ? root.pandora.savedStationCover(thumbnail, true) : ""
                   tone: popup.accentAlt
                   stationKey: tile.modelData.path || label.text
                   radius: Style.space(7)

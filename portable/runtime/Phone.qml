@@ -792,7 +792,7 @@ Window {
                   rowTitle: stationName
                   stationRow: true
                   thumbnail: stationRowItem.station.thumbnail || ""
-                  cachedThumbnail: player.savedStationCover(thumbnail)
+                  cachedThumbnail: player.savedStationCover(thumbnail, true)
                   foreground: phone.ink
                   accent: phone.accent
                   fontSize: 16

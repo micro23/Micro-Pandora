@@ -24,8 +24,11 @@ Item {
   property var stationRows: []
   property string stationSnapshot: "[]"
   property var stationCoverFiles: ({})
-  function savedStationCover(url) {
-    return stationCoverFiles[String(url || "")] || ""
+  function savedStationCover(url, tile) {
+    const file = stationCoverFiles[String(url || "")]
+    // Only visual tiles need to distinguish an active request from a miss.
+    // Media, CarPlay and widgets continue to receive a local file or "".
+    return tile && file === null ? "pending" : file || ""
   }
   property var musicSearchResults: []
   property string musicSearchQuery: ""
@@ -89,7 +92,7 @@ Item {
     readonly property alias stationName: root.stationName
     readonly property alias orderedStations: root.orderedStations
     readonly property int pinCount: root.pinnedStations.length
-    function savedStationCover(url) { return root.savedStationCover(url) }
+    function savedStationCover(url, tile) { return root.savedStationCover(url, tile) }
     function activateStation(path) { root.activateStation(path) }
     readonly property alias backdropUrl: root.backdropUrl
     readonly property alias artUrl: root.artUrl

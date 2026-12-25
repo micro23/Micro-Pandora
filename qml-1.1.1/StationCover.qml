@@ -14,6 +14,23 @@ Rectangle {
   readonly property bool directPhoto: cardSurface.a === 1
   property bool cachedFailed: false
   onCachedThumbnailChanged: cachedFailed = false
+  // Keep an already displayed local texture warm even while the drawer is
+  // hidden. Offscreen delegates that have never been shown stay unallocated.
+  property bool openedOnce: false
+  Component.onCompleted: if (visible) openedOnce = true
+  onVisibleChanged: if (visible) openedOnce = true
+  readonly property bool local: !cachedFailed && /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(cachedThumbnail)
+  property string remote: ""
+  Binding {
+    // Let thumbnail and cachedThumbnail settle together on recycled rows.
+    // A direct HTTP request is only for search, a failed fetch or an old helper.
+    target: root
+    property: "remote"
+    delayed: true
+    value: root.visible && !root.local && root.cachedThumbnail !== "pending"
+      && /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
+      ? root.thumbnail : ""
+  }
   property int decodeSize: 256
   property string stationKey: ""
   radius: Style.space(6)
@@ -31,7 +48,8 @@ Rectangle {
   }
   Loader {
     anchors.fill: parent
-    active: root.visible && !!root.stationKey && (photo.status === Image.Null || photo.status === Image.Error)
+    active: root.visible && !!root.stationKey && root.cachedThumbnail !== "pending"
+      && (photo.status === Image.Null || photo.status === Image.Error)
     sourceComponent: StationSleeve {
       stationKey: root.stationKey
       cornerRadius: root.radius
@@ -54,11 +72,9 @@ Rectangle {
     layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true
-    source: !root.visible ? "" :
-      !root.cachedFailed && /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(root.cachedThumbnail)
-      ? root.cachedThumbnail :
-      /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
-      ? root.thumbnail : ""
+    cache: true
+    source: root.openedOnce && root.local ? root.cachedThumbnail :
+      root.visible && root.remote === root.thumbnail ? root.remote : ""
     onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)
       root.cachedFailed = true
   }
