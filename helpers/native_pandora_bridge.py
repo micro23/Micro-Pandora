@@ -835,9 +835,17 @@ class PlaybackBridge:
     def dispatch(self, kind, generation, value):
         try:
             if kind == "station-art":
-                if generation == self.station_art_generation and self.station_art_pending.intersection(value):
+                if generation != self.station_art_generation:
+                    return
+                # An overlapping refresh may retry the same library generation.
+                # A failure can clear pending before the successful retry arrives.
+                # Let success win in either order without replaying identical hits.
+                changes = {url: path for url, path in value.items()
+                           if path and self.station_art_paths.get(url) != path
+                           and url in (self.station_art_scope or ())}
+                if changes or self.station_art_pending.intersection(value):
                     self.station_art_pending.difference_update(value)
-                    self.station_art_paths.update((url, path) for url, path in value.items() if path)
+                    self.station_art_paths.update(changes)
                     self.station_art_changed = True
                     self.snapshot()
             elif kind == "network":

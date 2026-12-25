@@ -164,6 +164,35 @@ class StationArtTests(unittest.TestCase):
             finally:
                 bridge.shutdown()
 
+    def test_overlapping_refresh_keeps_success_even_after_failure(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            client = SimpleNamespace(session="active", station_images={"ST:1": SAVED})
+            events = []
+            bridge = PlaybackBridge(client, lambda _, payload: events.append(payload), station_art_cache=cache)
+            bridge.stations = {"ST:1": "Station"}
+            bridge.stations_loaded = True
+            bridge.station_art_worker = Mock()  # Deliver both completions explicitly.
+            try:
+                bridge.snapshot()
+                revision, _ = bridge.station_art_requests.get_nowait()
+                bridge.library_changed = True
+                bridge.snapshot()
+                self.assertEqual(bridge.station_art_requests.get_nowait()[0], revision)
+                bridge.dispatch("station-art", revision, {SAVED: ""})
+                self.assertEqual(events[-1]["stationCoverFiles"], {})
+                cache.get(SAVED, download=lambda _: PHOTO)
+                hit = {SAVED: cache.path(SAVED).as_uri()}
+                bridge.dispatch("station-art", revision, hit)
+                self.assertEqual(events[-1]["stationCoverFiles"], hit)
+                count = len(events)
+                bridge.dispatch("station-art", revision, {SAVED: ""})
+                bridge.dispatch("station-art", revision, hit)
+                bridge.dispatch("station-art", revision - 1, {SAVED: "old"})
+                self.assertEqual(len(events), count)
+            finally:
+                bridge.shutdown()
+
     def test_removed_and_search_results_do_not_stay_on_disk(self):
         with TemporaryDirectory() as tmp:
             cache = StationArtCache(Path(tmp) / "covers")
