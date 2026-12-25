@@ -495,6 +495,9 @@ Window {
       }
       Player.ModePicker {
         id: mode
+        objectName: "phoneVisualizerPicker"
+        touchLayout: true
+        effectName: visualizer.modeLabels[visualizer.displayMode] || ""
         visible: phone.page === "player"
         modes: visualizer.modeNames
         current: visualizer.modeSlot
