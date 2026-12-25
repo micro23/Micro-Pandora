@@ -116,6 +116,8 @@ for p in qml.glob("*.frag"):
         flags=re.S,
     )
     if p.stem == "prism-beam":
+        put(P("prism-plate.png"), out / "assets/prism-plate.png")
+        put(P("prism-light.vert"), out / "assets/prism-light.vert")
         uniforms = {"optics", "music", "spread", "lowerBands", "upperBands",
                     "lowTravel", "highTravel", "lowAttack", "highAttack", "pigment"}
         if set(re.findall(r"uniform vec4 (\w+);", code)) != uniforms:

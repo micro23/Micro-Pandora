@@ -80,6 +80,37 @@ Compare hashes on the same JDK to check vertex parity. The median includes
 geometry generation and the direct buffer copy. It excludes GPU and display
 time, so it cannot establish frame rates on a TV.
 
+### Prism render performance
+
+The TV renderer loads a mipmapped glass texture on first use and draws live
+light with two triangle meshes. If allocation or compilation fails, it uses
+the shared single-pass shader. To update the glass geometry, run
+`python3 portable/tv/bake_prism.py` with the desktop PySide6 dependencies
+and an OpenGL 3.3 context. Commit the regenerated `prism-plate.png` with the
+shader change. The APK build only needs the generated texture.
+
+`tests/render/PrismBench.java` compares both paths in a 1920×1080 GLES3
+pbuffer on Android. It checks that the frames are lit and change with
+audio input while the clock stays fixed. The timed samples include the draw
+and `glFinish`. They exclude readback, the Android compositor and playback.
+
+From `portable/tv`, use the Android SDK and JDK above to prepare the probe.
+
+```sh
+python3 pack.py tv
+mkdir -p build/probe
+javac --release 8 -encoding UTF-8 -cp "$sdk:deps/chaquopy_java.jar" -d build/probe *.java tests/render/PrismBench.java
+jar cf build/probe.jar -C build/probe .
+d8 --min-api 24 --lib "$sdk" --output build/probe-dex.jar build/probe.jar deps/chaquopy_java.jar
+```
+
+On a verified test device, put the dex jar, a local album cover and the
+three packaged assets `prism-beam.frag`, `prism-plate.png` and `prism-light.vert`
+in a temporary shell directory. From that directory run
+`CLASSPATH="$PWD/probe-dex.jar" app_process /system/bin org.micro23.micropandora.tv32.PrismBench cover.png`.
+Remove the temporary copy after the comparison. The probe needs no account
+or installed APK.
+
 ### Nebula render performance
 
 Generate the local WebGL2 A/B page with `python3 tests/nebula_proxy.py /tmp/nebula.html`

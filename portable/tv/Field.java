@@ -454,6 +454,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     int saturnVariant;
     NebulaColumns nebulaColumns;
     boolean nebulaFastUnavailable;
+    PrismRenderer prismMesh;
+    boolean orbitTextures, nebulaTextures;
     final int[] programs = new int[8], textures = new int[7];
     final Map<String, Integer> locs = new HashMap<>();
     AlbumPalette last;
@@ -567,7 +569,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       int m = a.mode;
       double tiltRoll = m == 2 ? SaturnMotion.OrbitClock.globeTurns(a.orbitTime) * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
-      if (m == 2 || m == 5) bindCover(a.visualColors);
+      if (m == 2 || m == 5) {
+        if (m == 2 && !orbitTextures) loadOrbitTextures();
+        if (m == 5 && !nebulaTextures) loadNebulaTextures();
+        bindCover(a.visualColors);
+      }
       if (m == 2 && !saturnBad) {
         try {
           if (saturn == null) {
@@ -585,6 +591,17 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         }
       }
       if (Contours.handles(m)) m = 0;
+      if (m == 6 && programs[m] == 0) {
+        try {
+          String rays = SaturnRenderer.read(getContext().getAssets(), "prism-light.vert");
+          prismMesh = new PrismRenderer(assetBitmap("prism-plate.png"), rays);
+          programs[m] = prismMesh.light;
+        } catch (Exception | OutOfMemoryError e) {
+          Log.w("MicroField", "Prism mesh unavailable, using single pass", e);
+        } finally {
+          program = 0; // Prism initialization selects its own program.
+        }
+      }
       if (programs[m] == 0) {
         try {
           programs[m] =
@@ -728,11 +745,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       return false;
     }
 
-    // Same procedural optics as Qt, in one draw over the unobstructed
-    // player area. No separate Android overlays or per-ray program updates.
+    // Both render paths use the same audio snapshot and safe player area.
     void prism(Frame a) {
       float w = a.right - a.left, h = a.space;
-      float size = a.full ? Math.min(.41f * w, .87f * h) : Math.min(.25f * w, .94f * h);
+      float size = a.full ? Math.min(.41f * w, .815f * h) : Math.min(.25f * w, .94f * h);
       if (size <= 0) return;
       float total = 0, peak = 0;
       for (float v : a.coarse) {
@@ -748,21 +764,46 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       vec("optics", w, h, size, 0);
       vec("music", a.energy, a.flash, a.phase, t * t * (3 - 2 * t));
       vec("spread", a.bass, a.high, a.body, a.air);
-      vec("pigment", Color.red(ink) / 255f, Color.green(ink) / 255f, Color.blue(ink) / 255f, 1);
+      float r = Color.red(ink) / 255f, g = Color.green(ink) / 255f, b = Color.blue(ink) / 255f;
+      if (prismMesh == null) vec("pigment", r, g, b, 1);
       glUniform4fv(u("lowerBands"), 1, a.coarse, 0);
       glUniform4fv(u("upperBands"), 1, a.coarse, 4);
       glUniform4fv(u("lowTravel"), 1, a.front, 0);
       glUniform4fv(u("highTravel"), 1, a.front, 4);
       glUniform4fv(u("lowAttack"), 1, a.impulse, 0);
       glUniform4fv(u("highAttack"), 1, a.impulse, 4);
+      if (prismMesh != null) {
+        prismMesh.draw(w, h, size, r, g, b);
+        return;
+      }
       glEnable(GL_BLEND);
       glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       glDrawArrays(GL_TRIANGLES, 0, 3);
       glDisable(GL_BLEND);
     }
 
-    void initGl() throws IOException {
+    void initGl() {
       glGenTextures(textures.length, textures, 0);
+    }
+
+    Bitmap assetBitmap(String name) throws IOException {
+      try (InputStream in = getContext().getAssets().open(name)) {
+        Bitmap bitmap = BitmapFactory.decodeStream(in);
+        if (bitmap == null) throw new IOException("Unable to decode " + name);
+        return bitmap;
+      }
+    }
+
+    // A library launch and five of seven styles need none of these maps.
+    // Decode on the render thread, once per consuming mode and context.
+    void loadOrbitTextures() throws IOException {
+      texture(2, assetBitmap("saturn-albedo.jpg"));
+      texture(3, assetBitmap("orbit-dust.png"));
+      glActiveTexture(GL_TEXTURE0);
+      orbitTextures = true;
+    }
+
+    void loadNebulaTextures() throws IOException {
       // The GPU interpolates a repeatable lattice instead of evaluating four
       // procedural hashes per noise sample for every pixel of the cloud.
       Bitmap lattice = Bitmap.createBitmap(256, 256, Bitmap.Config.ALPHA_8);
@@ -770,17 +811,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       new Random(931).nextBytes(data);
       lattice.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
       texture(1, lattice);
-      try (InputStream in = getContext().getAssets().open("saturn-albedo.jpg")) {
-        texture(2, BitmapFactory.decodeStream(in));
-      }
-      int k = 3;
-      for (String name : new String[] {"orbit-dust", "nebula-dust"})
-        try (InputStream in = getContext().getAssets().open(name + ".png")) {
-          texture(k++, BitmapFactory.decodeStream(in));
-        }
-      try (InputStream in = getContext().getAssets().open("nebula-density.jpg")) {
-        texture(6, BitmapFactory.decodeStream(in));
-      }
+      texture(4, assetBitmap("nebula-dust.png"));
+      texture(6, assetBitmap("nebula-density.jpg"));
+      glActiveTexture(GL_TEXTURE0);
+      nebulaTextures = true;
     }
 
     void resizeGl(int width, int height) {
@@ -871,15 +905,16 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                 Log.w("MicroField", "Swap interval change unavailable; minimum " + swapMin[0]);
               }
             }
-            boolean profile = (current.mode == 2 || current.mode == 5) && current.playing;
+            boolean measured = current.mode == 2 || current.mode == 5 || current.mode == 6;
+            boolean profile = measured && current.playing;
             long paintStart = profile ? System.nanoTime() : 0;
             paint(current, null, 0, 0);
             long paintEnd = profile ? System.nanoTime() : 0;
             if (!eglSwapBuffers(d, surf)) break;
-            if (current.mode == 2 || current.mode == 5) {
+            if (measured) {
               String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
                   : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
-              view = (current.mode == 2 ? OrbitComparison.label(current.orbitVariant) + " " : "Nebula ") + view;
+              view = (current.mode == 2 ? OrbitComparison.label(current.orbitVariant) + " " : current.mode == 6 ? "Prism " : "Nebula ") + view;
               if (current.mode == 2 && (saturnBad || saturnVariant != current.orbitVariant)) view += " (fallback)";
               if (activeImmediate) view += " (immediate swap)";
               else if (requestedImmediate) view += " (immediate unsupported)";
