@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.60 (desktop) / 1.4.71 (TV)
+
+- Saved station artwork stays available between visits and restarts. The player reuses covers when public image links rotate, avoids duplicate downloads and shows cached stations while other covers load.
+- Desktop players keep station cards ready when you return to the drawer. Visualizers reuse album colors and skip audio processing that only a hidden effect needs.
+- Fire TV and Android TV render Prism with a continuous spectrum that bends at the glass face. The glass and its reflection load once while the beams respond to the music. Orbit and Nebula load their textures on demand.
+
 ## 1.4.59 (desktop) / 1.4.70 (TV)
 
 - Starling now moves hundreds of small, equally sized European starlings together. Bass sends a wave through the flock, mids deepen its turns and treble speeds up the wingbeats.
