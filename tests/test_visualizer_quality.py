@@ -142,18 +142,17 @@ class VisualizerQualityTest(unittest.TestCase):
             self.assertFalse(image.isNull())
             return bytes(image.constBits())
 
-        def await_frame(previous):
-            # A threaded Canvas may be one swap behind the scene graph.
-            # Wait for a changed frame, then verify the exact restored one.
-            for _ in range(40):
+        def await_frame(previous=None):
+            # Wait for an actual ribbon, including the initial quiet one. On
+            # busy machines Canvas.Threaded can still be blank after 160 ms.
+            for _ in range(160):
                 QTest.qWait(25)
                 current = capture()
-                if current != previous:
+                if current != previous and current != current[:4] * (len(current) // 4):
                     return current
             self.fail("The Mirror canvas did not present its changed geometry")
 
-        QTest.qWait(160)
-        quiet = capture()
+        quiet = await_frame()
         window.setProperty("treble", QVector4D(.25, .9, .5, .75))
         hit = await_frame(quiet)
         window.setProperty("center", 620)
