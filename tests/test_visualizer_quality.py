@@ -85,6 +85,35 @@ class VisualizerQualityTest(unittest.TestCase):
         self.assertEqual(gray.red(), gray.green())
         self.assertEqual(gray.blue(), gray.green())
 
+    def test_only_mirror_needs_fine_bands(self):
+        envelope = self.fixture(b"""
+            AudioEnvelope {
+                active: true
+                fineEnabled: false
+                function hit() {
+                    const levels = Array(56).fill(0)
+                    levels[55] = 1
+                    updateBands(levels)
+                    return upperBands.w > 0 && bands3.w === 0
+                }
+                function switchToMirror() {
+                    const levels = Array(56).fill(0)
+                    levels[55] = 1
+                    fineEnabled = true
+                    updateFine(levels)
+                    return bands3.w > 0 && bands0.x === 0
+                }
+                function clearBands() {
+                    fineEnabled = false
+                    reset()
+                    return upperBands.w === 0 && bands3.w === 0
+                }
+            }
+        """)
+        self.assertTrue(envelope.hit())
+        self.assertTrue(envelope.switchToMirror())
+        self.assertTrue(envelope.clearBands())
+
     def test_mirror_paints_after_band_or_geometry_change(self):
         from PySide6.QtGui import QVector4D
         from PySide6.QtTest import QTest

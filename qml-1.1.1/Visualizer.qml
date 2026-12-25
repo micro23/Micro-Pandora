@@ -254,8 +254,10 @@ Item {
       if (animateLevels)
         heldLevels = next.map((value, i) => Math.max(value, heldLevels[i] || 0))
     }
-    if (prism.motionEnabled) prism.sample(next)
-    if (audioEnv.active) audioEnv.sample(next)
+    // A repeated input cannot trigger a rising edge. Always prime a new
+    // detector after activation even if the signal was already steady.
+    if (prism.motionEnabled && (changed || !prism.previousBands.length)) prism.sample(next)
+    if (audioEnv.active && (changed || !audioEnv.previous.length)) audioEnv.sample(next)
     else if (shouldCapture && changed) audioEnv.updateBands(next)
   }
 
@@ -331,6 +333,9 @@ Item {
   AudioEnvelope {
     id: audioEnv
     active: root.animateLevels
+    fineEnabled: mirror.visible
+    // A paused switch to Mirror has no subsequent audio tick to seed it.
+    onFineEnabledChanged: if (fineEnabled && root.initialized) updateFine(root.displayLevels)
     lyricWordIndex: root.lyricWordIndex
     lyricSinging: root.lyricSinging
   }
@@ -439,20 +444,29 @@ Item {
       "P3\n" + width + " " + rows.length + "\n255\n" + pixels.join("\n") + "\n")
   }
 
+  // Keep only this cover's encoded ramps. Revisiting an effect (including
+  // Random rotation) must not resample thousands of colors on the UI thread.
+  // A cover or background change replaces the entire memo in one binding.
+  readonly property var ramps: ({colors: colorStops, materials: materialStops})
+
   // Three rows carry the same weighted positions for pigment, outline and glint.
   Image {
     id: strip
     objectName: "visualizerPaletteStrip"
     visible: false
     smooth: true
-    cache: false
+    cache: true
     source: {
       if (root.software || !(spectrum.visible || mirror.visible || echoLoader.active
             || (orbit.visible && !orbit.appleSurface)) || !root.colorStops.length) return ""
-      const width = 1024
-      return root.paletteUrl([Api.gradientSamples(root.colorStops, width, "color"),
-        Api.gradientSamples(root.materialStops, width, "edge"),
-        Api.gradientSamples(root.materialStops, width, "shine")])
+      const memo = root.ramps
+      if (!memo.standard) {
+        const width = 1024
+        memo.standard = root.paletteUrl([Api.gradientSamples(memo.colors, width, "color"),
+          Api.gradientSamples(memo.materials, width, "edge"),
+          Api.gradientSamples(memo.materials, width, "shine")])
+      }
+      return memo.standard
     }
   }
 
@@ -460,17 +474,20 @@ Item {
   Image {
     id: fireOrbitStrip
     visible: false
-    cache: false
+    cache: true
     smooth: true
     source: {
       if (!orbit.appleSurface || !orbit.visible || root.software || !root.colorStops.length)
         return ""
+      const memo = root.ramps
+      if (memo.orbit) return memo.orbit
       const width = 512
-      const tones = Api.gradientSamples(root.colorStops, width, "color")
+      const tones = Api.gradientSamples(memo.colors, width, "color")
       const edge = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.08)))
       const shine = tones.map(c => Qt.tint(c, Qt.rgba(1,1,1,.43)))
       const sky = Api.diffuseSamples(tones, .28)
-      return root.paletteUrl([tones, edge, shine, sky])
+      memo.orbit = root.paletteUrl([tones, edge, shine, sky])
+      return memo.orbit
     }
   }
 
@@ -478,7 +495,7 @@ Item {
     id: diffuseStrip
     visible: false
     smooth: true
-    cache: false
+    cache: true
     source: {
       if (root.software || !nebula.visible || !root.nebulaTones.length) return ""
       // Keep the same 3-row texture convention as the native shader.

@@ -34,6 +34,8 @@ Item {
 
   property vector4d lowerBands
   property vector4d upperBands
+  // Only Mirror consumes the denser sixteen-band representation.
+  property bool fineEnabled: true
   property vector4d bands0
   property vector4d bands1
   property vector4d bands2
@@ -56,6 +58,10 @@ Item {
     const coarse = Api.downsampleBands(levels, 8, 0.65)
     lowerBands = Qt.vector4d(coarse[0], coarse[1], coarse[2], coarse[3])
     upperBands = Qt.vector4d(coarse[4], coarse[5], coarse[6], coarse[7])
+    if (fineEnabled || !levels.length) updateFine(levels)
+  }
+
+  function updateFine(levels) {
     const fine = Api.downsampleBands(levels, 16, 0.65)
     bands0 = Qt.vector4d(fine[0], fine[1], fine[2], fine[3])
     bands1 = Qt.vector4d(fine[4], fine[5], fine[6], fine[7])
