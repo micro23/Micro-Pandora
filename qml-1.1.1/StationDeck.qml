@@ -68,7 +68,7 @@ GridView {
       thumbnail: parent.visible ? grid.panel.filteredStations[grid.moving].thumbnail || "" : ""
       cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail) : ""
     }
-    Text {
+    FullLabel {
       anchors.left: draggedArt.right
       anchors.leftMargin: 9
       anchors.right: parent.right
@@ -80,7 +80,7 @@ GridView {
       font.family: grid.panel.displayFamily
       font.pixelSize: 14
       font.bold: true
-      elide: Text.ElideRight
+      staticLines: 2
     }
   }
   objectName: "launchDeck"
@@ -338,7 +338,7 @@ GridView {
         anchors.horizontalCenter: parent.horizontalCenter
         y: art.y + art.height + (parent.height - art.y - art.height - height) / 2
         spacing: 4
-        Text {
+        FullLabel {
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           font.family: grid.panel.displayFamily
@@ -348,9 +348,7 @@ GridView {
           color: grid.panel.foreground
           textFormat: Text.PlainText
           text: slot.radio ? slot.name.slice(0, -6) : slot.name
-          wrapMode: Text.Wrap
-          maximumLineCount: 2
-          elide: Text.ElideRight
+          staticLines: 2
         }
         Text {
           textFormat: Text.PlainText

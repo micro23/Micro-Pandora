@@ -36,8 +36,8 @@ public final class VisualizerFrameStateTest {
       current.mode = mode;
       check(!current.redrawDeck(false, mode, 9000, true), "paused deck redraw " + mode);
       check(current.redrawDeck(false, (mode + 1) % 8, 0, false), "paused mode switch " + mode);
-      check(current.redrawDeck(true, mode, 0, false) == (mode == 3 || mode == 6),
-          "only Starling + Prism animate the Canvas every frame");
+      check(current.redrawDeck(true, mode, 0, false) == (mode == 3),
+          "only Starling animates the Canvas every frame");
       check(current.redrawDeck(true, mode, 65, true), "lyrics refresh " + mode);
       check(current.redrawDeck(true, mode, 160, false), "progress refresh " + mode);
     }

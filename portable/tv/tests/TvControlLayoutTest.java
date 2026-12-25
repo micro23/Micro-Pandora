@@ -3,6 +3,15 @@ package org.micro23.micropandora.tv32;
 public final class TvControlLayoutTest {
   static void check(boolean condition) { if (!condition) throw new AssertionError(); }
   public static void main(String[] args) {
+    check(TvControlLayout.artistLimit(640, 520, 84) == 520);
+    check(TvControlLayout.artistLimit(640, 50, 550) == 50);
+    check(TvControlLayout.artistLimit(640, 700, 700) == 312);
+    check(TvControlLayout.scrollOffset(0, 5000) == 0);
+    check(TvControlLayout.scrollOffset(58, 1800) == 0);
+    check(TvControlLayout.scrollOffset(58, 2900) == 29);
+    check(TvControlLayout.scrollOffset(58, 3900) == 58);
+    check(TvControlLayout.scrollOffset(58, 5700) == 58);
+    check(TvControlLayout.scrollOffset(58, 5800) == 0);
     HeaderControls button = HeaderControls.STATIONS;
     for (HeaderControls expected : new HeaderControls[]{HeaderControls.FULL_SCREEN, HeaderControls.VISUALIZER,
         HeaderControls.LYRICS, HeaderControls.SETTINGS, HeaderControls.HELP}) {

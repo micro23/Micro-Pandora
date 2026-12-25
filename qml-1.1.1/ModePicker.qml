@@ -324,16 +324,14 @@ Item {
                 font.family: "Adwaita Sans"
                 font.pixelSize: Style.font.title
                 font.weight: entryWrap.selected ? Font.DemiBold : Font.Medium
-                elide: Text.ElideRight
               }
 
-              Text {
+              FullLabel {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 text: root.modeHint(entryWrap.modelData)
                 horizontalAlignment: Text.AlignRight
-                elide: Text.ElideRight
                 color: root.muted
                 font.family: "Adwaita Sans"
                 font.pixelSize: Style.font.body + 1

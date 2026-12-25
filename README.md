@@ -74,7 +74,7 @@ Use `[` and `]` to adjust timing in 50 ms steps. The player remembers the correc
 Press **V** to cycle through the options or **Alt+V** to pick one. Choose **Random** to shuffle all seven visualizers, switching every 30 seconds of playback. Each one appears once before the next shuffle. **Off** stops visualizer capture while the station keeps playing.
 
 - **Echo** gives its 32 live bars more room to rise. Follow a beat from the bars into the rolling ridges below.
-- **Orbit** sends bass pulses through the rings as a moon circles the planet. **Starling** turns a drum hit into a gap in the flock.
+- **Orbit** sends bass pulses through the rings as a moon circles the planet. **Starling** sends a wave through hundreds of starlings on a drum hit.
 - **Prism** keeps its rainbow. Bass opens the red end and treble opens the violet end. Loud chords spread the whole fan vertically.
 
 Under **Preferences → Player theme**, choose **Album cover** or **Omarchy theme**. The player samples up to 16 cover colors. Each side mirrors the palette, with dominant shades at the edges and rare accents near the center. A cover that’s 60% green gives green the outer 30% on each side.
@@ -85,7 +85,7 @@ Under **Preferences → Player theme**, choose **Album cover** or **Omarchy them
 | **[Starling](docs/screenshots/starling.webp)** | **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
 | ![Banking starlings](docs/screenshots/starling.webp) | ![Echo’s 32 bars and rolling ridges](docs/screenshots/echo.webp) | ![Soft aurora](docs/screenshots/nebula.webp) |
 
-[Prism](docs/screenshots/prism.webp) splits the music into eight colored ribbons. [Watch all seven modes in motion](https://micro23.github.io/Micro-Pandora/screenshots/visualizers.mp4) or [explore the player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
+[Prism](docs/screenshots/prism.webp) uses eight frequency bands to animate a continuous spectrum. [Watch all seven modes in motion](https://micro23.github.io/Micro-Pandora/screenshots/visualizers.mp4) or [explore the player settings](docs/layout.md). Screenshots use fictional stations, demo artwork and simulated audio levels. Rendering varies by graphics backend.
 
 ## Preferences and privacy
 

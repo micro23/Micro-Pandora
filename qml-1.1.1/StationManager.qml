@@ -127,14 +127,14 @@ Item {
           Layout.alignment: Qt.AlignLeft
           Layout.preferredHeight: Layout.preferredWidth
         }
-        Text {
+        FullLabel {
           Layout.fillWidth: true
           Layout.minimumWidth: 0
           text: row.modelData.name
           textFormat: Text.PlainText
           font.family: manager.panel.displayFamily
           font.pixelSize: Style.font.title * 1.08
-          elide: Text.ElideRight
+          staticLines: 2
           color: manager.panel.foreground
         }
         Action {
@@ -168,7 +168,7 @@ Item {
       Layout.fillWidth: true
       color: manager.panel.muted
       font.pixelSize: Style.font.title
-      elide: Text.ElideRight
+      wrapMode: Text.Wrap
       text: manager.checkedRows.length ? manager.checkedRows.length + " selected" :
         (list.count ? (manager.compact ? "Select stations" : "Select stations to remove them together") : "")
     }
@@ -201,14 +201,12 @@ Item {
       thumbnail: manager.target ? manager.target.thumbnail || "" : ""
       cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail) : ""
     }
-    Text {
+    FullLabel {
       Layout.fillWidth: true
       text: manager.pending.length > 1 ? "Remove " + manager.pending.length + " stations?" : manager.target ? (manager.removing ? "Remove “" + manager.target.name + "”?" : "Rename “" + manager.target.name + "”") : ""
       textFormat: Text.PlainText
       horizontalAlignment: Text.AlignHCenter
-      wrapMode: Text.Wrap
-      maximumLineCount: 2
-      elide: Text.ElideRight
+      staticLines: 2
       color: manager.panel.foreground
       font.family: manager.panel.displayFamily
       font.pixelSize: Style.font.title * 1.35
@@ -224,12 +222,12 @@ Item {
       delegate: Text {
         required property var modelData
         width: ListView.view.width
-        height: Style.space(26)
+        height: Math.max(Style.space(26), implicitHeight)
         text: modelData.name
         textFormat: Text.PlainText
         horizontalAlignment: Text.AlignHCenter
         color: manager.panel.foreground
-        elide: Text.ElideRight
+        wrapMode: Text.Wrap
       }
     }
     TextField {

@@ -27,7 +27,7 @@ final class Envelope {
       air,
       bodyAttack,
       airAttack;
-  float time, flight, wing, energy;
+  float time, flight, wing, energy, flockBass, flockMid, flockHigh;
   int last = -1, slice = -1;
 
   void sample(float[] v) {
@@ -113,7 +113,13 @@ final class Envelope {
     energy = .55f * max(bass, max(mid, high)) + .15f * (bass + mid + high);
     phase += dt * (energy * 2.1f + high * .5f);
     time += dt;
-    flight += dt * (.080f + .040f * bass);
-    wing += dt * (6.8f + 8.2f * high);
+    if (mode == 3) {
+      float follow = approach(dt, .20f);
+      flockBass += (bass - flockBass) * follow;
+      flockMid += (mid - flockMid) * follow;
+      flockHigh += (high - flockHigh) * follow;
+      flight += dt * (.42f + .31f * flockBass);
+      wing += dt * (14 + 18 * flockHigh);
+    }
   }
 }

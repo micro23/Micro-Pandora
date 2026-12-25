@@ -323,6 +323,36 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(x, y, w, h, 6, focus);
   }
 
+  // Only allocate state for strings that cannot fit even after a small
+  // font adjustment. Their clocks follow visibility, independent of music.
+  private static final class LongLabel {
+    String value;
+    long start;
+    boolean seen;
+  }
+  private final ArrayList<LongLabel> longLabels = new ArrayList<>();
+  private boolean scrollPending;
+  private final Runnable advanceLabel = () -> {
+    scrollPending = false;
+    if (!longLabels.isEmpty() && isAttachedToWindow()) invalidate();
+  };
+
+  private float scroll(String value, float overflow) {
+    LongLabel hit = null;
+    for (int i = 0; i < longLabels.size(); i++) {
+      LongLabel label = longLabels.get(i);
+      if (label.value.equals(value)) { hit = label; break; }
+    }
+    if (hit == null) {
+      hit = new LongLabel();
+      hit.value = value;
+      hit.start = lastDraw;
+      longLabels.add(hit);
+    }
+    hit.seen = true;
+    return TvControlLayout.scrollOffset(overflow, lastDraw - hit.start);
+  }
+
   // Return the same fitted extent used by the paint pass for metadata layout.
   float text(
       String s,
@@ -340,23 +370,29 @@ final class Deck extends View implements Choreographer.FrameCallback {
     brush.setTypeface(glyph ? icons : sans);
     brush.setFakeBoldText(bold);
     brush.setTextAlign(center ? Paint.Align.CENTER : Paint.Align.LEFT);
-    float extent = glyph ? 0 : brush.measureText(s);
-    if (extent > width && !glyph) {
-      s = fitOverflow(s, size, width, extent);
-      extent = brush.measureText(s);
+    float extent = glyph ? 0 : measureLine(s, size, width);
+    float baseline = y - (brush.ascent() + brush.descent()) * .5f;
+    if (!glyph && extent > width) {
+      float left = center ? x - width / 2 : x;
+      c.save();
+      c.clipRect(left, y - size, left + width, y + size);
+      brush.setTextAlign(Paint.Align.LEFT);
+      c.drawText(s, left - scroll(s, extent - width), baseline, brush);
+      c.restore();
+      extent = width;
+    } else {
+      c.drawText(s, x, baseline, brush);
     }
-    c.drawText(s, x, y - (brush.ascent() + brush.descent()) * .5f, brush);
     brush.setFakeBoldText(false);
     return extent;
   }
 
-  // Use the same fitting and ellipsis calculation for painting and measuring.
-  // A text plate must follow the rendered line, not the width of its slot.
-  private String fitOverflow(String s, float size, float width, float original) {
-    brush.setTextSize(max(size * .81f, size * width / original));
-    if (brush.measureText(s) > width)
-      s = s.substring(0, brush.breakText(s, true, max(1, width - brush.measureText("…")), null)) + "…";
-    return s;
+  // Both the text plate and paint pass use the same fitted line width.
+  private float measureLine(String s, float size, float width) {
+    float original = brush.measureText(s);
+    if (original <= width) return original;
+    brush.setTextSize(max(size * .81f, size * (width - 1) / original));
+    return brush.measureText(s);
   }
 
   float fittedTextWidth(String s, float size, boolean bold, float width) {
@@ -364,8 +400,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     brush.setTypeface(sans);
     brush.setTextSize(size);
     brush.setFakeBoldText(bold);
-    float measured = brush.measureText(s);
-    if (measured > width) measured = brush.measureText(fitOverflow(s, size, width, measured));
+    float measured = min(width, measureLine(s, size, width));
     brush.setFakeBoldText(false);
     return measured;
   }
@@ -575,9 +610,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           round(x + 10, y + art - 25, 25, 25, 13, stationFocus);
           icon(results ? "󰐕" : "󰐊", x + 23, y + art - 12.5f, 18, stationText);
         }
-        String title = row[1];
-        if (title.length() > 6 && title.endsWith(" Radio")) title = title.substring(0, title.length() - 6);
-        text(title, x + width / 2, y + height - 16, min(18, width * .13f),
+        text(row[1], x + width / 2, y + height - 16, min(18, width * .13f),
             active ? stationText : ink, width - 12, true, true, false);
       }
     }
@@ -891,8 +924,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.bottom = (singing ? 449 - reserve : 454) - (viz == 2 ? 10 : 0);
       a.space = a.bottom - a.top;
       a.safe = 0;
-      if (viz == 6) prism(480, a.bottom - a.space / 2, 478, a.space);
-      if (viz == 3) flight.draw(c, birds, a.left, a.top, a.right-a.left, a.space, env, visualColors);
+      if (viz == 3) flight.draw(c, birds, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
       immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
@@ -901,11 +933,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       return;
     }
     // Main stage is edge-to-edge artwork; focus outlines belong to controls.
-    float span = min(cx - a.left, a.right - cx);
-    if (p.track != null) {
-      if (viz == 6) prism(cx, bottom - space * .5f, span, space);
-      if (viz == 3) flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, visualColors);
-    }
+    if (p.track != null && viz == 3)
+      flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, visualColors, theme == 2);
     if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
     image(cover, cx - size / 2, 54, size);
     brush.clearShadowLayer();
@@ -933,34 +962,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
     icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
     if (singing) lyricStrip.draw(this, a, cx, 462, ink, muted);
-  }
-
-  private LinearGradient prismFoot;
-  private float prismFootX, prismFootY, prismSize;
-
-  void prism(float x, float y, float span, float h) {
-    float size = min(span * .50f, h * .94f);
-    // The GL pass composites glass and rays together. Only light the optical center here.
-    float splitY = y + size * .0498f;
-    brush.setShader(
-        new RadialGradient(
-            x,
-            splitY,
-            max(3.5f, size * .0575f) * (1 + 1.15f * env.flash),
-            0xdeffffff,
-            0x00ffffff,
-            Shader.TileMode.CLAMP));
-    round(x - 42, splitY - 42, 84, 84, 42, -1);
-    brush.setShader(null);
-    float foot = size * .415f + y;
-    if (prismFoot == null || prismFootX != x || prismFootY != foot || prismSize != size) {
-      prismFootX = x; prismFootY = foot; prismSize = size;
-      prismFoot = new LinearGradient(x - size * .43f, foot, x + size * .43f, foot,
-          new int[] {0x00ffffff, 0xced9f5ff, 0x00ffffff}, null, Shader.TileMode.CLAMP);
-    }
-    brush.setShader(prismFoot);
-    round(x - size * .43f, foot, size * .86f, 1 + env.energy, 1, -1);
-    brush.setShader(null);
   }
 
   void expand() {
@@ -1230,7 +1231,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   long lastDraw;
 
   // Keep the player display list cached between progress/lyrics changes.
-  // Only the birds and prism also animate Canvas content.
+  // Only the flock animates Canvas content at display cadence.
   void publish() {
     Field.Frame l = layoutFrame;
     Field.Frame a = new Field.Frame();
@@ -1334,6 +1335,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     field.updateDirect(false, null, backdropRevision);
     field.pauseOrbit();
     removeCallbacks(expireNotice);
+    removeCallbacks(advanceLabel);
+    scrollPending = false;
+    longLabels.clear();
     dismissCatalog();
     Choreographer.getInstance().removeFrameCallback(this);
     scheduled = false;
@@ -1380,6 +1384,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     c.restore();
     c = null;
+    for (int i = longLabels.size() - 1; i >= 0; i--) {
+      LongLabel label = longLabels.get(i);
+      if (!label.seen) longLabels.remove(i);
+      else label.seen = false;
+    }
+    if (!scrollPending && !longLabels.isEmpty() && p.foreground)
+      scrollPending = postDelayed(advanceLabel, 32);
     String description =
         popup == 1
             ? "Visualizer picker, " + vizOptions[choice] + (choice == selected() ? ", selected" : "")

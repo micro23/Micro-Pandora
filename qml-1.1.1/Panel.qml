@@ -274,17 +274,6 @@ Item {
     requestClose()
   }
 
-  component ElidedLabel: Text {
-    id: label
-    textFormat: Text.PlainText
-    HoverHandler { id: labelHover }
-    PanelToolTip {
-      visible: label.truncated && labelHover.hovered
-      text: label.text
-      fontFamily: Style.font.family
-    }
-  }
-
   function pageTitle() {
     if (currentTab === "stations") return "Stations"
     if (currentTab === "setup") return "Preferences"
@@ -964,8 +953,8 @@ Item {
           anchors.bottom: playerFooter.top
           anchors.bottomMargin: Style.space(root.compactMac ? 7 : 12)
           // This binding recalculates on list/font/window changes, not scrolling
-          // or audio frames. Cap pathological names; delegates elide with a
-          // tooltip and the player keeps at least 60% of the workspace.
+          // or audio frames. Long station labels move within their own rows.
+          // The player keeps at least 60% of the workspace.
           readonly property real sidebarWidth: {
             const list = root.pinnedStations.concat(root.unpinnedStations)
             let longest = 0
@@ -1050,7 +1039,6 @@ Item {
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: Style.font.body
                     font.weight: Font.Bold
-                    elide: Text.ElideRight
                   }
                 }
 
@@ -1417,7 +1405,8 @@ Item {
                 font.pixelSize: Style.font.title * 1.52
                 font.weight: Font.DemiBold
                 leftPadding: Style.space(4)
-                elide: Text.ElideRight
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Style.font.body
               }
 
               ModePicker {
@@ -1864,7 +1853,7 @@ Item {
                         shown: root.opened && root.currentTab === "nowplaying"
                       }
 
-                      ElidedLabel {
+                      Text {
                         id: heroTitle
                         objectName: "nowPlayingTitle"
                         width: parent.width
@@ -1905,7 +1894,7 @@ Item {
                         onClicked: root.chooseTab("setup")
                       }
 
-                      ElidedLabel {
+                      Text {
                         width: parent.width
                         visible: root.service && Api.metadataIsDistinct(root.service.artist,
                           [root.service.title])
@@ -1918,12 +1907,12 @@ Item {
                         font.pixelSize: Math.round(Style.font.title * (heroStage.tight ? 1.22 : 1.88))
                         font.weight: Font.Medium
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                       }
 
-                      ElidedLabel {
+                      Text {
                         width: parent.width
-                        visible: heroStage.height >= Style.space(112) && root.service && Api.metadataIsDistinct(root.service.album,
+                        visible: root.service && Api.metadataIsDistinct(root.service.album,
                           [root.service.title, root.service.artist])
                         textFormat: Text.PlainText
                         text: root.service ? root.service.album : ""
@@ -1933,7 +1922,7 @@ Item {
                         font.family: root.displayFamily
                         font.pixelSize: Math.round(Style.font.title * (heroStage.tight ? 1.02 : 1.46))
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                       }
 
                       BorderSurface {
@@ -1963,7 +1952,7 @@ Item {
                             tone: root.accentAlt
                           }
 
-                          ElidedLabel {
+                          FullLabel {
                             readonly property real availableWidth: Math.max(1, nowPlayingMeta.width
                               - pinCurrent.width - Style.space(44))
                             width: Math.min(implicitWidth, availableWidth)
@@ -1975,7 +1964,6 @@ Item {
                             font.family: root.displayFamily
                             font.pixelSize: Style.font.title * 1.02
                             font.weight: Font.DemiBold
-                            elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                           }
 
@@ -2182,7 +2170,7 @@ Item {
                       color: root.muted
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.14
-                      elide: Text.ElideRight
+                      wrapMode: Text.Wrap
                     }
 
                     Text {
@@ -2291,7 +2279,7 @@ Item {
                             StationTile {
                               anchors.fill: parent
                               objectName: "stationResult_" + searchResult.index
-                              text: searchResult.station.name || "Station"
+                              rowTitle: searchResult.station.name || "Station"
                               stationRow: true
                               stationKey: searchResult.station.path || ""
                               thumbnail: searchResult.station.thumbnail || ""
@@ -2392,7 +2380,7 @@ Item {
                           color: root.foreground
                           font.family: root.displayFamily
                           font.pixelSize: Style.font.body
-                          elide: Text.ElideRight
+                          wrapMode: Text.Wrap
                         }
 
                         PlayerButton {
@@ -2475,8 +2463,6 @@ Item {
             text: root.playbackError
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             color: root.foreground
             font.family: root.displayFamily
@@ -2491,7 +2477,7 @@ Item {
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           anchors.bottomMargin: root.compactMac ? 0 : Style.space(7)
-          height: Style.space(root.compactMac ? 72 : 96)
+          height: Math.max(Style.space(root.compactMac ? 72 : 96), footerTrackRow.implicitHeight + Style.space(18))
 
           Item {
             anchors.fill: parent
@@ -2537,22 +2523,35 @@ Item {
               radius: Style.space(12)
             }
 
-            // Left section: Track Info + Album Art (matched to right volume width)
+            // Use the available space up to the centered controls. Measure both
+            // lines so a long album can expand the plate without moving Play.
             Item {
               id: footerTrackGroup
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
-              width: Math.min(Style.space(245), playerFooter.width * 0.25)
+              readonly property bool tight: footerTransportGroup.x < Style.space(235)
+              readonly property real coverSize: Style.space(workspace.roomy ? 66 : tight ? 42 : 53)
+              readonly property var credits: root.immersive && root.service
+                ? [root.service.artist, root.service.album].filter(Boolean) : []
+              TextMetrics {
+                id: creditMeasure
+                text: footerTrackGroup.credits.length > 0 ? footerTrackGroup.credits.join("  •  ") : footerCredits.fallback
+                font: footerCredits.font
+              }
+              readonly property real naturalWidth: coverSize + footerTrackRow.spacing
+                + Math.max(footerTitle.implicitWidth, Math.ceil(creditMeasure.advanceWidth)) + Style.space(6)
+              width: Math.max(0, Math.min(footerTransportGroup.x - Style.space(18),
+                Math.max(Math.min(Style.space(245), playerFooter.width * 0.25), naturalWidth)))
               height: footerTrackRow.implicitHeight
 
               RowLayout {
                 id: footerTrackRow
                 anchors.fill: parent
-                spacing: Style.space(10)
+                spacing: Style.space(footerTrackGroup.tight ? 6 : 10)
 
                 AlbumFrame {
-                  Layout.preferredWidth: Style.space(workspace.roomy ? 66 : 53)
-                  Layout.preferredHeight: Style.space(workspace.roomy ? 66 : 53)
+                  Layout.preferredWidth: footerTrackGroup.coverSize
+                  Layout.preferredHeight: footerTrackGroup.coverSize
                   radius: Style.space(8)
                   color: root.surface
                   foreground: root.foreground
@@ -2584,27 +2583,35 @@ Item {
                   Layout.fillWidth: true
                   spacing: Style.space(3)
 
-                  ElidedLabel {
+                  FullLabel {
+                    id: footerTitle
+                    objectName: "footerTrackTitle"
+                    staticLines: 2
+                    Layout.minimumWidth: 0
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: root.service && root.service.title ? root.service.title : root.idleTitle
                     color: root.foreground
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.title * 1.28
+                    font.pixelSize: Style.font.title * (footerTrackGroup.tight ? 1.08 : 1.28)
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                   }
 
-                  ElidedLabel {
+                  FullLabel {
+                    id: footerCredits
+                    objectName: "footerTrackCredits"
+                    staticLines: 3
+                    Layout.minimumWidth: 0
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: root.immersive ? [root.service.artist, root.service.album].filter(v => !!v).join("  •  ")
-                      : root.service && root.service.artist ? root.service.artist : root.service && root.service.hasMedia ? ""
+                    text: footerTrackGroup.credits.length > 1 && creditMeasure.advanceWidth > width
+                      ? footerTrackGroup.credits.join("\n") : creditMeasure.text
+                    readonly property string fallback: root.service && root.service.artist ? root.service.artist
+                      : root.service && root.service.hasMedia ? ""
                       : root.sessionPending ? "" : root.connected ? "Choose a station to play" : "Sign in to play"
                     color: root.muted
                     font.family: root.displayFamily
-                    font.pixelSize: Style.font.body * 1.12
-                    elide: Text.ElideRight
+                    font.pixelSize: Style.font.body * (footerTrackGroup.tight ? 1.02 : 1.12)
                   }
                 }
               }

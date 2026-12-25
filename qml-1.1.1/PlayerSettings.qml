@@ -921,7 +921,7 @@ Flickable {
       font.family: root.displayFamily
       font.pixelSize: root.readingSize * 1.24
       font.weight: Font.DemiBold
-      elide: Text.ElideRight
+      wrapMode: Text.Wrap
     }
   }
 }

@@ -11,6 +11,22 @@ final class TvControlLayout {
     return min(available, max(max(cover + 22, station + 12), max(title, credits) + 16));
   }
 
+  // Credit lines share the full row. When both are long neither can
+  // squeeze the other down to a few letters.
+  static float artistLimit(float width, float artist, float album) {
+    float room = width - DETAIL_SEPARATOR;
+    return min(artist, max(room * .5f, room - album));
+  }
+
+  // Logical stage units, independent of display density. Hold both ends so
+  // even unusually long strings remain readable with playback paused.
+  static float scrollOffset(float overflow, long elapsedMs) {
+    if (overflow <= 0) return 0;
+    long travelMs = (long) ceil(overflow * 1000 / 29);
+    long phase = elapsedMs % (travelMs + 3800);
+    return overflow * min(1f, max(0f, (phase - 1900) / (float) travelMs));
+  }
+
   static float footerTimeWidth(float extent) { return extent + 6; }
 
   static float footerTrackStart(float elapsedWidth) { return max(367, 350 + elapsedWidth / 2 + 6); }

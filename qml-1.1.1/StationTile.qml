@@ -11,17 +11,17 @@ Button {
   property bool stationRow: false
   property bool currentStation: false
   property bool playingStation: false
-  // The playback drawer gets symmetric art/pin gutters. Leave the existing
-  // button label intact for search actions, preferences, and the full library.
+  // The drawer gets symmetric art/pin gutters. Library results use the
+  // available room beside the artwork and playing indicator instead.
   property string centeredTitle: ""
+  property string rowTitle: ""
   property bool pinnedInDrawer: false
   readonly property bool centeredRow: stationRow && centeredTitle !== ""
   readonly property real drawerGutter: Style.space(46)
-  tooltipText: centeredRow && centeredStationName.truncated ? centeredTitle : ""
 
   Accessible.role: Accessible.Button
   Accessible.selected: active
-  Accessible.name: root.centeredTitle || root.text
+  Accessible.name: root.centeredTitle || root.rowTitle || root.text
   Accessible.description: root.currentStation ? "Current station" : ""
   Accessible.onPressAction: if (root.enabled) root.clicked()
 
@@ -58,28 +58,27 @@ Button {
   }
 
   Column {
-    visible: root.centeredRow
+    visible: root.centeredRow || root.rowTitle !== ""
     anchors.verticalCenter: parent.verticalCenter
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: root.drawerGutter
-    anchors.rightMargin: root.drawerGutter
+    anchors.leftMargin: root.centeredRow ? root.drawerGutter : root.leftPadding
+    anchors.rightMargin: root.centeredRow ? root.drawerGutter : root.rightPadding
     spacing: Style.space(1)
-    Text {
-      id: centeredStationName
+    FullLabel {
       objectName: "centeredStationName"
       width: parent.width
       textFormat: Text.PlainText
-      text: root.centeredTitle
+      text: root.centeredTitle || root.rowTitle
+      staticLines: root.centeredRow || root.height < Style.space(50) ? 1 : 2
       color: root.foreground
       font.family: root.fontFamily
       font.pixelSize: root.fontSize
       font.weight: root.active || root.currentStation ? Font.DemiBold : Font.Normal
-      horizontalAlignment: Text.AlignHCenter
-      elide: Text.ElideRight
+      horizontalAlignment: root.centeredRow ? Text.AlignHCenter : Text.AlignLeft
     }
     Row {
-      visible: root.currentStation
+      visible: root.centeredRow && root.currentStation
       anchors.horizontalCenter: parent.horizontalCenter
       spacing: Style.space(4)
       PlaybackIndicator {

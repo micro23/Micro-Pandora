@@ -332,8 +332,12 @@ ShellRoot {
         root.check(flock.turn > 0.7 && flock.wingPhase / flock.elapsed > glideRate * 1.5
                    && Math.abs(flock.elapsed - 62/60) < 0.001,
                    "Mids build into the turns and treble speeds the wingbeats on the display clock")
+        root.check(flock.birds.length >= 400 && flock.wingspan <= 6,
+                   "Compact stages keep hundreds of uniformly small starlings")
         flock.width = 3840
-        root.check(flock.birds.length === 350, "Large stages bound the flock's drawing cost")
+        flock.height = 2160
+        root.check(flock.birds.length === 760 && flock.wingspan === 18,
+                   "Large stages bound both flock count and the shared wingspan")
         flock.destroy()
         flightAudio.destroy()
 

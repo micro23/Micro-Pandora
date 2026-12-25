@@ -93,7 +93,8 @@ import re
 for p in (s / "portable/fonts").iterdir():
     put(p, out / "assets" / p.name)
 for p in qml.glob("*.png"):
-    put(p, out / "assets" / p.name)
+    if p.name != "prism-glass.png":
+        put(p, out / "assets" / p.name)
 put(P("contours.frag"), out / "assets/contours.frag")
 for name in ("saturn-disc.vert", "saturn-disc.frag", "saturn-globe.frag"):
     put(P(name), out / "assets" / name)
@@ -115,34 +116,10 @@ for p in qml.glob("*.frag"):
         flags=re.S,
     )
     if p.stem == "prism-beam":
-        code = code.replace(
-            "void main() {",
-            """uniform sampler2D plate;
-uniform bool drawPlate;
-uniform sampler2D paletteStrip;
-uniform float colorBand;
-void main() {
-    if (drawPlate) {
-        fragColor = texture(plate, qt_TexCoord0);
-        return;
-    }""",
-        )
-        code = code.replace(
-            "vec3 light = mix(pigment.rgb",
-            """vec3 material = pigment.rgb;
-    if (colorBand >= 0.0) {
-        // Allocate each ray one eighth of the palette; divide the ray's
-        // width at any fractional color boundary so small accents survive.
-        float crossRay = (colorBand + clamp(d * 0.42 + 0.5, 0.0, 1.0)) / 8.0;
-        float stripe = 1.0 - abs(2.0 * crossRay - 1.0);
-        vec3 cover = texture(paletteStrip, vec2(stripe, 0.125)).rgb;
-        float chroma = max(cover.r, max(cover.g, cover.b)) - min(cover.r, min(cover.g, cover.b));
-        material = mix(pigment.rgb, cover, 0.30 + 0.46 * smoothstep(0.04, 0.36, chroma));
-    }
-    vec3 light = mix(material""",
-        )
-        if "vec3 light = mix(material" not in code or "uniform bool drawPlate" not in code:
-            raise ValueError("Prism shader interface changed; update the TV conversion")
+        uniforms = {"optics", "music", "spread", "lowerBands", "upperBands",
+                    "lowTravel", "highTravel", "lowAttack", "highAttack", "pigment"}
+        if set(re.findall(r"uniform vec4 (\w+);", code)) != uniforms:
+            raise ValueError("Prism shader inputs must match Field.Renderer.prism")
     if p.stem == "orbit":
         # Only fragments near the planet need cloud, atmosphere and shadow sampling.
         code = (

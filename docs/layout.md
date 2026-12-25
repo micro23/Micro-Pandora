@@ -92,7 +92,7 @@ A storm turns across the sunlit face of a ringed planet as a moon passes in fron
 
 ### Starling
 
-Follow the feathered wingtips of the closest birds as the rest of the flock banks behind them. Follow a kick from the center outward as the birds part and draw together again. Sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
+Hundreds of small European starlings bank together. A kick sends a wave through the flock, sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
 
 [![Banking starlings in the full player](screenshots/starling.webp)](screenshots/starling.webp)
 
@@ -110,9 +110,9 @@ Follow the illuminated edge of the cloud. Sustained bass spreads it sideways. Mi
 
 ### Prism
 
-One white beam catches the beveled edge of the glass from the left. Its brightness follows the overall music level, and a kick lights up the point where the beam enters. Inside the prism the light spreads into eight colored ribbons. Low notes open the fan at the red end and high notes open it at the violet end. Each ray follows its own frequency band. A new note sends a bright pulse along that ray. A loud chord pushes both ends of the rainbow apart vertically, and the fan narrows as the chord fades.
+A white beam strikes the glass and spreads into a continuous spectrum. The music controls eight frequency bands within it. Low notes widen the red end, high notes widen the violet end, and each new attack sends a pulse through its own color. A faint reflection follows the light beneath the prism.
 
-[![A white beam enters the glass prism and spreads into eight colored ribbons](screenshots/prism.webp)](screenshots/prism.webp)
+[![A white beam enters the glass prism and spreads into a continuous spectrum](screenshots/prism.webp)](screenshots/prism.webp)
 
 ### Off
 

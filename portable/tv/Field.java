@@ -441,10 +441,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     return false;
   }
 
-  // Keep the optical order identical to PrismVisualizer.qml on monochrome sleeves.
-  private static final int[] DISPERSION = {0xffff6253, 0xffff9350, 0xffffd66c, 0xffa5de89,
-      0xff55d8be, 0xff67c5ff, 0xff929bff, 0xffc193f1};
-
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done, gles3;
@@ -497,16 +493,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               GL_VERTEX_SHADER,
               name.equals("contours")
                   ? Contours.VERTEX
-                  : name.equals("prism-beam")
-                      ? "#version 300 es\n"
-                            + "out vec2 qt_TexCoord0;uniform vec4 ray;uniform float breadth;void"
-                            + " main(){vec2 uv=vec2(float(gl_VertexID &"
-                            + " 1),float(gl_VertexID>>1));qt_TexCoord0=uv;vec2"
-                            + " d=normalize(ray.zw-ray.xy);vec2"
-                            + " p=mix(ray.xy,ray.zw,uv.x)+vec2(-d.y,d.x)*(uv.y-.5)*breadth;gl_Position=vec4(p.x/480.-1.,1.-p.y/270.,0.,1.);}"
-                      : "#version 300 es\n"
-                            + "out vec2 qt_TexCoord0;void main(){ vec2"
-                            + " p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));qt_TexCoord0=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}");
+                  : "#version 300 es\n"
+                      + "out vec2 qt_TexCoord0;void main(){ vec2"
+                      + " p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));qt_TexCoord0=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}");
       int f = shader(GL_FRAGMENT_SHADER, src);
       int p = glCreateProgram();
       glAttachShader(p, v);
@@ -578,7 +567,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       int m = a.mode;
       double tiltRoll = m == 2 ? SaturnMotion.OrbitClock.globeTurns(a.orbitTime) * 2 * Math.PI : 0;
       if (m == 3 || m == 7) return;
-      if (!Contours.handles(m)) bindCover(a.visualColors);
+      if (m == 2 || m == 5) bindCover(a.visualColors);
       if (m == 2 && !saturnBad) {
         try {
           if (saturn == null) {
@@ -739,82 +728,36 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       return false;
     }
 
-    void beam(
-        float x,
-        float y,
-        float ex,
-        float ey,
-        int col,
-        float drive,
-        boolean incoming,
-        boolean inside,
-        float front,
-        float impulse) {
-      vec("ray", x, y, ex, ey);
-      vec("pigment", Color.red(col) / 255f, Color.green(col) / 255f, Color.blue(col) / 255f, 1);
-      glUniform1f(u("strength"), drive);
-      glUniform1f(u("breadth"), 5 * (incoming ? .9f + 1.5f * drive : .95f + 4 * drive));
-      glUniform1f(u("endLight"), inside || incoming ? 1 : 0);
-      glUniform1f(u("fadeIn"), incoming ? 1 : 0);
-      glUniform1f(u("qt_Opacity"), inside ? .88f : 1);
-      glUniform2f(u("wave"), front, impulse);
-      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    }
-
+    // Same procedural optics as Qt, in one draw over the unobstructed
+    // player area. No separate Android overlays or per-ray program updates.
     void prism(Frame a) {
-      glUniform1i(u("paletteStrip"),0);
-      glUniform1f(u("colorBand"),-1);
-      glViewport(0, 0, Math.round(960 * sx), Math.round(540 * sy));
-      glEnable(GL_BLEND);
-      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-      float span = Math.min(a.center - a.left, a.right - a.center), h = a.space;
-      float size = Math.min(span * .50f, h * .94f), cx = a.center, cy = a.bottom - h / 2;
-      // Match PrismVisualizer.qml. The front foot spans 528 of 604 reference pixels.
-      // Draw the plate first using the same quad and coordinate system as the beams.
-      float scale = size * .96f / 528;
-      float left = cx - size * .48f - 6 * scale;
-      float middle = cy - size * .415f + (479 * .5f - 5) * scale;
-      glUniform1i(u("plate"), 5);
-      glUniform1i(u("drawPlate"), 1);
-      vec("ray", left, middle, left + 604 * scale, middle);
-      glUniform1f(u("breadth"), 479 * scale);
-      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-      glUniform1i(u("drawPlate"), 0);
-      float entry = cx - size * .2688f, ey = cy + size * .0498f;
-      beam(cx - span * .974f, cy + .22f * h, entry, ey, 0xfff5fbff, a.energy, true, false, 1, 0);
-      beam(entry, ey, cx, ey, 0xfff7f9ff, .26f + .38f * a.energy, false, true, 1, 0);
+      float w = a.right - a.left, h = a.space;
+      float size = a.full ? Math.min(.41f * w, .87f * h) : Math.min(.25f * w, .94f * h);
+      if (size <= 0) return;
       float total = 0, peak = 0;
       for (float v : a.coarse) {
         total += v;
         peak = Math.max(peak, v);
       }
-      float transientLevel = Math.max(a.flash, Math.max(a.body, a.air));
-      float t =
-          Math.max(
-              0, Math.min(1, ((total - peak) / 7 - .18f) * (1 + .65f * transientLevel) / .38f));
-      float open = t * t * (3 - 2 * t);
-      for (int i = 0; i < 8; i++) {
-        float f = i / 7f, facet = .56f + (.5f - f) * (.055f + a.energy * .075f);
-        float x = cx + size * .48f * facet, y = cy + size * .83f * (facet - .5f);
-        float drive = Math.min(1, a.coarse[i] * 1.28f), reach = .18f + .82f * drive;
-        float spread =
-            Math.min(1, f < .5f ? a.bass * 1.30f + .26f * a.flash : a.high * 1.30f + .24f * a.air);
-        float radius = h * Math.min(.49f, .14f + .32f * spread + .28f * open);
-        float end = x + (cx + span * .98f - x) * (reach + .32f * open * (1 - reach));
-        glUniform1f(u("colorBand"),i);
-        beam(cx, ey, x, y, DISPERSION[i], drive * .52f, false, true, 1, 0);
-        beam(
-            x,
-            y,
-            end,
-            cy + (1 - 2 * f) * radius,
-            DISPERSION[i],
-            .09f + .91f * drive,
-            false,
-            false,
-            a.front[i],
-            a.impulse[i]);
-      }
+      float attack = Math.max(a.flash, Math.max(a.body, a.air));
+      float t = Math.max(0, Math.min(1, ((total - peak) / 7 - .18f) * (1 + .65f * attack) / .38f));
+      int ink = a.visualColors.luminous(.16f);
+      glViewport(Math.round(a.left * sx), Math.round((540 - a.bottom) * sy),
+          Math.round(w * sx), Math.round(h * sy));
+      glUniform1f(u("qt_Opacity"), 1);
+      vec("optics", w, h, size, 0);
+      vec("music", a.energy, a.flash, a.phase, t * t * (3 - 2 * t));
+      vec("spread", a.bass, a.high, a.body, a.air);
+      vec("pigment", Color.red(ink) / 255f, Color.green(ink) / 255f, Color.blue(ink) / 255f, 1);
+      glUniform4fv(u("lowerBands"), 1, a.coarse, 0);
+      glUniform4fv(u("upperBands"), 1, a.coarse, 4);
+      glUniform4fv(u("lowTravel"), 1, a.front, 0);
+      glUniform4fv(u("highTravel"), 1, a.front, 4);
+      glUniform4fv(u("lowAttack"), 1, a.impulse, 0);
+      glUniform4fv(u("highAttack"), 1, a.impulse, 4);
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
       glDisable(GL_BLEND);
     }
 
@@ -831,7 +774,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         texture(2, BitmapFactory.decodeStream(in));
       }
       int k = 3;
-      for (String name : new String[] {"orbit-dust", "nebula-dust", "prism-glass"})
+      for (String name : new String[] {"orbit-dust", "nebula-dust"})
         try (InputStream in = getContext().getAssets().open(name + ".png")) {
           texture(k++, BitmapFactory.decodeStream(in));
         }

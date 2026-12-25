@@ -50,7 +50,9 @@ final class FullScreen {
     boolean details = !artist.isEmpty() || !album.isEmpty();
     float titleY = details ? 470 : 481;
     float titleWidth = d.fittedTextWidth(title, 20, true, width);
-    float artistLimit = width * .55f;
+    float artistLimit = TvControlLayout.artistLimit(width,
+        d.fittedTextWidth(artist, 14, false, Float.MAX_VALUE),
+        d.fittedTextWidth(album, 14, false, Float.MAX_VALUE));
     float artistWidth = d.fittedTextWidth(artist, 14, false, artistLimit);
     float albumLeft = left + artistWidth + TvControlLayout.DETAIL_SEPARATOR;
     float albumLimit = max(1, TvControlLayout.textLimit(albumLeft));

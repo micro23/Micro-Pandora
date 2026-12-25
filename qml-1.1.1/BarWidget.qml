@@ -222,36 +222,18 @@ BarWidget {
         anchors.verticalCenter: parent.verticalCenter
         clip: true
 
-        Text {
+        FullLabel {
           id: barLabel
+          renderType: Text.NativeRendering
           textFormat: Text.PlainText
           anchors.verticalCenter: parent.verticalCenter
           text: root.barText
           color: button.foreground
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
-          renderType: Text.NativeRendering
-          readonly property bool shouldScroll: !Style.reduceMotion && !!root.pandora && root.pandora.scrollBarText
-            && implicitWidth > scrollClip.width && !root.popupOpen && !root.iconOnly
-          width: shouldScroll ? implicitWidth : scrollClip.width
-          elide: shouldScroll ? Text.ElideNone : Text.ElideRight
-          onTextChanged: if (marquee.running) marquee.restart()
-
-          SequentialAnimation {
-            id: marquee
-            running: barLabel.shouldScroll
-            loops: Animation.Infinite
-            PropertyAction { target: barLabel; property: "x"; value: 0 }
-            PauseAnimation { duration: 1200 }
-            XAnimator {
-              target: barLabel
-              from: 0
-              to: scrollClip.width - barLabel.implicitWidth
-              duration: Math.max(1600, Math.round((barLabel.implicitWidth - scrollClip.width) * 28))
-            }
-            PauseAnimation { duration: 900 }
-            onStopped: barLabel.x = 0
-          }
+          width: scrollClip.width
+          autoScroll: !Style.reduceMotion && !!root.pandora && root.pandora.scrollBarText
+            && !root.popupOpen && !root.iconOnly
         }
       }
     }
@@ -458,7 +440,7 @@ BarWidget {
           }
         }
 
-        Text {
+        FullLabel {
           Layout.fillWidth: true
           Layout.leftMargin: Style.space(3)
           textFormat: Text.PlainText
@@ -467,7 +449,6 @@ BarWidget {
           font.family: root.displayFamily
           font.pixelSize: Style.font.title * 1.18
           font.weight: Font.DemiBold
-          elide: Text.ElideRight
         }
 
         TransportButton {
@@ -550,8 +531,6 @@ BarWidget {
         font.pixelSize: Style.font.body
         color: Commons.Color.urgent
         wrapMode: Text.Wrap
-        maximumLineCount: 2
-        elide: Text.ElideRight
       }
 
       Column {
@@ -561,7 +540,7 @@ BarWidget {
 
         RowLayout {
           width: parent.width
-          Text {
+          FullLabel {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             text: stations.count ? "Choose a station" : "Your stations"
@@ -569,7 +548,7 @@ BarWidget {
             font.family: root.displayFamily
             font.pixelSize: Style.font.body * 1.12
             font.weight: Font.DemiBold
-            elide: Text.ElideRight
+            staticLines: 2
           }
           PlayerButton {
             focusable: true
@@ -655,7 +634,7 @@ BarWidget {
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.body * 0.82
                   }
-                  Text {
+                  FullLabel {
                     id: label
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -665,9 +644,7 @@ BarWidget {
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.body
                     font.weight: Font.DemiBold
-                    maximumLineCount: 2
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideRight
+                    staticLines: 2
                   }
                 }
                 Rectangle {
@@ -755,7 +732,7 @@ BarWidget {
 
             HoverHandler { id: metadataHover }
             PanelToolTip {
-              visible: metadataHover.hovered && (miniTitle.truncated || miniArtist.truncated || miniAlbum.truncated || stationText.truncated)
+              visible: metadataHover.hovered && (miniTitle.overflow || miniArtist.overflow || miniAlbum.overflow || stationText.overflow)
               text: [stationText.text, miniTitle.text, miniArtist.text, miniAlbum.text].filter(Boolean).join("\n")
               width: Math.min(implicitWidth, Math.max(1, popup.contentWidth - Style.space(24)))
             }
@@ -790,7 +767,7 @@ BarWidget {
                   tone: popup.accentAlt
                 }
 
-                Text {
+                FullLabel {
                   id: stationText
                   width: Math.max(0, Math.min(implicitWidth, miniMetadata.width - Style.space(36)))
                   textFormat: Text.PlainText
@@ -800,13 +777,12 @@ BarWidget {
                   font.family: root.displayFamily
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
-                  elide: Text.ElideRight
                   anchors.verticalCenter: parent.verticalCenter
                 }
               }
             }
 
-            Text {
+            FullLabel {
               id: miniTitle
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
@@ -817,12 +793,10 @@ BarWidget {
               font.pixelSize: Style.font.title * (miniKeyRoot.width >= Style.space(330) ? 1.68 : 1.38)
               font.weight: Font.Bold
               font.letterSpacing: -Style.spaceReal(0.4)
-              wrapMode: Text.Wrap
-              maximumLineCount: 2
-              elide: Text.ElideRight
+              staticLines: 2
             }
 
-            Text {
+            FullLabel {
               id: miniArtist
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
@@ -833,10 +807,10 @@ BarWidget {
               color: popup.foreground
               font.family: root.displayFamily
               font.pixelSize: Style.font.title
-              elide: Text.ElideRight
+              staticLines: 2
             }
 
-            Text {
+            FullLabel {
               id: miniAlbum
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
@@ -847,7 +821,7 @@ BarWidget {
               color: popup.muted
               font.family: root.displayFamily
               font.pixelSize: Style.font.body
-              elide: Text.ElideRight
+              staticLines: 2
             }
           }
         }

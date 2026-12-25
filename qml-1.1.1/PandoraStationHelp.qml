@@ -227,7 +227,7 @@ Popup {
         required property int index
         objectName: "pandoraStationResult" + index
         width: results.width - 10
-        height: 60
+        height: Math.max(60, contentItem.implicitHeight + 16)
         padding: 8
         readonly property bool selected: results.currentIndex === index
         readonly property string kind: modelData.type === "artist" ? "Artist" : modelData.type === "song" ? "Song"
@@ -263,7 +263,7 @@ Popup {
               Layout.fillWidth: true
               text: row.modelData.title
               textFormat: Text.PlainText
-              elide: Text.ElideRight
+              wrapMode: Text.Wrap
               color: root.ink
               font.family: root.fontFamily
               font.pixelSize: 16
@@ -274,7 +274,7 @@ Popup {
               Layout.fillWidth: true
               text: row.kind + (row.modelData.subtitle ? " · " + row.modelData.subtitle : "")
               textFormat: Text.PlainText
-              elide: Text.ElideRight
+              wrapMode: Text.Wrap
               color: root.muted
               font.family: root.fontFamily
               font.pixelSize: 13

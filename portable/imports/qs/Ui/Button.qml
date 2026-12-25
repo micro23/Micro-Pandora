@@ -112,7 +112,7 @@ BorderSurface {
   readonly property real _contentNaturalWidth: _iconRoom + (root.text !== "" ? label.implicitWidth : 0)
   // A translated label can outgrow a button laid out at a fixed width (a
   // grid of equal pills): it first spends half the padding, then shrinks to
-  // fit, and elides only when even the smallest size does not.
+  // fit, then wraps if it still needs more room.
   readonly property real _labelRoom: width - horizontalPadding - _reservedBorderLeft - _reservedBorderRight - _iconRoom
   readonly property var _borderSpec: _showFocusRing ? _focusBorderSpec
     : hot                      ? _hoverBorderSpec
@@ -212,7 +212,7 @@ BorderSurface {
       width: Math.max(0, Math.min(implicitWidth, root._labelRoom))
       fontSizeMode: Text.HorizontalFit
       minimumPixelSize: Math.round(root.fontSize * 0.75)
-      elide: Text.ElideRight
+      wrapMode: Text.Wrap
       anchors.verticalCenter: parent.verticalCenter
     }
   }

@@ -421,12 +421,20 @@ Window {
     Accessible.checkable: true
     Accessible.checked: active
   }
+  // The compact transport and immersive header keep fixed-height rows.
+  // The main player can also wrap before it needs to scroll.
+  component TrackLabel: Player.FullLabel {
+    font.family: phone.family
+    color: phone.ink
+    horizontalAlignment: Text.AlignHCenter
+    autoScroll: !Commons.Style.reduceMotion
+  }
   component Label: Text {
     font.family: phone.family
     font.pixelSize: 17
     color: phone.ink
     textFormat: Text.PlainText
-    elide: Text.ElideRight
+    wrapMode: Text.Wrap
     horizontalAlignment: Text.AlignHCenter
   }
 
@@ -781,7 +789,7 @@ Window {
                 Player.StationTile {
                   Layout.fillWidth: true
                   Layout.fillHeight: true
-                  text: stationName
+                  rowTitle: stationName
                   stationRow: true
                   thumbnail: stationRowItem.station.thumbnail || ""
                   cachedThumbnail: player.savedStationCover(thumbnail)
@@ -902,27 +910,28 @@ Window {
           Layout.fillWidth: true
           Layout.minimumHeight: implicitHeight
           spacing: stage.shortStage ? 1 : 3
-          Label {
+          TrackLabel {
+            staticLines: stage.shortStage ? 1 : 2
             objectName: "nowPlayingTitle"
             width: parent.width
             text: player.title || player.stationName
             font.pixelSize: stage.shortStage ? 24 : 31
             font.weight: Font.Bold
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: 19
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
             style: backdrop.silhouetteReady ? Text.Raised : Text.Normal
             styleColor: "#72000000"
           }
-          Label {
+          TrackLabel {
+            objectName: "nowPlayingArtist"
+            staticLines: stage.shortStage ? 1 : 2
             width: parent.width
             visible: !!text
             text: phone.trackArtist
             font.pixelSize: stage.shortStage ? 17 : 20
             font.weight: Font.Medium
           }
-          Label {
+          TrackLabel {
+            objectName: "nowPlayingAlbum"
+            staticLines: stage.shortStage ? 1 : 2
             width: parent.width
             visible: !!text
             text: phone.trackAlbum
@@ -956,7 +965,7 @@ Window {
               active: phone.showingPlayer && visible
               tone: phone.secondary
             }
-            Label {
+            TrackLabel {
               id: stationCaption
               anchors.centerIn: parent
               width: parent.width - 66
@@ -1093,7 +1102,7 @@ Window {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: 2
-            Label {
+            TrackLabel {
               width: parent.width
               horizontalAlignment: Text.AlignLeft
               text: phone.hasTrack ? player.title : phone.recentPaths.length && library.resumeStation
@@ -1101,7 +1110,7 @@ Window {
               font.pixelSize: 16
               font.weight: Font.DemiBold
             }
-            Label {
+            TrackLabel {
               width: parent.width
               horizontalAlignment: Text.AlignLeft
               text: phone.hasTrack ? phone.trackArtist || phone.trackAlbum || player.stationName

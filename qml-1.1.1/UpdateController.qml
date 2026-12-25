@@ -109,7 +109,7 @@ Item {
       if (code !== 0) {
         root.installing = false
         root.failed = true
-        root.message = errors.text.trim().slice(0, 200) || "Could not finish. Try again."
+        root.message = errors.text.trim() || "Could not finish. Try again."
       } else if (root.installing) {
         root.installed(output.text.trim())
       } else {
