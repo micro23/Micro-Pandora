@@ -56,6 +56,7 @@ class FeedVerificationTests(unittest.TestCase):
 
     def setUp(self):
         self.enterContext(patch.object(updater, "FEED_PUBLIC", self.public))
+        self.enterContext(patch.object(updater, "__file__", str(self.key.parent / "release_update.py")))
 
     def sign(self, row, context=updater.FEED_CONTEXT):
         payload = json.dumps(row, separators=(",", ":")).encode()
@@ -118,6 +119,50 @@ class FeedVerificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "already at or newer"):
                     install(older)
             download.assert_not_called()
+
+    def test_signed_omarchy_bundle_imports_only_the_checked_commit_offline(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        remote = folder / "repo"
+        remote.mkdir()
+
+        def git(path, *args):
+            return subprocess.run(["git", "-C", str(path), "-c", "core.hooksPath=/dev/null", *args],
+                                  capture_output=True, check=True, timeout=15).stdout
+
+        git(remote, "init", "-q")
+        git(remote, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--no-gpg-sign", "--allow-empty", "-m", "checked")
+        row = release()
+        git(remote, "tag", row["tag_name"])
+        ref = "refs/tags/" + row["tag_name"]
+        row["target_commitish"] = git(remote, "rev-parse", "HEAD").decode().strip()
+        archive = folder / updater.PLUGIN_BUNDLE
+        git(remote, "bundle", "create", str(archive), ref)
+        data = archive.read_bytes()
+        row["bundle"].update(size=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+        checked = dict(updater.verified_mirror(self.sign(row)), _verified_mirror=True)
+        for retry in (False, True):
+            destination = folder / ("retry" if retry else "first")
+            destination.mkdir()
+            git(destination, "init", "-q")
+            fetches = []
+
+            def offline(*args):
+                if args[0] == "fetch":
+                    fetches.append(args)
+                    self.assertEqual(args[-2:], (updater.OMARCHY_ORIGIN, ref))
+                    return git(destination, "fetch", "--no-tags", str(remote), ref)
+                return git(destination, *args)
+
+            with patch.object(updater, "build_opener") as opener:
+                fetch = opener.return_value.open
+                fetch.return_value = io.BytesIO(b"wrong" if retry else data)
+                selected = updater.fetch_stable_plugin(offline, "1.4.62", checked)
+                self.assertEqual(selected, row["target_commitish"])
+                self.assertEqual(len(fetches), int(retry))
+                fetch.assert_called_once()
+                self.assertEqual(fetch.call_args.args[0].full_url,
+                                 updater.MIRROR + "/releases/v1.4.62/" + updater.PLUGIN_BUNDLE)
 
     @unittest.skipUnless(sys.platform == "linux", "the packaged Linux path uses OpenSSL EVP")
     def test_embedded_linux_verifier_uses_real_evp_without_a_cli(self):

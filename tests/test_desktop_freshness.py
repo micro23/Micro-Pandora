@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from io import BytesIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 try:
@@ -93,6 +94,23 @@ class DesktopFreshness(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.refresh()
         self.assertEqual(self.feed.stat().st_mtime, self.when)
+
+    def test_web_check_uses_no_api_and_rejects_wrong_tag_or_checksum(self):
+        prefix = "https://github.com/micro23/Micro-Pandora/releases"
+        opener = Mock()
+        def check(target, data):
+            redirect = job.HTTPError(prefix + "/latest", 302, "Found", {"Location": target}, BytesIO())
+            opener.open.side_effect = [redirect, BytesIO(data)]
+            with patch.object(job, "build_opener", return_value=opener), \
+                    patch.object(job.runpy, "run_path", return_value=self.updater):
+                return job.refresh(self.root, web=True)
+        tag = prefix + "/tag/v1.4.63"
+        for candidate, body in [(tag + "0", b"SHA256SUMS"), (tag, b"different")]:
+            with self.assertRaises(ValueError):
+                check(candidate, body)
+            self.assertEqual(self.feed.stat().st_mtime, self.when)
+        self.assertEqual(check(tag, b"SHA256SUMS"), "v1.4.63")
+        self.updater["get_metadata"].assert_not_called()
 
     def test_concurrent_publisher_cannot_refresh_unchecked_replacement(self):
         replacement = self.root / "pending"

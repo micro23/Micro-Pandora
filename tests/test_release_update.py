@@ -43,6 +43,7 @@ class MirrorTests(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(updater, "__file__", str(self.root / "release_update.py")))
         self.offer = mac_release("v1.4.80", prerelease=False)
         self.payload = b"checked release bytes"
         self.asset = self.offer["assets"][0]
@@ -99,7 +100,6 @@ class MirrorTests(unittest.TestCase):
     def test_stale_signed_offer_when_github_is_unavailable_requires_an_upgrade(self):
         info = self.root / "assets/manifest.json"
         info.parent.mkdir()
-        self.enterContext(patch.object(updater, "__file__", str(self.root / "release_update.py")))
         for status in (403, 429, 503, None):
             for installed in ("1.4.79", "1.4.80", "1.4.81"):
                 with self.subTest(status=status, installed=installed):
@@ -115,6 +115,25 @@ class MirrorTests(unittest.TestCase):
                         with self.assertRaises(OSError):
                             updater.latest_release()
                     self.assertEqual(self.fetch.call_count, 2)
+
+    def test_same_tag_cannot_switch_commit_or_digest_during_stale_recheck(self):
+        self.offer["target_commitish"] = "a" * 40
+        changed = copy.deepcopy(self.offer)
+        changed["assets"][0]["digest"] = "sha256:" + "b" * 64
+        for row in (changed, dict(self.offer, target_commitish="b" * 40)):
+            self.fetch.side_effect = [self.feed(age=90000), io.BytesIO(json.dumps(row).encode())]
+            with self.assertRaisesRegex(ValueError, "changed"):
+                updater.latest_release()
+        self.fetch.side_effect = [self.feed(age=90000), io.BytesIO(json.dumps(self.offer).encode())]
+        self.assertTrue(updater.latest_release()["_verified_mirror"])
+
+    def test_even_a_fresh_mirror_behind_the_local_build_checks_github(self):
+        info = self.root / "assets/manifest.json"
+        info.parent.mkdir()
+        info.write_text(json.dumps({"id": updater.PLUGIN_ID, "version": "1.4.81"}))
+        online = mac_release("v1.4.82", prerelease=False)
+        self.fetch.side_effect = [self.feed(), io.BytesIO(json.dumps(online).encode())]
+        self.assertEqual(updater.latest_release(), online)
 
     def test_two_origin_failure_retries_later_instead_of_claiming_current(self):
         self.verify.side_effect = ValueError("Bad signature")

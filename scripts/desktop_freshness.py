@@ -10,6 +10,8 @@ import re
 import runpy
 import stat
 import time
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener
 
 HELPER = Path(__file__).resolve().parents[1] / "helpers/release-update"
 
@@ -18,7 +20,28 @@ def snapshot(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def refresh(root):
+def confirm_web_release(updater, signed):
+    """Check the public release link and its signed checksum without REST quota."""
+    prefix = "https://github.com/micro23/Micro-Pandora/releases"
+    request = Request(prefix + "/latest", method="HEAD", headers={"User-Agent": "Micro-Pandora"})
+    try:
+        with build_opener(updater["FixedOrigin"]()).open(request, timeout=12):
+            raise ValueError("Missing GitHub release redirect")
+    except HTTPError as exc:
+        with exc:
+            if (exc.code != 302 or exc.headers.get("Location") != prefix + "/tag/" + signed["tag_name"]):
+                raise ValueError("Latest tag does not match the signed mirror") from None
+    sums = updater["release_asset"](signed, "SHA256SUMS", 4096)
+    if not sums:
+        raise ValueError("Missing signed checksum metadata")
+    request = Request(sums["browser_download_url"], headers={"User-Agent": "Micro-Pandora"})
+    with build_opener(updater["ReleaseRedirect"]()).open(request, timeout=20) as response:
+        body = response.read(4097)
+    if len(body) != sums["size"] or "sha256:" + hashlib.sha256(body).hexdigest() != sums["digest"]:
+        raise ValueError("Public release checksum differs from mirror")
+
+
+def refresh(root, *, web=False):
     updater = runpy.run_path(str(HELPER))
     files = {}
     with ExitStack() as stack:
@@ -40,7 +63,11 @@ def refresh(root):
         if len(raw) > limit:
             raise ValueError("Oversized desktop feed")
         signed = updater["verified_mirror"](raw)
-        public = updater["get_metadata"]("/releases/latest")
+        if web:
+            confirm_web_release(updater, signed)
+            public = signed
+        else:
+            public = updater["get_metadata"]("/releases/latest")
         tag = signed["tag_name"]
         if (not updater["stable_desktop"](signed) or not updater["stable_desktop"](public)
                 or tag != public["tag_name"] or signed["target_commitish"] != public["target_commitish"]
@@ -80,9 +107,10 @@ def refresh(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_root", type=Path)
+    parser.add_argument("--api", action="store_true", help="Compare all GitHub REST fields instead of the published tag and checksums")
     args = parser.parse_args()
     try:
-        tag = refresh(args.public_root)
+        tag = refresh(args.public_root, web=not args.api)
     except (OSError, HTTPException, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"Desktop freshness check failed ({type(exc).__name__})") from None
     print(f"Verified signed desktop release {tag}, all nine assets and local bundle")
