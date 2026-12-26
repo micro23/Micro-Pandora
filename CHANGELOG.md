@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.74 (TV)
+
+- Automatic installation waits while a track opens or buffers, including before the audio player starts.
+- If the newest release is still missing your TV’s APK, the app keeps download progress and retries. Either the mirror or GitHub can supply the matching file.
+- Update checks verify the current signing certificate on both APKs and confirm cached file sizes against the published release.
+
 ## 1.4.62 (desktop) / 1.4.73 (TV)
 
 - All seven visualizers respond more efficiently to the music. Starling has hundreds of small birds that bank together, Prism splits light through glass, and Orbit, Mirror, Spectrum, Echo and Nebula have new lighting and motion.

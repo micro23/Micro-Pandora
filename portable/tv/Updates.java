@@ -10,16 +10,12 @@ import android.util.Log;
 import android.widget.Toast;
 import java.io.*;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class Updates {
   static final ExecutorService jobs = Executors.newSingleThreadExecutor();
   private static final String TAG = "MicroUpdates";
-  // Public release identity; this is a certificate digest, not a key.
-  private static final String RELEASE_SIGNER =
-      "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0";
 
   private static String nativeAbi() {
     String expected = android.os.Process.is64Bit() ? "arm64-v8a" : "armeabi-v7a";
@@ -82,7 +78,9 @@ final class Updates {
   boolean onScreen() { return p.foreground && !p.closed && !p.isFinishing() && p.hasWindowFocus(); }
 
   boolean idle() {
-    try { return !p.changing && (p.player == null || !p.player.isPlaying()); }
+    // A selected track can still be downloading before MediaPlayer exists.
+    if (UpdateInstallPolicy.loadingTrack(p.changing, p.track != null, p.ready, p.retry)) return false;
+    try { return p.player == null || (p.ready && !p.player.isPlaying()); }
     catch (IllegalStateException e) { return false; }
   }
 
@@ -129,21 +127,34 @@ final class Updates {
         }).setNegativeButton("Done", null).show();
   }
 
+  private static int signatureFlags() {
+    return Build.VERSION.SDK_INT >= 28
+        ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+  }
+
+  private static String currentSigner(PackageInfo info) throws Exception {
+    // GET_SIGNATURES can return the oldest certificate after signing rotation.
+    // The TV release pin must match the sole current signer of each APK.
+    Signature[] signatures;
+    if (Build.VERSION.SDK_INT >= 28) {
+      if (info.signingInfo == null) return "";
+      signatures = info.signingInfo.getApkContentsSigners();
+    } else signatures = info.signatures;
+    if (signatures == null || signatures.length != 1 || signatures[0] == null) return "";
+    return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
+  }
+
   private static PackageInfo installed(Context p) throws Exception {
-    return p.getPackageManager().getPackageInfo(p.getPackageName(), PackageManager.GET_SIGNATURES);
+    return p.getPackageManager().getPackageInfo(p.getPackageName(), signatureFlags());
   }
 
   private static PackageInfo verify(Context p, File file, PackageInfo local, int expected) throws Exception {
-    PackageInfo next = p.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+    PackageInfo next = p.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), signatureFlags());
     if (next == null
-        || !local.packageName.equals(next.packageName)
         || !UpdateInstallPolicy.newer(versionCode(local), versionCode(next), expected)
         || next.applicationInfo == null || next.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT
-        || local.signatures == null
-        || local.signatures.length != 1
-        || !Arrays.equals(local.signatures, next.signatures)
-        || !RELEASE_SIGNER.equals(hex(MessageDigest.getInstance("SHA-256")
-            .digest(local.signatures[0].toByteArray()))))
+        || !UpdateInstallPolicy.trustedRelease(local.packageName, next.packageName,
+            currentSigner(local), currentSigner(next)))
       throw new IOException("Invalid update package");
     return next;
   }
@@ -264,7 +275,8 @@ final class Updates {
         int cached = next == null ? 0 : versionCode(next);
         int code = Player.runtime(c).getModule("updates")
             .callAttr("refresh_release", c.getCacheDir().getAbsolutePath(), localCode,
-                Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha, stop).toInt();
+                Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha,
+                cached == 0 ? 0L : apk.length(), stop).toInt();
         if (stop != null && stop.get()) return new Result(null, 0, false);
         if (code > 0) {
           if (code <= cached) throw new IOException("Update is not newer than the verified download");

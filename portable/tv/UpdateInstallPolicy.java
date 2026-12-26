@@ -1,6 +1,20 @@
 package org.micro23.micropandora.tv32;
 
 final class UpdateInstallPolicy {
+  private static final String RELEASE_SIGNER =
+      "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0";
+
+  static boolean trustedRelease(String installedPackage, String candidatePackage,
+      String installedSigner, String candidateSigner) {
+    return "org.micro23.micropandora.tv32".equals(installedPackage)
+        && installedPackage.equals(candidatePackage)
+        && RELEASE_SIGNER.equals(installedSigner) && RELEASE_SIGNER.equals(candidateSigner);
+  }
+
+  static boolean loadingTrack(boolean changing, boolean selected, boolean ready, boolean retry) {
+    return changing || (selected && !ready && !retry);
+  }
+
   static boolean mayAutomaticallyCommit(int sdk, boolean checks, boolean agreed,
       boolean foreground, boolean idle, boolean permission) {
     return sdk >= 31 && checks && agreed && foreground && idle && permission;
