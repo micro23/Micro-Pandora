@@ -13,6 +13,8 @@ Rectangle {
   property bool fullWindow: false
   property bool orbitStage: false
   property bool effectStage: false
+  property bool artworkStage: false
+  readonly property bool softenedArtwork: silhouetteSource === backdropSource && silhouetteSource !== artSource
   property bool holdArtworkDuringGap: true
   property bool showArtwork: true
   readonly property string silhouetteSource: backdropSource && backdropSource !== failedBackdrop
@@ -45,8 +47,9 @@ Rectangle {
       decodeSize: 960
       fillMode: Image.PreserveAspectCrop
       clip: true
-      // Bright lettering on a real sleeve can compete with the metadata.
-      artworkOpacity: root.orbitStage ? 0.035 : root.effectStage ? 0.026 : 0.34
+      // Off restores the full blurred cover. Keep sharp fallback lettering quieter.
+      artworkOpacity: root.orbitStage ? 0.035 : root.effectStage ? 0.026
+        : root.artworkStage ? (root.softenedArtwork ? 0.93 : 0.52) : 0.34
       Behavior on artworkOpacity { NumberAnimation { duration: Commons.Style.duration(250) } }
       holdUntilReplaced: root.holdArtworkDuringGap
       requestedSource: root.silhouetteSource

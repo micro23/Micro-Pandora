@@ -36,7 +36,7 @@ Item {
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
     || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
   readonly property bool panoramic: centerHeight >= height - 0.5
-  readonly property real axis: panoramic ? height * 0.5 : height - Math.min(height * 0.34, centerHeight * (lyricsBelow ? 0.40 : 0.49))
+  readonly property real axis: panoramic ? height * 0.5 : height - Math.min(height * 0.50, centerHeight * (lyricsBelow ? 0.48 : 0.50))
   readonly property real vocalDrive: Math.min(1, vocal * 0.65 + lyricPulse * 0.72 + lyricPresence * 0.28)
   readonly property real target: Math.min(0.9, Math.max(0.1, targetCenterX / Math.max(1, width)))
   readonly property real voiceCenter: target + (playing ? 0.074 * (mid - bass) + 0.055 * Math.sin(phase * 0.61) * vocalDrive : 0)
@@ -62,7 +62,7 @@ Item {
   }
 
   // The software path uses the same sixteen bands and three independently
-  // driven ribbons. Each point stores both edges and its reflection scale.
+  // driven ribbons. Each point stores both edges and the main crest weight.
   function buildFolds() {
     if (!software || !visible || width <= 0) return []
     const groups = [bands0, bands1, bands2, bands3]
@@ -75,45 +75,52 @@ Item {
       const right = values[i + 1], next = values[Math.min(15, i + 2)]
       const a = 0.5 * (-prev + 3 * left - 3 * right + next)
       const b = 0.5 * (2 * prev - 5 * left + 4 * right - next)
-      return Math.pow(Math.min(1, Math.max(0, ((a * t + b) * t + 0.5 * (right - prev)) * t + left)), 1.10)
+      return Math.min(1, Math.max(0, ((a * t + b) * t + 0.5 * (right - prev)) * t + left))
     }
     const ribbons = [[], [], []]
     const count = Math.max(40, Math.min(288, Math.ceil(width / 6)))
     const drive = vocalDrive
-    const sweep = panoramic && playing
+    const drift = .026 * Math.sin(phase * .71)
+    const breath = .016 * Math.cos(phase * .92)
+    const energy = Math.min(1, .54 * bass + .34 * mid + .23 * high + .11 * drive)
+    const strength = playing ? .76 + .20 * energy + .09 * flash : .15
+    function fold(t, center, radius) {
+      const v = Math.min(1, Math.abs(t - center) / radius)
+      return 1 - v * v * (3 - 2 * v)
+    }
+    function soften(value) {
+      const excess = Math.max(0, value - .8)
+      return value - excess * excess / (excess + .20)
+    }
     const profile = []
     // Forward and reflected sampling use the same lattice.
     for (let j = 0; j <= count; ++j) profile.push(bandAt(j / count))
     for (let j = 0; j <= count; ++j) {
       const u = j / count, x = width * u
-      const across = Math.abs(u - target) / Math.max(target, 1 - target)
-      const voiceU = (u - voiceCenter) / Math.max(target, 1 - target)
-      const limit = playing ? Math.min(axis * 0.78, heightLimit(x, 0) * 0.68) : centerHeight * 0.24
-      const reverseBand = profile[count - j]
-      const env = playing ? 0.9 * profile[j] + 0.1 * reverseBand : 0.12 + 0.05 * Math.sin(u * 12.56)
-      const lane = Math.min(1, Math.abs(voiceU) * 1.75)
-      const spread = sweep ? lane * (2 - lane) : 0
-      const knotDistance = Math.min(1, Math.abs(voiceU) * 6)
-      const pinch = sweep ? 0.08 + 0.92 * knotDistance * knotDistance * (3 - 2 * knotDistance) : 1
-      const widthDrive = spread * (0.18 + 0.25 * bass + 0.17 * drive)
-      const main = pinch * Math.max(3, limit * Math.min(1, 0.08 + env * 0.92 + widthDrive) *
-        (0.84 + 0.16 * Math.sin(u * 11 - phase * 1.25) * Math.cos(across * 3.5 + phase * 0.5) + 0.14 * flash))
-      const anchored = 0.68 + 0.32 * Math.sin(Math.abs(voiceU) * 14 - phase * 2.2)
-      const traveling = 0.69 + 0.31 * Math.cos(voiceU * 12.3 - phase * 1.35 + 0.42 * reverseBand)
-      const ripple = 0.56 * anchored + 0.44 * traveling + 0.06 * Math.exp(-across * across * 3.2) * drive
-      const knot = Math.exp(-Math.pow((u - voiceCenter) / (0.105 + 0.075 * mid), 2))
-      const voice = pinch * Math.max(2, limit * (0.05 + widthDrive * 0.82 + (mid * 0.42 + drive * 0.58) * (0.45 + 0.55 * Math.exp(-across * across * 3.2))) *
-        ripple) + (playing ? pinch * limit * 0.145 * knot * drive : 0)
-      const trebleBand = 0.66 * high + 0.34 * (playing ? reverseBand : env)
-      const treble = pinch * Math.max(1.5, limit * (0.04 + widthDrive * 0.85 + trebleBand * (0.56 + 0.22 * highAccent)) * (0.60 + 0.40 * Math.sin(u * 25 - phase * 2.8)))
-      const fold = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
+      const t = u - .42 * (target - .5) * 4 * u * (1 - u)
+      const limit = Math.max(1, Math.min(axis, height - axis, heightLimit(x, 0) * .68) - 4)
+      const env = playing ? profile[j] : 0, reverse = playing ? profile[count - j] : 0
+      const a = fold(t, .183 + drift, .144 + .020 * bass)
+      const b = fold(t, .403 - breath, .088 + .019 * mid)
+      const c = fold(t, .556 - drift + .018 * drive, .137)
+      const d = fold(t, .855 + breath, .119 + .022 * high)
+      const crest = a * (.82 + .17 * bass) + b * (.45 + .26 * mid)
+                  + c * (.71 + .24 * drive) + d * (.84 + .15 * high)
+      const cross = .63 * fold(t, .315 + breath, .116) + .85 * fold(t, .469 + drift, .15)
+                  + .66 * fold(t, .669 - breath, .139) + .81 * fold(t, .742 - .6 * drift, .096)
+      const sweep = .5 + .5 * Math.cos(t * 31 - phase * 1.48 + 2.5 * env)
+      const taper = 1 - fold(Math.min(u, 1 - u), 0, .11)
+      const main = limit * soften(taper * (crest * strength + (.22 * env + .12 * reverse) * (.37 + .63 * crest)))
+      const voice = limit * soften(taper * (cross * strength * (.58 + .22 * drive) + .22 * reverse))
+      const treble = limit * soften(taper * ((.08 + .58 * sweep) * strength + .24 * env + (playing ? .14 * high : 0)))
+      const knot = c
+      const crease = 0.5 + 0.5 * Math.sin(u * 14 - phase * 0.78)
       const twist = 0.5 + 0.5 * Math.cos(u * 20 + phase * 0.65)
-      const reflect = Math.min(panoramic ? 1 : 0.60, Math.max(1, height - axis - 4) / Math.max(1, limit))
-      ribbons[0].push([x, treble, Math.min(treble * 0.80, 1 + limit * (0.025 + 0.085 * fold)), reflect])
-      ribbons[1].push([x, voice, Math.min(voice * 0.88, 2 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * drive)), reflect])
-      const widthMain = Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * fold) * (0.64 + 0.36 * env))
+      ribbons[0].push([x, treble, Math.min(treble * 0.80, 1 + limit * (0.025 + 0.085 * crease))])
+      ribbons[1].push([x, voice, Math.min(voice * 0.88, 2 + limit * (0.11 + 0.30 * twist) * (0.62 + 0.38 * drive))])
+      const widthMain = Math.min(main * 0.91, 3 + limit * (0.15 + 0.38 * crease) * (0.64 + 0.36 * env))
       const crossing = knot * Math.min(main * 0.28, Math.max(0, main - voice) * 0.70)
-      ribbons[2].push([x, main, Math.min(main * 0.93, widthMain + crossing), reflect, knot])
+      ribbons[2].push([x, main, Math.min(main * 0.93, widthMain + crossing), knot])
     }
     return ribbons
   }
@@ -148,9 +155,7 @@ Item {
       if (!folds.length || !colors.length) return
       const brush = ctx.createLinearGradient(0, 0, width, 0)
       const lit = ctx.createLinearGradient(0, 0, width, 0)
-      const reflectedLit = ctx.createLinearGradient(0, 0, width, 0)
       const voiceShine = ctx.createLinearGradient(0, 0, width, 0)
-      reflectedLit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       lit.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       brush.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       for (let i = 0; i < colors.length; ++i) {
@@ -163,13 +168,9 @@ Item {
         const j = Math.min(main.length - 2, Math.floor(u * (main.length - 1)))
         const slope = (main[j + 1][1] - main[j][1]) / (main[j + 1][0] - main[j][0])
         const faceLight = 0.84 + 0.16 * slope / Math.sqrt(1 + slope * slope)
-        const depth = main[j][1] * main[j][3] / Math.max(1, height - axis)
         lit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight))
-        voiceShine.addColorStop(u, Commons.Util.alpha(glint, main[j][4] * fade))
-        reflectedLit.addColorStop(u, Commons.Util.alpha(tint, fade * faceLight *
-          (0.73 + 0.24 * Math.sin(u * Math.PI)) * Math.exp(-0.27 * depth)))
+        voiceShine.addColorStop(u, Commons.Util.alpha(glint, main[j][3] * fade))
       }
-      reflectedLit.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       lit.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       brush.addColorStop(1, Commons.Util.alpha(colors[colors.length - 1], 0))
       ctx.fillStyle = brush
@@ -177,9 +178,9 @@ Item {
       ctx.lineJoin = "round"
 
       function ribbon(points, reflected, intensity, main) {
-        const strength = intensity * (root.playing ? 1 : 0.38) * (reflected ? (root.panoramic ? 0.82 : 0.62) : 1)
+        const strength = intensity * (root.playing ? 1 : 0.38)
         function y(p, depth) {
-          return axis - (p[1] - depth * p[2]) * (reflected ? -p[3] : 1)
+          return axis - (p[1] - depth * p[2]) * (reflected ? -1 : 1)
         }
         function trace(depth) {
           ctx.beginPath()
@@ -199,7 +200,7 @@ Item {
           for (let i = 0; i < points.length; ++i) {
             const p = points[i]
             const ridge = y(p, 0), throat = y(voice[i], 0)
-            const ypos = throat + (ridge - throat) * p[4] * 0.78
+            const ypos = throat + (ridge - throat) * p[3] * 0.78
             if (i === 0) ctx.moveTo(p[0], ypos)
             else ctx.lineTo(p[0], ypos)
           }
@@ -215,7 +216,7 @@ Item {
           }
           for (let i = points.length - 1; i >= 0; --i) {
             const ypos = y(voice[i], 0)
-            ctx.lineTo(points[i][0], ypos + (axis - ypos) * points[i][4])
+            ctx.lineTo(points[i][0], ypos + (axis - ypos) * points[i][3])
           }
           ctx.closePath()
           ctx.globalAlpha = strength * 0.145
@@ -223,29 +224,25 @@ Item {
           trace(0)
           for (let i = points.length - 1; i >= 0; --i) {
             const p = points[i]
-            ctx.lineTo(p[0], axis - p[1] * 0.29 * (reflected ? -p[3] : 1))
+            ctx.lineTo(p[0], axis - p[1] * 0.29 * (reflected ? -1 : 1))
           }
           ctx.closePath()
           ctx.globalAlpha = strength * 0.16
           ctx.fill()
         }
-        // A narrow reflected ribbon needs fewer coverage layers. Spend
-        // the saved draws on a feathered, brighter leading edge.
         face(1, 0.15)
-        const steps = reflected ? 2 : main ? 5 : 3
+        const steps = main ? 4 : 2
         for (let i = 1; i <= steps; i++)
           face(i / (steps + 1), (0.86 / steps) * (1 - i / (steps + 2)))
-        ctx.strokeStyle = reflected ? reflectedLit : lit
+        ctx.strokeStyle = lit
         trace(1)
         ctx.lineWidth = 1.05
         ctx.globalAlpha = strength * 0.23
         ctx.stroke()
         trace(0)
-        if (!reflected) {
-          ctx.lineWidth = 11
-          ctx.globalAlpha = strength * 0.10
-          ctx.stroke()
-        }
+        ctx.lineWidth = 10
+        ctx.globalAlpha = strength * .095
+        ctx.stroke()
         ctx.lineWidth = 4.5
         ctx.globalAlpha = strength * 0.24
         ctx.stroke()
@@ -255,7 +252,7 @@ Item {
         if (main) {
           // Interleave parallel threads through the main sweep. Batch the
           // narrow paths into a single stroke, including their turning points.
-          const count = reflected ? 4 : 7
+          const count = 6
           ctx.beginPath()
           for (let strand = 1; strand <= count; ++strand) {
             const depth = strand / (count + 1)
@@ -263,13 +260,13 @@ Item {
               const p = points[i]
               const outer = y(p, depth)
               const inner = y(folds[1][i], depth)
-              const pull = depth * (0.15 + p[4] * 0.6)
+              const pull = depth * (0.15 + p[3] * 0.6)
               const position = outer + (inner - outer) * pull
               if (i === 0) ctx.moveTo(p[0], position)
               else ctx.lineTo(p[0], position)
             }
           }
-          ctx.globalAlpha = strength * (reflected ? 0.095 : 0.15)
+          ctx.globalAlpha = strength * .17
           ctx.lineWidth = 0.78
           ctx.stroke()
           for (let j = 0; j < 2; ++j) {
@@ -288,15 +285,15 @@ Item {
               if (i === 0) ctx.moveTo(p[0], ypos)
               else ctx.lineTo(p[0], ypos)
             }
-            ctx.globalAlpha = strength * (reflected ? 0.18 : 0.33)
+            ctx.globalAlpha = strength * .25
             ctx.lineWidth = 1.1
             ctx.stroke()
           }
         }
       }
-      const gains = [0.45 + 0.42 * root.high, 0.62 + 0.34 * root.vocal, 0.96]
+      const gains = [.23 + .32 * root.high, .45 + .24 * root.vocal, .96]
       for (let i = 0; i < folds.length; ++i) {
-        ribbon(folds[i], true, gains[i] * [0.36, 0.70, 1][i], i === 2)
+        ribbon(folds[i], true, gains[i], i === 2)
         ribbon(folds[i], false, gains[i], i === 2)
       }
       ctx.globalAlpha = 0.40 + 0.38 * root.bass
@@ -309,11 +306,11 @@ Item {
           ctx.beginPath()
           for (let i = 0; i < folds[1].length; ++i) {
             const p = folds[1][i]
-            const y = axis - p[1] * (reflected ? -p[3] : 1)
+            const y = axis - p[1] * (reflected ? -1 : 1)
             if (i === 0) ctx.moveTo(p[0], y)
             else ctx.lineTo(p[0], y)
           }
-          const strength = (0.72 + 0.28 * root.vocalDrive) * (reflected ? 0.53 : 1)
+          const strength = (0.72 + 0.28 * root.vocalDrive)
           ctx.lineWidth = 6
           ctx.globalAlpha = 0.25 * strength
           ctx.stroke()
@@ -321,36 +318,6 @@ Item {
           ctx.globalAlpha = strength
           ctx.stroke()
         }
-        // The vocal fold and its reflection meet in a narrow pool of light.
-        const x = root.voiceCenter * width
-        const reach = width * (0.034 + 0.025 * root.vocalDrive)
-        const glint = highlights[Math.max(0, Math.min(highlights.length - 1, Math.floor(root.voiceCenter * highlights.length)))]
-        if (root.panoramic) {
-          const pool = ctx.createRadialGradient(x, axis, 0, x, axis, reach * 2)
-          pool.addColorStop(0, Commons.Util.alpha(glint, 0.82))
-          pool.addColorStop(0.31, Commons.Util.alpha(glint, 0.28))
-          pool.addColorStop(1, Commons.Util.alpha(glint, 0))
-          ctx.fillStyle = pool
-          ctx.globalAlpha = 0.86
-          ctx.fillRect(x - 2 * reach, axis - 2 * reach, 4 * reach, 4 * reach)
-        }
-        const span = reach * 2.4
-        const beam = ctx.createLinearGradient(x - span, axis, x + span, axis)
-        beam.addColorStop(0, Commons.Util.alpha(glint, 0))
-        beam.addColorStop(0.50, glint)
-        beam.addColorStop(1, Commons.Util.alpha(glint, 0))
-        ctx.fillStyle = beam
-        ctx.globalAlpha = 0.40 + 0.31 * root.vocalDrive
-        ctx.fillRect(x - span, axis - 0.6, span * 2, 1.2)
-        const shine = ctx.createLinearGradient(x - reach, 0, x + reach, 0)
-        shine.addColorStop(0, Commons.Util.alpha(glint, 0))
-        shine.addColorStop(0.5, glint)
-        shine.addColorStop(1, Commons.Util.alpha(glint, 0))
-        ctx.fillStyle = shine
-        ctx.globalAlpha = 0.27
-        ctx.fillRect(x - reach, axis - 1.5, 2 * reach, 4)
-        ctx.globalAlpha = 0.55 + 0.35 * root.bass
-        ctx.fillRect(x - reach, axis, 2 * reach, 1.25)
       }
     }
   }

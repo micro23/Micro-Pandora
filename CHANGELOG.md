@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.64 (desktop)
+
+- Off brings back the full album backdrop, with cover-colored controls and shading behind song details. Utility pages and explicit Omarchy theme settings keep their own styling.
+- Mirror now draws matching waves around a single axis. Fine strands and highlights move with the music. The software renderer uses the same curves.
+- Includes the signed update mirror introduced in 1.4.63.
+
 ## 1.4.76 (TV)
 
 - The Album cover theme fills the screen with the current cover when visualizers are off. Controls and song details follow its colors. Switching effects reuses the decoded artwork.

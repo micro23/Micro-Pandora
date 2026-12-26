@@ -528,6 +528,12 @@ def verify(app, phone, store=None, unlock=None):
             js("service.visualizerMode = 3")
             wait(300)
             assert not view.property("animateLevels"), "Off must leave spectrum capture idle"
+            if not phone:
+                wallpaper = locate("fullWindowCoverArt", window.contentItem())
+                assert wallpaper
+                expect("panel.artworkStage")
+                wait(310)
+                assert abs(wallpaper.property("artworkOpacity") - .93) < .001
             off = snapshot()
             modes = {0: "Spectrum", 1: "Mirror", 2: "Orbit", 4: "Starling",
                      5: "Echo", 6: "Nebula", 7: "Prism"}
@@ -535,6 +541,9 @@ def verify(app, phone, store=None, unlock=None):
                 js(f"service.visualizerMode = {ident}")
                 wait(700)
                 assert view.property("animateLevels"), name
+                if not phone:
+                    assert not js("panel.artworkStage"), name
+                    assert abs(wallpaper.property("artworkOpacity") - (.035 if ident == 2 else .34)) < .001, name
                 if ident == 4:
                     flock = locate("starlingVisualizer", view)
                     assert flock and 400 <= flock.property("count") <= 760

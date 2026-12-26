@@ -153,7 +153,10 @@ Item {
   readonly property color surface: useOmarchyTheme
     ? Util.alpha(background, windowLook.opaque ? 1 : 0.94)
     : Qt.tint(Util.alpha(background, windowLook.opaque ? 1 : 0.8), Qt.rgba(0, 0, 0, 0.35))
-  readonly property color controlSurface: useOmarchyTheme ? background : "#05070a"
+  readonly property bool artworkStage: currentTab === "nowplaying" && hasTrack
+    && !visualizer.visualizing && !useOmarchyTheme
+  readonly property color controlSurface: useOmarchyTheme ? background
+    : artworkStage && artPalette.background ? Qt.darker(background, 1.55) : "#05070a"
 
   Behavior on foreground { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on background { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
@@ -677,6 +680,7 @@ Item {
 
       AlbumBackdrop {
         id: windowBackdrop
+        artworkStage: root.artworkStage
         effectStage: root.immersive && visualizer.visualizing
         orbitStage: root.currentTab === "nowplaying" && visualizer.displayMode === 2
         objectName: "windowAlbumBackdrop"
@@ -1718,6 +1722,7 @@ Item {
 
                 StageAtmosphere {
                   objectName: "stageAtmosphere"
+                  visible: !root.artworkStage && visualizer.displayMode !== 1
                   anchors.fill: parent
                   anchors.margins: Style.space(2)
                   baseColor: root.background
@@ -1763,10 +1768,12 @@ Item {
                   z: 1
 
                   Canvas {
-                    x: nowPlayingHero.x + nowPlayingMeta.x - width * 0.125
-                    y: nowPlayingHero.y + nowPlayingMeta.y - height * 0.14
-                    width: nowPlayingMeta.width * 1.33
-                    height: nowPlayingMeta.height * 1.40
+                    readonly property bool fullArt: root.artworkStage
+                    x: nowPlayingHero.x + nowPlayingMeta.x - (width - nowPlayingMeta.width) / 2
+                    y: nowPlayingHero.y + nowPlayingMeta.y - (height - nowPlayingMeta.height) / 2
+                    width: nowPlayingMeta.width * (fullArt ? 1.55 : 1.33)
+                    height: nowPlayingMeta.height * (fullArt ? 2.10 : 1.40)
+                    onFullArtChanged: requestPaint()
                     visible: windowBackdrop.silhouetteReady && visualizer.displayMode !== 2
                     z: -1
                     readonly property color tone: root.controlSurface
@@ -1776,6 +1783,27 @@ Item {
                       const ctx = getContext("2d")
                       ctx.reset()
                       ctx.scale(width, height)
+                      // A broad, soft-edged scrim protects even the first letter
+                      // of left-aligned text over white album lettering.
+                      if (fullArt) {
+                        const band = ctx.createLinearGradient(0, 0, 0, 1)
+                        band.addColorStop(0, Util.alpha(tone, 0))
+                        band.addColorStop(.25, Util.alpha(tone, .72))
+                        band.addColorStop(.75, Util.alpha(tone, .72))
+                        band.addColorStop(1, Util.alpha(tone, 0))
+                        ctx.fillStyle = band
+                        ctx.fillRect(0, 0, 1, 1)
+                        ctx.globalCompositeOperation = "destination-in"
+                        const edges = ctx.createLinearGradient(0, 0, 1, 0)
+                        edges.addColorStop(0, "transparent")
+                        edges.addColorStop(.17, "black")
+                        edges.addColorStop(.83, "black")
+                        edges.addColorStop(1, "transparent")
+                        ctx.fillStyle = edges
+                        ctx.fillRect(0, 0, 1, 1)
+                        ctx.globalCompositeOperation = "source-over"
+                        return
+                      }
                       const shade = ctx.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)
                       shade.addColorStop(0, Util.alpha(tone, 0.67))
                       shade.addColorStop(0.56, Util.alpha(tone, 0.47))
