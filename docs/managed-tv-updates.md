@@ -1,6 +1,6 @@
 # Managed TV updates
 
-This optional service runs on a trusted, signed-in Mac on the same private network as your TVs. It maintains an existing HTTPS mirror and installs a newer stable TV release in place when the player has exited. It leaves playback alone. The app also checks for updates independently and the TV may ask for approval when installing from the app.
+This optional service runs on a trusted, signed-in Mac on the same private network as your TVs. It maintains an existing HTTPS mirror and installs a newer stable TV release in place when the player has exited or Android confirms its only process is cached and inactive. It leaves playback alone. The app also checks for updates independently and the TV may ask for approval when installing from the app.
 
 ## Setup
 
@@ -12,6 +12,6 @@ This optional service runs on a trusted, signed-in Mac on the same private netwo
 
 ## Monitoring and recovery
 
-Check `status.log` for the last completed check and `history.log` for previous checks. A missing or stale timestamp means the host, network or schedule needs attention. A file named `PAUSE` beside the inventory stops the next run. Remove it to resume. Offline TVs and running players wait for a later pass. If a TV changes address and has no matching authorized transport, verify its identity before updating its address. Do not work around a signer or model mismatch by deleting the installed app.
+Check `status.log` for the last completed check and `history.log` for previous checks. A missing or stale timestamp means the host, network or schedule needs attention. A file named `PAUSE` beside the inventory stops the next run. Remove it to resume. On older Fire OS the host pulls the installed APK into temporary storage and computes SHA-256 locally. Offline TVs and active players wait for a later pass. If a TV changes address and has no matching authorized transport, verify its identity before updating its address. Do not work around a signer or model mismatch by deleting the installed app.
 
 The mirror validates the stable TV channel, APKs and checksums before replacing the manifest. The installer checks hardware, package, signer, ABI, Android version and upgrade direction, then checks the installed version and exact APK digest. It cannot install a missing app, perform downgrades, grant permissions or enroll new devices. Re-run the audit after changing the service or its environment.

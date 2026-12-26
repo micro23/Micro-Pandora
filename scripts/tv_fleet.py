@@ -79,14 +79,36 @@ class Device:
         return int(codes[0]), abis[0], sdk, paths[0][8:]
 
     def idle(self):
-        # A sleeping screen does not imply stopped music. Require the app
-        # and its services to have exited, even for a nominally idle TV.
-        processes = self.shell("ps", "-A")
-        if not re.search(r"\bPID\b", processes):
+        # Nougat's toolbox ps lists all processes by default and rejects -A.
+        # Never mistake an error or an empty/truncated listing for an idle TV.
+        legacy = int(self.shell("getprop", "ro.build.version.sdk")) < 26
+        processes = self.shell("ps") if legacy else self.shell("ps", "-A")
+        if (not re.match(r"USER\s+PID\s+PPID\b", processes)
+                or not re.search(r"^root\s+1\s+0\s+", processes, re.M)):
             raise ValueError("cannot verify running apps")
-        return not re.search(r"\s" + re.escape(PACKAGE) + r"(?::\S+)?\s*$", processes, re.M)
+        rows = [line.split() for line in processes.splitlines()
+                if re.search(r"\s" + re.escape(PACKAGE) + r"(?::\S+)?\s*$", line)]
+        if not rows:
+            return True
+        # Android retains stopped activities in memory. Only allow a single
+        # main process explicitly classified as cached by ActivityManager.
+        # A playing service, another process or an unfamiliar state defers.
+        if len(rows) != 1 or rows[0][-1] != PACKAGE or not rows[0][1].isdigit():
+            return False
+        pid = rows[0][1]
+        details = self.shell("dumpsys", "activity", "processes")
+        matches = [line for line in details.splitlines()
+                   if re.search(r"\bProc\s+#.*\b" + pid + ":" + re.escape(PACKAGE) + r"/", line)]
+        return (len(matches) == 1 and bool(re.search(r":\s+cch\s", matches[0]))
+                and matches[0].rstrip().endswith(("(cch-act)", "(cch-empty)")))
 
     def installed_digest(self, path):
+        if int(self.shell("getprop", "ro.build.version.sdk")) < 26:
+            # Older Fire OS has neither sha256sum nor a toybox equivalent.
+            with tempfile.TemporaryDirectory() as tmp:
+                apk = Path(tmp) / "installed.apk"
+                command(*self.prefix, "pull", path, str(apk), timeout=100)
+                return hashlib.sha256(apk.read_bytes()).hexdigest()
         result = self.shell("sha256sum", path)
         match = re.fullmatch(r"([0-9a-f]{64})\s+" + re.escape(path), result)
         if not match:

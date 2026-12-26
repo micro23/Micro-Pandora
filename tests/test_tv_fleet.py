@@ -83,6 +83,37 @@ class FleetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tv.inventory()
 
+    def test_legacy_ps_and_only_confirmed_cached_activity_is_idle(self):
+        tv = fleet.Device("adb", "8")
+        ps = "USER PID PPID NAME\nroot 1 0 /init\n"
+        player = "u0_a64 12570 291 S " + fleet.PACKAGE
+        cached = "  Proc # 6: cch   B/ /CA trm: 0 12570:" + fleet.PACKAGE + "/u0a64 (cch-act)"
+        for version in ("25", "30"):
+            tv.shell = Mock(side_effect=[version, ps])
+            self.assertTrue(tv.idle())
+            self.assertEqual(tv.shell.call_args.args, ("ps",) if version == "25" else ("ps", "-A"))
+            for suffix, details, idle in (
+                    ("", cached, True), ("", cached.replace("12570", "8"), False),
+                    ("", cached.replace("cch   ", "fg   "), False),
+                    ("", cached.replace("cch-act", "service"), False),
+                    ("", "", False), (":playing", cached, False),
+                    ("\n" + player + ":remote", cached, False)):
+                tv.shell = Mock(side_effect=[version, ps + player + suffix, details])
+                self.assertEqual(tv.idle(), idle)
+            tv.shell = Mock(side_effect=[version, "bad pid '-A'"])
+            with self.assertRaises(ValueError):
+                tv.idle()
+
+    def test_legacy_installed_digest_hashes_pulled_file_locally(self):
+        tv = fleet.Device("adb", "8")
+        tv.shell = Mock(return_value="25")
+
+        def pull(*args, **kwargs):
+            self.assertEqual(args[:-1], ("adb", "-t", "8", "pull", "/old"))
+            Path(args[-1]).write_bytes(self.apk.read_bytes())
+        with patch.object(fleet, "command", side_effect=pull):
+            self.assertEqual(tv.installed_digest("/old"), self.digest)
+
     def test_changed_address_requires_previously_connected_matching_transport(self):
         target = dict(address="192.168.0.2:5555", serial="correct", model="TV")
         rows = "192.168.0.2:5555 device transport_id:3\n192.168.0.5:5555 device transport_id:8"
