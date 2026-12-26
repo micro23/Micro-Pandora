@@ -61,9 +61,9 @@ Item {
   // contrast against the dimmed stage even when its first swatch is white.
   readonly property var ink: {
     const light = root.panoramic ? 0 : Api.luma(backdropColor)
-    const floor = light > 0.40 ? light : 0.042
     const colors = tones.length ? tones : litTones
-    return Api.diffuseSamples(colors.map(color => Api.stageInk(color, floor)), 0.055)
+    return Api.diffuseSamples(colors.map(c => Api.albumLight(c,
+      light > .40 ? .15 + .12 * c.hslLightness : .65 + .21 * c.hslLightness)), .046)
   }
   onInkChanged: if (fallback) canvas.requestPaint()
   onBirdsChanged: if (fallback) canvas.requestPaint()
@@ -75,7 +75,7 @@ Item {
   readonly property real lightGain: calmLight
     ? Math.min(1, .81 + .22 * calmBalance + .11 * calmEnergy) : 1
   function tint(fraction) {
-    return ink[Math.round(fraction * (ink.length - 1))] || "#a7d9ff"
+    return ink[Math.round(fraction * (ink.length - 1))] || "#cccccc"
   }
   Image {
     id: wingImage

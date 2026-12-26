@@ -97,7 +97,6 @@ void main() {
     float core=blade(spine,.0027+.002*highs,aa);
     float vein=blade(spine+split,.0039,aa);
     float arc=blade(spine+.28*wind.x-.16*wind.y+.039*eddy,.0035,aa);
-    float outskirts=smoothstep(.05,.44,abs(x));
     float taper=smoothstep(-.36,.32,.11+.61*eddy+.38*wind.y+.58*curl+.41*drift);
     float ember=core*vein+arc*max(core,vein);
     float hot=(core*(.45+.49*taper)+vein*(.68-.47*taper)+arc*.48*taper)*
@@ -152,13 +151,12 @@ void main() {
     vec3 shine=texture(paletteStrip,vec2(hue,5./6.)).rgb;
     float peak=max(.20,max(pigment.r,max(pigment.g,pigment.b)));
     vec3 smoke=pigment*(.26+.66/peak);
-    smoke=mix(smoke,vec3(.015,.32,1.),.61*outskirts);
-    smoke=mix(smoke,vec3(.72,.98,.38),.51*inner*plume);
-    vec3 light=mix(shine,smoke,.34);
-    light=mix(light,vec3(.18,.72,1.),.45*outskirts);
-    vec3 rgb=smoke*body+light*hot+vec3(.84,.98,1.)*hot*hot*.74;
-    rgb+=vec3(.26,.59,1.)*vapor*(.05+.13*plume);
-    rgb+=vec3(.80,.97,1.)*hot*.47*inner;
+    // The ramp carries the record's hue and a lighter exposure.
+    vec3 light=mix(smoke,shine,.62);
+    vec3 coreLight=mix(light,vec3(1.),.52);
+    vec3 rgb=smoke*body+light*hot+coreLight*hot*hot*.74;
+    rgb+=pigment*vapor*(.05+.13*plume);
+    rgb+=shine*hot*.47*inner;
     // A pinprick, a variable core or a diffraction glint per cell.
     float sparkle=0.;
     if(immersive>.5) {

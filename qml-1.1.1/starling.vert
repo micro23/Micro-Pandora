@@ -93,7 +93,6 @@ void main() {
     vec3 hi = mix(tint3.rgb,tint4.rgb,max(0.,u-3.));
     vec3 pigment = mix(mix(lo,tint2.rgb,clamp(u-1.,0.,1.)),hi,clamp(u-2.,0.,1.));
     float beam = clamp(.94 + .16*cs + .26*kick + .16*air, .63, 1.36);
-    vec3 shifted = pigment * vec3(1.08,1.18,.72);
-    pigment = mix(pigment,shifted,smoothstep(.5,.96,u*.25)*(1.-trail.z));
-    plumage = mix(pigment * beam,vec3(1.), (.09 + .13*kick) * (1.-trail.z));
+    // Expose the flock evenly across channels as the wings turn.
+    plumage = mix(pigment * beam,vec3(1.), (.06 + .11*kick) * (1.-trail.z));
 }

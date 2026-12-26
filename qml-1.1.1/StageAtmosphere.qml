@@ -1,4 +1,5 @@
 import QtQuick
+import "Api.js" as Api
 import qs.Commons as Commons
 
 Canvas {
@@ -16,6 +17,10 @@ Canvas {
   property real centerX: width / 2
   property real horizon: 0.80
   property int mode: 0
+  property var swatches: []
+  readonly property var lamps: visible && immersive && (mode === 4 || mode === 6)
+    ? Api.albumLamps(swatches) : null
+  onLampsChanged: requestPaint()
   property real cornerRadius: 0
 
   onBaseColorChanged: requestPaint()
@@ -30,7 +35,7 @@ Canvas {
   onCenterXChanged: if (mode < 3) requestPaint()
   // Only decode the dusk panorama when Starling actually fills the player.
   // Paint it once in the clipped sky, extending behind the lyric inset.
-  readonly property url sky: Qt.resolvedUrl("starling-sky.jpg")
+  readonly property url sky: Qt.resolvedUrl("starling-light.png")
   readonly property bool showLake: visible && immersive && mode === 4 && !!sky.toString()
   function refreshLake() {
     if (showLake && !isImageLoaded(sky)) loadImage(sky)
@@ -80,7 +85,7 @@ Canvas {
       ctx.fillRect(-1, -1, 2, 2)
       ctx.restore()
     }
-    const cyan = Qt.tint(secondary, "#c333e5f3")
+    const cyan = lamps ? Api.albumLight(lamps.key, .71) : Qt.tint(secondary, "#c333e5f3")
     const amber = Qt.tint(rimLight, "#9cffa580")
     const center = centerX / width
     const angle = Math.atan2(height * .54, width * .36)
@@ -198,9 +203,27 @@ Canvas {
     light(ctx, centerX, height * 0.89, width * 0.48, bounceLight,
       (mode === 2 ? 0.12 : 0.085) * lighting)
 
-    if (showLake && isImageLoaded(sky)) {
+    if (showLake && lamps && isImageLoaded(sky)) {
       const w = Math.max(width, height * 1.2)
+      // The mountains, sky and reflections share a cached light mask.
+      // Color it once per cover, on both GPU and software Qt backends.
+      const dusk = Api.albumLight(lamps.key, .50)
+      const horizonTone = Api.albumLight(lamps.fill, .64)
+      const sun = Api.albumLight(lamps.fill, .89)
+      ctx.clearRect(0, 0, width, height)
       ctx.drawImage(sky, (width-w)*.5, 0, w, height)
+      const tint = ctx.createLinearGradient(0, 0, 0, height)
+      tint.addColorStop(0, dusk)
+      tint.addColorStop(.67, Api.albumLight(lamps.key, .58))
+      tint.addColorStop(.865, horizonTone)
+      tint.addColorStop(1, dusk)
+      ctx.globalCompositeOperation = "source-in"
+      ctx.fillStyle = tint
+      ctx.fillRect(0, 0, width, height)
+      ctx.globalCompositeOperation = "destination-over"
+      ctx.fillStyle = Api.albumLight(lamps.key, .024)
+      ctx.fillRect(0, 0, width, height)
+      ctx.globalCompositeOperation = "source-over"
       // Break the cloud bands into small wisps around shared wind
       // paths. This sky and the water highlights are cached, never animated.
       for (let i = 0; i < 72; ++i) {
@@ -210,37 +233,37 @@ Canvas {
                       height*(.28 + lane*.169 - t*.38 + .091*Math.sin(i*3.7)))
         ctx.rotate(-.40+.112*Math.sin(i))
         ctx.scale(1,.14+.22*((i*.23)%1))
-        light(ctx,0,0,width*(.035+.10*((i*.59)%1)),"#319ad7",.021+.053*((i*.79)%1))
+        light(ctx,0,0,width*(.035+.10*((i*.59)%1)),dusk,.021+.053*((i*.79)%1))
         ctx.restore()
       }
       for (let j = 0; j < 20; ++j) {
         ctx.save()
         ctx.translate(width*(.51+.06*Math.sin(j)),height*(.86+.09*((j*.41)%1)))
         ctx.scale(1,.032)
-        light(ctx,0,0,width*(.035+.11*((j*.89)%1)),"#a4e2ff",.17)
+        light(ctx,0,0,width*(.035+.11*((j*.89)%1)),horizonTone,.17)
         ctx.restore()
       }
       ctx.save()
       ctx.translate(width*.51,height*.90)
       ctx.scale(.40,1)
-      light(ctx,0,0,height*.061,"#fff1b1",.38)
+      light(ctx,0,0,height*.061,sun,.38)
       ctx.restore()
       ctx.save()
       ctx.translate(width*.5,height*.865)
       ctx.scale(1,.061)
-      light(ctx,0,0,width*.49,"#75b8ec",.24)
+      light(ctx,0,0,width*.49,horizonTone,.24)
       ctx.restore()
       ctx.save()
       ctx.translate(width * .5, height * .865)
       ctx.scale(1, .20)
-      light(ctx, 0, 0, width * .32, "#55beff", .34)
-      light(ctx, 0, 0, width * .092, "#fffac6", .70)
+      light(ctx, 0, 0, width * .32, dusk, .34)
+      light(ctx, 0, 0, width * .092, sun, .70)
       ctx.restore()
       ctx.save()
       ctx.translate(width * .48, height * .46)
       ctx.rotate(-.28)
       ctx.scale(1,.30)
-      light(ctx, 0, 0, width * .51, "#4bbaea", .17)
+      light(ctx, 0, 0, width * .51, dusk, .17)
       ctx.restore()
     } else if (shade === 1 && (mode === 2 || (immersive && (mode === 4 || mode === 6)))) nightSky(ctx)
     if (shade === 1 && immersive && (mode === 0 || mode === 1 || mode === 5)) {

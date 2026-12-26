@@ -1737,6 +1737,7 @@ Item {
                     ? Math.max(.43, 1 - (lyricsStage.height + 16) / Math.max(1, height) - .11) : .85
                   centerX: visualizer.x + visualizer.targetCenterX - x
                   mode: visualizer.displayMode
+                  swatches: root.visualizerSwatches
                   cornerRadius: Style.space(16)
                 }
 

@@ -204,6 +204,28 @@ function luma(color) {
 }
 
 
+// Change exposure without shifting a cover's hue. Limit saturation on
+// nearly neutral pixels to keep compression noise from tinting gray art.
+function albumLight(c, level) {
+  const saturation = Math.min(c.hslSaturation * 1.08, chroma(c) * 4.8, 1)
+  if (saturation < .018) return Qt.rgba(level, level, level, 1)
+  return Qt.hsla(c.hslHue, saturation, level, 1)
+}
+
+// Weight area and chroma together so a small patch of colored lettering
+// can illuminate an otherwise black sleeve.
+function albumLamps(swatches) {
+  const colors = swatches.filter(s => s.weight > 0 && isFinite(s.weight))
+    .map(s => {
+      const c = Qt.color(s.color)
+      return {c, rank: Math.sqrt(s.weight) * (.065 + chroma(c))}
+    }).sort((a, b) => b.rank - a.rank)
+  const key = colors.length ? colors[0].c : Qt.color("#808080")
+  const second = colors.find(s => s.rank >= colors[0].rank * .15 &&
+    chroma(s.c) >= .075 && hueDistance(key, s.c) >= .085)
+  return { key, fill: second ? second.c : key }
+}
+
 // Lift an edge without changing the swatch or its share of the spectrum.
 // The maximum RGB channel is a poor contrast estimate for saturated blues.
 // Find the first readable tint in this color family once per stop, before

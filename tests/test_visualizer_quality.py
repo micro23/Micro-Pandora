@@ -85,6 +85,38 @@ class VisualizerQualityTest(unittest.TestCase):
         self.assertEqual(gray.red(), gray.green())
         self.assertEqual(gray.blue(), gray.green())
 
+    def test_album_lighting_follows_cover_changes(self):
+        sky = self.fixture(b"""
+            StageAtmosphere {
+                baseColor: "black"
+                primary: "white"
+                secondary: "blue"
+                immersive: true
+                mode: 4
+                readonly property color keyLight: Api.albumLight(lamps.key, .52)
+                readonly property color fillLight: Api.albumLight(lamps.fill, .75)
+            }
+        """)
+        neutral = sky.property("keyLight")
+        self.assertEqual(neutral.red(), neutral.blue())
+        sky.setProperty("swatches", [{"color": "#070707", "weight": .96},
+                                     {"color": "#10bf44", "weight": .04}])
+        key = sky.property("keyLight")
+        self.assertGreater(key.green() - key.red(), 120)
+        self.assertAlmostEqual(key.hslHue(), sky.property("fillLight").hslHue(), places=3)
+        sky.setProperty("mode", 6)
+        sky.setProperty("swatches", [{"color": "#bc1911", "weight": .60},
+                                     {"color": "#d99511", "weight": .40}])
+        key, fill = sky.property("keyLight"), sky.property("fillLight")
+        self.assertGreater(key.red() - key.blue(), 120)
+        self.assertGreater(fill.green() - fill.blue(), 70)
+        sky.setProperty("swatches", [{"color": "#353535", "weight": 1},
+                                     {"color": "#0099ff", "weight": 0}])
+        for name in ["keyLight", "fillLight"]:
+            light = sky.property(name)
+            self.assertEqual(light.red(), light.blue())
+            self.assertEqual(light.green(), light.blue())
+
     def test_only_mirror_needs_fine_bands(self):
         envelope = self.fixture(b"""
             AudioEnvelope {

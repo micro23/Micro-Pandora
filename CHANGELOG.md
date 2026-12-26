@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.65 (desktop)
+
+- Nebula colors its clouds and highlights from the current cover. Even a small patch of color on a dark sleeve can light the scene.
+- Starling now takes its sky, lake reflections and flock colors from the same artwork. Grayscale sleeves stay neutral.
+
 ## 1.4.77 (TV)
 
 - Album cover is the default player background, including with effects running and in full screen. The player reuses the decoded sleeve.

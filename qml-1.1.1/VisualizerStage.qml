@@ -24,9 +24,19 @@ Item {
     if (flockLoader.item) flockLoader.item.advance(dt)
   }
 
-  // Diffuse gas blends neighboring pigments rather than reusing hard bar stops.
-  readonly property var nebulaTones: nebula.visible ? Api.diffuseSamples(controller.canvasTones, .16) : []
-  readonly property var nebulaGlints: nebula.visible ? Api.diffuseSamples(controller.canvasGlints, .16) : []
+  // Light the pigment before diffusion. A black background can occupy
+  // most of a cover, leaving only a small region of colored lettering.
+  readonly property var nebulaTones: {
+    if (!nebula.visible) return []
+    const lamps = Api.albumLamps(controller.swatches)
+    const stops = controller.colorStops.map(stop => {
+      const c = stop.color
+      const pigment = c.hslLightness < .10 && Api.chroma(c) < .065 ? lamps.key : c
+      return { at: stop.at, color: Api.albumLight(pigment, .42 + .26 * c.hslLightness) }
+    })
+    return Api.diffuseSamples(Api.gradientSamples(stops, controller.canvasSamples, "color"), .074)
+  }
+  readonly property var nebulaGlints: nebulaTones.map(c => Qt.tint(c, Qt.rgba(1, 1, 1, .35)))
 
   // Each row is a mirrored ramp. Convert each pigment to text only once,
   // then mirror the encoded pixels, retaining the center pixel on odd widths.
