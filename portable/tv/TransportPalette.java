@@ -39,7 +39,7 @@ final class TransportPalette {
   }
 
   TransportPalette(int theme, boolean artwork, int primary, int secondary, int accent) {
-    boolean light = theme == 2, album = theme == 0 && artwork;
+    boolean light = theme == AlbumBackdrop.LIGHT, album = AlbumBackdrop.usesPalette(theme) && artwork;
     final int white = 0xfffafaff, dark = 0xff171923, offWhite = 0xfff5f6f8;
     final int text = light ? 0xff161922 : white;
     int neutral = light ? offWhite : dark;
@@ -62,7 +62,7 @@ final class TransportPalette {
     int coral = light ? 0xffab3026 : 0xffff9282;
     active = readable(coral, worstSurface, text);
     focusActive = readable(coral, focus, text);
-    int primaryAction = album ? primary : (artwork || theme != 0 ? accent : 0xffa5afbf);
+    int primaryAction = album ? primary : (AlbumBackdrop.usesPalette(theme) ? 0xffa5afbf : accent);
     int secondaryAction = album ? secondary : primaryAction;
     playGlyph = 0xff14121e;
     playStart = readable(mix(primaryAction, white, .55), playGlyph, white);

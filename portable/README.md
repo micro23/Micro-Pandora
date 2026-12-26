@@ -153,7 +153,7 @@ On a Mac with Xcode, `tests/carplay/check.py` checks the Objective-C bridge agai
 
 ## Platform differences
 
-On Mac, Windows and iPhone, **Preferences → Player theme** offers album colors, light mode and dark mode. Fire TV offers the three themes in Settings. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
+On Mac, Windows and iPhone, **Preferences → Player theme** offers album colors, light mode and dark mode. On Fire TV and Android TV, **Settings → Player background** offers **Album cover** (default), **Album colors**, **Dark mode** and **Light mode**. The audio engine follows the operating system's default output device and validates the CDN address before buffering each track in memory for decoding, with a 64 MiB limit. This can delay playback on slower connections. Device testing is still needed for Windows playback, media keys, iPhone lock-screen behavior, and Fire TV remote/audio behavior.
 
 ## Credits
 

@@ -1,19 +1,48 @@
 package org.micro23.micropandora.tv32;
 
-/** Show the original sleeve when effects are off, a quiet wash behind effects. */
+/** A saved background choice independent of the current visualizer. */
 final class AlbumBackdrop {
+  // Stable "stage" preference values. Keep existing dark and light installations.
+  static final int COVER = 0, DARK = 1, LIGHT = 2, COLORS = 3;
+  static final String[] NAMES = {"Album cover", "Dark mode", "Light mode", "Album colors"};
   static final int WIDTH = 48, HEIGHT = 27;
   private static final int RADIUS = 5;
 
-  static boolean original(int theme, int mode, boolean hasCover) {
-    return hasCover && theme == 0 && mode == 7;
+  static int saved(int theme) {
+    return theme >= 0 && theme < NAMES.length ? theme : COVER;
+  }
+
+  static int next(int theme) {
+    switch (theme) {
+      case COVER: return COLORS;
+      case COLORS: return DARK;
+      case DARK: return LIGHT;
+      default: return COVER;
+    }
+  }
+
+  static boolean usesPalette(int theme) {
+    return theme == COVER || theme == COLORS;
+  }
+
+  static boolean original(int theme, boolean hasCover) {
+    return hasCover && theme == COVER;
+  }
+
+  // On the direct Fire TV surface the backdrop is composited only on a
+  // revision or size change. Preserve detail without allocating a 4K copy.
+  static int textureWidth(int viewWidth, int coverWidth) {
+    return coverWidth > 0 ? Math.min(Math.min(960, viewWidth), coverWidth) : WIDTH;
   }
 
   // Evenly spaced vertical stops. Keep the upper artwork and bottom edge vivid.
   // Protect the header and the entire range of credit positions as lyrics reflow.
-  static int[] shading(int pigment) {
+  static int[] shading(int pigment, boolean effects) {
     int tint = TransportPalette.mix(0xff000000, pigment, .06);
-    int[] stops = {208, 105, 74, 166, 198, 201, 191, 124, 80};
+    // With an effect the smaller sleeve and two rows of lyrics can move
+    // the title up to the top third. Darken the credit band accordingly.
+    int[] stops = effects ? new int[] {208, 136, 190, 191, 196, 192, 151, 142, 113}
+                          : new int[] {208, 105, 74, 166, 198, 201, 191, 124, 80};
     for (int i = 0; i < stops.length; i++)
       stops[i] = TransportPalette.alpha(tint, stops[i]);
     return stops;

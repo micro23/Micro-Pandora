@@ -16,7 +16,9 @@ When signed in, launch into a centered grid of up to 16 station covers. After th
 
 Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations, add a station or open Settings.
 
-On a fresh install, the visualizer starts in **Random** and synced lyrics are **On**. Existing saved settings are left alone.
+On a fresh install, the visualizer starts in **Random**, synced lyrics are **On**, and the current **Album cover** fills the player behind every effect. Full screen and Off use the same artwork. If a track has no picture, the player uses a neutral background until the next cover arrives.
+
+In **Settings → Player background**, press Select to cycle through **Album cover**, **Album colors** (the previous soft wash), **Dark mode** and **Light mode**. The choice is saved immediately. Upgrades retain existing Dark and Light selections. Listeners who used Album cover now see the full artwork while effects play.
 
 During playback, choose the compact Full screen button beside Stations or press Down from the playback controls. Tap the visualizer to return, or use remote Back, Up or Down. Full screen has no separate Exit pill. Press Menu to choose an effect, Random or Off. Random cycles through all seven effects in shuffled order, switching every 30 seconds during playback. The track, artist and album appear in a tightly measured card only in full screen; the ordinary player does not duplicate its center song details. Press Left to show or hide synced lyrics. The current phrase stays in one color with a smaller preview below it. Fast lines stay together, long lines fit the available space, and the shading follows the width of the text. Right cycles through the seven effects, then Random, then back to Spectrum. Use Select to pause or resume, and Back to return. Press Rewind or Previous to open Stations with the current station highlighted. Press again to hide the list and focus Play. Playback continues throughout.
 

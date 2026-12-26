@@ -202,9 +202,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       DirectFrame prior = pending;
       boolean resized = prior == null || prior.width != w || prior.height != h;
       if (resized || nextRevision != revision) {
-        // The album wash has only 48 x 27 independent samples. Keep the window
-        // geometry separate from that texture to avoid a full 4K bitmap copy.
-        Bitmap next = Bitmap.createBitmap(AlbumBackdrop.WIDTH, AlbumBackdrop.HEIGHT, Bitmap.Config.ARGB_8888);
+        // Capture the same center crop and contrast gradient as the normal
+        // player. Only solid backgrounds and the color wash use a tiny texture.
+        int tw = AlbumBackdrop.textureWidth(w, frame.coverWidth);
+        int th = frame.coverWidth > 0 ? Math.max(1, Math.round(tw * (float) h / w)) : AlbumBackdrop.HEIGHT;
+        Bitmap next = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(next);
         canvas.scale(next.getWidth() / (float) w, next.getHeight() / (float) h);
         directBackground.draw(canvas);
@@ -388,7 +390,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   static class Frame extends VisualizerFrameState {
-    int position;
+    int position, coverWidth;
     float phase, beat, age, bass, mid, high, voice;
     float[] values, peaks, coarse, front, impulse;
     float flash, body, air, energy, vocal;
@@ -711,7 +713,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
 
     private void paintBackdrop(Bitmap bitmap, int width, int height) {
-      // Bilinear upsampling spreads the small opaque album wash over the whole screen.
+      // The static, precomposited backdrop is uploaded once per revision.
       if (backdropProgram == 0) {
         backdropProgram = SaturnRenderer.program(
             "#version 300 es\nout vec2 uv;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));"

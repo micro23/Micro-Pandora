@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.77 (TV)
+
+- Album cover is the default player background, including with effects running and in full screen. The player reuses the decoded sleeve.
+- Choose Album colors in Settings → Player background for the previous soft wash. Dark and Light selections carry over on upgrade.
+
 ## 1.4.64 (desktop)
 
 - Off brings back the full album backdrop, with cover-colored controls and shading behind song details. Utility pages and explicit Omarchy theme settings keep their own styling.

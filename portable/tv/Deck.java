@@ -23,19 +23,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final SharedPreferences prefs;
   final Typeface sans, icons;
   Bitmap birds, horizon;
+  private boolean requestedHorizon;
   boolean reportedGrid;
   final Paint brush = new Paint(7);
   int[] palette;
   AlbumPalette visualColors=AlbumPalette.DEFAULT;
   private Bitmap paletteCover;
   private int paletteTheme=-1;
-  private boolean originalCover;
+  private boolean originalCover, shadedForEffects;
   int ink, muted, panel, shell, accent;
   TransportPalette transport = new TransportPalette(0, false, 0, 0, 0);
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
   final String[] tools = {"󰒓", "󰋗"};
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
-  final String[] themeNames = {"Album cover", "Dark mode", "Light mode"};
   final String[] vizOptions;
   final boolean orbitComparison, directPresentationDevice;
   int theme, viz, orbitVariant;
@@ -126,7 +126,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
     // Read defaults only for unset keys; upgrades respect any saved selection.
     setMode(prefs.getInt("mode", Shuffle.RANDOM_SELECTION));
-    theme = prefs.getInt("theme", 0);
+    theme = AlbumBackdrop.saved(prefs.getInt("theme", AlbumBackdrop.COVER));
     side = prefs.getBoolean("side", true);
     autoHideStations = prefs.getBoolean("autoHideStations", true);
     lyrics = prefs.getBoolean("lyrics", true);
@@ -162,13 +162,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void setArt(TrackArtwork art) {
     Bitmap b = art == null ? null : art.cover;
     cover = b;
-    boolean original = AlbumBackdrop.original(theme, viz, b != null);
-    if (paletteTheme==theme && paletteCover==b && originalCover==original) return;
+    boolean original = AlbumBackdrop.original(theme, b != null);
+    boolean effects = original && viz != 7;
+    if (paletteTheme==theme && paletteCover==b && shadedForEffects==effects) return;
     originalCover=original;
+    shadedForEffects=effects;
     paletteCover=b;
     backdropRevision++;
     paletteTheme=theme;
-    visualColors=b!=null && theme==0 ? art.colors : AlbumPalette.DEFAULT;
+    boolean album = b != null && AlbumBackdrop.usesPalette(theme);
+    visualColors=album ? art.colors : AlbumPalette.DEFAULT;
     boolean light = theme == 2;
     ink = light ? 0xff18172c : WHITE;
     muted = light ? 0xff464158 : 0xffcfcadd;
@@ -180,7 +183,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     background.setForeground(null);
     int dominant = visualColors.colors[0];
     int companion = visualColors.colors[min(1, visualColors.colors.length - 1)];
-    if (b != null && theme == 0) {
+    if (album) {
       palette = art.controls;
       // Reuse the decoded cover with the ImageView's existing center crop. The
       // gradient belongs to the image, behind the sharp sleeve and all controls.
@@ -189,7 +192,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     if (original) {
       background.setForeground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-          AlbumBackdrop.shading(dominant)));
+          AlbumBackdrop.shading(dominant, effects)));
       shell = alpha(mix(0xff09090c, dominant, .10f), 221);
       muted = mix(WHITE, companion, .15f);
       accent = mix(companion, WHITE, .66f);
@@ -202,8 +205,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     playGradient = new LinearGradient(playX - 16, 485, playX + 18, 507,
         transport.playStart, transport.playEnd, Shader.TileMode.CLAMP);
     int base = mix(panel, shell, .46f);
-    int primary = original ? dominant : theme == 0 ? palette[0] : accent;
-    int secondary = original ? companion : theme == 0 ? palette[3] : accent;
+    int primary = original ? dominant : AlbumBackdrop.usesPalette(theme) ? palette[0] : accent;
+    int secondary = original ? companion : AlbumBackdrop.usesPalette(theme) ? palette[3] : accent;
     stationWash =
         new LinearGradient(
             8,
@@ -905,9 +908,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
       flight = new Flight();
       p.io.execute(() -> {
         Bitmap atlas = asset("starling-flight.png");
-        Bitmap sky = asset("starling-sky.jpg");
         p.ui(() -> {
           birds = atlas;
+          invalidate();
+        });
+      });
+    }
+    if (viz == 3 && full && !originalCover && !requestedHorizon) {
+      requestedHorizon = true;
+      p.io.execute(() -> {
+        Bitmap sky = asset("starling-sky.jpg");
+        p.ui(() -> {
           horizon = sky;
           invalidate();
         });
@@ -947,7 +958,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.bottom = (singing ? 449 - reserve : 454) - (viz == 2 ? 10 : 0);
       a.space = a.bottom - a.top;
       a.safe = 0;
-      if (viz == 3) flight.draw(c, birds, horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
+      if (viz == 3) flight.draw(c, birds, originalCover ? null : horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
       immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
@@ -1006,7 +1017,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (popup == 1) return vizOptions;
     if (popup == 2)
       return new String[] {
-        "Player theme     ·     " + themeNames[theme],
+        "Player background     ·     " + AlbumBackdrop.NAMES[theme],
         "Synced lyrics     ·     " + (lyrics ? "On" : "Off"),
         "Visualizer     ·     " + visualizerName(),
         "Manage stations",
@@ -1158,7 +1169,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(left, 40, 952 - left, 430, 11, mix(panel, shell, .43f));
     text("Settings", x, 74, 21, ink, w, false, true, false);
     String[] names = {
-      "Player theme",
+      "Player background",
       "Synced lyrics",
       "Visualizer",
       "Stations",
@@ -1170,7 +1181,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Now playing"
     };
     String[] captions = {
-      themeNames[theme],
+      AlbumBackdrop.NAMES[theme],
       lyrics ? "On" : "Off",
       visualizerName(),
       "Manage stations",
@@ -1182,7 +1193,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Return"
     };
     String[] notes = {
-      "Choose album colors, dark mode or light mode.",
+      "Select for album artwork, a soft color wash, dark or light.",
       p.personalActive ? "Timed lyrics are not fetched for personal music." : "Use song details to find timed lyrics on LRCLIB.",
       "Choose how the player responds to music.",
       p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove stations from Pandora.",
@@ -1290,6 +1301,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.energy = env.energy;
     a.vocal = env.vocal;
     a.visualColors = visualColors;
+    a.coverWidth = originalCover ? cover.getWidth() : 0;
 
     int mode = a.mode;
     if (mode == 0 || mode == 4) a.values = levels.clone();
@@ -1662,7 +1674,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (which == 2)
         switch (choice) {
           case 0:
-            theme = (theme + 1) % 3;
+            theme = AlbumBackdrop.next(theme);
             setArt(p.art);
             save();
             popup = 2;
