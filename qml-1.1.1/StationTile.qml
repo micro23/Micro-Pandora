@@ -5,6 +5,11 @@ import qs.Ui
 Button {
   id: root
 
+  // Pooled ListView delegates still hold their previous station's URL.
+  // Hide them until reassigned so they cannot fetch a retired signature.
+  ListView.onPooled: visible = false
+  ListView.onReused: visible = true
+
   property alias stationKey: cover.stationKey
   property string thumbnail: ""
   property string cachedThumbnail: ""
@@ -81,12 +86,15 @@ Button {
       visible: root.centeredRow && root.currentStation
       anchors.horizontalCenter: parent.horizontalCenter
       spacing: Style.space(4)
-      PlaybackIndicator {
-        width: Style.space(11)
-        height: width
+      Loader {
+        active: visible
         anchors.verticalCenter: parent.verticalCenter
-        playing: root.playingStation
-        tone: root.accent
+        sourceComponent: PlaybackIndicator {
+          width: Style.space(11)
+          height: width
+          playing: root.playingStation
+          tone: root.accent
+        }
       }
       Text {
         textFormat: Text.PlainText
@@ -128,14 +136,16 @@ Button {
     }
   }
 
-  PlaybackIndicator {
+  Loader {
+    active: root.visible && root.playingStation && !root.centeredRow
     anchors.verticalCenter: parent.verticalCenter
     anchors.right: parent.right
     anchors.rightMargin: Style.space(8)
-    width: Style.space(12)
-    height: width
-    visible: root.playingStation && !root.centeredRow
-    playing: root.playingStation
-    tone: root.accent
+    sourceComponent: PlaybackIndicator {
+      width: Style.space(12)
+      height: width
+      playing: root.playingStation
+      tone: root.accent
+    }
   }
 }

@@ -28,6 +28,25 @@ mediump float reflectionTracer(mediump float u){
 }
 void main(){
     int id=gl_InstanceID;
+    if(uFace>1.5){
+        float side=uFace-2.;
+        float u=float(gl_VertexID/2)/160.;
+        float a=(side+u)*3.14159265;
+        vec2 unit=vec2(cos(a),sin(a));
+        vec2 normal=normalize(vec2(unit.x*uAspect-unit.y*uTilt,unit.y));
+        float across=float(gl_VertexID%2)*2.-1.;
+        float radius=id==0?1.006:.88;
+        vec2 xy=project(unit*radius)+normal*across*vec2(.0035,.0095);
+        gl_Position=vec4(xy*uSize,0.,1.);
+        nearSide=side;
+        level=id==0?1.:.51;
+        layer=3.;
+        wall=across;
+        facetUV=vec2(0.);
+        tracer=reflectionTracer(u+uSeconds*.041);
+        pigment=vec3(.26,.78,1.);
+        return;
+    }
     bool inner=id>=133;
     int ix;
     float count,radius,thickness,sweepOffset,weightStart;
@@ -52,7 +71,7 @@ void main(){
     float march=1.-abs(2.*identity-1.);
     float pitch=3.14159265/count;
     float theta=cell*pitch;
-    float halfPitch=pitch*(inner?.374:.404);
+    float halfPitch=pitch*(inner?.373:.427);
     float a=theta-halfPitch,b=theta+halfPitch;
     // Each rotating bar keeps its own frequency and sensitivity around the full disc.
     // A deterministic offset gives nearby bars distinct heights, without flickering.
@@ -62,12 +81,12 @@ void main(){
     float main=mix(band(bin),band(bin+1),frequency-float(bin));
     float shoulder=.5*(band(max(0,bin-2))+band(min(55,bin+3)));
     float detail=max(0.,main-shoulder);
-    float loud=clamp(1.19*main+.38*detail-.022,0.,1.);
+    float loud=clamp(1.06*main+.39*detail-.064,0.,1.);
     float kick=uDrive.y*(.035+.22*(1.-march)*(1.-march));
     float peak=clamp((loud+kick)*mix(.64,1.23,character),0.,1.);
     float depthGain=radius>.965?1.:radius>.90?.88:radius>.80?.82:.72;
     // Height moves along screen vertical, never tangentially.
-    float lift=.009+uRise*peak*depthGain;
+    float lift=.009+uRise*peak*(.21+.79*peak)*depthGain;
     vec2 q0=project(vec2(cos(a),sin(a))*(radius-thickness));
     vec2 q1=project(vec2(cos(b),sin(b))*(radius-thickness));
     vec2 q2=project(vec2(cos(b),sin(b))*radius);

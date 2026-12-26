@@ -62,6 +62,39 @@ class ReleaseUpdateTests(unittest.TestCase):
                 updater.latest_version()
         self.assertIsNone(updater.FixedOrigin().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
 
+    def test_tv_latest_alias_falls_back_to_highest_stable_desktop_tag(self):
+        tv = {"tag_name": "tv-v4.0.0", "draft": False, "prerelease": False}
+        newest = dict(tv, tag_name="v1.10.0")
+        first = [tv, dict(tv, tag_name="v1.9.0"), dict(tv, tag_name="v1.11.0", draft=True),
+                 dict(tv, tag_name="v3.0.0", prerelease=True), dict(tv, tag_name="v2.0.0-beta")] + [{}] * 5
+        with patch.object(updater, "get_metadata", side_effect=[tv, first, [newest]]) as get:
+            self.assertIs(updater.latest_release(), newest)
+            self.assertEqual(get.call_count, 3)
+        with patch.object(updater, "get_metadata", side_effect=[tv, [tv] * 10, [tv] * 10, [tv] * 10]) as get:
+            with self.assertRaisesRegex(ValueError, "stable desktop"):
+                updater.latest_release()
+            self.assertEqual(get.call_count, 4)
+
+    def test_linux_waits_for_verified_upload_and_rejects_short_body(self):
+        name = updater.LINUX_ARCHIVE
+        asset = {"name": name, "digest": "sha256:" + hashlib.sha256(b"data").hexdigest(),
+                 "size": 4, "state": "uploaded",
+                 "browser_download_url": updater.OMARCHY_ORIGIN[:-4] + "/releases/download/v1.2.3/" + name}
+        release = {"tag_name": "v1.2.3", "draft": False, "prerelease": False, "assets": [asset]}
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.object(updater.sys, "platform", "linux"), patch.object(updater, "linux_install_root", return_value=work), \
+                patch.object(updater, "get_metadata", return_value=release):
+            self.assertIs(updater.latest_desktop_release(), release)
+            for assets in ([], [asset, asset], [dict(asset, state="new")], [dict(asset, size=True)],
+                           [dict(asset, browser_download_url=asset["browser_download_url"].replace("micro23", "other"))]):
+                with self.subTest(assets=assets), patch.dict(release, assets=assets):
+                    with self.assertRaisesRegex(ValueError, "Linux download"):
+                        updater.latest_desktop_release()
+            with patch.object(updater, "build_opener") as opener:
+                opener.return_value.open.return_value = io.BytesIO(b"dat")
+                with self.assertRaisesRegex(ValueError, "unexpected size"):
+                    updater.download_asset(release, name, work / "linux.tar.gz")
+
     def test_only_apple_silicon_desktop_selects_highest_eligible_mac_release(self):
         valid = mac_release("v1.4.57")
         newer = mac_release("v1.10.1", prerelease=False)
@@ -155,6 +188,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         archive = Path(self.enterContext(tempfile.TemporaryDirectory())) / "fixture.zip"
         fixture = b"known ZIP bytes"
         release = mac_release("v1.4.55")
+        release["assets"][0]["size"] = len(fixture)
         release["assets"][0]["digest"] = "sha256:" + hashlib.sha256(fixture).hexdigest()
         http = Mock()
         with patch.object(updater, "build_opener", return_value=http):

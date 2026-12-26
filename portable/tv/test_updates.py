@@ -192,6 +192,152 @@ class MirrorUpdates(unittest.TestCase):
             self.assertEqual({key for key, _ in req.header_items()}, {"User-agent"})
 
 
+class ResilientUpdates(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        self.abi = "armeabi-v7a"
+        self.name = u.TV_NAMES[self.abi]
+        self.data = b"fixture of fully verified bytes"
+        self.sha = hashlib.sha256(self.data).hexdigest()
+        self.mirror, self.public = Mock(), Mock()
+        self.part = self.folder / ("update-" + self.sha + ".part")
+        self.candidate = self.folder / "candidate.apk"
+
+    def feed(self, patch=73, **edit):
+        variant = dict(filename=self.name, size=len(self.data), sha256=self.sha)
+        row = dict(schema=1, package=u.TV_PACKAGE, certificateSha256=u.TV_SIGNER,
+                   versionCode=1040000 + patch * 100, minSdk=24, tag=f"tv-v1.4.{patch}",
+                   variants={self.abi: variant})
+        return BytesIO(json.dumps({**row, **edit}).encode())
+
+    def release(self, patch=73, **edit):
+        tag = f"tv-v1.4.{patch}"
+        asset = dict(name=self.name, size=len(self.data), digest="sha256:" + self.sha,
+                     state="uploaded",
+                     browser_download_url=f"https://github.com/{u.REPO}/releases/download/{tag}/{self.name}")
+        return dict(tag_name=tag, draft=False, prerelease=False, assets=[{**asset, **edit}])
+
+    def page(self, *releases):
+        return BytesIO(json.dumps(releases).encode())
+
+    def run_update(self, cached=0, sha="", stop=None):
+        return u.refresh_release(self.folder, 1047200, 28, self.abi, cached, sha,
+                                 stop, self.mirror, self.public)
+
+    def test_github_overtakes_stale_mirror_across_pages(self):
+        self.mirror.open.side_effect = [self.feed(72)]
+        desktop = dict(tag_name="v1.5.30")
+        self.public.open.side_effect = [self.page(*([desktop] * 20)),
+                                        self.page(self.release(71), *([desktop] * 19)),
+                                        self.page(self.release(74), self.release(73)), BytesIO(self.data)]
+        self.assertEqual(self.run_update(), 1047400)
+        urls = [c.args[0].full_url for c in self.public.open.call_args_list]
+        self.assertEqual(urls[:3], [u.API, u.API + "&page=2", u.API + "&page=3"])
+        self.assertEqual(urls[3], self.release(74)["assets"][0]["browser_download_url"])
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+
+    def test_each_source_can_be_unavailable(self):
+        self.mirror.open.side_effect = [TimeoutError()]
+        self.public.open.side_effect = [self.page(self.release()), BytesIO(self.data)]
+        self.assertEqual(self.run_update(), 1047300)
+        self.mirror.open.side_effect = [self.feed(), BytesIO(self.data)]
+        self.public.open.side_effect = [OSError()]
+        self.assertEqual(self.run_update(), 1047300)
+        self.mirror.open.side_effect = [TimeoutError()]
+        self.public.open.side_effect = [TimeoutError()]
+        with self.assertRaises(TimeoutError):
+            self.run_update()
+
+    def test_exact_release_only_when_mirror_offline(self):
+        for bad in (dict(self.release(), draft=True), dict(self.release(), prerelease=True),
+                    dict(self.release(), tag_name="v1.4.73"), dict(self.release(), assets=None),
+                    self.release(state="starter"), self.release(digest=None),
+                    self.release(digest="sha256:missing"), self.release(size=True),
+                    self.release(name=u.ASSET), self.release(name=u.TV_NAMES["arm64-v8a"]),
+                    self.release(browser_download_url="https://github.com/another/release.apk")):
+            with self.subTest(bad=bad):
+                self.mirror.open.side_effect = [TimeoutError()]
+                self.public.open.side_effect = [self.page(bad)]
+                with self.assertRaises(ValueError):
+                    self.run_update()
+                self.assertFalse(self.candidate.exists())
+
+    def test_mirror_and_github_must_agree(self):
+        self.mirror.open.side_effect = [self.feed()]
+        self.public.open.side_effect = [self.page(self.release(digest="sha256:" + "c" * 64))]
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            self.run_update()
+        self.assertFalse(self.candidate.exists())
+
+    def test_cache_must_be_confirmed(self):
+        self.mirror.open.side_effect = [self.feed(), self.feed(), self.feed(), self.feed(72)]
+        self.public.open.side_effect = [OSError()] * 4
+        self.assertEqual(self.run_update(1047300, self.sha), -1047300)
+        with self.assertRaises(ValueError):
+            self.run_update(1047300, "0" * 64)
+        with self.assertRaises(ValueError):
+            self.run_update(1047400, self.sha)
+        self.assertEqual(self.run_update(), 0)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_mirror_download_failure_falls_back_to_matching_github_range(self):
+        self.mirror.open.side_effect = [self.feed(), BytesIO(self.data[:4])]
+        segment = BytesIO(self.data[4:])
+        segment.status = 206
+        segment.headers = {"Content-Range": f"bytes 4-{len(self.data)-1}/{len(self.data)}"}
+        self.public.open.side_effect = [self.page(self.release()), segment]
+        self.assertEqual(self.run_update(), 1047300)
+        self.assertEqual(self.public.open.call_args.args[0].get_header("Range"), "bytes=4-")
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+        self.assertFalse(self.part.exists())
+
+    def test_interrupted_download_survives_and_ignored_range_restarts(self):
+        self.mirror.open.side_effect = [self.feed(), BytesIO(self.data[:5]), self.feed(), BytesIO(self.data)]
+        self.public.open.side_effect = [OSError(), OSError()]
+        with self.assertRaises(OSError):
+            self.run_update()
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.part.read_bytes(), self.data[:5])
+        self.assertEqual(self.run_update(), 1047300)
+        self.assertEqual(self.mirror.open.call_args.args[0].get_header("Range"), "bytes=5-")
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+
+    def test_bad_range_bad_hash_and_excess_bytes_do_not_survive(self):
+        bad_range = BytesIO(self.data[4:])
+        bad_range.status, bad_range.headers = 206, {"Content-Range": "bytes 0-4/5"}
+        for response in (bad_range, BytesIO(self.data + b"!"), BytesIO(b"!" + self.data[1:])):
+            self.part.write_bytes(self.data[:4])
+            self.mirror.open.side_effect = [self.feed(), response]
+            self.public.open.side_effect = [OSError()]
+            with self.assertRaises(ValueError):
+                self.run_update()
+            self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_full_verified_partial_needs_no_duplicate_download(self):
+        self.part.write_bytes(self.data)
+        self.mirror.open.side_effect = [self.feed()]
+        self.public.open.side_effect = [TimeoutError()]
+        self.assertEqual(self.run_update(), 1047300)
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+        self.assertEqual(self.mirror.open.call_count, 1)
+
+    def test_cancelled_job_never_installs_or_creates_a_candidate(self):
+        stop = Mock()
+        stop.get.return_value = True
+        with self.assertRaises(InterruptedError):
+            self.run_update(stop=stop)
+        self.mirror.open.assert_not_called()
+        self.public.open.assert_not_called()
+        self.assertFalse(self.candidate.exists())
+
+    def test_redirects_cannot_leave_the_download_allowlist(self):
+        for origin, dest in ((u.API, "https://github.com/other.json"),
+                             ("https://github.com/file", "http://github.com/file"),
+                             ("https://github.com/file", "https://github.com.example.net/file")):
+            with self.assertRaises(ValueError):
+                u.ReleaseRedirects().redirect_request(u.Request(origin), None, 302, None, {}, dest)
 
 
 if __name__ == "__main__":

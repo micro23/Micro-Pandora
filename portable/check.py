@@ -18,7 +18,7 @@ import wave
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSettings, QTimer, Qt, QUrl, QObject, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QKeyEvent
 from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlComponent, QQmlEngine, QQmlExpression
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuick import QQuickItem, QSGRendererInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -534,12 +534,21 @@ def verify(app, phone, store=None, unlock=None):
                 js(f"service.visualizerMode = {ident}")
                 wait(700)
                 assert view.property("animateLevels"), name
+                if ident == 4:
+                    flock = locate("starlingVisualizer", view)
+                    assert flock and 400 <= flock.property("count") <= 760
+                    software = window.rendererInterface().graphicsApi() == QSGRendererInterface.GraphicsApi.Software
+                    assert flock.property("fallback") == software, "Unexpected flock rendering path"
+                    assert locate("starlingCanvas" if software else "starlingMesh", flock)
+                    before = flock.property("elapsed")
                 peak = 0
                 pictures = []
                 for _ in range(6):
                     peak = max(peak, max(view.property("displayLevels").toVariant()))
                     pictures.append(snapshot())
                     wait(105)
+                if ident == 4:
+                    assert flock.property("elapsed") > before, "Flock clock did not advance"
                 ink = max(difference(off, picture) for picture in pictures)
                 motion = max(difference(pictures[0], picture) for picture in pictures[1:])
                 assert peak > 0.12 and ink > 100 and motion > 100, (name, peak, ink, motion)

@@ -9,13 +9,20 @@ flat in mediump float layer;
 in vec2 facetUV;
 out vec4 color;
 void main(){
+    if(layer>2.5){
+        float a=1.-abs(wall);
+        float light=a*(.73+.18*nearSide+.09*tracer)*level;
+        color=vec4(mix(pigment,vec3(.87,.98,1.),tracer),1.)*light;
+        return;
+    }
     // Tracer and lane properties are constant across a bar; the vertex
     // pass evaluates them once per vertex instead of once per covered pixel.
     // Obsidian stays neutral-dark, with just enough reflection to show its shape.
-    vec3 hue=pigment*.96+vec3(.023);
+    float peak=max(pigment.r,max(pigment.g,pigment.b));
+    vec3 hue=pigment*(.85+.33*(1.-peak))+vec3(.032,.059,.082)*(1.-peak);
     vec3 highlight=mix(hue,vec3(1.),.34);
     float shade=layer>1.9?1.12:(layer>.9?.63:.81);
-    float top=pow(wall,1.7);
+    float top=wall*(.21+.79*wall);
     vec3 lit=hue*(.47 + .50*top + .49*level)*shade;
     lit+=mix(hue,highlight,.36)*.68*top*(.16+.54*level);
     lit+=mix(highlight,hue,.38)*tracer*top*(.17+.32*level);
@@ -30,7 +37,16 @@ void main(){
     // catches it, so the tops and the inner facets keep the cover material.
     float glint=(1.-smoothstep(0.,.13,wall))*(1.-step(.5,layer));
     lit+=glint*mix(hue,vec3(.28,.87,1.),.74)*(.50+.40*nearSide);
-    float opacity=(.75+.12*nearSide+.085*level)*mix(.78,1.,wall);
+    // Continuous basal highlight stitches the facets into illuminated
+    // orbital lanes while a narrow blade of light catches each raised cap.
+    vec3 seam=mix(hue,vec3(.26,.74,1.),.60);
+    float footing=1.-smoothstep(.0,.16,wall);
+    float crest=smoothstep(.89,1.,wall);
+    lit+=seam*footing*(.68+.51*tracer);
+    lit+=highlight*crest*(.11+.34*level+.14*tracer);
+    // Transparent quiet prisms leave the far ellipse and sky visible.
+    float opacity=(.29+.12*nearSide+.52*level)*mix(.71,1.,wall);
+    opacity=max(opacity,footing*(.55+.27*nearSide));
     // Fade exposed boundaries, never the joins between side, wall and top.
     vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
                      layer>1.5?1.-facetUV.y:facetUV.y);

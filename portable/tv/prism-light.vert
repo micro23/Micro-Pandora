@@ -35,8 +35,8 @@ void main() {
         float packet = glow(t-.55-.31*sin(music.z*2.),.13);
         float r = .0013+.53/optics.z+.0013*music.x;
         p = vec2(col==21 ? -.25 : mix(-.2688,-view.x,t),entry+t*.43*view.y+d*r);
-        c = vec3(1.72*glow(d,1.))+vec3(.47,.79,1.)*(.24*glow(d,3.)+.078*glow(d,12.));
-        c *= (.91+.35*music.x+.26*packet)*(1.-smoothstep(.78,1.,abs(v)));
+        c = vec3(1.72*glow(d,1.))+vec3(.47,.79,1.)*(.38*glow(d,3.)+.13*glow(d,12.));
+        c *= (1.10+.39*music.x+.31*packet)*(1.-smoothstep(.78,1.,abs(v)));
     } else {
         // Four strips inside the prism, 28 beyond the exit face. Twenty
         // samples per band plus a soft outer halo on either side.
@@ -44,13 +44,13 @@ void main() {
         float inside = min(1.,float(col)/4.);
         float v = (row-84.)/70.;
         float drive = v<0. ? 1.3*spread.x+.26*music.y : 1.3*spread.y+.24*spread.w;
-        float radius = view.y*min(.70,.22+.32*min(1.,drive)+.28*music.w);
+        float radius = view.y*min(.62,.19+.29*min(1.,drive)+.23*music.w);
         // A narrow cone starts under the entrance flare. The exit points
         // sit on y=sqrt(3)*x, so the bend follows the angled glass face.
         float mouth = .027+.021*music.x;
         float exitX = (entry-v*mouth)*.57735;
         float halfFan = mix(mix(.0018,mouth,inside),radius,t);
-        float endY = .452 - (.22+.055*music.y)*view.y;
+        float endY = .452 - (.32+.060*music.y)*view.y;
         p = vec2(mix(mix(-.257,exitX,inside),view.x,t),mix(entry,endY,t)-v*halfFan);
         float u = clamp(.5+.5*v,0.,1.);
         float band = u*7.;
@@ -62,15 +62,17 @@ void main() {
         float filament = sq(sq(.5+.5*cos(43.9823*u+.47*striae)));
         float thread = .5+.5*sin(183.*u+.73*striae+music.z*.6);
         filament *= smoothstep(2.,20.,halfFan*optics.z);
-        float reach = 1.-smoothstep(.27+.28*energy,.85+.15*energy,t);
+        float reach = 1.-smoothstep(.35+.24*energy,.99+.11*energy,t);
         float focus = glow(p.x-.2688,.09);
         float core = 1.-smoothstep(.87,1.12,abs(v));
         vec3 dye = spectral(u);
-        float hueGain = .54+.73*smoothstep(.09,.42,u)-.64*smoothstep(.73,1.,u);
+        float hueGain = .92+.26*smoothstep(.09,.42,u)-.29*smoothstep(.73,1.,u);
         vec3 emission = mix(dye,vec3(1.),.018+.13*focus+.14*flash+.76*sq(1.-inside));
-        c = emission*(.50+.68*energy+.84*flash)*(.77+.35*filament+.12*thread)*core*(.31+.84*reach);
+        c = emission*(.69+.88*energy+.83*flash)*(.61+.93*filament+.23*thread)*core*(.34+1.09*reach);
         c += dye*((.14+.27*energy)*filament*core*reach+.10*(1.-smoothstep(.85,1.2,abs(v))));
-        c *= hueGain*(1.-smoothstep(.91,1.,t));
+        // Highlight thin interior rays without breaking the continuous fan.
+        c += dye*core*(.29+.31*flash)*(glow(abs(v)-.82,.028)+.55*glow(v+.34,.023));
+        c *= hueGain*(1.-smoothstep(.94,1.04,t));
         c *= .72+.28*inside;
     }
     // Keep the incident halo from ending in a vertical edge at the split.

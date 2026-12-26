@@ -1,6 +1,7 @@
 """Public TV updates, with no listener cookies, credentials or API keys."""
 
 import hashlib
+from http.client import HTTPException
 import json
 import os
 import re
@@ -100,7 +101,7 @@ def refresh_mirror(folder, installed, sdk, abi, cached_build, cached_sha, opener
 class ReleaseRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
-        if target.scheme != "https" or target.netloc not in (
+        if urlsplit(req.full_url).netloc == "api.github.com" or target.scheme != "https" or target.netloc not in (
             "github.com",
             "release-assets.githubusercontent.com",
             "objects.githubusercontent.com",
@@ -181,3 +182,163 @@ def save_verified(folder, fetch, row):
         return code
     finally:
         part.unlink(missing_ok=True)
+
+
+# The installed client and the release tools share the constants and parsers
+# above. Current clients can also verify a published TV build independently
+# if the mirror is unreachable or lags a release.
+def _active(stop):
+    if stop is not None and stop.get():
+        raise InterruptedError("Android stopped the update job")
+
+
+def _github_offer(installed, abi, opener, stop):
+    # Tags also include desktop releases. Walk past pages without a stable
+    # TV build. A complete absence is an error, not evidence of being current.
+    best = None
+    seen = set()
+    for page in range(1, 7):
+        _active(stop)
+        url = API if page == 1 else f"{API}&page={page}"
+        with opener.open(Request(url, headers={"User-Agent": "Micro-Pandora-TV",
+                                              "Accept": "application/vnd.github+json"}),
+                         timeout=15) as response:
+            data = response.read(2097153)
+        if len(data) > 2097152:
+            raise ValueError("Oversized release list")
+        rows = json.loads(data)
+        if not isinstance(rows, list):
+            raise ValueError("Invalid release list")
+        for row in rows:
+            if (not isinstance(row, dict) or row.get("draft") is not False
+                    or row.get("prerelease") is not False
+                    or not isinstance(row.get("assets"), list)
+                    or not isinstance(row.get("tag_name"), str)
+                    or not row["tag_name"].startswith("tv-v")):
+                continue
+            # A universal APK has different bytes from either mirror slot.
+            # Require the exact variant to keep the cache interchangeable.
+            assets = [a for a in row.get("assets", []) if isinstance(a, dict)
+                      and a.get("name") == TV_NAMES[abi]
+                      and a.get("state") == "uploaded" and isinstance(a.get("digest"), str)]
+            chosen = choose([dict(row, assets=assets)], 0, abi)
+            if chosen:
+                seen.add(chosen[0])
+                if not best or chosen[0] > best[0]:
+                    best = chosen
+        # The list is not sorted by semantic version. Include neighboring
+        # TV releases if a page boundary falls just after the first one.
+        if len(rows) < 20 or len(seen) >= 2:
+            break
+    if not best:
+        raise ValueError("No published TV package found")
+    return best if best[0] > installed else None
+
+
+def _save_release(folder, row, fetchers, stop):
+    """Resume only the byte range for this checksum. Never expose a partial APK."""
+    code, _, size, digest = row
+    part = folder / ("update-" + digest + ".part")
+    if part.exists() and part.stat().st_size > size:
+        part.unlink()
+    for fetch in fetchers:
+        _active(stop)
+        offset = part.stat().st_size if part.exists() else 0
+        try:
+            if offset < size:
+                with fetch(offset) as response:
+                    status = getattr(response, "status", 200)
+                    if status == 206:
+                        expected = f"bytes {offset}-{size-1}/{size}"
+                        if not offset or response.headers.get("Content-Range") != expected:
+                            part.unlink(missing_ok=True)
+                            raise ValueError("Unexpected update range")
+                    elif status == 200:
+                        # Mirrors and proxies can ignore a Range request.
+                        offset = 0
+                    else:
+                        raise OSError("Update download unavailable")
+                    with part.open("ab" if offset else "wb") as out:
+                        while True:
+                            _active(stop)
+                            block = response.read(65536)
+                            if not block:
+                                break
+                            if out.tell() + len(block) > size:
+                                part.unlink(missing_ok=True)
+                                raise ValueError("Excess update data")
+                            out.write(block)
+                        if out.tell() != size:
+                            raise OSError("Interrupted update download")
+                        out.flush()
+                        os.fsync(out.fileno())
+            _active(stop)
+            sha = hashlib.sha256()
+            with part.open("rb") as stream:
+                for block in iter(lambda: stream.read(65536), b""):
+                    _active(stop)
+                    sha.update(block)
+            if part.stat().st_size != size or sha.hexdigest() != digest:
+                part.unlink(missing_ok=True)
+                raise ValueError("Update verification failed")
+            os.replace(part, folder / "candidate.apk")
+            return code
+        except (OSError, HTTPException):
+            _active(stop)
+            if fetch is fetchers[-1]:
+                raise
+
+
+def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, stop=None,
+                    mirror=None, github=None):
+    """Return a verified newer package, the confirmed negative cache code, or zero."""
+    if abi not in TV_NAMES or sdk < 24:
+        raise ValueError("Unsupported TV platform")
+    if cached_build and (cached_build <= installed or not isinstance(cached_sha, str)
+                         or not re.fullmatch(r"[a-f0-9]{64}", cached_sha)):
+        raise ValueError("Invalid update cache metadata")
+    _active(stop)
+    mirror = mirror or build_opener(NoMirrorRedirects())
+    github = github or build_opener(ReleaseRedirects())
+    rows = []
+    try:
+        offered, _ = mirror_offer(installed, sdk, abi, mirror)
+        rows.append((offered, mirror))
+    except (OSError, HTTPException, json.JSONDecodeError, UnicodeError):
+        _active(stop)
+    try:
+        published = _github_offer(installed, abi, github, stop)
+        rows.append((published, github))
+    except (OSError, HTTPException, ValueError):
+        _active(stop)
+        if not rows:
+            raise
+    best = max((row for row, _ in rows if row), key=lambda row: row[0], default=None)
+    folder = Path(folder)
+    if cached_build and (not best or best[0] < cached_build):
+        raise ValueError("No current source confirms the cached build")
+    for item in folder.glob("update-*.part"):
+        if re.fullmatch(r"update-[a-f0-9]{64}\.part", item.name) and (
+                not best or item.name != "update-" + best[3] + ".part" or best[0] == cached_build):
+            item.unlink(missing_ok=True)
+    if not best:
+        return 0
+    fetchers = []
+    for row, opener in rows:
+        if not row or row[0] != best[0]:
+            continue
+        if row[2:] != best[2:]:
+            raise ValueError("Published builds disagree on package bytes")
+
+        def fetch(offset, url=row[1], source=opener):
+            headers = {"User-Agent": "Micro-Pandora-TV", "Accept-Encoding": "identity"}
+            if offset:
+                headers["Range"] = f"bytes={offset}-"
+            return source.open(Request(url, headers=headers), timeout=20)
+
+        fetchers.append(fetch)
+    if cached_build == best[0]:
+        if cached_sha != best[3]:
+            raise ValueError("Update bytes changed for the same build")
+        return -cached_build
+    return _save_release(folder, best, fetchers, stop)

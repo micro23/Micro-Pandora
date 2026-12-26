@@ -30,8 +30,13 @@ Item {
 
   function advance(dt) {
     pending += dt
-    if (pending < 1 / 30) return
-    const actual = Math.floor(pending * 30) / 30
+    // A detached or software canvas stays at 30 Hz. The mesh can follow
+    // the display clock without repainting or uploading a full-screen bitmap.
+    const accelerated = Window.window && gpu.visible && gpu.status === ShaderEffect.Compiled
+    // Small display-clock jitter should not turn two 16 ms frames into
+    // one 33 ms jump. Retain the fixed 30 Hz software cadence.
+    if (pending < (accelerated ? .015 : 1 / 30)) return
+    const actual = accelerated ? pending : Math.floor(pending * 30) / 30
     pending -= actual
     const follow = 1 - Math.exp(-actual / 0.20)
     bass += (envelope.bass - bass) * follow
@@ -44,31 +49,70 @@ Item {
     elapsed += actual
     travel += actual * (0.42 + 0.31 * bass)
     wingPhase += actual * (14.0 + 18.0 * air)
-    canvas.requestPaint()
+    if (fallback) canvas.requestPaint()
   }
 
   // Quantize density to avoid reallocating the flock on every resize event.
   readonly property int count: Math.max(400, Math.min(760, 40 * Math.round(width / 68)))
-  readonly property var birds: Flight.makeFlock(count)
-  readonly property real wingspan: Math.max(4, Math.min(18, width * (height > width ? 0.0165 : 0.0135), height * 0.046))
+  readonly property var birds: fallback || !Window.window ? Flight.makeFlock(count) : []
+  readonly property real wingspan: Math.max(4, Math.min(18, width * (height > width ? 0.0195 : 0.0135), height * 0.046))
   readonly property url atlas: Qt.resolvedUrl("starling-flight.png")
   // A bright album can still sit behind a dark sky. Tiny silhouettes need
   // contrast against the dimmed stage even when its first swatch is white.
   readonly property var ink: {
-    const light = Api.luma(backdropColor)
+    const light = root.panoramic ? 0 : Api.luma(backdropColor)
     const floor = light > 0.40 ? light : 0.042
     const colors = tones.length ? tones : litTones
     return Api.diffuseSamples(colors.map(color => Api.stageInk(color, floor)), 0.055)
   }
-  onInkChanged: canvas.requestPaint()
-  onBirdsChanged: canvas.requestPaint()
+  onInkChanged: if (fallback) canvas.requestPaint()
+  onBirdsChanged: if (fallback) canvas.requestPaint()
+
+  property bool panoramic: false
+  readonly property bool fallback: GraphicsInfo.api === GraphicsInfo.Software
+    || GraphicsInfo.api === GraphicsInfo.Unknown || gpu.status === ShaderEffect.Error
+    || wingImage.status === Image.Error
+  readonly property real lightGain: calmLight
+    ? Math.min(1, .81 + .22 * calmBalance + .11 * calmEnergy) : 1
+  function tint(fraction) {
+    return ink[Math.round(fraction * (ink.length - 1))] || "#a7d9ff"
+  }
+  Image {
+    id: wingImage
+    source: GraphicsInfo.api === GraphicsInfo.Software ? "" : root.atlas
+    visible: false
+    smooth: true
+    mipmap: true
+  }
+  ShaderEffect {
+    id: gpu
+    objectName: "starlingMesh"
+    anchors.fill: parent
+    visible: !root.fallback && wingImage.status === Image.Ready && root.ink.length > 0
+    opacity: root.lightGain
+    mesh: GridMesh { resolution: Qt.size(3 * root.count - 1, 1) }
+    readonly property vector4d viewport: Qt.vector4d(width, height, root.wingspan, root.count)
+    readonly property vector4d clockData: Qt.vector4d(root.elapsed, root.travel, root.wingPhase, root.air)
+    readonly property vector4d steering: Qt.vector4d(root.bass, root.turn, root.waveAge, root.waveStrength)
+    readonly property vector4d trail: Qt.vector4d(root.oldWaveAge, root.oldWaveStrength,
+      !root.panoramic && Api.luma(root.backdropColor) > .40 ? 1 : 0, root.panoramic ? 1 : 0)
+    readonly property color tint0: root.tint(0)
+    readonly property color tint1: root.tint(.125)
+    readonly property color tint2: root.tint(.25)
+    readonly property color tint3: root.tint(.375)
+    readonly property color tint4: root.tint(.5)
+    property var wingMap: wingImage
+    vertexShader: "starling.vert.qsb"
+    fragmentShader: "starling.frag.qsb"
+  }
 
   Canvas {
     id: canvas
     objectName: "starlingCanvas"
     // Reduce Motion freezes spatial movement. Only the flock's light follows
     // the changing balance between high and low frequencies.
-    opacity: root.calmLight ? Math.min(1, 0.81 + 0.22 * root.calmBalance + 0.11 * root.calmEnergy) : 1
+    visible: root.fallback
+    opacity: root.lightGain
     // A Retina backing store otherwise uploads several million transparent
     // pixels for a flock of tiny silhouettes on every wingbeat.
     readonly property real density: Math.min(2, Screen.devicePixelRatio)
@@ -79,9 +123,16 @@ Item {
     transformOrigin: Item.TopLeft
     antialiasing: true
     smooth: true
-    Component.onCompleted: loadImage(root.atlas)
+    function activate() {
+      if (!visible) return
+      if (isImageLoaded(root.atlas)) requestPaint()
+      else loadImage(root.atlas)
+    }
+    Component.onCompleted: activate()
+    onVisibleChanged: activate()
     onImageLoaded: requestPaint()
     onPaint: {
+      if (!visible) return
       const ctx = getContext("2d")
       if (!ctx || !width || !height || !isImageLoaded(root.atlas)) return
       ctx.reset()

@@ -50,7 +50,48 @@ public final class ContourBench {
     return hash;
   }
 
+  // Exercise every full-screen ornament, including all 32 detached caps,
+  // at several travel phases. An underestimated vertex pool will fail here.
+  private static void fullScreen() {
+    Field.Frame f = fixture();
+    f.full = true;
+    f.left = f.top = 2;
+    f.right = 958;
+    f.bottom = 454;
+    f.space = 452;
+    f.safe = 0;
+    f.mid = f.high = f.flash = f.air = f.vocal = f.voice = 1;
+    Arrays.fill(f.peaks, 1);
+    for (float[] row : f.history) Arrays.fill(row, 1);
+    Contours c = new Contours();
+    c.f = f;
+    c.w = f.right - f.left;
+    c.h = f.bottom - f.top;
+    int largest = 0;
+    for (float level : new float[] {0, .86f, 1, -1}) {
+      for (int k = 0; k < f.values.length; k++)
+        f.values[k] = level >= 0 ? level : (k % 2 == 0 ? .3f : .86f);
+      for (int i = 0; i < 95; i++) {
+        f.position = i;
+        f.phase = i * .09f;
+        f.age = i / 95f;
+        f.beat = 1;
+        for (int mode : new int[] {0, 1, 4}) {
+          c.n = 0;
+          f.mode = mode;
+          if (mode == 0) c.spectrum();
+          else if (mode == 1) c.mirror();
+          else c.echo();
+          verify(c, 0);
+          largest = Math.max(largest, c.n / 6);
+        }
+      }
+    }
+    System.out.println("Full-screen contour checks passed, up to " + largest + " vertices");
+  }
+
   public static void main(String[] args) {
+    fullScreen();
     Field.Frame f = fixture();
     Contours c = new Contours();
     c.f = f;

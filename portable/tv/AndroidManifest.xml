@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1047200" android:versionName="1.4.72-tv">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.micro23.micropandora.tv32" android:versionCode="1047300" android:versionName="1.4.73-tv">
 <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -9,6 +11,7 @@
 <uses-feature android:name="android.software.leanback" android:required="true"/>
 <queries><intent><action android:name="android.content.pm.action.CONFIRM_INSTALL"/></intent></queries>
 <application android:icon="@drawable/icon" android:banner="@drawable/banner" android:label="Micro-Pandora" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+<service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
 <receiver android:name=".UpdateInstallResult" android:exported="false"/>
 <provider android:name=".ApkProvider" android:authorities="org.micro23.micropandora.tv32.updates" android:exported="false" android:grantUriPermissions="true"/>
 <activity android:name=".Player" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|uiMode">

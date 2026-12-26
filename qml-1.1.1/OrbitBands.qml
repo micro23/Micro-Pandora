@@ -120,10 +120,20 @@ Item {
         ctx.reset()
         ctx.beginPath()
         ctx.ellipse(13, 13, width - 26, height - 26)
-        for (let band = 12; band > 0; --band) {
+        for (let band = 8; band > 0; --band) {
           ctx.lineWidth = band * 2 - 1
           const alpha = band === 1 ? .96 : .46 / (band * band * .40)
           ctx.strokeStyle = Qt.rgba(light.r, light.g, light.b, alpha)
+          ctx.stroke()
+        }
+        // Fine inner and outer tracks share the cached canvas and the ring's
+        // transform. No additional per-frame geometry, paint or texture upload.
+        const rx = (width-26)*.5, ry = (height-26)*.5
+        for (const ratio of [1.009, .929, .827, .762]) {
+          ctx.beginPath()
+          ctx.ellipse(width*.5-rx*ratio, height*.5-ry*ratio, 2*rx*ratio, 2*ry*ratio)
+          ctx.lineWidth = ratio > 1 ? 2.0 : 1.35
+          ctx.strokeStyle = Qt.tint(light, ratio > 1 ? "#96cffbff" : "#7149befe")
           ctx.stroke()
         }
       }
@@ -192,6 +202,52 @@ Item {
       fragmentShader: "orbit-sphere.frag.qsb"
     }
     SaturnBars { id: front; objectName: "orbitFrontShader"; nearPass: 1 }
+
+    // The planet occludes the rear half of each rail. The near half goes
+    // in front of it, using the same projection and tilt as the bars. Only
+    // the transform animates, so the cached surface is a narrow half-ellipse.
+    Canvas {
+      id: nearRails
+      readonly property color light: root.orbitLight
+      readonly property real rx: ringLight.rx
+      readonly property real ry: ringLight.ry * .29
+      x: root.originX - width / 2
+      y: root.centerY - 4
+      width: rx * 2 + 12
+      height: ry + 12
+      transform: Matrix4x4 {
+        readonly property real slope: -root.tilt * root.ringHeight / Math.max(1, root.ringWidth)
+        matrix: Qt.matrix4x4(1, 0, 0, 0,
+                            slope, 1, 0, -slope * nearRails.width / 2,
+                            0, 0, 1, 0,
+                            0, 0, 0, 1)
+      }
+      onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
+      onLightChanged: requestPaint()
+      onPaint: {
+        const c = getContext("2d")
+        c.reset()
+        c.beginPath()
+        c.rect(0, 4, width, height)
+        c.clip()
+        const beam = c.createLinearGradient(0, 0, width, 0)
+        for (const u of [0, .18, .38, .58, .79, 1])
+          beam.addColorStop(u, Qt.tint(light, "#885cd1ff"))
+        for (const u of [.12, .305, .64, .865])
+          beam.addColorStop(u, "#e9fbff")
+        for (const r of [1, .94, .828, .766]) {
+          c.beginPath()
+          c.ellipse(width / 2 - rx*r, 4 - ry*r, 2*rx*r, 2*ry*r)
+          c.lineWidth = r === 1 ? 4 : 2.2
+          c.strokeStyle = Qt.rgba(light.r, light.g, light.b, .18)
+          c.stroke()
+          c.lineWidth = r === 1 ? 1.4 : .88
+          c.strokeStyle = beam
+          c.stroke()
+        }
+      }
+    }
   }
 
   // Preserve the same count, rotation, tilt and upright rises when the

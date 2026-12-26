@@ -9,9 +9,9 @@ import java.util.*;
 final class Bands {
   volatile boolean stop;
   volatile int count;
-  final float[][] frames = new float[60000][];
-  final Stereo fft = new Stereo();
-  int remaining;
+  // The volatile count publishes completed rows to the UI. Allocate the
+  // index and FFT buffers on the decoder thread, only for a usable track.
+  private float[][] frames;
 
   float[] at(int ms) {
     int i = Math.max(0, ms / 25);
@@ -31,7 +31,10 @@ final class Bands {
           break;
         }
       }
-      if (fmt == null) return;
+      if (fmt == null || stop) return;
+      frames = new float[60000][];
+      Stereo fft = new Stereo();
+      int remaining = 0;
       codec = MediaCodec.createDecoderByType(fmt.getString("mime"));
       codec.configure(fmt, null, null, 0);
       codec.start();

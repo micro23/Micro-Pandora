@@ -21,8 +21,9 @@ void main() {
     if(bridge>.5) discard;
     float wall=wallDriveFace.x, level=wallDriveFace.y, layer=wallDriveFace.z;
     vec3 pigment=texture(paletteStrip,vec2(pigmentIndex,.125)).rgb;
-    float tracer=pow(.5+.5*cos(6.283185*(tint.x*3.-.30)),14.);
-    vec3 hue=pigment*.96+vec3(.023);
+    float tracer=tint.x;
+    float luma=dot(pigment,vec3(.2126,.7152,.0722));
+    vec3 hue=pigment*.96+vec3(.023)+vec3(.025,.097,.18)*(1.-luma);
     vec3 highlight=mix(hue,vec3(1.),.34);
     float shade=layer>1.9?1.12:(layer>.9?.63:.81);
     float top=pow(wall,1.7);
@@ -36,7 +37,14 @@ void main() {
     vec3 prism=mix(hue,vec3(1.),.42);
     lit+=prism*rim*(.27+.20*level+.14*step(1.9,layer));
     lit+=vec3(.18,.46,.63)*rim*nearPass*.16;
-    float opacity=(.75+.12*tint.z+.085*level)*mix(.78,1.,wall);
+    float lip = 1.-smoothstep(.0,.075,1.-wall);
+    float foot = 1.-smoothstep(.0,.12,wall);
+    lit += mix(highlight,vec3(.76,.97,1.),.49) * (lip*(.15+.37*level)+.41*foot);
+    lit += prism * (rim*.18 + .20*tracer*level);
+    float opacity=(.44+.12*tint.z+.12*level)*mix(.52,1.,wall);
+    opacity = max(opacity,.82*max(foot,lip));
+    lit += mix(prism,vec3(.88,.96,1.),.58) * (foot*.70+tracer*(lip+.45*rim));
+    lit += vec3(.32,.42,.49)*lip*level;
     vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
                      layer>1.5?1.-facetUV.y:facetUV.y);
     vec2 aa=clamp(.5+outside/min(.80*footprint,.22),0.,1.);

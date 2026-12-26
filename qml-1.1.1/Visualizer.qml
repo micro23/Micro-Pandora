@@ -128,7 +128,10 @@ Item {
   property var levels: blankLevels()
   property var displayLevels: blankLevels()
   property var peakLevels: blankLevels()
+  // Only the capture and smoothing loops read these private maxima.
+  // Keep their storage between ticks, unlike the published arrays.
   property var heldLevels: []
+  property string previousLine: ""
   property bool settling: false
   // The selected visualizer runs at full motion during active playback.
   // Audio-route startup affects reactive bars, not Orbit's mechanical roll.
@@ -230,27 +233,41 @@ Item {
   }
 
   function parseFrame(line) {
-    var parts = String(line || "").replace(/;+$/, "").trim().split(";")
-    if (parts.length < barCount) return
+    const text = String(line || "")
+    const count = Math.max(0, barCount)
+    const current = levels
+    let next = current
+    let changed = current.length !== count
+    // Silence and steady notes often repeat. Reuse the decoded bins but
+    // keep feeding newly activated detectors below. onLevelsChanged
+    // invalidates the cache when capture stops or the stream changes.
+    if (changed || !text || text !== previousLine) {
+      const parts = (text.endsWith(";") ? text.replace(/;+$/, "") : text).split(";")
+      if (parts.length < count) return
+      next = new Array(count)
+      const last = Math.max(1, count - 1)
+      for (let i = 0; i < count; ++i) {
+        const raw = +parts[i]
+        // showfreqs already compresses amplitude with a cube root. Keep
+        // dynamics while making quieter upper harmonics legible.
+        const tilt = 1.25 + 0.45 * i / last
+        const unit = raw > 2 && raw < Infinity ? Math.min(1, (raw - 2) / 98) : 0
+        const value = unit * tilt / (1 + (tilt - 1) * unit)
+        next[i] = value
+        changed = changed || value !== current[i]
+      }
+      if (changed) {
+        levels = next
+        if (animateLevels) {
+          const held = heldLevels
+          held.length = count
+          for (let i = 0; i < count; ++i)
+            held[i] = Math.max(next[i], held[i] || 0)
+        }
+      }
+      previousLine = text
+    }
     captureFailures = 0
-    var next = []
-    var changed = levels.length !== barCount
-    for (var i = 0; i < root.barCount; i++) {
-      var raw = Number(parts[i] || 0)
-      if (!isFinite(raw)) raw = 0
-      // showfreqs already compresses amplitude with a cube root. Keep
-      // dynamics while making quieter upper harmonics legible.
-      var tilt = 1.25 + 0.45 * i / Math.max(1, barCount - 1)
-      var unit = Api.clampUnit((raw - 2) / 98)
-      var level = unit * tilt / (1 + (tilt - 1) * unit)
-      next.push(level)
-      changed = changed || level !== levels[i]
-    }
-    if (changed) {
-      levels = next
-      if (animateLevels)
-        heldLevels = next.map((value, i) => Math.max(value, heldLevels[i] || 0))
-    }
     // A repeated input cannot trigger a rising edge. Always prime a new
     // detector after activation even if the signal was already steady.
     if (stage.item && displayMode === 7) stage.item.samplePrism(next, changed)
@@ -264,30 +281,31 @@ Item {
     const attack = 1 - Math.exp(-dt / (pitchHalo ? 0.086 : displayMode === 7 ? 0.16 : 0.075))
     const release = 1 - Math.exp(-dt / (pitchHalo ? 0.275 : displayMode === 7 ? 0.36 : 0.23))
     const holdDecay = Math.exp(-dt / 0.070)
-    const peakAttack = 1 - Math.exp(-dt / 0.035)
-    const source = levels, heldSource = heldLevels, previousLevels = displayLevels
+    const count = Math.max(0, barCount)
+    const source = levels, held = heldLevels, previousLevels = displayLevels
     const oldPeaks = trackPeaks ? peakLevels : null
-    const next = [], held = [], peaks = []
+    const peakAttack = oldPeaks ? 1 - Math.exp(-dt / 0.035) : 0
+    const next = new Array(count), peaks = oldPeaks ? new Array(count) : null
+    held.length = count
     let moving = false
-    for (let i = 0; i < barCount; ++i) {
+    for (let i = 0; i < count; ++i) {
       const input = source[i] || 0
-      const target = Math.max(input, heldSource[i] || 0)
+      const target = Math.max(input, held[i] || 0)
       const previous = previousLevels[i] || 0
       let value = previous + (target - previous) * (target > previous ? attack : release)
       const remaining = target * holdDecay
-      held.push(remaining > 0.001 ? remaining : 0)
+      held[i] = remaining > 0.001 ? remaining : 0
       if (held[i] <= input && Math.abs(value - input) < 0.001) value = input
-      next.push(value)
+      next[i] = value
       moving = moving || value !== input || held[i] > input
       if (oldPeaks) {
         const old = oldPeaks[i] || 0
         const peak = Math.max(value, target > old ? old + (target - old) * peakAttack : old - dt * 0.78)
-        peaks.push(peak)
+        peaks[i] = peak
         moving = moving || Math.abs(peak - value) > 0.001
       }
     }
     displayLevels = next
-    heldLevels = held
     if (oldPeaks) peakLevels = peaks
     settling = moving
   }
@@ -295,6 +313,7 @@ Item {
   onTrackPeaksChanged: if (trackPeaks) peakLevels = displayLevels
 
   onLevelsChanged: {
+    previousLine = ""
     if (animateLevels) settling = true
     else {
       displayLevels = levels

@@ -29,8 +29,11 @@ void main() {
     float rim=1.-smoothstep(.01,.12,min(side,min(abs(facet.y-.5)*3.,1.-facet.y)));
     vec3 shade=mineral*(.49+.44*high+.41*drive+.19*face);
     shade+=mix(mineral,vec3(1.),.34)*(.23*rim+.22*face+.12*drive*high);
-    float alpha=(.69+.14*nearPass+.11*drive)*(.78+.22*high);
-    // The narrow bars remain solid inside; only fade their rasterized edges.
+    float rail = 1.-smoothstep(.0,.08,facet.y);
+    float light = rail*.92+.28*rim+.30*face*drive;
+    shade += mix(mineral,vec3(.68,.92,1.),.56)*light + vec3(.012,.057,.086);
+    float alpha=(.49+.11*nearPass+.12*drive)*(.65+.35*high);
+    // Keep the glass faces translucent and only fade their rasterized edges.
     // Do not soften the interior crease at facet.y == .5.
     vec2 edge=min(facet,1.-facet);
     vec2 aa=clamp(.5 + edge/min(.80*footprint,.22),0.,1.);

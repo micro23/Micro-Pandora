@@ -42,6 +42,7 @@ void main() {
     else if (id<133) { ix=id-68;  count=65.;radius=.94; thickness=.043;sweepOffset=.62;weightStart=136.;stride=49.; }
     else if (id<194) { ix=id-133; count=61.;radius=.828;thickness=.044;sweepOffset=.37;weightStart=266.;stride=47.; }
     else             { ix=id-194; count=56.;radius=.766;thickness=.044;sweepOffset=.77;weightStart=388.;stride=43.; }
+    thickness *= .59;
     float travel=.5+sweepOffset+motion.x*(inner?-1./54.:1./36.)*count*2.;
     float slot=nearPass*count+float(ix);
     float cell=slot+fract(travel);
@@ -52,7 +53,7 @@ void main() {
     float march=1.-abs(2.*identity-1.);
     float pitch=3.14159265/count;
     float theta=cell*pitch;
-    float halfPitch=pitch*(inner?.405:.436);
+    float halfPitch=pitch*(inner?.242:.269);
     float a=theta-halfPitch,b=theta+halfPitch;
     float character=fract((barId+17.*sweepOffset)*.618033989);
     float frequency=clamp(march*55.+(character-.5)*4.,0.,55.);
@@ -64,7 +65,7 @@ void main() {
     float kick=motion.w*(.035+.22*(1.-march)*(1.-march));
     float peak=clamp((loud+kick)*mix(.64,1.23,character),0.,1.);
     float depthGain=radius>.965?1.:radius>.90?.88:radius>.80?.82:.72;
-    float lift=.014+motion.z*peak*depthGain;
+    float lift=.0065+motion.z*peak*depthGain*.82;
     vec2 q0=project(vec2(cos(a),sin(a))*(radius-thickness));
     vec2 q1=project(vec2(cos(b),sin(b))*(radius-thickness));
     vec2 q2=project(vec2(cos(b),sin(b))*radius);
@@ -78,5 +79,8 @@ void main() {
     gl_Position=qt_Matrix*vec4(geometry.xy+vec2(xy.x,-xy.y)*geometry.zw,qt_Vertex.z,qt_Vertex.w);
     wallDriveFace=vec3(top,peak,float(face));
     facetUV=vec2(right?1.:0.,row);
-    tint=vec3(identity,inner?.52:1.,nearPass);
+    // Identity is constant across a facet. Evaluate the traveling highlight
+    // per vertex instead of running a trigonometric function at every pixel.
+    float tracer = pow(.5+.5*cos(6.283185*(identity*3.-.30)),14.);
+    tint=vec3(tracer,inner?.52:1.,nearPass);
 }

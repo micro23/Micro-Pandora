@@ -21,7 +21,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final ImageView background;
   final SharedPreferences prefs;
   final Typeface sans, icons;
-  Bitmap birds;
+  Bitmap birds, horizon;
   boolean reportedGrid;
   final Paint brush = new Paint(7);
   int[] palette;
@@ -134,8 +134,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   Bitmap asset(String name) {
-    try (java.io.InputStream in = p.getAssets().open(name + ".png")) {
-      return BitmapFactory.decodeStream(in);
+    try (java.io.InputStream in = p.getAssets().open(name)) {
+      Bitmap image = BitmapFactory.decodeStream(in);
+      if (image != null) image.prepareToDraw();
+      return image;
     } catch (Exception e) {
       return null;
     }
@@ -152,13 +154,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return (color & 0xffffff) | (value << 24);
   }
 
-  void setArt(Bitmap b) {
+  void setArt(TrackArtwork art) {
+    Bitmap b = art == null ? null : art.cover;
     cover = b;
     if (paletteTheme==theme && paletteCover==b) return;
     paletteCover=b;
     backdropRevision++;
     paletteTheme=theme;
-    visualColors=b!=null && theme==0 ? p.artColors : AlbumPalette.DEFAULT;
+    visualColors=b!=null && theme==0 ? art.colors : AlbumPalette.DEFAULT;
     boolean light = theme == 2;
     ink = light ? 0xff18172c : WHITE;
     muted = light ? 0xff464158 : 0xffcfcadd;
@@ -168,48 +171,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     background.setBackgroundColor(light ? 0xffdedfeb : 0xff121324);
     background.setImageBitmap(null);
     if (b != null && theme == 0) {
-      Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true);
-      int[] pix = new int[2304];
-      tiny.getPixels(pix, 0, 48, 0, 0, 48, 48);
-      if (tiny!=b) tiny.recycle();
-      int[] sw = new int[5];
-      float[] hsv = new float[3];
-      int[] bins = new int[24], tones = new int[24];
-      float[] best = new float[24];
-      for (int i = 0; i < pix.length; i++) {
-        Color.colorToHSV(pix[i], hsv);
-        if (hsv[1] < .10f || hsv[2] < .12f) continue;
-        int group = (int) hsv[0] / 15 % 24;
-        bins[group]++;
-        float score = hsv[1] * .55f + .45f * (1 - abs(hsv[2] - .82f));
-        if (score > best[group]) {
-          best[group] = score;
-          hsv[2] = max(.64f, hsv[2]);
-          hsv[1] = min(.78f, hsv[1]);
-          tones[group] = Color.HSVToColor(hsv);
-        }
-      }
-      for (int j = 0; j < 5; j++) {
-        int chosen = -1;
-        float high = 0;
-        for (int k = 0; k < 24; k++) {
-          float v = best[k] * (float) sqrt(bins[k]);
-          if (v > high) {
-            high = v;
-            chosen = k;
-          }
-        }
-        if (chosen < 0) {
-          sw[j] = j == 0 ? palette[0] : mix(sw[0], WHITE, j * .09f);
-          continue;
-        }
-        sw[j] = tones[chosen];
-        for (int k = -1; k <= 1; k++) bins[(chosen + k + 24) % 24] = 0;
-      }
-      palette = new int[] {sw[0], mix(sw[0], sw[1], .62f), mix(sw[2], WHITE, .16f), sw[1], sw[0]};
-      // The swatch thumbnail is deliberately tiny. Display the original texture.
-      background.setImageBitmap(b);
-      background.setColorFilter(0x78080a1b, PorterDuff.Mode.SRC_ATOP);
+      palette = art.controls;
+      background.setImageBitmap(art.backdrop);
       panel = alpha(mix(0xff151624, palette[0], .065f), 206);
     }
     accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
@@ -497,7 +460,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
   int stationFocus, stationText;
   final StationArt stationArt = new StationArt(this);
   final RectF sleeveBounds = new RectF();
-  final Path sleeveClip = new Path();
 
   StationGrid grid = new StationGrid(0);
 
@@ -633,12 +595,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
         round(x, y, width, height, 11, active ? stationFocus : shell);
         if (!active) outline(x, y, width, height, 11, false);
         sleeveBounds.set(x + 5, y + 5, x + 5 + art, y + 5 + art);
-        sleeveClip.rewind();
-        sleeveClip.addRoundRect(sleeveBounds, 8, 8, Path.Direction.CW);
-        c.save();
-        c.clipPath(sleeveClip);
-        image(stationArt.get(row[2], row[3]), x + 5, y + 5, art);
-        c.restore();
+        if (!stationArt.draw(c, row, sleeveBounds, 8)) {
+          round(x + 5, y + 5, art, art, 8, panel);
+          icon("󰝚", x + 5 + art / 2, y + 5 + art / 2, art * .38f, accent);
+        }
         if (pins.contains(row[0])) {
           round(x + width - 30, y + 9, 21, 21, 11, stationFocus);
           icon("󰐃", x + width - 19.5f, y + 19.5f, 14, stationText);
@@ -741,18 +701,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
         round(18, y - 20, width - 27, 40, 8, alpha(key, 8));
       }
       sleeveBounds.set(28, y - 15, 58, y + 15);
-      sleeveClip.rewind();
-      sleeveClip.addRoundRect(sleeveBounds, 5, 5, Path.Direction.CW);
-      c.save();
-      c.clipPath(sleeveClip);
-      brush.setColor(-1);
-      Bitmap photo = stationArt.get(row[2], row[3]);
-      if (photo != null) c.drawBitmap(photo, null, sleeveBounds, brush);
-      else {
+      if (!stationArt.draw(c, row, sleeveBounds, 5)) {
         round(28, y - 15, 30, 30, 5, alpha(key, 35));
         icon("󰐹", 43, y, 16, detail);
       }
-      c.restore();
       text(row[1], mid, active ? y - 6.5f : y, STATION_NAME_SIZE, fg,
           width - STATION_NAME_PADDING, true, selected || active, false);
       if (active) {
@@ -932,9 +884,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (viz == 3 && flight == null) {
       flight = new Flight();
       p.io.execute(() -> {
-        Bitmap atlas = asset("starling-flight");
+        Bitmap atlas = asset("starling-flight.png");
+        Bitmap sky = asset("starling-sky.jpg");
         p.ui(() -> {
           birds = atlas;
+          horizon = sky;
           invalidate();
         });
       });
@@ -973,7 +927,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.bottom = (singing ? 449 - reserve : 454) - (viz == 2 ? 10 : 0);
       a.space = a.bottom - a.top;
       a.safe = 0;
-      if (viz == 3) flight.draw(c, birds, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
+      if (viz == 3) flight.draw(c, birds, horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
       immersive.draw(this, a, singing);
       if (!running) {
         round(451, 24, 58, 35, 17, shell);
@@ -983,7 +937,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     // Main stage is edge-to-edge artwork; focus outlines belong to controls.
     if (p.track != null && viz == 3)
-      flight.draw(c, birds, left + 12, sy + 13, width - 24, space, env, visualColors, theme == 2);
+      flight.draw(c, birds, null, left + 12, sy + 13, width - 24, space, env, visualColors, theme == 2);
     if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
     image(cover, cx - size / 2, 54, size);
     brush.clearShadowLayer();
@@ -1202,7 +1156,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Manage stations",
       autoHideStations ? "On" : "Off",
       p.updates.status,
-      p.updates.autoInstall() ? "Install when idle" : p.updates.enabled() ? "Checks on" : "Off",
+      !p.updates.enabled() ? "Off" : p.updates.autoInstall() ? "Install when idle" : "Checks on",
       p.personalActive ? "Switch" : "Sign out",
       p.personalActive ? "Personal library" : "Pandora",
       "Return"
@@ -1283,6 +1237,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   // Only the flock animates Canvas content at display cadence.
   void publish() {
     Field.Frame l = layoutFrame;
+    // Starling paints on Canvas and Off has no GL content. Publish each
+    // transition once so the old GL frame and direct surface are cleared.
+    Field.Frame last = field.frame;
+    if ((l.mode == 3 || l.mode == 7) && last != null && last.mode == l.mode) return;
     Field.Frame a = new Field.Frame();
     a.mode = l.mode;
     a.orbitVariant = a.mode == 2 ? orbitVariant : OrbitComparison.CONTROL;
@@ -1685,7 +1643,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         switch (choice) {
           case 0:
             theme = (theme + 1) % 3;
-            setArt(cover);
+            setArt(p.art);
             save();
             popup = 2;
             break;

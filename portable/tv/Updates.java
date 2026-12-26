@@ -8,7 +8,6 @@ import android.os.*;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
-import com.chaquo.python.Python;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -17,7 +16,6 @@ import java.util.concurrent.Executors;
 
 final class Updates {
   static final ExecutorService jobs = Executors.newSingleThreadExecutor();
-  static final long INTERVAL = 12 * 3600_000L;
   private static final String TAG = "MicroUpdates";
   // Public release identity; this is a certificate digest, not a key.
   private static final String RELEASE_SIGNER =
@@ -32,14 +30,42 @@ final class Updates {
   final Player p;
   final SharedPreferences prefs;
   final File apk;
-  boolean busy, manual, ready, asked, offering;
+  boolean busy, manual, ready, waitingForIdle, offering;
+  int askedCode;
   String status = "Check now";
-  private final Runnable checkWhenIdle = this::retryWhenIdle;
+  private final Runnable checkWhenDue = this::tick;
 
-  private void retryWhenIdle() {
-    if (!p.foreground || p.closed || !autoInstall() || !enabled()) return;
-    if (onScreen() && idle()) check(false);
-    else p.timer.postDelayed(checkWhenIdle, 30000);
+  void resume() {
+    UpdateJob.sync(p);
+    if (prefs.contains("permission-build")) {
+      int code = prefs.getInt("permission-build", -1);
+      prefs.edit().remove("permission-build").apply();
+      if (code > 0 && code == prefs.getInt("update-build", 0) && canInstall()) {
+        // Revalidate the current release and ask again after Android settings.
+        p.timer.postDelayed(() -> check(true), 500L);
+      }
+    }
+    schedule(2_000L);
+  }
+
+  void pause() {
+    p.timer.removeCallbacks(checkWhenDue);
+    waitingForIdle = false;
+  }
+
+  private void schedule(long delay) {
+    p.timer.removeCallbacks(checkWhenDue);
+    if (!p.closed && p.foreground && enabled())
+      p.timer.postDelayed(checkWhenDue, Math.max(1_000L, delay));
+  }
+
+  private void tick() {
+    long due = checkDelay(prefs);
+    if (waitingForIdle && due > 0 && (!onScreen() || !idle())) {
+      schedule(Math.min(30_000L, due));
+      return;
+    }
+    check(false);
   }
 
   Updates(Player p) {
@@ -80,7 +106,9 @@ final class Updates {
             boolean on = !enabled();
             prefs.edit().putBoolean("auto", on).apply();
             notice(on ? "Automatic checks and downloads on" : "Automatic checks and installs paused");
+            UpdateJob.sync(p);
             if (on) check(false);
+            else pause();
           } else if (autoInstall()) {
             prefs.edit().putBoolean("install-when-idle", false).apply();
             notice("Updates will ask before installing");
@@ -92,8 +120,8 @@ final class Updates {
                 .setNegativeButton("Keep off", null)
                 .setPositiveButton("Turn on", (yes, which) -> {
                   prefs.edit().putBoolean("install-when-idle", true)
-                      .remove("automatic-attempt-build").apply();
-                  p.timer.postDelayed(checkWhenIdle, 750);
+                      .remove("automatic-attempt-build").remove("install-retry-at").apply();
+                  schedule(1_000L);
                   if (!enabled()) notice("Turn on automatic checks to use idle installation.");
                 }).show();
           }
@@ -101,16 +129,16 @@ final class Updates {
         }).setNegativeButton("Done", null).show();
   }
 
-  PackageInfo installed() throws Exception {
+  private static PackageInfo installed(Context p) throws Exception {
     return p.getPackageManager().getPackageInfo(p.getPackageName(), PackageManager.GET_SIGNATURES);
   }
 
-  PackageInfo verify(File file, PackageInfo local, int expected) throws Exception {
+  private static PackageInfo verify(Context p, File file, PackageInfo local, int expected) throws Exception {
     PackageInfo next = p.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), PackageManager.GET_SIGNATURES);
     if (next == null
         || !local.packageName.equals(next.packageName)
-        || next.versionCode <= local.versionCode
-        || (expected > 0 && expected != next.versionCode)
+        || !UpdateInstallPolicy.newer(versionCode(local), versionCode(next), expected)
+        || next.applicationInfo == null || next.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT
         || local.signatures == null
         || local.signatures.length != 1
         || !Arrays.equals(local.signatures, next.signatures)
@@ -120,7 +148,7 @@ final class Updates {
     return next;
   }
 
-  private String checksum(File file) throws Exception {
+  private static String checksum(File file) throws Exception {
     MessageDigest sha = MessageDigest.getInstance("SHA-256");
     try (InputStream in = new FileInputStream(file)) {
       byte[] b = new byte[65536];
@@ -145,132 +173,213 @@ final class Updates {
     else Toast.makeText(p, message, Toast.LENGTH_LONG).show();
   }
 
-  void check(boolean explicit) {
-    if (p.engine == null || p.closed) return;
-    int previous = prefs.getInt("install-session", -1);
-    if (previous >= 0) {
-      if (p.getPackageManager().getPackageInstaller().getSessionInfo(previous) != null) {
-        if (explicit) notice("An Android installation is already in progress.");
-        return;
-      }
-      prefs.edit().remove("install-session").remove("install-session-automatic").apply();
+  private static int versionCode(PackageInfo info) throws IOException {
+    long value = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    if (value <= 0 || value >= 1_000_000_000L) throw new IOException("Unsupported TV build number");
+    return (int) value;
+  }
+
+  private static final class Result {
+    final String version;
+    final int code;
+    final boolean queried;
+
+    Result(String version, int code, boolean queried) {
+      this.version = version;
+      this.code = code;
+      this.queried = queried;
     }
+  }
+
+  private static long checkDelay(SharedPreferences state) {
+    return UpdateInstallPolicy.checkDelay(System.currentTimeMillis(), state.getLong("checked", 0),
+        state.getLong("failed-at", 0), state.getInt("failed-checks", 0));
+  }
+
+  static void failedCheck(SharedPreferences state) {
+    // Do not let a failed manifest recheck turn an old cache into an active offer.
+    state.edit().remove("checked").putLong("failed-at", System.currentTimeMillis())
+        .putInt("failed-checks", Math.min(6, state.getInt("failed-checks", 0) + 1)).apply();
+  }
+
+  private static boolean installing(Context c, SharedPreferences state) {
+    int id = state.getInt("install-session", -1);
+    if (id < 0) return false;
+    PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+    PackageInstaller.SessionInfo info = installer.getSessionInfo(id);
+    if (info != null && c.getPackageName().equals(info.getInstallerPackageName())
+        && c.getPackageName().equals(info.getAppPackageName())) {
+      long now = System.currentTimeMillis(), started = state.getLong("install-started", 0);
+      if (started <= 0 || now < started) state.edit().putLong("install-started", now).apply();
+      if (!UpdateInstallPolicy.expiredSession(info.isActive(), now, started)) return true;
+      abandon(installer, id);
+    }
+    // A process death can lose the callback or leave an unsealed session.
+    // Never abandon another installer, a different package, or an active write.
+    UpdateInstallResult.clearSession(state, id, PackageInstaller.STATUS_FAILURE);
+    return false;
+  }
+
+  // Called only on the shared serial executor. The job never opens an
+  // installation session and only publishes a fully verified local file.
+  static Result refresh(Context c, boolean explicit, java.util.concurrent.atomic.AtomicBoolean stop)
+      throws Exception {
+    SharedPreferences state = UpdateInstallResult.state(c);
+    if (!explicit && (!state.getBoolean("auto", true) || (stop != null && stop.get())))
+      return new Result(null, 0, false);
+    if (installing(c, state)) return new Result(null, -1, false);
+    File apk = ApkProvider.apk(c);
+    File candidate = new File(c.getCacheDir(), "candidate.apk");
+    candidate.delete();
+    long delay = checkDelay(state);
+    boolean due = explicit || delay == 0;
+    if (stop != null && !due) {
+      // JobScheduler may use its entire flex window. A check just before
+      // the deadline must not postpone an update by another whole period.
+      due = state.getLong("failed-at", 0) == 0 && delay <= 60 * 60_000L;
+      if (!due) return new Result(null, 0, false);
+    }
+    if (!due && state.getLong("failed-at", 0) != 0) return new Result(null, 0, false);
+    int expected = state.getInt("update-build", 0);
+    if (!due && expected == 0 && !apk.exists()) return new Result(null, 0, false);
+
+    PackageInfo local = installed(c), next = null;
+    int localCode = versionCode(local);
+    String verifiedSha = "";
+    if (expected > 0 || apk.exists()) {
+      try {
+        String saved = state.getString("update-sha256", "");
+        if (!apk.isFile() || expected <= localCode || saved.length() != 64 || !saved.equals(checksum(apk)))
+          throw new IOException("Cached update missing, obsolete or changed");
+        next = verify(c, apk, local, expected);
+        verifiedSha = saved;
+      } catch (Exception e) {
+        apk.delete();
+        state.edit().remove("update-sha256").remove("update-build").apply();
+        due = true;
+      }
+    }
+    if (due) {
+      try {
+        int cached = next == null ? 0 : versionCode(next);
+        int code = Player.runtime(c).getModule("updates")
+            .callAttr("refresh_release", c.getCacheDir().getAbsolutePath(), localCode,
+                Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha, stop).toInt();
+        if (stop != null && stop.get()) return new Result(null, 0, false);
+        if (code > 0) {
+          if (code <= cached) throw new IOException("Update is not newer than the verified download");
+          next = verify(c, candidate, local, code);
+          String sha = checksum(candidate);
+          if (!candidate.renameTo(apk)
+              || !state.edit().putString("update-sha256", sha).putInt("update-build", code).commit())
+            throw new IOException("Could not retain verified package");
+        } else if (code != -cached) {
+          throw new IOException("Update source did not confirm the verified download");
+        }
+        state.edit().putLong("checked", System.currentTimeMillis())
+            .remove("failed-at").remove("failed-checks").apply();
+      } finally {
+        candidate.delete();
+      }
+    }
+    return next == null ? new Result(null, 0, due)
+        : new Result(next.versionName == null ? "build " + versionCode(next) : next.versionName,
+            versionCode(next), due);
+  }
+
+  void check(boolean explicit) {
+    if (p.closed || !p.foreground || (!explicit && !enabled())) return;
     if (busy) {
       manual |= explicit;
       if (explicit) notice(status);
       return;
     }
-    if (!explicit && !enabled()) return;
-    long since = System.currentTimeMillis() - prefs.getLong("checked", 0);
-    if (!explicit && since >= 0 && since < INTERVAL
-        && (!apk.isFile() || (asked && !autoInstall()))) return;
+    pause();
     manual = explicit;
     busy = true;
     ready = false;
     status = "Checking…";
     if (p.deck != null) p.deck.invalidate();
     if (explicit) notice("Checking for updates…");
+    Context app = p.getApplicationContext();
     jobs.execute(() -> {
-      File candidate = new File(p.getCacheDir(), "candidate.apk");
       try {
-        PackageInfo local = installed(), next = null;
-        String verifiedSha = "";
-        if (apk.isFile()) {
-          try {
-            String saved = prefs.getString("update-sha256", "");
-            int expected = prefs.getInt("update-build", 0);
-            if (expected <= 0 || saved.length() != 64 || !saved.equals(checksum(apk)))
-              throw new IOException("Cached update checksum missing or changed");
-            next = verify(apk, local, expected);
-            verifiedSha = saved;
-          } catch (Exception e) {
-            apk.delete();
-            prefs.edit().remove("update-sha256").remove("update-build").apply();
-          }
-        }
-        boolean queried = UpdateInstallPolicy.shouldRefresh(explicit, next != null, since, INTERVAL);
-        if (queried) {
-          int cached = next == null ? 0 : next.versionCode;
-          int code = Python.getInstance().getModule("updates")
-              .callAttr("refresh_mirror", p.getCacheDir().getAbsolutePath(), local.versionCode,
-                  Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha).toInt();
-          if (code > 0) {
-            if (code <= cached) throw new IOException("Update is not newer than the verified download");
-            // The HTTPS downloader verifies exact release size and SHA-256 before exposing the file.
-            next = verify(candidate, local, code);
-            String sha = checksum(candidate);
-            if (!candidate.renameTo(apk)
-                || !prefs.edit().putString("update-sha256", sha).putInt("update-build", code).commit())
-              throw new IOException("Could not retain verified package");
-          } else if (code < 0 && (next == null || -code != cached)) {
-            throw new IOException("Update feed returned an unexpected cached build");
-          } else if (code == 0 && next != null) {
-            throw new IOException("Update feed did not confirm the verified download");
-          }
-          prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
-        }
-        final String v = next == null ? null : next.versionName;
-        final int offeredCode = next == null ? 0 : next.versionCode;
+        Result result = refresh(app, explicit, null);
         p.ui(() -> {
-          // A manual request can arrive while a scheduled check is reusing a
-          // verified download. It still must actually query the current feed.
-          if (!queried && manual) {
-            busy = false;
+          busy = false;
+          if (result.code < 0) {
+            status = "Installing…";
+            schedule(60_000L);
+            if (manual) notice("An Android installation is already in progress.");
+          } else if (!result.queried && manual) {
+            // Explicit checks always consult a current release source.
             check(true);
-          } else found(v, offeredCode);
+          } else if (!result.queried && prefs.getLong("failed-at", 0) != 0) {
+            status = "Try again";
+            schedule(checkDelay(prefs));
+          } else {
+            found(result.version, result.code);
+          }
+          if (p.deck != null) p.deck.invalidate();
         });
       } catch (Exception ex) {
         Log.w(TAG, "Update unavailable: " + ex.getClass().getSimpleName());
-        // Keep an older verified download for a later recheck, but never call
-        // it current or offer automatic installation after a failed refresh.
-        prefs.edit().remove("checked").apply();
+        failedCheck(prefs);
         p.ui(() -> {
           busy = false;
-          ready = false;
           status = "Try again";
+          schedule(checkDelay(prefs));
           if (p.deck != null) p.deck.invalidate();
           if (manual) notice("Could not verify the latest update. Try again later.");
         });
-      } finally { candidate.delete(); }
+      }
     });
   }
 
   private void found(String version, int code) {
-    Log.i(TAG, version == null ? "No newer TV build" : "Verified newer TV build " + code);
-    busy = false;
     ready = version != null;
     status = ready ? "Install update" : "Up to date";
-    if (p.deck != null) p.deck.invalidate();
+    long nextCheck = checkDelay(prefs);
+    schedule(nextCheck);
     if (!ready) {
       if (manual) notice("Micro-Pandora is up to date.");
       return;
     }
-    if (!p.foreground || p.closed) return;
+    if (!p.foreground || p.closed || (!manual && !enabled())) return;
     if (manual) {
       offer(version, code);
-    } else if (autoInstall() && Build.VERSION.SDK_INT >= 31
-        && prefs.getInt("automatic-attempt-build", 0) != code) {
-      if (mayAutoCommit()) {
-        install(code, true);
-      } else if (canInstall()) {
-        // A real commit rechecks idle/focus after writing the session, not just here.
-        p.timer.removeCallbacks(checkWhenIdle);
-        p.timer.postDelayed(checkWhenIdle, 30000);
-      } else {
+      return;
+    }
+    boolean automatic = autoInstall() && Build.VERSION.SDK_INT >= 31
+        && prefs.getInt("automatic-attempt-build", 0) != code;
+    if (!automatic && askedCode == code) return;
+    if (!idle() || !onScreen()) {
+      // Defer the actual offer as well as the automatic commit. Do not
+      // reread the APK every 30 seconds while someone is listening.
+      waitingForIdle = true;
+      schedule(Math.min(nextCheck, 30_000L));
+      return;
+    }
+    if (automatic) {
+      if (!canInstall()) {
         status = "Allow installs";
-        if (!asked) notice("Update ready; open Settings → App updates to allow installs.");
-        asked = true;
+        if (askedCode != code) notice("Update ready. Open App updates to allow installs.");
+        askedCode = code;
+        return;
       }
-    } else if (!asked && enabled()) {
-      asked = true;
-      if (idle() && onScreen()) offer(version, code);
-      else notice("Update ready in Settings");
+      long cooldown = UpdateInstallPolicy.remaining(System.currentTimeMillis(),
+          prefs.getLong("install-retry-at", 0), 30 * 60_000L);
+      if (cooldown > 0) schedule(Math.min(nextCheck, cooldown));
+      else install(code, true);
+    } else {
+      offer(version, code);
     }
   }
 
   void offer(String version, int offeredCode) {
     if (offering || p.isFinishing() || p.closed) return;
     offering = true;
+    askedCode = offeredCode;
     AlertDialog d = new AlertDialog.Builder(p)
         .setTitle("Micro-Pandora " + version)
         .setMessage("A verified update is ready. Installing will stop playback and keep your settings.")
@@ -288,6 +397,7 @@ final class Updates {
       try {
         p.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:" + p.getPackageName())));
+        prefs.edit().putInt("permission-build", offeredCode).apply();
         notice("Allow installs for Micro-Pandora, then return to App updates.");
       } catch (ActivityNotFoundException | SecurityException ignored) {
         notice("Android doesn’t allow app installs from Micro-Pandora on this device.");
@@ -304,7 +414,7 @@ final class Updates {
     PackageInstaller installer = c.getPackageManager().getPackageInstaller();
     int id = -1;
     try {
-      verify(apk, installed(), code);
+      verify(c, apk, installed(c), code);
       String sha = prefs.getString("update-sha256", "");
       if (prefs.getInt("update-build", 0) != code || sha.length() != 64)
         throw new IOException("Missing release checksum");
@@ -317,6 +427,12 @@ final class Updates {
             ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
             : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
       id = installer.createSession(params);
+      // Persist ownership before streaming, off the UI thread. Interrupted
+      // writes can now be recovered on the next launch.
+      if (!prefs.edit().putInt("install-session", id)
+          .putBoolean("install-session-automatic", automatic).putInt("install-build", code)
+          .putLong("install-started", System.currentTimeMillis()).commit())
+        throw new IOException("Could not record installer session");
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
       try (PackageInstaller.Session session = installer.openSession(id);
            InputStream in = new FileInputStream(apk);
@@ -331,28 +447,35 @@ final class Updates {
       p.runOnUiThread(() -> commit(installer, sessionId, code, automatic));
     } catch (Exception e) {
       abandon(installer, id);
+      UpdateInstallResult.clearSession(prefs, id, PackageInstaller.STATUS_FAILURE);
+      if (automatic) prefs.edit().putLong("install-retry-at", System.currentTimeMillis()).apply();
       Log.w(TAG, "Session preparation failed: " + e.getClass().getSimpleName());
       p.timer.post(() -> finished(PackageInstaller.STATUS_FAILURE));
     }
   }
 
   private void commit(PackageInstaller installer, int id, int code, boolean automatic) {
-    if (p.closed || !p.foreground || !canInstall() || (automatic && !mayAutoCommit())) {
-      abandon(installer, id);
+    if (p.closed || !p.foreground || !canInstall() || (automatic && !mayAutoCommit())
+        || prefs.getInt("install-session", -1) != id || prefs.getInt("install-build", -1) != code) {
+      jobs.execute(() -> abandon(installer, id));
+      UpdateInstallResult.clearSession(prefs, id, PackageInstaller.STATUS_FAILURE);
       busy = false;
       status = "Install update";
-      if (onScreen() && autoInstall()) p.timer.postDelayed(checkWhenIdle, 30000);
+      schedule(30_000L);
       return;
     }
     try (PackageInstaller.Session session = installer.openSession(id)) {
-      SharedPreferences.Editor edit = prefs.edit().putInt("install-session", id).putBoolean("install-session-automatic", automatic);
-      if (automatic) edit.putInt("automatic-attempt-build", code);
-      if (!edit.commit()) throw new IOException("Could not record installer session");
+      // Remember a manual attempt too. If the user cancels the system
+      // confirmation, do not silently retry the same build when idle.
+      prefs.edit().putInt("automatic-attempt-build", code).apply();
       status = "Installing…";
       session.commit(UpdateInstallResult.callback(p, id).getIntentSender());
+      busy = false;
+      ready = false;
+      schedule(60_000L);
     } catch (Exception e) {
-      abandon(installer, id);
-      prefs.edit().remove("install-session").remove("install-session-automatic").apply();
+      jobs.execute(() -> abandon(installer, id));
+      UpdateInstallResult.clearSession(prefs, id, PackageInstaller.STATUS_FAILURE);
       Log.w(TAG, "Session commit failed: " + e.getClass().getSimpleName());
       finished(PackageInstaller.STATUS_FAILURE);
     }
@@ -377,7 +500,10 @@ final class Updates {
   }
 
   void finished(int result) {
+    if (p.closed) return;
     busy = false;
+    schedule(Math.min(checkDelay(prefs), prefs.contains("install-retry-at")
+        ? 30 * 60_000L : UpdateInstallPolicy.INTERVAL));
     ready = result != PackageInstaller.STATUS_SUCCESS;
     status = result == PackageInstaller.STATUS_PENDING_USER_ACTION ? "Approve update"
         : ready ? "Install update" : "Up to date";

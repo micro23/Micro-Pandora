@@ -95,6 +95,7 @@ for p in (s / "portable/fonts").iterdir():
 for p in qml.glob("*.png"):
     if p.name != "prism-glass.png":
         put(p, out / "assets" / p.name)
+put(qml / "starling-sky.jpg", out / "assets/starling-sky.jpg")
 put(P("contours.frag"), out / "assets/contours.frag")
 for name in ("saturn-disc.vert", "saturn-disc.frag", "saturn-globe.frag"):
     put(P(name), out / "assets" / name)

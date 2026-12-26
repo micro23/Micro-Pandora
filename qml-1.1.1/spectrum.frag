@@ -70,16 +70,6 @@ float limitAt(float xPx)
     return min(maxBar, raw * 0.88);
 }
 
-float smoothBand(float pos)
-{
-    float x = clamp(pos, 0.0, 30.9999);
-    int i0 = int(floor(x));
-    int i1 = i0 + 1;
-    float f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(bandAt(i0), bandAt(i1), f);
-}
-
 void main()
 {
     vec2 px = qt_TexCoord0 * fieldSize;
@@ -101,28 +91,69 @@ void main()
     float level = playing > 0.5 ? bandAt(idx) : 0.08 + 0.04 * sin(float(idx) * 0.45);
     float peak = playing > 0.5 ? peakAt(idx) : level;
     // A shallow knee opens up quieter harmonics while silence stays zero.
-    level *= 1.24 - 0.24 * level;
-    peak *= 1.24 - 0.24 * peak;
+    // Use the decaying peak to hold a little height on the glass.
+    // The cap and its star always travel with the column.
+    level = mix(level,max(level,peak),.42);
+    level *= 1.42 - 0.42 * level;
 
     float barH = max(3.0, colLimit * level);
-    float peakH = max(barH, colLimit * peak);
-    float halfW = max(1.6, slotWidth * (0.235 + level * 0.125));
+    float halfW = max(1.25, slotWidth * (0.145 + level * 0.112));
 
     float barU = (float(idx) + 0.5) / 32.0;
     // Vocal/lyric crest wave weaving cleanly across the columns
     float vocalBoost = clamp(vocal * 0.55 + lyricPulse * 0.65, 0.0, 1.0);
-    float envRaw = playing > 0.5 ? smoothBand(bandPos - 0.5) : 0.08 + 0.04 * sin(bandPos * 0.45);
+    float f = abs(fract(bandPos)-.5);
+    int neighbor = cellX < 0. ? (idx>0 ? idx-1 : 0) : (idx<31 ? idx+1 : 31);
+    float envRaw = playing > .5 ? mix(bandAt(idx),bandAt(neighbor),f*f*(3.-2.*f))
+                                 : .08 + .04*sin(bandPos*.45);
     float envLevel = envRaw * (1.24 - 0.24 * envRaw);
     float envY = floorY - max(3.0, limit * envLevel * 0.90);
     // Empty sky is usually the majority of the full-screen meter. Skip
     // palette and glass lookups beyond the last visible bloom texel.
-    if (px.y < min(floorY - peakH, envY) - 46.0) {
+    if (px.y < min(floorY - barH, envY) - 46.0) {
         fragColor = vec4(0.0);
         return;
     }
+    // A pair of narrow satellite facets interpolate the real neighboring
+    // bins. Fade them out at narrow pitches instead of aliasing on a phone.
+    float fine = smoothstep(10.,20.,slotWidth);
+    float wingX = abs(abs(cellX)-.362*slotWidth);
+    float wingLevel = (.64*envLevel+.36*level)*(.33+.23*step(0.,cellX));
+    float wingH = min(colLimit,2.+colLimit*wingLevel);
+    float wing = (1.-smoothstep(.034*slotWidth,.067*slotWidth+1.,wingX))*fine;
     vec4 colTone = paletteAt(barU);
     vec4 envTone = paletteAt(qt_TexCoord0.x);
     vec4 tipHighlight = inkAt(barU);
+
+    vec4 coloredGlint = shineAt(barU);
+    float waterY = px.y-floorY;
+    if (waterY>1.5) {
+        // The water has its own inexpensive path. No bar material, tip,
+        // peak, or glass work is performed below the horizon.
+        float depth=waterY;
+        float water = depth / max(1.,fieldSize.y-floorY);
+        float lakeV = depth/(1.+.003*depth);
+        float swell = sin(1.04*lakeV + 2.1*sin(.024*px.x + lakeV*.079) - motion.y*.94);
+        float ripples = .5 + .5*sin(.71*lakeV + .86*swell + motion.y*.75);
+        float shift = water * (.094*swell + .086*sin(.74*depth + motion.y))*slotWidth;
+        float returnX = abs(cellX+shift);
+        float refMax=max(6.,fieldSize.y-floorY);
+        float shine = exp(-depth/(refMax*(.089+1.38*sqrt(level))));
+        float spread = 1.13 + depth*.065;
+        float mask = 1.-smoothstep(-spread,spread,returnX-halfW);
+        float shaft = exp(-abs(returnX-.71*halfW)/(1.+.016*depth));
+        float blink = ripples*ripples*(.56+.44*swell*swell);
+        float satellite = exp(-abs(returnX-.362*slotWidth)*.71)*fine;
+        float edge = (1.-smoothstep(.85,1.09,water))*mix(.78,1.,edgeFade);
+        float pool = (.22 + .96*blink) * (mask+.16+.6*satellite);
+        float glint = (.83*shaft+1.58*blink*blink)*mask+.20*satellite;
+        float spark = blink*blink*shaft*smoothstep(.05,.55,level);
+        pool += (.12+.32*swell*swell)*sqrt(envLevel);
+        vec4 lake = (tipHighlight*pool + coloredGlint*glint + vec4(2.55*spark)) * shine * playing;
+        lake += tipHighlight * (.23*exp(-depth*.128));
+        fragColor = min(vec4(1.),lake*edge)*qt_Opacity;
+        return;
+    }
 
     float underEnv = (1.0 - smoothstep(floorY - 4.0, floorY + 2.0, px.y)) * smoothstep(envY - 2.0, envY + 6.0, px.y);
     float envHeightNorm = clamp((floorY - px.y) / max(1.0, floorY - envY), 0.0, 1.0);
@@ -153,7 +184,6 @@ void main()
     float polish = clamp(0.065 + 1.5 * plate, 0.0, 1.0) * (1.0 - 0.46 * downFace * (1.0 - downFace));
     float facet = 0.32 * smoothstep(0.62, 0.91, plate) + 0.26 * smoothstep(0.84, 1.0, plate);
     vec4 pigment = mix(colTone, tipHighlight, 0.38);
-    vec4 coloredGlint = shineAt(barU);
     float sideDistance = abs(faceU - 0.088) * 2.0 * halfW;
     float leadingEdge = (1.0 - smoothstep(0.22, 1.12, sideDistance))
                       * (0.27 + 0.24 * abs(2.0 * downFace - 1.0));
@@ -167,40 +197,37 @@ void main()
                      clamp(facet + leadingEdge + returnEdge + 0.29 * frost + 0.28 * bevel, 0.0, 0.96));
     light = light * (1.0 - barBody * 0.94) + glass * barBody * polish * mix(0.35, 1.0, playing);
 
+    // A thin silvered rear edge, with a narrow dark center panel.
+    float silver = 1.-smoothstep(.12,1.18, abs(abs(cellX)-.83*halfW));
+    float returnLight = (silver*.64 + .23*bevel) * (.56 + .44*frost) * barBody;
+    light = mix(light, coloredGlint, returnLight*playing);
     float crestDist = length(vec2(max(0.0, abs(cellX) - halfW), px.y - crownY));
     float bloomRadius = 3.0 + min(6.0, min(slotWidth * 0.30, barH * 0.08));
     float warmBloom = exp(-crestDist / bloomRadius) * (0.11 + 0.21 * level);
     light += mix(pigment, coloredGlint, 0.36) * warmBloom * playing;
 
-    // The peak keeps the previous attack visible as its column falls.
+    // At high energy, bloom over both corners of the same physical face.
     if (playing > 0.5 && level > 0.045) {
-        float peakY = floorY - peakH;
+        float peakY = crownY;
         float pd = length(vec2(max(0.0, abs(cellX) - halfW * 0.95), px.y - peakY));
         float glintY = abs(px.y - peakY);
         float flare = exp(-glintY * 0.64) * (1.0 - smoothstep(0.0, 0.50, abs(cellX) / slotWidth));
         float star = exp(-abs(cellX) * 0.66 - glintY * 0.46);
         float cap = 1.0 - smoothstep(0.68, 1.7, pd);
-        float separated = smoothstep(2.0, 6.0, peakH - barH);
+        float capPower = smoothstep(.025, .6, level);
         float point = exp(-0.16 * (cellX * cellX + glintY * glintY));
-        light += coloredGlint * (flare * 0.74 + star * 0.86);
+        float sparkle = exp(-abs(cellX)*1.34 - glintY*.135);
+        float rim = smoothstep(.04,.62,level) * (.62+.38*wave.y);
+        light.rgb += coloredGlint.rgb*(.94*flare + star + sparkle*rim);
+        light.a = max(light.a, max(flare,star));
         light = mix(light, mix(coloredGlint, vec4(1.), 0.82), point);
-        light += mix(tipHighlight, coloredGlint, 0.82) * separated * (cap + exp(-pd * 0.31) * 0.37);
+        light += mix(tipHighlight, coloredGlint, 0.82) * capPower * (cap + exp(-pd * 0.31) * 0.37);
     }
 
-    if (px.y > floorY) {
-        float depth = px.y - floorY;
-        float refMax = max(8.0, min(fieldSize.y - floorY, barH * 0.80));
-        float spread = 0.60 + depth * 0.17;
-        float mask = 1.0 - smoothstep(-spread, spread, abs(cellX) - halfW);
-        float foot = texture(glassMap, vec2((0.5 + 47.0 * faceU) / 192.0, clamp(depth / refMax, 0.0, 1.0))).g;
-        vec4 reflection = mix(pigment, coloredGlint, 0.30 * smoothstep(0.45, 0.8, foot));
-        float reflectedU = abs(cellX) / max(1.0, halfW + 0.065 * depth);
-        float pool = exp(-depth / max(1.0, refMax * 0.53) - reflectedU * reflectedU);
-        pool *= 1.0 - smoothstep(0.72, 1.0, depth / refMax);
-        light += tipHighlight * pool * (0.17 + 0.45 * level) * playing;
-        light += reflection * mask * foot * (1.0 - smoothstep(0.78, 1.0, depth / refMax))
-               * (0.57 + 0.30 * level) * mix(0.28, 1.0, playing);
-    }
+    float gap = abs(floorY-px.y-wingH);
+    float thin = wing * smoothstep(-1.,1.,px.y - floorY + wingH);
+    light += mix(tipHighlight,coloredGlint,.32) * thin * playing * (.46 + .42*wingLevel);
+    light += coloredGlint * wing * exp(-.62*gap) * playing * (.42+.54*wingLevel);
 
     // Horizon rail + kick shockwave
     float railDist = abs(px.y - floorY);
@@ -221,7 +248,15 @@ void main()
     float capLine = (1.0 - smoothstep(0.30, 1.15, abs(px.y - crownY - joint))) * barBody;
     light = mix(light, mix(tipHighlight, coloredGlint, 0.63), capLine * playing * (0.56 + 0.42 * plate));
     // Soft shoulder on overlapping highlights, retaining the hue.
+    float focus = abs(px.y-crownY);
+    float rays = exp(-.126*focus-abs(cellX)*.64) + exp(-.87*focus-abs(cellX)*.085);
+    float halo = exp(-abs(px.y - crownY)*.11 - abs(cellX)/max(3.,halfW)) * playing;
     light /= max(1.0, light.a);
+    light.rgb += (vec3(.31)+.69*coloredGlint.rgb) *
+                 (halo*(.11+.58*level)+rays*.95*sqrt(level)*playing);
+    light.rgb += mix(coloredGlint.rgb,vec3(1.),.49)*(.64*silver+.33*bevel)*barBody*playing;
+    light.rgb += tipHighlight.rgb*(.48*rail+.29*railGlow)*playing;
+    light.a = min(1.,max(light.a,max(light.r,max(light.g,light.b))));
     vec3 excess = max(light.rgb - .76, vec3(0.));
     light.rgb = min(light.rgb, vec3(.76)) + (.24 * excess) / (.24 + excess);
     fragColor = light * qt_Opacity;

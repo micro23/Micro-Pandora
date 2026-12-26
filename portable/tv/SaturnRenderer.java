@@ -13,6 +13,49 @@ final class SaturnRenderer {
       "#version 300 es\nout vec2 localUV;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));localUV=p*2.-1.;gl_Position=vec4(localUV,0.,1.);}";
   private static final String CLIPPED_VERTEX =
       "#version 300 es\nlayout(location=0) in vec2 pos;out vec2 localUV;void main(){localUV=pos;gl_Position=vec4(pos,0.,1.);}";
+  // Procedural point sprites cost one vertex each. Keep the night sky out
+  // of the planet fragment pass and the smaller station browser entirely.
+  private static final String STAR_VERTEX =
+      "#version 300 es\n"
+          + "uniform vec3 sizeTime; flat out lowp float power; "
+          + "vec3 hash(float n){vec3 s=fract(n*vec3(.1031,.1030,.0973));"
+          + "s+=dot(s,s.yzx+33.33);return fract((s.xxy+s.yzz)*s.zyx);}"
+          + "void main(){vec3 v=hash(float(gl_VertexID)+8.);"
+          + "gl_Position=vec4(v.xy*2.-1.,0.,1.);float peak=v.z*v.z*v.z;"
+          + "power=sizeTime.z*(.18+.81*peak)*(.81+.19*sin(v.x*93.+v.y*17.+sizeTime.y));"
+          + "gl_PointSize=max(1.,sizeTime.x*(1.25+peak*1.55+step(.99,v.z)*7.));}";
+  private static final String STAR_FRAGMENT =
+      "#version 300 es\nprecision mediump float;"
+          + "flat in lowp float power; out vec4 color;"
+          + "void main(){vec2 p=abs(2.*gl_PointCoord-1.);"
+          + "float a=max(0.,1.-dot(p,p));a*=a;"
+          + "a*=1.-.87*smoothstep(.0,.19,min(p.x,p.y));"
+          + "color=vec4(.59,.83,1.,1.)*(a*power);}";
+  // One program per GL context shared by full-screen Orbit and Nebula.
+  // The sky is optional, so a shader failure cannot interrupt the main effect.
+  static final class Sky {
+    private int stars, sizeTime, array;
+
+    void draw(float scale, float phase, float gain) {
+      if (stars == 0) {
+        try {
+          stars = program(STAR_VERTEX, STAR_FRAGMENT);
+          sizeTime = uniform(stars, "sizeTime");
+          array = vao();
+        } catch (RuntimeException ex) {
+          stars = -1;
+          android.util.Log.w("MicroField", "Star field unavailable", ex);
+        }
+      }
+      if (stars < 0) return;
+      glUseProgram(stars);
+      glBindVertexArray(array);
+      glUniform3f(sizeTime, scale, phase, gain);
+      glDrawArrays(GL_POINTS, 0, 1350);
+      glBindVertexArray(0);
+    }
+  }
+
   private Ring ring, indexed;
   private Globe globe, clipped;
   private boolean indexedFailed, clippedFailed;
@@ -41,10 +84,15 @@ final class SaturnRenderer {
       }
     }
 
-    void draw(float side, int bars, boolean useIndices) {
+    void draw(float side, int bars, boolean useIndices, boolean full) {
       glUniform1f(face,side);
       if (useIndices) glDrawElementsInstanced(GL_TRIANGLES,OrbitComparison.RING_INDICES.length,GL_UNSIGNED_BYTE,0,bars);
       else glDrawArraysInstanced(GL_TRIANGLES,0,18,bars);
+      if (full) {
+        // A thin continuous ellipse joins the foot of the separate prisms.
+        glUniform1f(face,side+2);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP,0,322,2);
+      }
     }
   }
 
@@ -111,7 +159,7 @@ final class SaturnRenderer {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
 
-  int draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin) {
+  int draw(Field.Frame f,float sx,float sy,float ringSeconds,float rollCos,float rollSin,Sky sky) {
     SaturnLayout layout=new SaturnLayout(f.left,f.right,f.top,f.bottom,f.center,f.space,f.full);
     if (!layout.visible()) return f.orbitVariant;
     int variant = prepare(f.orbitVariant);
@@ -128,6 +176,10 @@ final class SaturnRenderer {
     glEnable(GL_SCISSOR_TEST);
     glScissor(Math.round(f.left*sx),Math.round((540-layout.bottom)*sy),
               Math.max(1,Math.round((f.right-f.left)*sx)),Math.max(1,Math.round((layout.bottom-layout.top)*sy)));
+    if (f.full) {
+      glViewport(0,0,Math.round(960*sx),Math.round(540*sy));
+      sky.draw(Math.min(sx,sy),phase,1);
+    }
     glUseProgram(r.p); glBindVertexArray(r.vao);
     glUniform2f(r.size,.96f,.96f/layout.ringGutter);
     glUniform4f(r.drive,phase,drive,age,f.playing?1:0);
@@ -135,7 +187,7 @@ final class SaturnRenderer {
     glUniform1f(r.tilt,SaturnLayout.tilt(ringSeconds));
     glUniform1f(r.seconds,ringSeconds); glUniform1f(r.rise,layout.lift);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
-    r.draw(0,bars,useIndices);
+    r.draw(0,bars,useIndices,f.full);
     glUseProgram(g.p); glBindVertexArray(g.vao);
     glUniform4f(g.drive,phase,drive,age,f.playing?1:0);
     glUniform2f(g.spin,rollCos,rollSin);
@@ -145,7 +197,7 @@ final class SaturnRenderer {
     else glDrawArrays(GL_TRIANGLES,0,3);
     glUseProgram(r.p); glBindVertexArray(r.vao);
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
-    r.draw(1,bars,useIndices);
+    r.draw(1,bars,useIndices,f.full);
     glBindVertexArray(0); glUseProgram(0);
     glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     return variant;

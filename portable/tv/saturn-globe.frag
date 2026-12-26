@@ -17,7 +17,7 @@ void main(){
   float halo=exp(-abs(distance-radius)*27.)*(.27+.44*litEdge+.10*beat);
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,.875)).rgb+vec3(.025);
-  vec3 rimTone=mix(mineral,vec3(.52,.95,1.),.56);
+  vec3 rimTone=mix(mineral,vec3(.25,.77,1.),.68);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;
     color=vec4(rim,halo);
@@ -44,11 +44,15 @@ void main(){
   // The texture supplies the storm shapes and fine contrast, not a fixed color.
   float atlas=dot(cloud,vec3(.299,.587,.114));
   float streak=smoothstep(.31,.79,atlas);
-  vec3 cloudTone=mix(mineral,mix(mineral,vec3(1.),.34),streak*.57);
-  vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
+  vec3 duskBlue=mix(mineral,vec3(.047,.23,.42),.31);
+  vec3 cloudTone=mix(duskBlue,vec3(.82,.97,1.),streak*streak*.62);
+  vec3 lit=cloudTone*(.22+1.22*atlas)*(.28+day*1.15);
   vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
-  base+=rimTone*shoulder*(.30+.74*litEdge+.15*beat);
+  base+=rimTone*shoulder*(.46+.96*litEdge+.21*beat);
+  // Grazing light follows the limb. Keep the nightside dark enough for
+  // the moving cloud bands to remain visible through the lower rim.
+  base+=rimTone*shoulder*shoulder*(.40+.63*litEdge);
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   color=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque));
 }

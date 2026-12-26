@@ -1,4 +1,5 @@
 import QtQuick
+import "Api.js" as Api
 
 // Keep delegates alive during a drag. Commit once on release, within the
 // station's own pin group, so a drop can't appear to change the pin state.
@@ -23,16 +24,16 @@ ListView {
 
   function reload() {
     movingIndex = -1
-    if (rows.length === count && rows.every((row, i) => {
-      const current = entries.get(i).station
-      return row.path && row.path === current.path && row.name === current.name
-        && (row.thumbnail || "") === (current.thumbnail || "")
-    })) return
-    entries.clear()
-    for (const row of rows) entries.append({station: row})
+    Api.updateStationView(entries, rows)
   }
-  onRowsChanged: Qt.callLater(reload)
-  Component.onCompleted: Qt.callLater(reload)
+  // Settle the rows and their URL-to-local-file lookup in the same turn.
+  // A queued reload can otherwise send the old signature to the network.
+  property bool initialized: false
+  onRowsChanged: if (initialized) reload()
+  Component.onCompleted: {
+    initialized = true
+    reload()
+  }
 
   function startMove(index, height) {
     if (!reorderable || !service || index < 0 || count < 2) return

@@ -42,14 +42,6 @@ public class Player extends Activity {
   EditText email, password;
   Deck deck;
   Updates updates;
-  final Runnable checkUpdates =
-      new Runnable() {
-        public void run() {
-          if (closed || !foreground) return;
-          updates.check(false);
-          timer.postDelayed(this, Updates.INTERVAL);
-        }
-      };
   Bands bands;
   boolean retry;
   FrameLayout stack;
@@ -61,8 +53,7 @@ public class Player extends Activity {
   String station = "", stationId = "";
   JSONArray rows = new JSONArray(), lrc = new JSONArray();
   JSONObject track;
-  Bitmap art;
-  AlbumPalette artColors=AlbumPalette.DEFAULT;
+  TrackArtwork art;
   PersonalMusic personal;
   boolean personalActive;
   int sourceEpoch, localGeneration, localIndex = 1000000000;
@@ -115,8 +106,6 @@ public class Player extends Activity {
     t.setText(text);
     t.setTextSize(size);
     t.setTextColor(color);
-    t.setMaxLines(2);
-    t.setEllipsize(TextUtils.TruncateAt.END);
     t.setIncludeFontPadding(false);
     return t;
   }
@@ -132,12 +121,14 @@ public class Player extends Activity {
 
   Button button(LinearLayout p, String text, Runnable handler) {
     boolean col = p.getOrientation() == 1;
-    Button b = add(p, new Button(this), col ? -1 : 0, 45, col ? 0 : 1);
+    Button b = add(p, new Button(this), col ? -1 : 0, -2, col ? 0 : 1);
     b.setText(text);
     b.setAllCaps(false);
-    b.setSingleLine();
+    b.setSingleLine(false);
+    b.setMinHeight(dp(45));
+    b.setMinimumHeight(dp(45));
     b.setTextSize(15);
-    b.setEllipsize(TextUtils.TruncateAt.END);
+    b.setEllipsize(null);
     b.setMinWidth(0);
     b.setMinimumWidth(0);
     b.setOnClickListener(v -> handler.run());
@@ -239,7 +230,7 @@ public class Player extends Activity {
     root.setBackground(
         new GradientDrawable(
             GradientDrawable.Orientation.TL_BR, new int[] {0xff30203e, INK, 0xff11141f}));
-    LinearLayout top = add(root, box(false), -1, 36, 0);
+    LinearLayout top = add(root, box(false), -1, -2, 0);
     ImageView logo = add(top, new ImageView(this), 36, 36, 0);
     logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
     gap(top, 10);
@@ -248,9 +239,13 @@ public class Player extends Activity {
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
     TextView ver = label(top, "FIRE TV     /     " + installedRelease(), 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-    body = add(root, box(false), -1, 0, 1);
+    // Keep the entire sign-in form reachable on smaller TVs and with larger fonts.
+    ScrollView form = add(root, new ScrollView(this), -1, 0, 1);
+    form.setFillViewport(true);
+    body = box(false);
+    form.addView(body, new ScrollView.LayoutParams(-1, -2));
     state = label(root, "Opening player…", 14, LILAC);
-    state.setHeight(dp(40));
+    state.setMinHeight(dp(40));
     state.setGravity(Gravity.CENTER_VERTICAL);
     stack = new FrameLayout(this);
     stack.addView(root);
@@ -259,10 +254,16 @@ public class Player extends Activity {
     if(personal.prefs.getBoolean("active",false)) enterPersonal();
   }
 
+  // A scheduled update may start the process before the activity. Serialize
+  // only Python startup, never the station request or the download.
+  static synchronized Python runtime(android.content.Context context) {
+    if (!Python.isStarted()) Python.start(new AndroidPlatform(context.getApplicationContext()));
+    return Python.getInstance();
+  }
+
   private void startRuntime() {
     try {
-      if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
-      engine = Python.getInstance().getModule("engine");
+      engine = runtime(this).getModule("engine");
       ui(() -> {if(!personalActive) bootPandora();});
     } catch (Throwable e) {
       android.util.Log.e("MicroTV", "Runtime startup", e);
@@ -390,8 +391,6 @@ public class Player extends Activity {
   void bootResult(JSONObject j) {
     // A selection from the first page may already be queued.
     if (!j.optBoolean("paged")) changing=false;
-    timer.removeCallbacks(checkUpdates);
-    timer.postDelayed(checkUpdates, 2000);
     if (signed) {
       library(j);
     } else if (j.optBoolean("retryRestore")) {
@@ -445,7 +444,6 @@ public class Player extends Activity {
     index = -1;
     pendingStationIndex = -1;
     art = null;
-    artColors=AlbumPalette.DEFAULT;
     rows = new JSONArray();
     LinearLayout intro = add(body, box(true), 0, -2, 1);
     label(intro, "PANDORA RADIO", 13, LILAC);
@@ -596,7 +594,6 @@ public class Player extends Activity {
     station = firstTrack ? "" : name;
     stationId = "";
     art = null;
-    artColors = AlbumPalette.DEFAULT;
     lrc = new JSONArray();
     now();
     request(
@@ -646,7 +643,6 @@ public class Player extends Activity {
     track = next;
     index = track.getInt("index");
     art = null;
-    artColors=AlbumPalette.DEFAULT;
     lrc = new JSONArray();
     if (firstTrack && deck != null) deck.firstTrack();
     now();
@@ -695,7 +691,7 @@ public class Player extends Activity {
     personalQueue=Collections.emptyList();
     track=null; index=-1; pendingStationIndex=-1;
     station=""; stationId=""; rows=new JSONArray(); lrc=new JSONArray();
-    art=null; artColors=AlbumPalette.DEFAULT;
+    art=null;
     retry=false; changing=false;
   }
 
@@ -1062,15 +1058,7 @@ public class Player extends Activity {
         b=BitmapFactory.decodeByteArray(cover,0,cover.length,bounds);
       }
       final Bitmap image=b;
-      AlbumPalette palette=AlbumPalette.DEFAULT;
-      if(image!=null) {
-        Bitmap tiny=Bitmap.createScaledBitmap(image,48,48,false);
-        int[] samples=new int[48*48];
-        tiny.getPixels(samples,0,48,0,0,48,48);
-        if(tiny!=image) tiny.recycle();
-        palette=AlbumPalette.sample(samples);
-      }
-      final AlbumPalette colors=palette;
+      TrackArtwork artwork = image == null ? null : new TrackArtwork(image);
       ui(()->{
         if(!personalActive || index!=id || track==null) {
           if(image!=null) image.recycle();
@@ -1081,7 +1069,7 @@ public class Player extends Activity {
           track.put("artist",artist==null?"":artist);
           track.put("album",album==null?"":album);
         } catch(JSONException ignored) {}
-        art=image;artColors=colors;
+        art = artwork;
         now();
       });
     } catch(Exception ignored) {}
@@ -1227,17 +1215,11 @@ public class Player extends Activity {
             o.inJustDecodeBounds = false;
             Bitmap image = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (image != null) {
-              image.prepareToDraw();
-              Bitmap tiny=Bitmap.createScaledBitmap(image,48,48,false);
-              int[] samples=new int[48*48];
-              tiny.getPixels(samples,0,48,0,0,48,48);
-              if(tiny!=image) tiny.recycle();
-              AlbumPalette coverColors=AlbumPalette.sample(samples);
+              TrackArtwork artwork = new TrackArtwork(image);
               ui(
                   () -> {
                     if (!personalActive && id == index) {
-                      art = image;
-                      artColors=coverColors;
+                      art = artwork;
                       if (deck != null) deck.setArt(art);
                     }
                   });
@@ -1426,8 +1408,7 @@ public class Player extends Activity {
     foreground = true;
     syncTransport();
     if (deck != null) deck.invalidate();
-    timer.removeCallbacks(checkUpdates);
-    if (engine != null || personalActive) timer.postDelayed(checkUpdates, 2000);
+    updates.resume();
   }
 
   @Override
@@ -1438,7 +1419,7 @@ public class Player extends Activity {
       deck.field.pauseOrbit();
     }
     transport.setActive(false);
-    timer.removeCallbacks(checkUpdates);
+    updates.pause();
     pause();
     super.onPause();
   }

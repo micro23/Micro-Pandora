@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import qs.Commons
 import qs.Ui
 
@@ -20,15 +19,16 @@ Rectangle {
   Component.onCompleted: if (visible) openedOnce = true
   onVisibleChanged: if (visible) openedOnce = true
   readonly property bool local: !cachedFailed && /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(cachedThumbnail)
-  property string remote: ""
   Binding {
-    // Let thumbnail and cachedThumbnail settle together on recycled rows.
-    // A direct HTTP request is only for search, a failed fetch or an old helper.
-    target: root
-    property: "remote"
+    // Library refreshes can change the signed URL and its local mapping in
+    // the same turn. Resolve them together so an unchanged local image never
+    // goes through an empty source or a transient network request.
+    target: photo
+    property: "source"
     delayed: true
-    value: root.visible && !root.local && root.cachedThumbnail !== "pending"
-      && /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
+    value: root.openedOnce && root.local ? root.cachedThumbnail
+      : root.visible && !root.local && root.cachedThumbnail !== "pending"
+        && /^https:\/\/[a-z0-9.-]+\.(?:pandora\.com|p-cdn\.com|p-cdn\.us)\//i.test(root.thumbnail)
       ? root.thumbnail : ""
   }
   property int decodeSize: 256
@@ -49,18 +49,11 @@ Rectangle {
   Loader {
     anchors.fill: parent
     active: root.visible && !!root.stationKey && root.cachedThumbnail !== "pending"
-      && (photo.status === Image.Null || photo.status === Image.Error)
+      && ((!root.local && photo.status === Image.Null) || photo.status === Image.Error)
     sourceComponent: StationSleeve {
       stationKey: root.stationKey
       cornerRadius: root.radius
     }
-  }
-  Rectangle {
-    id: mask
-    anchors.fill: parent
-    visible: false
-    radius: root.radius
-    layer.enabled: photo.layer.enabled
   }
   Image {
     id: photo
@@ -68,13 +61,9 @@ Rectangle {
     asynchronous: true
     sourceSize.width: root.decodeSize
     sourceSize.height: root.decodeSize
-    layer.enabled: !root.directPhoto && root.decodeSize > 256 && GraphicsInfo.api !== GraphicsInfo.Software
-    layer.effect: MultiEffect { maskEnabled: true; maskSource: mask; autoPaddingEnabled: false }
     fillMode: Image.PreserveAspectCrop
     clip: true
     cache: true
-    source: root.openedOnce && root.local ? root.cachedThumbnail :
-      root.visible && root.remote === root.thumbnail ? root.remote : ""
     onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)
       root.cachedFailed = true
   }

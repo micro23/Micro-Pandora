@@ -21,9 +21,12 @@ Item {
   readonly property bool updateAvailable: isNewer(latestVersion, installedVersion || currentVersion)
   readonly property string helper: Api.helperPath(Qt.resolvedUrl("../helpers/release-update"))
 
+  function validVersion(value) {
+    return /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/.test(value)
+  }
+
   function isNewer(candidate, installed) {
-    var version = /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/
-    if (!version.test(candidate) || !version.test(installed)) return false
+    if (!validVersion(candidate) || !validVersion(installed)) return false
     var latest = candidate.split(".").map(Number)
     var current = installed.split(".").map(Number)
     for (var i = 0; i < 3; ++i) {
@@ -35,11 +38,31 @@ Item {
   property bool manualCheck: false
   signal manualResult(string result)
 
+  // Use one deadline for startup, successful polls and retries. The wall
+  // clock catches a missed check when a sleeping laptop becomes active.
+  readonly property bool automaticEnabled: automaticChecks && currentVersion !== ""
+  property int retryMinutes: 0
+  property double nextCheckAt: 0
+
+  function schedule(delay) {
+    poll.stop()
+    nextCheckAt = automaticEnabled && delay > 0 ? Date.now() + delay : 0
+    if (nextCheckAt) {
+      poll.interval = delay
+      poll.start()
+    }
+  }
+
+  function checkIfDue() {
+    if (automaticEnabled && nextCheckAt && Date.now() >= nextCheckAt) check()
+  }
+
   function check(manual) {
     if (installing || !currentVersion) return
     // A manual click can join an automatic check already in progress.
     if (manual) manualCheck = true
     if (busy) return
+    schedule(0)
     failed = false
     message = Qt.platform.os === "windows" ? "Checking for and downloading updates…" : "Checking GitHub for a release…"
     process.exec(["timeout", "25", helper, "check"])
@@ -88,17 +111,20 @@ Item {
     property string lastNotified: ""
   }
 
-  Timer {
-    interval: 5500
-    running: root.automaticChecks && root.currentVersion !== ""
-    onTriggered: root.check()
+  Component.onCompleted: schedule(5500)
+  onAutomaticEnabledChanged: {
+    retryMinutes = 0
+    schedule(5500)
   }
-
   Timer {
-    interval: 12 * 60 * 60 * 1000
-    running: root.automaticChecks && root.currentVersion !== ""
-    repeat: true
-    onTriggered: root.check()
+    id: poll
+    onTriggered: if (root.automaticEnabled) root.check()
+  }
+  Connections {
+    target: Qt.application
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive) root.checkIfDue()
+    }
   }
 
   Process {
@@ -106,14 +132,29 @@ Item {
     stdout: StdioCollector { id: output; waitForEnd: true }
     stderr: StdioCollector { id: errors; waitForEnd: true }
     onExited: function(code) {
-      if (code !== 0) {
+      const checking = !root.installing
+      const result = output.text.trim()
+      const invalidVersion = checking && code === 0 && !root.validVersion(result)
+      if (code !== 0 || invalidVersion) {
+        // A failed discovery invalidates the worker's pinned offer. Do not
+        // leave an Install button for an asset it can no longer verify.
+        if (checking) root.latestVersion = ""
         root.installing = false
         root.failed = true
-        root.message = errors.text.trim() || "Could not finish. Try again."
-      } else if (root.installing) {
-        root.installed(output.text.trim())
+        root.message = invalidVersion ? "The update service returned an invalid version."
+          : errors.text.trim() || "Could not finish. Try again."
+      } else if (!checking) {
+        root.installed(result)
       } else {
-        root.checked(output.text.trim())
+        root.checked(result)
+      }
+      // Only retry discovery. Installation always requires another click.
+      if (checking && root.failed && root.automaticEnabled) {
+        root.retryMinutes = Math.min(120, Math.max(5, root.retryMinutes * 3))
+        root.schedule(root.retryMinutes * 60000)
+      } else {
+        root.retryMinutes = 0
+        root.schedule(12 * 60 * 60 * 1000)
       }
       if (root.manualCheck) {
         root.manualCheck = false

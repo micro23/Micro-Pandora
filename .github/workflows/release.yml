@@ -1,54 +1,82 @@
-name: Publish a stable release
+name: Stage and publish desktop releases
 
 on:
   push:
     branches: [main]
     paths: [manifest.json]
+  workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: Publish the verified desktop draft at main as Latest (vX.Y.Z)
+        required: true
+        type: string
 
 permissions: {}
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 jobs:
   publish:
-    if: startsWith(github.event.head_commit.message, 'Release v')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Publish the requested version at the merged commit
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test update feed checks
+        run: python3 -m unittest discover -s tests -p test_release_pipeline.py
+      - name: Prepare notes or publish a complete, verified desktop draft
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
         run: |
           set -euo pipefail
-          git init -q
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          git fetch -q --depth=1 origin "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
           version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' manifest.json)
           tag="v$version"
-          test "$(git log -1 --format=%s)" = "Release $tag"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
-
-          # Re-running this workflow may finish a release originally interrupted after tagging.
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            git fetch -q origin "refs/tags/$tag:refs/tags/$tag"
+            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
             test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "Tag the tested commit before publishing." >&2
+            exit 1
           fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish,isDraft,isPrerelease |
-              jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha and (.isDraft or .isPrerelease | not)'
+
+          # A release-subject commit prepares a draft only. Sign and attach
+          # all packages outside this job before requesting publication.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git log -1 --format=%s)" = "Release $tag"
+            if gh release view "$tag" --json targetCommitish,isPrerelease > "$RUNNER_TEMP/existing"; then
+              jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha and (.isPrerelease | not)' "$RUNNER_TEMP/existing"
+              exit 0
+            fi
+            notes="$RUNNER_TEMP/release-notes.md"
+            awk -v version="$version" '
+              /^## / { if (found) exit; found = ($2 == version || $2 == "[" version "]"); next }
+              found { print }
+            ' CHANGELOG.md | sed "s|](docs/|](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/|g" >"$notes"
+            grep -q '[^[:space:]]' "$notes"
+            printf '\n[Install and screenshots](https://micro23.github.io/Micro-Pandora/) · [Player guides](https://github.com/%s/tree/%s/docs)\n' "$GITHUB_REPOSITORY" "$tag" >>"$notes"
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Micro-Pandora $tag" --notes-file "$notes"
             exit 0
           fi
 
-          notes="$RUNNER_TEMP/release-notes.md"
-          awk -v heading="## [$version]" '
-            /^## / { if (found) exit; found = (index($0, heading) == 1); next }
-            found { print }
-          ' CHANGELOG.md | sed "s|](docs/|](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/|g" >"$notes"
-          test -s "$notes"
-          printf '\n[Install and screenshots](https://micro23.github.io/Micro-Pandora/) · [Player guides](https://github.com/%s/tree/%s/docs)\n' "$GITHUB_REPOSITORY" "$tag" >>"$notes"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Micro-Pandora $tag" --notes-file "$notes" --latest
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,targetCommitish,isDraft,isPrerelease |
-            jq -e --arg sha "$GITHUB_SHA" 'select(.targetCommitish == $sha and (.isDraft or .isPrerelease | not))'
+          test "$PUBLISH_TAG" = "$tag"
+          id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+          meta="$RUNNER_TEMP/release.json"
+          gh api "$repo/releases/$id" > "$meta"
+          previous=$(gh api "$repo/releases/latest" --jq .tag_name)
+          for name in SHA256SUMS SHA256SUMS-macOS SHA256SUMS-Linux-Omarchy; do
+            asset=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .size <= 4096) | .id' "$meta")
+            gh api "$repo/releases/assets/$asset" -H "Accept: application/octet-stream" > "$RUNNER_TEMP/$name"
+          done
+          python3 scripts/check_release.py "$meta" "$RUNNER_TEMP" "$GITHUB_SHA" --previous "$previous"
+          gh release edit "$tag" --draft=false --latest --verify-tag
+          gh api "$repo/releases/latest" > "$meta"
+          python3 scripts/check_release.py "$meta" "$RUNNER_TEMP" "$GITHUB_SHA"

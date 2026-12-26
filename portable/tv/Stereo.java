@@ -9,16 +9,21 @@ import static java.lang.Math.*;
 final class Stereo {
   static final int N = 2048, BINS = 56, FPS = 40;
   final float[] left = new float[N], right = new float[N];
-  final double[] re = new double[N],
-      im = new double[N],
-      window = new double[N],
+  final double[] re = new double[N], im = new double[N];
+  // All decoders use the same window, bit reversal and twiddle factors.
+  // Build the read-only tables once on the audio analysis thread.
+  private static final int[] reversed = new int[N];
+  private static final double[] window = new double[N],
       cosine = new double[N / 2],
       sine = new double[N / 2];
   final int[] start = new int[BINS], end = new int[BINS];
   int cursor, sampleRate;
 
-  Stereo() {
-    for (int i = 0; i < N; i++) window[i] = .5 - .5 * cos(2 * PI * i / N);
+  static {
+    for (int i = 0; i < N; i++) {
+      reversed[i] = Integer.reverse(i) >>> Integer.numberOfLeadingZeros(N - 1);
+      window[i] = .5 - .5 * cos(2 * PI * i / N);
+    }
     for (int i = 0; i < N / 2; i++) {
       cosine[i] = cos(2 * PI * i / N);
       sine[i] = -sin(2 * PI * i / N);
@@ -47,7 +52,7 @@ final class Stereo {
       }
     }
     for (int i = 0; i < N; i++) {
-      int j = Integer.reverse(i) >>> 21, k = (i + cursor) & 2047;
+      int j = reversed[i], k = (i + cursor) & (N - 1);
       re[j] = window[i] * left[k];
       im[j] = window[i] * right[k];
     }

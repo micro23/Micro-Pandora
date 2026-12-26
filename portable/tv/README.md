@@ -32,7 +32,11 @@ In Settings, choose **Manage stations** to open the full-screen editor. Use Up a
 
 ## Updates
 
-The app refreshes the TV-only HTTPS release feed while active, normally every 12 hours. Use **App updates** to check the current release manually, even if an earlier verified download is cached. Matching builds and hashes reuse the existing download; a newer release replaces it only after verification. If the feed fails or no longer confirms the cached build, the app retains the file but does not offer an unconfirmed install. A newer stable TV release downloads to private storage. The app verifies the download size, SHA-256, package ID, version and signing identity before offering installation. Confirm the system installer prompt. If Fire OS asks, allow installation from Micro-Pandora first.
+Automatic checks and downloads are on by default. The app checks on opening when due, then every 12 hours. Android can also batch a network-constrained check after the app closes or the TV restarts. Sleep, force-stop and vendor restrictions can delay these jobs. Foreground checks recover independently, retrying failures after 5 minutes with increasing delays up to 2 hours. **App updates** forces a fresh check even with a cached APK. **Update preferences** can disable automatic checks.
+
+The client compares the HTTPS TV mirror with stable TV releases from this repository. An unavailable or lagging mirror can be covered by the official GitHub release. The updater requires the exact ABI, file size, SHA-256, package ID, newer version, compatible minimum SDK and pinned release signer. Interrupted downloads resume only for the same digest. Matching verified bytes can be reused. Changed bytes for an existing build or an unconfirmed cache block installation.
+
+When nothing is playing, the app offers the verified update. Allow installs from Micro-Pandora if Fire OS asks. Android 11 and earlier require user confirmation. On Android 12 or later **Install when idle** is available by opt-in. Only a focused player with playback stopped can request an automatic installation. Android may still require approval. The background job never starts the installer.
 
 ## Private Orbit comparison build
 
@@ -59,7 +63,7 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 cd portable/tv
 python3 -m unittest test_port test_updates
 mkdir -p build/tests
-javac -encoding UTF-8 -d build/tests AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
+javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
@@ -144,7 +148,15 @@ version. The on-device installer retains the package/signature/newer-build
 checks, Android approval, and existing Install when idle behavior. Older builds
 continue checking public GitHub; desktop release/update channels are separate.
 
-To stage a mirror update, use the stable public GitHub `tv-vN.N.N` release REST
+On the mirror host, schedule the following command hourly with Python 3.9 or newer, a working JDK and Android SDK build-tools. Keep `sync_https_mirror.py`, `stage_https_mirror.py` and `updates.py` together outside the public directory. Run with `--dry-run` first to verify all three APKs without publishing. Use a dedicated owner-controlled directory with a private, writable parent on the same volume.
+
+```sh
+python3 -B sync_https_mirror.py "$TV_PUBLIC_ROOT" "$ANDROID_BUILD_TOOLS"
+```
+
+The job checks stable `tv-vX.Y.Z` releases independently of desktop Latest. It verifies GitHub digests, `SHA256SUMS`, the pinned signer, package, version, API 24 support and exact ABIs. It stages the two ARM APKs before switching `latest.json` atomically and keeps the prior manifest as a sibling named `<public-directory>.previous.json`. Existing APKs stay available. An error leaves the current feed in place. Investigate a nonzero exit before retrying. Publish a higher signed build for corrections. Do not replace an existing version's APKs. No device connection or GitHub credentials are needed.
+
+To stage a mirror update offline, use the stable public GitHub `tv-vN.N.N` release REST
 JSON and original APKs (both ARM splits) from that release. With a verified
 Android SDK build-tools directory and JDK, run:
 

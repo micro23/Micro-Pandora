@@ -125,10 +125,10 @@ void main()
     float traveling = 0.69 + 0.31 * cos(voiceU * 12.3 - phase * 1.35 + 0.42 * specMir);
     float vocalRipple = mix(anchored, traveling, 0.44) + 0.06 * vocalFocus * vocalDrive;
 
-    float lane = min(1.0, abs(voiceU) * 1.75);
+    float lane = min(1.0, abs(voiceU) * 2.00);
     float widthDrive = lyric.w * playing * lane * (2.0 - lane)
                      * (0.18 + 0.25 * bass + 0.17 * vocalDrive);
-    float ampMain = max(3.0, limit * min(1.0, 0.08 + env * 0.92 + widthDrive) * (wave1 + 0.14 * flash));
+    float ampMain = max(3.0, limit * (0.08 + env * 0.87 + widthDrive) * (wave1 + 0.14 * flash));
     float ampVocal = max(2.0, limit * (0.05 + widthDrive * 0.82 + (mid * 0.42 + vocalDrive * 0.58) * (0.45 + 0.55 * vocalFocus)) * vocalRipple);
     float voiceKnot = exp(-square((u - voiceCenter) / (0.105 + 0.075 * mid)));
     ampVocal += limit * 0.145 * voiceKnot * vocalDrive * playing;
@@ -138,18 +138,53 @@ void main()
                   * (0.60 + 0.40 * sin(u * 25.0 - phase * 2.8)));
 
     // The two planes meet at a shared, slowly traveling knot.
-    float pinch = mix(1.0, 0.08 + 0.92 * smoothstep(0.0, 1.0, abs(voiceU) * 6.0), lyric.w * playing);
+    float pinch = mix(1.0, 0.04 + 0.96 * smoothstep(0.0, 1.0, abs(voiceU) * 6.0), lyric.w * playing);
+    float glide = .5+.5*cos(voiceU*7.4+phase*.82);
+    ampMain += limit*lyric.w*playing*(.082+.31*glide);
+    ampVocal += limit*lyric.w*playing*(.09+.30*(1.-glide));
+    ampHigh += limit*lyric.w*playing*(.05+.17*(.5+.5*sin(voiceU*9.2-phase*.71)));
+    // A soft knee preserves curved crests on a sustained bass note.
+    float excessHeight = max(0.,ampMain-.78*limit);
+    ampMain -= excessHeight*excessHeight / max(1.,excessHeight + .37*limit);
     ampMain *= pinch;
     ampVocal *= pinch;
     ampHigh *= pinch;
     float dy = px.y - axisY;
     float absDy = abs(dy);
+    // A second horizon catches the ribbon's reflected light. Only the
+    // landscape below the lowest fold uses the water projection.
+    float horizon = min(maxDown*.392,limit*.43);
+    float depth = max(0.,dy - horizon);
+    float water = smoothstep(.0,max(3.,.031*maxDown),depth)*lyric.w;
+    // Compress the wave spacing in the distance, with independent
+    // cross-currents to avoid a repeating horizontal comb.
+    float lakeV = depth / (1.+.006*depth);
+    float ripple = sin(.88*lakeV + 1.56*sin(.027*px.x - phase + lakeV*.46) + phase*.38);
+    float shimmer = sin(1.63*lakeV - phase*.93 + 1.74*ripple + u*13.);
+    float stretch = depth / max(1.,maxDown-horizon);
+    float surface = abs(.52*depth + .094*limit*(.17+stretch)*(shimmer+ripple));
     float isBelow = step(0.0, dy);
     float mirrorScale = mix(1.0, min(0.60 + lyric.w * 0.40, maxDown / max(1.0, limit)), isBelow);
 
+    // The lower ribbon is foreshortened by its approach to the water.
+    // This avoids folding the image back on itself at the horizon.
+    mirrorScale *= mix(1.,.63,isBelow*lyric.w);
+    // A thread with independent phase travels through both banks.
+    // It crosses the axial gap without brightening the whole horizon.
+    float strand = limit*.24*sin(voiceU*8.2-phase*.93)*lyric.w;
     float hMain = ampMain * mirrorScale;
     float hVocal = ampVocal * mirrorScale;
     float hHigh = ampHigh * mirrorScale;
+    // Compress only the lowest tips near the water. Cropping the whole
+    // reflection to one horizon made loud notes look like sliced peaks.
+    if (isBelow*lyric.w>.5) {
+        vec3 heights = vec3(hMain, hVocal, hHigh);
+        vec3 over = max(vec3(0.),heights-.59*horizon);
+        heights -= over*over / (over+max(.1,.37*horizon));
+        hMain = heights.x;
+        hVocal = heights.y;
+        hHigh = heights.z;
+    }
 
     // Evaluate derivatives in a uniform branch. Slopes are in logical
     // coordinates even on a Retina display or a scaled desktop.
@@ -159,8 +194,28 @@ void main()
     vec2 centerRay = vec2((u - voiceCenter) * fieldSize.x, dy * 1.25);
     float glowRadius = max(0.08 * fieldSize.x, 1.0);
     float focusDist = dot(centerRay, centerRay) / square(glowRadius);
-    if (absDy > max(reach.x, max(reach.y, reach.z)) && (lyric.w < 0.5 || focusDist > 1.0)) {
+    if (absDy > max(reach.x, max(reach.y, reach.z)) && (lyric.w < 0.5 || focusDist > 1.0) && (lyric.w < .5 || dy < horizon - 34.)) {
         fragColor = vec4(0.0);
+        return;
+    }
+    if (water > .0) {
+        // Reflected radiance only. Avoid re-evaluating every silk strand,
+        // glow and grain for the water portion of the screen.
+        vec3 waterColor = inkAt(u).rgb;
+        vec3 glimmer = shineAt(u).rgb;
+        float wavelet = .5+.5*shimmer;
+        float flare = wavelet*wavelet * (.6+.4*ripple) * (.78+.22*cos(px.x*.081+depth*.19));
+        float streak = exp(-abs(voiceU)*11.);
+        float fray = abs(surface-hMain);
+        float fringe = exp(-fray/max(1.8,.11*horizon)) + .22*exp(-fray/max(3.,.65*horizon));
+        float tail = exp(-abs(surface-hVocal)/max(1.8,.10*horizon));
+        float reflected = (fringe+.53*tail)*(.16+1.22*flare) + .081*wavelet;
+        float beam = exp(-surface/max(2.,horizon))*(.31+1.64*flare);
+        vec3 rgb = (waterColor*reflected + glimmer*beam*streak)
+                 * edgeFade * (1.-.58*stretch)*water*playing;
+        rgb += glimmer * (.035+.41*streak)*exp(-.13*depth);
+        rgb = min(rgb,vec3(1.));
+        fragColor = vec4(rgb,max(rgb.r,max(rgb.g,rgb.b)))*qt_Opacity;
         return;
     }
     vec4 colA = paletteAt(u);
@@ -205,6 +260,9 @@ void main()
     float strandA = absDy - (hMain - widthMain * weaveA);
     float strandB = absDy - mix(hMain - widthMain * weaveB, hVocal - widthVocal * 0.20,
                                0.23 + 0.15 * sin(voiceU * 6.0 - phase * 0.73));
+    float trace = abs(dy-strand*smoothstep(0.,.37,abs(voiceU)));
+    light += mix(edge, glint, .42) * (exp(-trace*.87)*.47+exp(-trace*.14)*.15)
+           * lyric.w * playing * smoothstep(.04,.29,abs(voiceU));
     float threads = exp(-abs(strandA) / 1.65) * (0.18 + 0.10 * env)
                   + exp(-abs(strandB) / 2.10) * (0.14 + 0.13 * vocalDrive);
     // The highlights follow the fabric and come together at its turning edge.
@@ -233,21 +291,39 @@ void main()
     light *= mix(1.0, reflection + 0.23 * lyric.w, isBelow) * mix(0.38, 1.0, playing);
 
     // Mirror horizon axis with kick shockwave
-    float axisLine = softLine(dy, 1.4);
-    float axisGlow = exp(-absDy * 0.16) * 0.31;
+    float axisLine = softLine(dy, 1.4) * (1.-.95*lyric.w);
+    float axisGlow = exp(-abs(dy) * 0.16) * (0.31-.284*lyric.w);
     float centerDist = abs(px.x - motion.x) / max(1.0, fieldSize.x * 0.5);
     float shock = (1.0 - smoothstep(0.0, 0.14, abs(centerDist - wave.x * 1.18)))
                 * wave.y * (1.0 - wave.x) * (1.0 - smoothstep(0.0, 12.0, absDy));
     light += edge * (axisLine * (0.32 + 0.35 * bass) + axisGlow * (0.30 + 0.65 * bass));
-    light += edge * shock * 0.85 * playing;
+    light += edge * shock * (0.85-.72*lyric.w) * playing;
     float caustic = exp(-square((u - voiceCenter) / (0.034 + 0.025 * vocalDrive)));
     light += reflectedLight * exp(-absDy / 3.7) * voiceKnot * (0.12 + 0.18 * vocalDrive) * playing;
     light = mix(light, glint, caustic * exp(-absDy / 1.6) * (0.55 + 0.35 * bass) * playing);
 
     float pool = exp(-6.0 * focusDist) * (0.43 + 0.25 * vocalDrive);
-    light += glint * pool * playing * lyric.w;
+    light += glint * pool * playing * lyric.w * .72;
     light = mix(light, glint, 0.64 * voiceKnot * axisLine * playing);
-    light *= edgeFade;
+    // Stars around the vocal knot use a stable grid. Let treble brighten
+    // the same points instead of generating new positions every frame.
+    vec2 grain = centerRay / max(3.,fieldSize.x*.006);
+    vec2 cell = floor(grain);
+    vec3 seed = fract(cell.xyx * vec3(.1031,.1030,.0973));
+    seed += dot(seed, seed.yzx + 33.33);
+    vec2 noise = fract((seed.xx+seed.yz)*seed.zy);
+    vec2 grainOffset = fract(grain)-(.18+.64*noise);
+    float star = exp(-dot(grainOffset,grainOffset)*104.)*step(.78,noise.x)
+               * exp(-.39*focusDist) * (1.45+.82*highAccent);
+    light /= max(1.,light.a);
+    vec3 rim = mix(edge.rgb,glint.rgb,.24);
+    float lightLine = exp(-abs(absDy-hMain)/max(1.,footprint*1.7));
+    float crossingGlow = exp(-abs(strandB)*.26)+.65*exp(-abs(strandA)*.31);
+    light.rgb += (.52*lightLine+.35*crossingGlow+.31*gloss)*rim*playing;
+    light.rgb += (star+glowRadius*.005*exp(-abs(dy)*.14-abs(centerRay.x)*.063))*glint.rgb*playing*lyric.w;
+    light.a = clamp(max(light.a,max(light.r,max(light.g,light.b))),0.,1.);
+    light *= edgeFade * (1.-lyric.w*smoothstep(.90*horizon,horizon,dy));
+    light += glint * (.028+.29*exp(-abs(voiceU)*11.)) * exp(-.13*abs(horizon-dy)) * lyric.w;
     // Soft shoulder on overlapping highlights, retaining the hue.
     light /= max(1.0, light.a);
     vec3 excess = max(light.rgb - .76, vec3(0.));

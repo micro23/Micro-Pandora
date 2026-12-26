@@ -28,6 +28,17 @@ Canvas {
   property real stageHeight: height
   onStageHeightChanged: if (immersive && mode < 2) requestPaint()
   onCenterXChanged: if (mode < 3) requestPaint()
+  // Only decode the dusk panorama when Starling actually fills the player.
+  // Paint it once in the clipped sky, extending behind the lyric inset.
+  readonly property url sky: Qt.resolvedUrl("starling-sky.jpg")
+  readonly property bool showLake: visible && immersive && mode === 4 && !!sky.toString()
+  function refreshLake() {
+    if (showLake && !isImageLoaded(sky)) loadImage(sky)
+    requestPaint()
+  }
+  onImageLoaded: requestPaint()
+  onShowLakeChanged: refreshLake()
+  Component.onCompleted: refreshLake()
   onModeChanged: requestPaint()
   onCornerRadiusChanged: requestPaint()
   onWidthChanged: requestPaint()
@@ -75,10 +86,10 @@ Canvas {
     const angle = Math.atan2(height * .54, width * .36)
     // A tilted dust lane behind the flock and a cooler pocket of gas
     // behind Saturn. This is a cached background, independent of the beat.
-    if (immersive && (mode === 4 || mode === 2)) {
-      const x0 = mode === 4 ? .72 : .13
-      const y0 = mode === 4 ? .51 : .24
-      const scale = mode === 4 ? 1 : .52
+    if (immersive && mode === 2) {
+      const x0 = .13
+      const y0 = .24
+      const scale = .58
       const blue = Qt.tint(secondary, "#bc1879f8")
       haze(x0, y0, .56 * scale, .12 * scale, -.49, blue, .19)
       for (let i = 0; i < 65; i++) {
@@ -128,23 +139,23 @@ Canvas {
           .035 + sample() * .08, .008 + sample() * .02, -.05, i % 4 ? cyan : amber, .10)
       }
     }
-    const count = Math.min(2900, Math.floor(width * height / (immersive ? 190 : 310)))
+    const count = Math.min(3500, Math.floor(width * height / (immersive ? 147 : 310)))
     for (let i = 0; i < count; ++i) {
       const x = sample()
       const y = sample()
       const dust = !immersive && i % 3 === 0
-      const py = dust ? horizon + (y - .5) * .16 : y * .84
+      const py = dust ? horizon + (y - .5) * .16 : y * (immersive ? 1 : .84)
       const distance = Math.abs(x - center)
       const hot = sample()
-      const alpha = (.22 + hot * hot * .72) * Math.min(1, distance * 5) * (immersive ? .68 : 1)
-      const size = hot > .992 ? 1.75 : hot > .87 ? 1.2 : .84
+      const alpha = (.22 + hot * hot * .72) * Math.min(1, distance * 5) * (immersive ? .87 : 1)
+      const size = hot > .992 ? 2 : hot > .87 ? 1.28 : .94
       ctx.fillStyle = Commons.Util.alpha(hot > .85 ? "#ffffff" : cyan, alpha)
       ctx.fillRect(x * width, py * height, size, size)
-      if (hot > .997 && distance > .12) {
-        haze(x, py, 6 / width, 6 / height, 0, cyan, .36)
+      if (hot > .993 && distance > .12) {
+        haze(x, py, 9 / width, 9 / height, 0, cyan, .33)
         ctx.fillStyle = Qt.rgba(1, 1, 1, alpha * .44)
-        ctx.fillRect(x * width - 2, py * height + .5, 6, .7)
-        ctx.fillRect(x * width + .5, py * height - 2, .7, 6)
+        ctx.fillRect(x * width - 5, py * height + .5, 12, .8)
+        ctx.fillRect(x * width + .5, py * height - 5, .8, 12)
       }
     }
   }
@@ -187,9 +198,53 @@ Canvas {
     light(ctx, centerX, height * 0.89, width * 0.48, bounceLight,
       (mode === 2 ? 0.12 : 0.085) * lighting)
 
-    if (shade === 1 && (mode === 2 || (immersive && (mode === 4 || mode === 6)))) nightSky(ctx)
+    if (showLake && isImageLoaded(sky)) {
+      const w = Math.max(width, height * 1.2)
+      ctx.drawImage(sky, (width-w)*.5, 0, w, height)
+      // Break the cloud bands into small wisps around shared wind
+      // paths. This sky and the water highlights are cached, never animated.
+      for (let i = 0; i < 72; ++i) {
+        const lane = i % 4, t = (i*.617)%1
+        ctx.save()
+        ctx.translate(width*(t + .10*Math.sin(i*6.1)),
+                      height*(.28 + lane*.169 - t*.38 + .091*Math.sin(i*3.7)))
+        ctx.rotate(-.40+.112*Math.sin(i))
+        ctx.scale(1,.14+.22*((i*.23)%1))
+        light(ctx,0,0,width*(.035+.10*((i*.59)%1)),"#319ad7",.021+.053*((i*.79)%1))
+        ctx.restore()
+      }
+      for (let j = 0; j < 20; ++j) {
+        ctx.save()
+        ctx.translate(width*(.51+.06*Math.sin(j)),height*(.86+.09*((j*.41)%1)))
+        ctx.scale(1,.032)
+        light(ctx,0,0,width*(.035+.11*((j*.89)%1)),"#a4e2ff",.17)
+        ctx.restore()
+      }
+      ctx.save()
+      ctx.translate(width*.51,height*.90)
+      ctx.scale(.40,1)
+      light(ctx,0,0,height*.061,"#fff1b1",.38)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(width*.5,height*.865)
+      ctx.scale(1,.061)
+      light(ctx,0,0,width*.49,"#75b8ec",.24)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(width * .5, height * .865)
+      ctx.scale(1, .20)
+      light(ctx, 0, 0, width * .32, "#55beff", .34)
+      light(ctx, 0, 0, width * .092, "#fffac6", .70)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(width * .48, height * .46)
+      ctx.rotate(-.28)
+      ctx.scale(1,.30)
+      light(ctx, 0, 0, width * .51, "#4bbaea", .17)
+      ctx.restore()
+    } else if (shade === 1 && (mode === 2 || (immersive && (mode === 4 || mode === 6)))) nightSky(ctx)
     if (shade === 1 && immersive && (mode === 0 || mode === 1 || mode === 5)) {
-      const line = mode === 0 ? .66 : mode === 1 ? .5 : .74
+      const line = mode === 0 ? .60 : mode === 1 ? .5 : .74
       ctx.save()
       ctx.translate(centerX, line * stageHeight)
       ctx.scale(1, .26)
@@ -206,9 +261,9 @@ Canvas {
     ctx.fillStyle = edgeLight
     ctx.fillRect(radius, 0, Math.max(0, width - radius * 2), 1)
 
-    if (mode >= 3 || (mode === 1 && immersive)) return
+    if (mode >= 3 || immersive) return
 
-    var y = (immersive && mode < 2 ? stageHeight : height) * (mode === 2 ? horizon + .05 : immersive ? (mode === 0 ? .66 : .5) : horizon)
+    var y = (immersive && mode < 2 ? stageHeight : height) * (mode === 2 ? horizon + .05 : immersive ? (mode === 0 ? .60 : .5) : horizon)
     var grid = ctx.createLinearGradient(0, y, 0, height)
     grid.addColorStop(0, Commons.Util.alpha(secondary, 0))
     grid.addColorStop(0.38, mode === 2 || immersive ? Qt.rgba(.32,.76,.95,immersive ? .115 : .19) : Commons.Util.alpha(secondary, 0.09))

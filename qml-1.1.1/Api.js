@@ -30,6 +30,24 @@ function metadataIsDistinct(value, otherValues) {
   return true
 }
 
+// Reuse the existing viewport when saved stations receive live data,
+// search results narrow or another page arrives. Update only changed slots.
+// Give optional fields explicit defaults so a recycled row can lose its art.
+function updateStationView(entries, rows) {
+  const count = rows.length
+  if (entries.count > count) entries.remove(count, entries.count - count)
+  const existing = entries.count
+  for (let i = 0; i < count; ++i) {
+    const row = rows[i]
+    const old = i < existing ? entries.get(i).station : null
+    if (old && old.path === row.path && old.name === row.name
+        && old.id === (row.id || "") && old.thumbnail === (row.thumbnail || "")) continue
+    const station = { path: row.path, id: row.id || "", name: row.name, thumbnail: row.thumbnail || "" }
+    if (old) entries.set(i, {station: station})
+    else entries.append({station: station})
+  }
+}
+
 function filterStations(stations, query) {
   function key(value) {
     return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")

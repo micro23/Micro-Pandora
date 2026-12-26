@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.62 (desktop) / 1.4.73 (TV)
+
+- All seven visualizers respond more efficiently to the music. Starling has hundreds of small birds that bank together, Prism splits light through glass, and Orbit, Mirror, Spectrum, Echo and Nebula have new lighting and motion.
+- Returning to a large station library takes less work. Players reuse covers and avoid repeating work on unchanged audio.
+- Desktop update checks recover from temporary failures. The release process checks packages and checksums before making an update available.
+- TVs retry failed checks, including after a network interruption. Some Android versions require confirmation to install. See [managed TV updates](docs/managed-tv-updates.md) for optional unattended upgrades from a trusted host.
+
 ## 1.4.61 (desktop) / 1.4.72 (TV)
 
 - Returning listeners can choose a saved station as soon as the app restores sign-in. Pandora refreshes the list in the background. On a first sync, large libraries show the first 50 stations while the rest load.

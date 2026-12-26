@@ -10,6 +10,10 @@ final class Flight {
   private final Rect src = new Rect();
   private final RectF dst = new RectF();
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+  // Lift the existing mist and its reflection in one filtered bitmap draw.
+  private static final ColorFilter TWILIGHT = new ColorMatrixColorFilter(new float[] {
+    1.32f,0,0,0,0,   0,1.49f,0,0,0,   0,0,1.49f,0,0,   0,0,0,1,0
+  });
   private final ColorFilter[] tint = new ColorFilter[64];
   private AlbumPalette colors;
   private boolean lightSky;
@@ -18,16 +22,25 @@ final class Flight {
   private static int ink(int c, boolean light) {
     int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
     float luma = .2126f * r + .7152f * g + .0722f * b;
-    float scale = light ? min(1, 69 / max(1, luma)) : min(1, 91 / max(1, 255 - luma));
+    float scale = light ? min(1, 69 / max(1, luma)) : min(1, 104 / max(1, 255 - luma));
     int bias = light ? 0 : round(255 * (1 - scale));
     return 0xff000000 | (bias + round(r * scale)) << 16
         | (bias + round(g * scale)) << 8 | (bias + round(b * scale));
   }
 
   void draw(
-      Canvas c, Bitmap atlas, float left, float top, float w, float h, Envelope e,
+      Canvas c, Bitmap atlas, Bitmap sky, float left, float top, float w, float h, Envelope e,
       AlbumPalette palette, boolean light) {
     if (atlas == null || w <= 0 || h <= 0) return;
+    // The horizon is a static layer. The 560 individual, music-driven birds
+    // stay above its mountain line even with the lyrics reserve enabled.
+    if (sky != null) {
+      dst.set(left, top, left + w, top + h);
+      paint.setColorFilter(light ? null : TWILIGHT);
+      paint.setAlpha(light ? 72 : 224);
+      c.drawBitmap(sky, null, dst, paint);
+      h *= .88f;
+    }
     if (colors != palette || lightSky != light) {
       lightSky = light;
       colors = palette;

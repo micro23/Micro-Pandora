@@ -25,11 +25,6 @@ float audioAt(float u) {
     float f=fract(n);
     return mix(band(i),band(i+1),f*f*(3.-2.*f));
 }
-float hash(vec2 p) {
-    p=fract(p*vec2(123.34,456.21));
-    p+=dot(p,p+45.32);
-    return fract(p.x*p.y);
-}
 float blade(float d,float width,float spread) {
     return exp(-abs(d)/(width+spread));
 }
@@ -101,7 +96,8 @@ void main() {
     vec2 dustUV=vec2(u+.037*flow.x+.013*sin(phase*.69+y*7.),.57-delta*1.82+.09*roll);
     float dust=texture(dustMap,clamp(dustUV,0.,1.)).a;
     float column=.40+.60*smoothstep(.20,.81,roll+.27*rag);
-    float plumes=pow(.52+.48*sin(25.*x+phase*.46+flow.y*2.),3.2);
+    float plumes=.52+.48*sin(25.*x+phase*.46+flow.y*2.);
+    plumes*=plumes*plumes;
     float loft=.092+.129*plumes+.115*mid+.065*note;
     float shelf=delta-loft-.056*flow.y;
     float veil=exp(-abs(delta-.017)/(body*(.10+.026*roll)))*
@@ -132,28 +128,32 @@ void main() {
     vec3 crestTone=texture(paletteStrip,vec2(clamp(hue+.16+.19*(roll-.5),0.,1.),.875)).rgb;
     pigment=mix(pigment,vec3(.20,.22,.26),.055);
     // Retain saturated wisps on dark covers and keep crest detail on white.
-    vec3 smoke=pigment*1.04;
-    vec3 light=mix(crestTone,vec3(.84,.95,1.),.20+.36*power);
-    float sparkle=0.;
-#ifndef NEBULA_FULLSCREEN
-    if(immersive>.5)
-#endif
-    {
-        vec2 grid=pos/21.;
-        vec2 cell=floor(grid);
-        float seed=hash(cell);
-        // For this majority of cells, the original smoothstep was exactly
-        // zero. Skip the remaining hashes and sparkle exponent for them.
-        if(seed>.84) {
-            vec2 st=fract(grid)-vec2(.21+.58*hash(cell+12.),.22+.57*hash(cell-7.));
-            float core=exp(-dot(st,st)*(570.-220.*highs));
-            sparkle=core*smoothstep(.84,.995,seed)*(.07+.18*highs)*(1.-.57*min(1.,mass));
-        }
-    }
+    float peak=max(pigment.r,max(pigment.g,pigment.b));
+    // Keep the soft cover ramp through the cloud, with a scattering floor
+    // for near-black records and a more pronounced cool outer veil.
+    vec3 smoke=max(vec3(0.),pigment*1.38-.38*peak)*(1.11+.47*(1.-peak))+vec3(.012,.056,.133)*(1.-peak);
+    // Let a green accent cut through the white-hot core and keep
+    // the dark teal in the outer cloud visible at viewing distance.
+    vec3 edge=mix(crestTone,smoke,.42);
+    smoke+=vec3(.0,.36,.19)*max(.0,pigment.b-pigment.r);
+    edge=max(vec3(.0),edge*1.62-.62*max(edge.g,max(edge.b,edge.r)));
+    vec3 light=mix(edge,vec3(.82,.96,1.),.19+.27*power);
+    // Split a few filaments away from the core using the existing eddies.
+    // Their paths cross in the gaps between plumes. No extra texture reads.
+    float fork=(delta-.058-.25*(rag-.44)-.13*flow.x)/(.012+aa);
+    float branch=(delta+.12+.32*(roll-.41)+.14*flow.y)/(.018+aa);
+    float tracer=nearby*nearby*(.61+.71*dust)+top*top*.44;
+    float strands=(.18+.65*coil)/(1.+fork*fork)+(.29+.42*rag)/(1.+branch*branch);
+    hot=hot*.82+tracer*(.24+.50*power);
+    mass+=strands*(.18+.23*mid);
+    hot+=strands*(.20+.38*highs);
     float visibility=frame*mix(.41,1.,playing);
-    vec3 rgb=smoke*mass+light*(hot+sparkle);
-    rgb=rgb/(1.+.37*max(0.,max(rgb.r,max(rgb.g,rgb.b))-.62));
-    float alpha=min(1.,mass+hot+sparkle);
+    vec3 rgb=smoke*mass+light*hot;
+    // Roll off highlights on pale covers before white can erase the filaments.
+    rgb=rgb/(1.+.78*max(0.,max(rgb.r,max(rgb.g,rgb.b))-.54));
+    // Retain the fine, brighter thread along the crest after tone mapping.
+    rgb=mix(rgb,vec3(.89,.97,1.),min(.67,.28*spine+.13*silk*silk));
+    float alpha=min(1.,mass+hot);
     fragColor=vec4(min(rgb,vec3(alpha)),alpha)*visibility*qt_Opacity;
 }
 #endif

@@ -27,6 +27,7 @@ MAC_ZIP = "Micro-Pandora-macOS-arm64.zip"
 MAC_SUMS = "SHA256SUMS-macOS"
 MAC_FIRST_DEVELOPER_ID = (1, 4, 52)
 MAX_ASSET = 1024 * 1024 * 1024
+LINUX_ARCHIVE = "Micro-Pandora-Linux-x64.tar.gz"
 
 
 class FixedOrigin(HTTPRedirectHandler):
@@ -72,19 +73,43 @@ def latest_version():
     return tag[1:]
 
 
+def recent_releases():
+    # The repository also publishes TV and platform-specific releases.
+    # Bound the amount of metadata fetched by an unattended check.
+    for page in range(1, 4):
+        releases = get_metadata(f"/releases?per_page=10&page={page}", max_size=2 * MAX_METADATA)
+        if not isinstance(releases, list) or len(releases) > 10:
+            raise ValueError("Invalid GitHub release metadata.")
+        yield from releases
+        if len(releases) < 10:
+            break
+
+
+def stable_desktop(release):
+    if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
+        return False
+    tag = release.get("tag_name")
+    return isinstance(tag, str) and tag.startswith("v") and bool(VERSION.fullmatch(tag[1:]))
+
+
 def latest_release():
     release = get_metadata("/releases/latest")
     if not isinstance(release, dict):
         raise ValueError("Invalid release metadata.")
-    tag = release.get("tag_name", "")
-    if (release.get("draft") is not False or release.get("prerelease") is not False
-            or not isinstance(tag, str) or not tag.startswith("v")):
-        raise ValueError("GitHub did not return a stable release.")
-    version_key(tag[1:])
-    return release
+    if stable_desktop(release):
+        return release
+    # A TV release can own the repository-wide latest alias. Never
+    # interpret its version, APK or prerelease tags as desktop updates.
+    tag = release.get("tag_name")
+    if isinstance(tag, str) and tag.startswith("tv-v") and VERSION.fullmatch(tag[4:]):
+        desktop = max((row for row in recent_releases() if stable_desktop(row)),
+                      key=lambda row: version_key(row["tag_name"][1:]), default=None)
+        if desktop:
+            return desktop
+    raise ValueError("GitHub did not return a stable desktop release.")
 
 
-def macos_asset(release, name, max_size):
+def release_asset(release, name, max_size=MAX_ASSET):
     tag = release["tag_name"]
     assets = release.get("assets")
     if not isinstance(assets, list):
@@ -115,31 +140,23 @@ def macos_offer(release):
         return None
     # The Mac release pairs the exact app ZIP with its platform-only checksum
     # asset. GitHub's digest pins the ZIP bytes; it does not prove the signer.
-    asset = macos_asset(release, MAC_ZIP, MAX_ASSET)
-    if not asset or not macos_asset(release, MAC_SUMS, 4096):
+    asset = release_asset(release, MAC_ZIP)
+    if not asset or not release_asset(release, MAC_SUMS, 4096):
         return None
     return version, asset
 
 
 def latest_macos_release():
     candidates = {}
-    # Bounded pages allow unrelated Windows, Linux and TV releases to be
-    # skipped without trusting presentation order or a mutable latest alias.
-    for page in range(1, 4):
-        releases = get_metadata(f"/releases?per_page=10&page={page}", max_size=2 * MAX_METADATA)
-        if not isinstance(releases, list) or len(releases) > 10:
-            raise ValueError("Invalid GitHub Mac release metadata.")
-        for release in releases:
-            offer = macos_offer(release)
-            if offer is None:
-                continue
-            version, asset = offer
-            previous = candidates.get(version)
-            if previous is not None and previous[1] != asset:
-                raise ValueError("The Mac release changed while checking. Check for updates again.")
-            candidates[version] = release, asset
-        if len(releases) < 10:
-            break
+    for release in recent_releases():
+        offer = macos_offer(release)
+        if offer is None:
+            continue
+        version, asset = offer
+        previous = candidates.get(version)
+        if previous is not None and previous[1] != asset:
+            raise ValueError("The Mac release changed while checking. Check for updates again.")
+        candidates[version] = release, asset
     if not candidates:
         raise ValueError("No compatible Mac release is available on GitHub.")
     return candidates[max(candidates)][0]
@@ -148,20 +165,19 @@ def latest_macos_release():
 def latest_desktop_release():
     if sys.platform == "darwin" and platform.machine() == "arm64":
         return latest_macos_release()
-    return latest_release()
+    release = latest_release()
+    if sys.platform == "linux" and linux_install_root() and not release_asset(release, LINUX_ARCHIVE):
+        raise ValueError("The verified Linux download is not available yet. Try again later.")
+    return release
 
 
 def download_asset(release, name, destination, *, exact_size=None):
-    assets = release.get("assets")
-    if not isinstance(assets, list):
-        raise ValueError("The release has no downloadable assets.")
-    asset = next((item for item in assets if isinstance(item, dict) and item.get("name") == name), None)
-    if not asset or not isinstance(asset.get("browser_download_url"), str):
-        raise ValueError(f"The release does not include {name}.")
-    from urllib.parse import urlparse
-    source = urlparse(asset["browser_download_url"])
-    if source.scheme != "https" or source.hostname != "github.com":
-        raise ValueError("GitHub returned an unexpected release asset URL.")
+    asset = release_asset(release, name)
+    if not asset:
+        raise ValueError(f"The release does not include a verified {name}.")
+    if exact_size is not None and exact_size != asset["size"]:
+        raise ValueError("The selected release has an unexpected size.")
+    exact_size = asset["size"]
     request = Request(asset["browser_download_url"], headers={
         "Accept": "application/octet-stream",
         "User-Agent": "Micro-Pandora",
@@ -171,14 +187,13 @@ def download_asset(release, name, destination, *, exact_size=None):
     with build_opener(ReleaseRedirect()).open(request, timeout=30) as response, open(destination, "wb") as output:
         while chunk := response.read(1024 * 1024):
             size += len(chunk)
-            if size > (exact_size if exact_size is not None else MAX_ASSET):
+            if size > exact_size:
                 raise ValueError("The release asset is too large.")
             digest.update(chunk)
             output.write(chunk)
-    if exact_size is not None and size != exact_size:
-        raise ValueError("The downloaded Mac release has an unexpected size.")
-    expected = asset.get("digest", "")
-    if not isinstance(expected, str) or not expected.startswith("sha256:") or digest.hexdigest() != expected[7:]:
+    if size != exact_size:
+        raise ValueError("The downloaded release has an unexpected size.")
+    if "sha256:" + digest.hexdigest() != asset["digest"]:
         raise ValueError("The downloaded release failed its SHA-256 check.")
 
 
@@ -579,7 +594,7 @@ def install_linux(release):
     try:
         root = Path(tempfile.mkdtemp(prefix=".micro-pandora-update-", dir=app.parent))
         archive = root / "update.tar.gz"
-        download_asset(release, "Micro-Pandora-Linux-x64.tar.gz", archive)
+        download_asset(release, LINUX_ARCHIVE, archive)
         extracted = root / "payload"
         extracted.mkdir()
         replacement = unpack_linux_bundle(archive, extracted, version)

@@ -491,6 +491,9 @@ Item {
     }
     return sortStations(out)
   }
+  // Build once when pins change. Both the library split and the mounted
+  // cards query membership, including during a saved-to-live refresh.
+  readonly property var pinnedPaths: new Set(pinnedStations.map(item => String(item.path)))
   readonly property var unpinnedStations: {
     var all = stations
     var out = []
@@ -664,23 +667,18 @@ Item {
   }
 
   function isPinned(path) {
-    var list = pinnedStations
-    var key = String(path || "")
-    for (var i = 0; i < list.length; i++)
-      if (String(list[i].path) === key) return true
-    return false
+    return pinnedPaths.has(String(path || ""))
   }
 
   function setStationOrder(paths) {
     if (!connected || !Array.isArray(paths)) return
-    var known = orderedStations.map(station => String(station.path))
-    var next = []
-    for (var path of paths) {
-      var key = String(path || "")
-      if (key && known.indexOf(key) !== -1 && next.indexOf(key) === -1) next.push(key)
+    const remaining = new Set(orderedStations.map(station => String(station.path)))
+    const next = []
+    for (const path of paths) {
+      const key = String(path || "")
+      if (key && remaining.delete(key)) next.push(key)
     }
-    for (var remaining of known)
-      if (next.indexOf(remaining) === -1) next.push(remaining)
+    for (const key of remaining) next.push(key)
     viewPreferences.stationOrderJson = JSON.stringify(next)
   }
 

@@ -12,11 +12,25 @@ final class StationArt {
   private final ThreadPoolExecutor workers;
   private final LruCache<String, Long> searchRetry = new LruCache<>(32);
   private final LruCache<String, Long> retry = new LruCache<>(100);
-  private final LruCache<String, Bitmap> cache =
-      new LruCache<String, Bitmap>(6 * 1024 * 1024) {
+  // Keep the rounded-corner shader with its decoded bitmap. Grids and
+  // drawers can be repainted often for playback, focus and scrolling titles.
+  private static final class Sleeve {
+    final Bitmap image;
+    final RectF bounds = new RectF();
+    BitmapShader shader;
+
+    Sleeve(Bitmap image) {
+      this.image = image;
+    }
+  }
+
+  private final Matrix transform = new Matrix();
+  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+  private final LruCache<String, Sleeve> cache =
+      new LruCache<String, Sleeve>(6 * 1024 * 1024) {
         @Override
-        protected int sizeOf(String key, Bitmap image) {
-          return image.getAllocationByteCount();
+        protected int sizeOf(String key, Sleeve sleeve) {
+          return sleeve.image.getAllocationByteCount();
         }
       };
 
@@ -36,20 +50,40 @@ final class StationArt {
   }
 
   Bitmap get(String url, String savedKey) {
-    return lookup(url, savedKey, true);
+    Sleeve sleeve = lookup(url, savedKey, true);
+    return sleeve == null ? null : sleeve.image;
+  }
+
+  boolean draw(Canvas canvas, String[] row, RectF bounds, float radius) {
+    Sleeve sleeve = lookup(row[2], row[3], true);
+    if (sleeve == null) return false;
+    if (sleeve.shader == null) {
+      sleeve.shader = new BitmapShader(sleeve.image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+    }
+    if (!sleeve.bounds.equals(bounds)) {
+      transform.setScale(bounds.width() / sleeve.image.getWidth(),
+          bounds.height() / sleeve.image.getHeight());
+      transform.postTranslate(bounds.left, bounds.top);
+      sleeve.shader.setLocalMatrix(transform);
+      sleeve.bounds.set(bounds);
+    }
+    paint.setShader(sleeve.shader);
+    canvas.drawRoundRect(bounds, radius, radius, paint);
+    paint.setShader(null);
+    return true;
   }
 
   void warm(String[] row) {
     if (!row[3].isEmpty()) lookup(row[2], row[3], false);
   }
 
-  private Bitmap lookup(String url, String savedKey, boolean visible) {
+  private Sleeve lookup(String url, String savedKey, boolean visible) {
     if (url.isEmpty()) return null;
     boolean saved = !savedKey.isEmpty();
     // Saved keys are digests. Search URLs are transient and cannot mask
     // a future saved request to persist the same image.
     String key = saved ? savedKey : url;
-    Bitmap hit = cache.get(key);
+    Sleeve hit = cache.get(key);
     if (hit != null) return hit;
     Long after = (saved ? retry : searchRetry).get(url);
     if (after == null || SystemClock.elapsedRealtime() >= after) {
@@ -79,7 +113,7 @@ final class StationArt {
           if (workers.isShutdown()) return;
           boolean finished = photo != null || !task.disk;
           queue.complete(task, photo != null);
-          if (photo != null) cache.put(task.key, photo);
+          if (photo != null) cache.put(task.key, new Sleeve(photo));
           else if (finished)
             (task.saved ? retry : searchRetry).put(task.url, SystemClock.elapsedRealtime() + 60000L);
           if (finished && task.visible && deck.p.foreground) deck.invalidate();

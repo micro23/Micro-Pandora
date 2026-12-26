@@ -20,10 +20,18 @@ final class AlbumPalette {
     int hi=Math.max(r, Math.max(g,b));
     // Scale dark swatches along their original hue instead of adding gray.
     // Use a cool, faint rim for neutral shadows that have no usable hue.
-    int scale=Math.min(960, 256*222/Math.max(1,hi));
-    int floor=Math.max(0,76-(hi*scale>>8));
-    return 0xff000000 | ((r*scale>>8)+floor*3/5)<<16
-        | ((g*scale>>8)+floor*4/5)<<8 | ((b*scale>>8)+floor);
+    int scale=Math.min(1856, 256*228/Math.max(1,hi));
+    int floor=Math.max(0,120-(hi*scale>>8));
+    int peak=(hi*scale>>8)+floor;
+    // Saturate the light, not the source pigments. Cool the ambient floor
+    // on ink-black art and leave white swatches neutral.
+    return 0xff000000 | luminousChannel((r*scale>>8)+floor*2/5,peak)<<16
+        | luminousChannel((g*scale>>8)+floor*3/4,peak)<<8
+        | luminousChannel((b*scale>>8)+floor,peak);
+  }
+
+  private static int luminousChannel(int value,int peak) {
+    return Math.max(0,value-(peak-value)*2/5);
   }
 
   private AlbumPalette(int[] colors,int[] counts,int total) {

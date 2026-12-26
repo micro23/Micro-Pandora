@@ -23,6 +23,24 @@ public final class UpdateInstallResult extends BroadcastReceiver {
         PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
   }
 
+  static void clearSession(SharedPreferences state, int id, int status) {
+    if (id < 0 || state.getInt("install-session", -1) != id) return;
+    SharedPreferences.Editor edit = state.edit().remove("install-session")
+        .remove("install-session-automatic").remove("install-build").remove("install-started")
+        .remove("install-retry-at").putInt("last-install-status", status);
+    if (status == PackageInstaller.STATUS_SUCCESS) {
+      edit.remove("automatic-attempt-build").remove("checked");
+    } else if (state.getBoolean("install-session-automatic", false)
+        && state.getInt("install-build", -1) == state.getInt("automatic-attempt-build", 0)
+        && (status == PackageInstaller.STATUS_FAILURE || status == PackageInstaller.STATUS_FAILURE_TIMEOUT
+            || status == PackageInstaller.STATUS_FAILURE_STORAGE)) {
+      // A transient failure can retry later. Cancellation, blocked installs and
+      // requests for approval must never loop through the system installer.
+      edit.remove("automatic-attempt-build").putLong("install-retry-at", System.currentTimeMillis());
+    }
+    edit.apply();
+  }
+
   @Override public void onReceive(Context c, Intent result) {
     SharedPreferences state = state(c);
     int id = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
@@ -30,18 +48,18 @@ public final class UpdateInstallResult extends BroadcastReceiver {
     int code = result.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
     Updates current = running.get();
     if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-      Intent request = result.getParcelableExtra(Intent.EXTRA_INTENT);
-      PackageInstaller installer=c.getPackageManager().getPackageInstaller();
-      PackageInstaller.SessionInfo info=installer.getSessionInfo(id);
-      boolean self = info != null && c.getPackageName().equals(info.getAppPackageName())
-          && c.getPackageName().equals(info.getInstallerPackageName());
-      if (self && request != null && request.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == id
-          && current != null && current.approve(request, state.getBoolean("install-session-automatic", false))) return;
-      state.edit().remove("install-session").remove("install-session-automatic").putInt("last-install-status", code).apply();
-      try { installer.abandonSession(id); } catch (RuntimeException ignored) {}
-    } else {
-      state.edit().remove("install-session").remove("install-session-automatic").putInt("last-install-status", code).apply();
+      try {
+        Intent request = result.getParcelableExtra(Intent.EXTRA_INTENT);
+        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionInfo info = installer.getSessionInfo(id);
+        boolean self = info != null && c.getPackageName().equals(info.getAppPackageName())
+            && c.getPackageName().equals(info.getInstallerPackageName());
+        if (self && request != null && request.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == id
+            && current != null && current.approve(request, state.getBoolean("install-session-automatic", false))) return;
+        if (self) installer.abandonSession(id);
+      } catch (RuntimeException ignored) {}
     }
+    clearSession(state, id, code);
     Log.i("MicroUpdates", "Android package-install status " + code);
     if (current != null) current.finished(code);
   }

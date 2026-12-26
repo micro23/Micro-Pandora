@@ -88,8 +88,23 @@ GridView {
   // Never instantiate hidden cards before opening the deck for the first time.
   property bool openedOnce: false
   Component.onCompleted: if (visible) openedOnce = true
-  onVisibleChanged: if (visible) openedOnce = true
-  model: openedOnce ? panel.filteredStations : []
+  onVisibleChanged: {
+    if (visible) openedOnce = true
+    // A retained Play button would otherwise consume Space on Now Playing.
+    else focus = false
+  }
+  // Use stable slots. Replacing an array model destroys even unchanged
+  // delegates and jumps back to the top on a CDN signature refresh.
+  property var rows: panel.filteredStations
+  model: ListModel { id: slots }
+  function refresh() {
+    if (!openedOnce) return
+    moving = destination = -1
+    Api.updateStationView(slots, rows)
+  }
+  onRowsChanged: refresh()
+  onOpenedOnceChanged: refresh()
+  reuseItems: true
   clip: true
   cellWidth: Math.max(1, Math.floor(width / columns))
   // Keep the desktop card proportions as the phone's safe area and keyboard
@@ -157,15 +172,13 @@ GridView {
     panel.stationCursor = to
     service.setStationOrder(order)
     if (desktopCards) Qt.callLater(() => {
-      // An array-model reset can return the view to the first row even though
-      // the order was saved correctly. Keep the dropped card under the pointer.
+      // Keep the dropped card under the pointer after the layout settles.
       if (!grid.visible || grid.moving >= 0 || !grid.reorderable
           || grid.panel.filteredStations[to]?.path !== order[to]) return
       grid.forceLayout()
       grid.contentY = grid.originY + Math.max(0, Math.min(grid.contentHeight - grid.height, scroll))
     })
   }
-  onModelChanged: moving = destination = -1
   Timer {
     interval: 42
     repeat: true
@@ -179,17 +192,85 @@ GridView {
     }
   }
 
+  // A station has two small icon actions. Keep the hit areas generous
+  // without building a full transport, gradients and tooltip on every tile.
+  component CardAction: Item {
+    id: action
+    required property string stationPath
+    required property string glyph
+    required property string tooltipText
+    property int diameter: Style.space(32)
+    property int glyphSize: Style.space(17)
+    property bool accented: false
+    property bool focusable: false
+    readonly property bool pressed: hit.pressed
+    readonly property bool bright: accented || activeFocus || hit.containsMouse
+    signal clicked()
+    activeFocusOnTab: focusable
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
+    Keys.onSpacePressed: clicked()
+    Accessible.role: Accessible.Button
+    Accessible.name: tooltipText
+    Accessible.onPressAction: if (enabled && visible) clicked()
+    Rectangle {
+      anchors.centerIn: parent
+      width: action.diameter
+      height: width
+      radius: width / 2
+      color: action.bright ? grid.panel.selectionAccent : "#da10121d"
+      border.width: action.activeFocus ? 2 : 1
+      border.color: action.activeFocus ? "white" : "#45ffffff"
+      scale: action.pressed ? 0.94 : 1
+      OpticalGlyph {
+        anchors.fill: parent
+        text: action.glyph
+        color: action.bright && Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white"
+        fontFamily: Style.font.family
+        fontSize: action.glyphSize
+      }
+    }
+    MouseArea {
+      id: hit
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      // A saved-to-live update can reassign the slot during a press.
+      property string pressedPath: ""
+      onPressed: pressedPath = action.stationPath
+      onClicked: {
+        if (!pressedPath || pressedPath !== action.stationPath) return
+        if (action.focusable) action.forceActiveFocus()
+        action.clicked()
+      }
+    }
+    Loader {
+      active: hit.containsMouse && action.visible && !grid.touchLayout
+      sourceComponent: PanelToolTip {
+        parent: action
+        visible: true
+        text: action.tooltipText
+        width: Math.min(implicitWidth, Math.max(1, action.Window.width - Style.space(32)))
+      }
+    }
+  }
+
   delegate: Item {
     id: slot
     objectName: "stationGridSlot"
     readonly property alias cardItem: card
     required property int index
-    required property var modelData
-    readonly property string name: modelData.name || "Station"
+    required property var station
+    property bool pooled: false
+    GridView.onPooled: pooled = true
+    GridView.onReused: pooled = false
+    visible: !pooled
+    readonly property string name: station.name || "Station"
     readonly property bool radio: /.+ Radio$/i.test(name)
     readonly property bool currentStation: !!grid.service && grid.service.hasMedia
-      && grid.service.stationPath === modelData.path
-    readonly property bool pinned: !!grid.service && grid.service.isPinned(modelData.path)
+      && grid.service.stationPath === station.path
+    readonly property bool pinned: !!grid.service && grid.service.isPinned(station.path)
+    readonly property bool starting: !!station.path && !!grid.service && grid.service.pendingStationPick === station.path
     readonly property bool highlighted: grid.moving >= 0 ? grid.destination === index
       : grid.panel.stationCursor === index || hover.hovered
     width: grid.cellWidth
@@ -203,7 +284,8 @@ GridView {
       width: grid.cardStride - grid.gap
       height: slot.height - grid.gap
       radius: Style.space(grid.compactCards ? 10 : 15)
-      color: Qt.tint(grid.panel.surface, Util.alpha(grid.panel.selectionAccent, slot.highlighted ? 0.19 : 0.055))
+      color: Qt.tint(Util.alpha(grid.panel.surface, 1),
+                     Util.alpha(grid.panel.selectionAccent, slot.highlighted || slot.starting ? 0.19 : 0.055))
       border.color: Util.alpha(slot.highlighted ? grid.panel.selectionAccent : grid.panel.foreground,
                                slot.highlighted ? 0.94 : 0.16)
       border.width: slot.highlighted ? 2 : 1
@@ -213,8 +295,8 @@ GridView {
       Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
       Accessible.role: grid.desktopCards ? Accessible.ListItem : Accessible.Button
       Accessible.name: grid.desktopCards ? slot.name : "Play " + slot.name
-      Accessible.description: slot.currentStation ? (grid.service.playing ? "Now playing" : "Paused") : ""
-      Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.modelData.path)
+      Accessible.description: slot.starting ? "Starting station" : slot.currentStation ? (grid.service.playing ? "Now playing" : "Paused") : ""
+      Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.station.path)
       HoverHandler { id: hover }
       MouseArea {
         id: cardBody
@@ -223,6 +305,7 @@ GridView {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         property bool held: false
         property point pressPoint
+        property string pressedPath: ""
         property bool leftPressed: false
         pressAndHoldInterval: 320
         // Wheel and scrollbar still scroll on desktop. Touch keeps native
@@ -231,6 +314,7 @@ GridView {
         cursorShape: held && pressed ? Qt.ClosedHandCursor : grid.desktopCards
           ? (grid.reorderable ? Qt.OpenHandCursor : Qt.ArrowCursor) : Qt.PointingHandCursor
         function beginDrag(mouse) {
+          if (pressedPath !== slot.station.path) return
           held = true
           grid.cancelFlick()
           grid.moving = grid.destination = slot.index
@@ -238,6 +322,7 @@ GridView {
         }
         onPressed: mouse => {
           held = false
+          pressedPath = slot.station.path
           leftPressed = mouse.button === Qt.LeftButton
           pressPoint = mapToItem(null, mouse.x, mouse.y)
         }
@@ -264,79 +349,67 @@ GridView {
           held = false
         }
         onClicked: mouse => {
-          if (held) return
-          if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.modelData)
+          if (held || !pressedPath || pressedPath !== slot.station.path) return
+          if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.station)
           else if (grid.desktopCards) grid.panel.stationCursor = slot.index
-          else grid.panel.playStation(slot.modelData.path)
+          else grid.panel.playStation(slot.station.path)
         }
       }
 
       StationCover {
         id: art
-        cardSurface: grid.touchLayout ? card.color : "transparent"
+        cardSurface: card.color
         anchors.horizontalCenter: parent.horizontalCenter
         objectName: "launchArt_" + slot.index
         y: Style.space(grid.touchLayout || grid.compactCards ? 5 : 8)
         width: parent.width - 2 * y
         height: Math.max(1, parent.height - Style.space(grid.compactCards ? 55 : grid.touchLayout ? 72 : 80))
-        thumbnail: slot.modelData.thumbnail || ""
+        thumbnail: slot.station.thumbnail || ""
         cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail, true) : ""
         tone: grid.panel.selectionAccent
         // Match the station API target. Resizing the window should never churn
         // between a 500px texture and an upsampled 960px copy of the same art.
         decodeSize: 500
-        stationKey: slot.modelData.path || slot.name
+        stationKey: slot.station.path || slot.name
         radius: Style.space(10)
-        TransportButton {
+        CardAction {
           id: playButton
+          stationPath: slot.station.path
           objectName: "launchPlay_" + slot.index
-          anchors.centerIn: parent
+          anchors.horizontalCenter: parent.horizontalCenter
+          anchors.bottom: parent.bottom
+          anchors.bottomMargin: Style.space(3)
           visible: grid.desktopCards
-          enabled: grid.moving < 0
-          controlSize: Style.space(grid.compactCards ? 34 : 44)
-          glyphSize: Style.space(grid.compactCards ? 20 : 26)
-          radius: width / 2
-          glyphText: "󰐊"
+          enabled: grid.moving < 0 && !slot.starting
+          width: Style.space(44)
+          height: Math.min(width, parent.height)
+          diameter: Style.space(34)
+          glyphSize: Style.space(22)
+          glyph: "󰐊"
           focusable: true
-          background: "#dd10121d"
-          foreground: "white"
-          accent: grid.panel.selectionAccent
-          opacity: hover.hovered || activeFocus ? 1 : 0.68
+          accented: slot.highlighted
           tooltipText: "Play " + slot.name
-          onClicked: grid.panel.playStation(slot.modelData.path)
-        }
-        Rectangle {
-          anchors.centerIn: parent
-          visible: !grid.desktopCards
-          width: 44; height: 44; radius: 22
-          color: "#dd10121d"
-          opacity: hover.hovered && grid.moving < 0 ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: Style.duration(130) } }
-          OpticalGlyph {
-            anchors.centerIn: parent
-            width: 26; height: 26
-            fontFamily: Style.font.family
-            fontSize: 26
-            text: "󰐊"
-            color: "white"
-          }
+          onClicked: grid.panel.playStation(slot.station.path)
         }
       }
 
-      Rectangle {
+      Loader {
         objectName: "launchCurrent_" + slot.index
         anchors.left: art.left
         anchors.bottom: art.bottom
         anchors.margins: 5
-        width: 28
-        height: 22
-        radius: 7
-        visible: slot.currentStation
-        color: "#e010121d"
-        PlaybackIndicator {
-          anchors.centerIn: parent
-          playing: slot.currentStation && grid.service.playing
-          tone: "white"
+        visible: active
+        active: slot.visible && (slot.currentStation || slot.starting)
+        sourceComponent: Rectangle {
+          width: 28
+          height: 22
+          radius: 7
+          color: "#e010121d"
+          PlaybackIndicator {
+            anchors.centerIn: parent
+            playing: slot.starting || grid.service.playing
+            tone: slot.starting ? grid.panel.selectionAccent : "white"
+          }
         }
       }
 
@@ -369,33 +442,23 @@ GridView {
           color: slot.highlighted ? grid.panel.selectionAccent : grid.panel.muted
         }
       }
-      TransportButton {
+      CardAction {
+        stationPath: slot.station.path
         objectName: "launchPin_" + slot.index
         anchors.right: art.right
         anchors.top: art.top
-        anchors.margins: 5
-        controlSize: Style.space(grid.touchLayout ? 44 : 30)
-        glyphSize: Style.space(17)
-        radius: width / 2
-        glyphText: slot.pinned ? "󰐃" : "󰤱"
-        background: grid.touchLayout ? "transparent" : slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
-        Rectangle {
-          visible: grid.touchLayout
-          anchors.centerIn: parent
-          z: -1
-          width: 32
-          height: width
-          radius: width / 2
-          color: slot.pinned ? grid.panel.selectionAccent : "#ba10121d"
-        }
-        foreground: slot.pinned ? (Api.luma(grid.panel.selectionAccent) > 0.179 ? "#10121d" : "white") : "white"
-        accent: foreground
+        anchors.margins: Style.space(grid.touchLayout ? 3 : 5)
+        width: Style.space(grid.touchLayout ? 44 : 30)
+        height: width
+        diameter: Style.space(grid.touchLayout ? 32 : 30)
+        glyph: slot.pinned ? "󰐃" : "󰤱"
+        accented: slot.pinned
         Accessible.name: tooltipText + ", " + slot.name
         Accessible.checkable: true
         Accessible.checked: slot.pinned
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
         visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
-        onClicked: grid.service.togglePin(slot.modelData)
+        onClicked: grid.service.togglePin(slot.station)
       }
       Rectangle {
         anchors.left: art.left
@@ -407,7 +470,7 @@ GridView {
         Grid {
           anchors.centerIn: parent
           columns: 2; spacing: 3
-          Repeater { model: 6; Rectangle { width: 3; height: 3; radius: 1.5; color: "white" } }
+          Repeater { model: parent.visible ? 6 : 0; Rectangle { width: 3; height: 3; radius: 1.5; color: "white" } }
         }
         DragHandler {
           id: drag

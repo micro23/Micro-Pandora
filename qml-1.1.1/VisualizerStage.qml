@@ -301,6 +301,7 @@ Item {
       anchors.fill: parent
       active: scene.visible && stage.controller.displayMode === 4
       sourceComponent: StarlingVisualizer {
+        panoramic: stage.controller.immersive
         backdropColor: stage.controller.backdropColor
         tones: stage.controller.canvasTones
         litTones: stage.controller.canvasEdges

@@ -413,7 +413,7 @@ Item {
       var pins = pinnedList()
       if (!pins.length) return
       pinCursor = wrapIndex(pinCursor, pins.length, delta)
-      scrollTileIntoView(pinnedFlick, pinnedRepeater.itemAt(pinCursor))
+      pinnedFlick.positionViewAtIndex(pinCursor, ListView.Center)
       Qt.callLater(function() { keyRoot.forceActiveFocus() })
       return
     }
@@ -429,13 +429,6 @@ Item {
 
   function scrollSidebarToCursor() {
     if (stationFlick.count) stationFlick.positionViewAtIndex(stationCursor, ListView.Contain)
-  }
-
-  function scrollTileIntoView(flick, item) {
-    if (!item) return
-    var maxY = Math.max(0, flick.contentHeight - flick.height)
-    var y = item.y - Math.max(0, (flick.height - item.height) / 2)
-    flick.contentY = Math.max(0, Math.min(maxY, y))
   }
 
   function activateCursorStation() {
@@ -518,7 +511,7 @@ Item {
     if (pinnedStations.length) {
       browseTarget = "nowplaying"
       pinCursor = Math.max(0, pinCursor)
-      scrollTileIntoView(pinnedFlick, pinnedRepeater.itemAt(pinCursor))
+      pinnedFlick.positionViewAtIndex(pinCursor, ListView.Center)
     } else {
       browseTarget = "stations"
       stationCursor = Math.max(0, stationCursor)
@@ -958,20 +951,21 @@ Item {
           anchors.top: parent.top
           anchors.bottom: playerFooter.top
           anchors.bottomMargin: Style.space(root.compactMac ? 7 : 12)
-          // This binding recalculates on list/font/window changes, not scrolling
-          // or audio frames. Long station labels move within their own rows.
-          // The player keeps at least 60% of the workspace.
-          readonly property real sidebarWidth: {
-            const list = root.pinnedStations.concat(root.unpinnedStations)
+          // Measure only when the drawer can be used, never per resize step.
+          // Once its maximum width is reached, longer names use FullLabel.
+          readonly property real widestStation: {
+            if (root.launchStations || root.singlePaneMac) return 0
+            const limit = Style.space(root.compactMac ? 164 : 194)
             let longest = 0
-            for (let i = 0; i < list.length; ++i)
-              longest = Math.max(longest, drawerFont.advanceWidth(String(list[i].name || "Station")))
-            return root.compactMac
-              ? Math.min(Style.space(242), width * 0.30,
-                  Math.max(Style.space(195), Math.ceil(longest) + Style.space(78)))
-              : Math.min(Style.space(336), width * 0.40,
-                  Math.max(Style.space(210), Math.ceil(longest) + Style.space(142)))
+            for (const station of root.pinnedStations.concat(root.unpinnedStations)) {
+              longest = Math.max(longest, drawerFont.advanceWidth(String(station.name || "Station")))
+              if (longest >= limit) break
+            }
+            return Math.ceil(longest)
           }
+          readonly property real sidebarWidth: root.compactMac
+            ? Math.min(Style.space(242), width * 0.30, Math.max(Style.space(195), widestStation + Style.space(78)))
+            : Math.min(Style.space(336), width * 0.40, Math.max(Style.space(210), widestStation + Style.space(142)))
 
           FontMetrics {
             id: drawerFont
@@ -1105,11 +1099,11 @@ Item {
 
                 DeckSurface {
                   Layout.fillWidth: true
-                  Layout.preferredHeight: root.compactMac
-                    ? Style.space(30) + Math.min(pinnedContents.implicitHeight,
-                        Style.space(sidebar.height >= Style.space(390) ? 75 : 36))
-                    : Style.space(43)
-                      + Math.min(pinnedContents.implicitHeight, Math.max(Style.space(32), sidebar.height * 0.22))
+                  // Always leave room for a full row beneath the title.
+                  Layout.minimumHeight: Style.space(root.compactMac ? 78 : 90)
+                  Layout.preferredHeight: Style.space(43) + Math.min(pinnedFlick.rowsHeight,
+                    root.compactMac ? Style.space(sidebar.height >= Style.space(390) ? 75 : 36)
+                                    : Math.max(Style.space(47), sidebar.height * 0.22))
                   baseColor: root.surface
                   color: "transparent"
                   borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
@@ -1134,65 +1128,65 @@ Item {
                       font.weight: Font.DemiBold
                     }
 
-                    Flickable {
+                    ListView {
                       id: pinnedFlick
+                      objectName: "pinnedStationList"
                       Layout.fillWidth: true
                       Layout.fillHeight: true
-                      contentWidth: width
-                      contentHeight: pinnedContents.implicitHeight
+                      readonly property real rowHeight: Style.space(root.compactMac ? 35 : 47)
+                      readonly property string pinsError: root.service ? root.service.pinsError : ""
+                      readonly property bool showHint: count === 0 || pinsError !== ""
+                      // The header wraps to the list width. Keep that text out
+                      // of the enclosing layout's own size calculation.
+                      readonly property real rowsHeight: (showHint ? Style.space(32) : 0)
+                        + count * rowHeight + Math.max(0, count - 1) * spacing
+                      model: sidebarSlot.openedOnce ? root.pinnedStations.length : 0
                       clip: true
+                      spacing: Style.space(2)
+                      keyNavigationEnabled: false
+                      reuseItems: true
                       boundsBehavior: Flickable.StopAtBounds
                       ScrollBar.vertical: ScrollBar { id: pinnedScrollBar; policy: ScrollBar.AsNeeded; interactive: true }
-
-                      Column {
-                        id: pinnedContents
-                        width: pinnedFlick.width
-                        spacing: Style.space(2)
-
+                      header: showHint ? pinHint : null
+                      Component {
+                        id: pinHint
                         Text {
                           textFormat: Text.PlainText
-                          width: parent.width
+                          width: pinnedFlick.width
                           leftPadding: Style.space(5)
-                          readonly property string pinsError: root.service ? root.service.pinsError : ""
-                          visible: root.pinnedStations.length === 0 || pinsError !== ""
-                          text: pinsError !== "" ? pinsError : "Pin a station with P or right-click"
-                          color: pinsError !== "" ? Commons.Color.urgent : root.muted
+                          text: pinnedFlick.pinsError || "Pin a station with P or right-click"
+                          color: pinnedFlick.pinsError ? Commons.Color.urgent : root.muted
                           font.family: root.displayFamily
                           font.pixelSize: Style.font.body
-                          wrapMode: Text.WordWrap
+                          wrapMode: Text.Wrap
                         }
+                      }
 
-                        Repeater {
-                          id: pinnedRepeater
-                          model: sidebarSlot.openedOnce ? root.pinnedStations.length : 0
-
-                          StationTile {
-                            required property int index
-                            readonly property var pin: root.pinnedStations[index]
-                            objectName: "drawerPin_" + index
-                            width: pinnedContents.width
-                            centeredTitle: pin && pin.name ? pin.name : "Station"
-                            stationRow: true
-                            pinnedInDrawer: true
-                            height: Style.space(root.compactMac ? 35 : 47)
-                            stationKey: pin && pin.path || ""
-                            thumbnail: pin && pin.thumbnail || ""
-                            cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
-                            playingStation: currentStation && !!(root.service && root.service.playing)
-                            foreground: root.foreground
-                            accent: root.selectionAccent
-                            active: root.isPinnedCursor(index)
-                            currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
-                            Accessible.description: "Right-click to unpin"
-                            onClicked: {
-                              root.browseTarget = "nowplaying"
-                              root.pinCursor = index
-                              root.chooseTab("nowplaying")
-                              if (pin) root.playStation(pin.path)
-                            }
-                            onRightClicked: if (root.service && pin) root.service.togglePin(pin)
-                          }
+                      delegate: StationTile {
+                        required property int index
+                        readonly property var pin: root.pinnedStations[index]
+                        objectName: "drawerPin_" + index
+                        width: pinnedFlick.width
+                        centeredTitle: pin && pin.name ? pin.name : "Station"
+                        stationRow: true
+                        pinnedInDrawer: true
+                        height: pinnedFlick.rowHeight
+                        stationKey: pin && pin.path || ""
+                        thumbnail: pin && pin.thumbnail || ""
+                        cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
+                        playingStation: currentStation && !!(root.service && root.service.playing)
+                        foreground: root.foreground
+                        accent: root.selectionAccent
+                        active: root.isPinnedCursor(index)
+                        currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
+                        Accessible.description: "Right-click to unpin"
+                        onClicked: {
+                          root.browseTarget = "nowplaying"
+                          root.pinCursor = index
+                          root.chooseTab("nowplaying")
+                          if (pin) root.playStation(pin.path)
                         }
+                        onRightClicked: if (root.service && pin) root.service.togglePin(pin)
                       }
                     }
                   }
@@ -2001,6 +1995,9 @@ Item {
 
                 LyricsStage {
                   id: lyricsStage
+                  // The water and the perspective grid continue behind the
+                  // opaque lyric plate, even during an instrumental break.
+                  z: visualizer.underLyrics ? 1 : 0
                   darkSky: visualizer.displayMode === 2 && root.background.hslLightness < 0.55
                   background: root.controlSurface
                   objectName: "playerLyrics"
@@ -2043,7 +2040,9 @@ Item {
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
-                  anchors.bottom: lyricsStage.visible ? lyricsStage.top : parent.bottom
+                  readonly property bool underLyrics: immersive && (displayMode === 0 || displayMode === 1
+                    || displayMode === 5 || displayMode === 7)
+                  anchors.bottom: lyricsStage.visible && !underLyrics ? lyricsStage.top : parent.bottom
                   immersive: root.immersive
                   anchors.margins: immersive ? 0 : Style.space(15)
                   anchors.bottomMargin: immersive ? 0 : Style.space(6)
@@ -2247,6 +2246,8 @@ Item {
 
                       delegate: Item {
                         id: searchResult
+                        ListView.onPooled: visible = false
+                        ListView.onReused: visible = true
                         required property int index
                         required property var station
                         width: searchFlick.width - (searchScrollBar.visible ? searchScrollBar.width + Style.space(4) : 0)

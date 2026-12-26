@@ -34,7 +34,7 @@ Item {
     || driveShader.status === ShaderEffect.Error || paletteTexture?.status === Image.Error
     || glassTexture.status === Image.Error
   readonly property int bands: b32.length
-  readonly property real floorY: centerHeight >= height - 0.5 ? height * 0.66 : height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
+  readonly property real floorY: centerHeight >= height - 0.5 ? height * 0.60 : height - (lyricsBelow ? Math.min(height * 0.07, Commons.Style.space(20)) : Math.min(height * 0.18, Commons.Style.space(54)))
   readonly property real pitch: width / Math.max(1, bands)
   // The software falloff matches the level curve in spectrum.frag.
   function downsample(values, weight) {

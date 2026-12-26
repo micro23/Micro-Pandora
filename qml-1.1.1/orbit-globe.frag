@@ -17,10 +17,17 @@ void main(){
   float radius=.935 + .024*beat;
   float edgeWidth=max(uPixel,1.14*fwidth(distance));
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)), vec2(-.64,.77)));
-  float halo=exp(-abs(distance-radius)*27.)*(.23+.43*litEdge+.10*beat);
+  float halo=exp(-abs(distance-radius)*23.)*(.24+.59*litEdge+.12*beat);
+  if (uDrive.w > .5 && distance < radius-edgeWidth) {
+    fragColor=vec4(0.);
+    return;
+  }
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,uDrive.w > .5 ? .875 : .5)).rgb+vec3(.025);
-  vec3 rimTone=mix(mineral,vec3(.52,.95,1.),.56);
+  // Blue atmospheric scattering is strongest at a grazing angle.
+  // Keep the album hue in the illuminated cloud tops.
+  mineral=mix(mineral,vec3(.045,.39,.78),.51);
+  vec3 rimTone=mix(mineral,vec3(.37,.88,1.),.74);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;
     fragColor=vec4(rim,halo)*qt_Opacity;
@@ -45,17 +52,27 @@ void main(){
   float u = .50 + longitude*.159154943;
   vec2 uv = vec2(fract(u),.5-latitude*.318309886);
   vec3 cloud=texture(uAtmosphere,uv).rgb;
+  // A shallow second cloud deck breaks up the dark side. Both
+  // maps rotate with the surface, so the highlights cannot slide over it.
+  vec2 gustUV = uv;
+  gustUV.x = fract(gustUV.x+.29+.06*sin(gustUV.y*23.));
+  gustUV.y = .50+.29*sin(10.*gustUV.y+.19*cloud.r);
+  float gust = texture(uAtmosphere,gustUV).g;
   float day=clamp(dot(n,vec3(-.66,.55,.51)),0.,1.);
   float ember=clamp(dot(n,vec3(.30,-.35,.15)),0.,1.);
   float shoulder=(1.-z)*(1.-z);
   // The texture supplies the storm shapes and fine contrast, not a fixed color.
-  float atlas=dot(cloud,vec3(.299,.587,.114));
-  float streak=smoothstep(.31,.79,atlas);
+  float atlas=mix(dot(cloud,vec3(.299,.587,.114)),gust,.18);
+  float streak=smoothstep(.38,.76,atlas);
+  atlas=clamp((atlas-.45)*1.58+.45,0.,1.);
+  // A second narrow atmospheric layer traces the day/night boundary.
+  float glancing=shoulder*shoulder;
+  float scatter=glancing*(.28+.47*litEdge+.29*ember);
   vec3 cloudTone=mix(mineral,mix(mineral,vec3(1.),.34),streak*.57);
-  vec3 lit=cloudTone*(.24+.91*atlas)*(.28+day*1.02);
-  vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
-  vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;
-  base+=rimTone*shoulder*(.44+.66*litEdge+.15*beat);
+  vec3 lit=cloudTone*(.13+1.24*atlas)*(.19+day*1.12);
+  vec3 dusk=mineral*(.02+.20*atlas)+rimTone*(.01+.12*ember+.24*smoothstep(.36,.78,gust));
+  vec3 base=mix(dusk,lit,smoothstep(.00,.60,day))+mineral*ember*.095;
+  base+=rimTone*shoulder*(.63+.74*litEdge+.15*beat)+scatter*vec3(.38,.76,1.);
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   fragColor=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque))*qt_Opacity;
 }

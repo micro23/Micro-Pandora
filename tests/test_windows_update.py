@@ -94,13 +94,18 @@ class WindowsUpdateTests(unittest.TestCase):
         loader.exec_module(releases)
         self.enterContext(patch.dict(sys.modules, release_update=releases))
         data = self.package()
-        asset = {"name": updater.ASSET, "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+        asset = {"name": updater.ASSET, "size": len(data), "state": "uploaded",
+                 "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
                  "browser_download_url": "https://github.com/micro23/Micro-Pandora/releases/download/v1.1.0/" + updater.ASSET}
         release = {"tag_name": "v1.1.0", "assets": [asset]}
         releases.latest_release = Mock(side_effect=AssertionError("Do not reselect the release"))
         releases.build_opener = Mock()
         fetch = releases.build_opener.return_value.open
-        fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"corrupt")]
+        fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"x" * len(data))]
+        for assets in ([None], [asset, asset], [dict(asset, state="new")], [dict(asset, digest="invalid")]):
+            with self.subTest(assets=assets), self.assertRaisesRegex(ValueError, "verified Windows download"):
+                updater.prepare(self.cache, dict(release, assets=assets))
+        fetch.assert_not_called()
         self.assertEqual(updater.prepare(self.cache, release), "1.1.0")
         with patch.object(sys, "executable", str(self.root / "runtime/pythonw.exe")), patch.object(updater, "stage") as stage:
             updater.prepare(self.cache, release, install=True)

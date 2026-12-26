@@ -28,9 +28,8 @@ def prepare(cache, release, *, install=False):
         if install:
             raise ValueError("No newer Windows release is available.")
         return version
-    asset = next((a for a in release["assets"] if a.get("name") == ASSET), {})
-    url = f"https://github.com/micro23/Micro-Pandora/releases/download/v{version}/{ASSET}"
-    if asset.get("browser_download_url") != url or not asset.get("digest"):
+    asset = releases.release_asset(release, ASSET)
+    if not asset:
         raise ValueError("No verified Windows download is available yet. Try again later.")
 
     def verified(stream):
@@ -41,7 +40,7 @@ def prepare(cache, release, *, install=False):
     cache.mkdir(parents=True, exist_ok=True)
 
     def use_cached():
-        if not saved.is_file():
+        if not saved.is_file() or saved.stat().st_size != asset["size"]:
             return False
         with saved.open("rb") as stream:
             if not verified(stream):

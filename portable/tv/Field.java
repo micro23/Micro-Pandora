@@ -200,16 +200,19 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (!frame.playing) expectFramesMs = -1;
       else if (expectFramesMs < 0) expectFramesMs = now;
       DirectFrame prior = pending;
-      if (backdrop == null || nextRevision != revision ||
-          backdrop.getWidth() != w || backdrop.getHeight() != h) {
-        Bitmap next = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        // Render our own ImageView content, not a screenshot or another protected layer.
-        directBackground.draw(new Canvas(next));
+      boolean resized = prior == null || prior.width != w || prior.height != h;
+      if (resized || nextRevision != revision) {
+        // The album wash has only 48 x 27 independent samples. Keep the window
+        // geometry separate from that texture to avoid a full 4K bitmap copy.
+        Bitmap next = Bitmap.createBitmap(AlbumBackdrop.WIDTH, AlbumBackdrop.HEIGHT, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(next);
+        canvas.scale(next.getWidth() / (float) w, next.getHeight() / (float) h);
+        directBackground.draw(canvas);
         backdrop = next;
         revision = nextRevision;
       }
-      if (prior != null && prior.backdrop == backdrop && !frame.needsRedraw(prior.frame)) return;
-      pending = new DirectFrame(frame, backdrop);
+      if (!resized && prior.backdrop == backdrop && !frame.needsRedraw(prior.frame)) return;
+      pending = new DirectFrame(frame, backdrop, w, h);
       requestRender();
     }
 
@@ -280,7 +283,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       DirectFrame current = pending;
       if (stopped || graphics == null || current == null
           || !DirectPresentDeadline.resolvedSize(width, height,
-              current.backdrop.getWidth(), current.backdrop.getHeight())) return;
+              current.width, current.height)) return;
       try {
         graphics.paint(current.frame, current.backdrop, width, height);
         heartbeatMs = SystemClock.uptimeMillis();
@@ -375,7 +378,10 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   static final class DirectFrame {
     final Frame frame;
     final Bitmap backdrop;
-    DirectFrame(Frame frame, Bitmap backdrop) {
+    final int width, height;
+    DirectFrame(Frame frame, Bitmap backdrop, int width, int height) {
+      this.width = width;
+      this.height = height;
       this.frame = frame;
       this.backdrop = backdrop;
     }
@@ -444,12 +450,13 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done, gles3;
-    int program, backdropProgram, backdropTexture;
+    int program, uniformProgram, backdropProgram, backdropTexture;
     Bitmap lastBackdrop;
     float sx, sy;
     int sizeChanges; // Guarded by Field.this.
     Contours contours; // Allocated only for effects that upload CPU-built ribbons.
     SaturnRenderer saturn;
+    final SaturnRenderer.Sky sky = new SaturnRenderer.Sky();
     boolean saturnBad;
     int saturnVariant;
     NebulaColumns nebulaColumns;
@@ -581,7 +588,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             saturn.init(getContext().getAssets());
             Log.i("MicroField", "Saturn disc ready");
           }
-          saturnVariant = saturn.draw(a,sx,sy,SaturnMotion.OrbitClock.ringSeconds(a.orbitTime),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll));
+          saturnVariant = saturn.draw(a,sx,sy,SaturnMotion.OrbitClock.ringSeconds(a.orbitTime),(float)Math.cos(tiltRoll),(float)Math.sin(tiltRoll),sky);
           program = 0; // Saturn has independent programs.
           return;
         } catch (RuntimeException | IOException e) {
@@ -686,14 +693,25 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         }
         try {
           glDrawArrays(GL_TRIANGLES, 0, 3);
+          if (m == 5 && a.full) {
+            // Stars need a few covered pixels each. Screen blending keeps
+            // the white cloud core intact on both TV presentation paths.
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(vx, vy, vw, vh);
+            sky.draw(Math.min(sx, sy), phase * .73f, play > 0 ? .74f + .23f * hi : .36f);
+            program = 0;
+            glDisable(GL_SCISSOR_TEST);
+          }
         } finally {
-          if (backdrop != null) glDisable(GL_BLEND);
+          if (backdrop != null || (m == 5 && a.full)) glDisable(GL_BLEND);
         }
       }
     }
 
     private void paintBackdrop(Bitmap bitmap, int width, int height) {
-      // Screen-sized opaque texture; glow and UI are layered above it exactly as before.
+      // Bilinear upsampling spreads the small opaque album wash over the whole screen.
       if (backdropProgram == 0) {
         backdropProgram = SaturnRenderer.program(
             "#version 300 es\nout vec2 uv;void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));"
@@ -703,6 +721,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         int[] tex = new int[1];
         glGenTextures(1, tex, 0);
         backdropTexture = tex[0];
+        glUseProgram(backdropProgram);
+        glUniform1i(glGetUniformLocation(backdropProgram, "art"), 8);
       }
       glActiveTexture(GL_TEXTURE8);
       glBindTexture(GL_TEXTURE_2D, backdropTexture);
@@ -716,7 +736,6 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       }
       glViewport(0, 0, width, height);
       glUseProgram(backdropProgram);
-      glUniform1i(glGetUniformLocation(backdropProgram, "art"), 8);
       glDrawArrays(GL_TRIANGLES, 0, 3);
       program = 0;
       glActiveTexture(GL_TEXTURE0);
@@ -726,7 +745,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       if (program == next) return;
       program = next;
       glUseProgram(program);
-      locs.clear();
+      // The Nebula coefficient pass and direct compositing temporarily bind
+      // other programs every frame. Their uniforms use independent locations.
+      if (uniformProgram != next) {
+        uniformProgram = next;
+        locs.clear();
+      }
     }
 
     boolean fastNebula(Frame a, int width) {
