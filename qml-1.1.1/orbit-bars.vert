@@ -16,6 +16,7 @@ layout(std140,binding=0) uniform buf {
     float nearPass;
     vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
     vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
+    vec4 glowColor;
 };
 
 float band(int i) {

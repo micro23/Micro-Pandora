@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.66 (desktop)
+
+- Orbit now lights the planet, rings and sky with the most common color on the current album cover. Grayscale artwork gives a neutral glow. The lighting updates even while paused.
+
 ## 1.4.78 (TV)
 
 - Orbit’s glow follows the most common color on the album cover, even when Dark mode or Light mode is selected.

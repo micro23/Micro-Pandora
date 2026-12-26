@@ -14,6 +14,7 @@ layout(std140,binding=0) uniform buf {
     float nearPass;
     vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
     vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
+    vec4 glowColor;
 };
 layout(binding=1) uniform sampler2D paletteStrip;
 void main() {
@@ -23,7 +24,7 @@ void main() {
     vec3 pigment=texture(paletteStrip,vec2(pigmentIndex,.125)).rgb;
     float tracer=tint.x;
     float luma=dot(pigment,vec3(.2126,.7152,.0722));
-    vec3 hue=pigment*.96+vec3(.023)+vec3(.025,.097,.18)*(1.-luma);
+    vec3 hue=pigment*.96+vec3(.023)+glowColor.rgb*.15*(1.-luma);
     vec3 highlight=mix(hue,vec3(1.),.34);
     float shade=layer>1.9?1.12:(layer>.9?.63:.81);
     float top=pow(wall,1.7);
@@ -36,15 +37,15 @@ void main() {
     float rim=1.-smoothstep(0.,1.,min(edgeDist.x/bevel.x,edgeDist.y/bevel.y));
     vec3 prism=mix(hue,vec3(1.),.42);
     lit+=prism*rim*(.27+.20*level+.14*step(1.9,layer));
-    lit+=vec3(.18,.46,.63)*rim*nearPass*.16;
+    lit+=glowColor.rgb*.64*rim*nearPass*.16;
     float lip = 1.-smoothstep(.0,.075,1.-wall);
     float foot = 1.-smoothstep(.0,.12,wall);
-    lit += mix(highlight,vec3(.76,.97,1.),.49) * (lip*(.15+.37*level)+.41*foot);
+    lit += mix(highlight,mix(glowColor.rgb,vec3(1.),.58),.49) * (lip*(.15+.37*level)+.41*foot);
     lit += prism * (rim*.18 + .20*tracer*level);
     float opacity=(.44+.12*tint.z+.12*level)*mix(.52,1.,wall);
     opacity = max(opacity,.82*max(foot,lip));
-    lit += mix(prism,vec3(.88,.96,1.),.58) * (foot*.70+tracer*(lip+.45*rim));
-    lit += vec3(.32,.42,.49)*lip*level;
+    lit += mix(prism,mix(glowColor.rgb,vec3(1.),.74),.58) * (foot*.70+tracer*(lip+.45*rim));
+    lit += glowColor.rgb*.54*lip*level;
     vec2 outside=vec2(layer>.5 && layer<1.5?facetUV.x:1.-facetUV.x,
                      layer>1.5?1.-facetUV.y:facetUV.y);
     vec2 aa=clamp(.5+outside/min(.80*footprint,.22),0.,1.);

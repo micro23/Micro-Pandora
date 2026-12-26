@@ -16,6 +16,9 @@ Item {
   property bool lyricsBelow: false
   clip: lyricsBelow
   property var swatches: [{color: String(Commons.Color.accent), weight: 1}]
+  // Keep the glow tied to the cover even when UI colors come from a theme.
+  property var orbitSwatches: swatches
+  readonly property color orbitGlow: displayMode === 2 ? Api.orbitGlow(orbitSwatches) : "#999999"
   property color dimColor: Commons.Color.muted
   property int barCount: 56
   property real centerHeight: height

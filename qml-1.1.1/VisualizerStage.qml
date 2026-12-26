@@ -215,6 +215,7 @@ Item {
       paletteTexture: strip
       firePaletteTexture: fireOrbitStrip
       objectName: "orbitVisualizer"
+      orbitLight: stage.controller.orbitGlow
       originX: stage.controller.targetCenterX / stage.controller.canvasScale
       moving: stage.controller.motionAllowed && stage.controller.displayMode === 2
       fullscreen: stage.controller.immersive || stage.controller.Window.window && stage.controller.Window.window.visibility === Window.FullScreen

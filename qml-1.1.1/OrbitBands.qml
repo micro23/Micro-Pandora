@@ -90,7 +90,7 @@ Item {
     source: root.drawable && GraphicsInfo.api !== GraphicsInfo.Software ? "orbit-spin-albedo.jpg" : ""
   }
 
-  readonly property color orbitLight: Qt.tint(litTones[Math.floor(litTones.length * .33)] || "#bce8ff", "#b367f6ff")
+  property color orbitLight: "#999999"
   // Keep the light around the orbit in a narrow, cached strip. Shear
   // the texture with the same projection as the bar vertices at draw time.
   Loader {
@@ -133,7 +133,7 @@ Item {
           ctx.beginPath()
           ctx.ellipse(width*.5-rx*ratio, height*.5-ry*ratio, 2*rx*ratio, 2*ry*ratio)
           ctx.lineWidth = ratio > 1 ? 2.0 : 1.35
-          ctx.strokeStyle = Qt.tint(light, ratio > 1 ? "#96cffbff" : "#7149befe")
+          ctx.strokeStyle = ratio > 1 ? Qt.tint(light, "#55ffffff") : Qt.darker(light, 1.18)
           ctx.stroke()
         }
       }
@@ -142,6 +142,7 @@ Item {
 
   component SaturnBars: ShaderEffect {
     required property real nearPass
+    readonly property color glowColor: root.orbitLight
     anchors.fill: parent
     blending: true
     // 250 bars per hemisphere. Every fourth column starts an unfused bar.
@@ -174,6 +175,7 @@ Item {
     SaturnBars { id: rear; objectName: "orbitShader"; nearPass: 0 }
     ShaderEffect {
       id: globe
+      readonly property color glowColor: root.orbitLight
       objectName: "orbitGlobeShader"
       width: 2.44 * root.planetRadius
       height: width
@@ -188,6 +190,7 @@ Item {
     }
     ShaderEffect {
       id: sphere
+      readonly property color glowColor: root.orbitLight
       objectName: "orbitSphereMesh"
       visible: root.appleSurface
       anchors.fill: globe
@@ -233,9 +236,9 @@ Item {
         c.clip()
         const beam = c.createLinearGradient(0, 0, width, 0)
         for (const u of [0, .18, .38, .58, .79, 1])
-          beam.addColorStop(u, Qt.tint(light, "#885cd1ff"))
+          beam.addColorStop(u, light)
         for (const u of [.12, .305, .64, .865])
-          beam.addColorStop(u, "#e9fbff")
+          beam.addColorStop(u, Qt.tint(light, "#c0ffffff"))
         for (const r of [1, .94, .828, .766]) {
           c.beginPath()
           c.ellipse(width / 2 - rx*r, 4 - ry*r, 2*rx*r, 2*ry*r)
@@ -272,6 +275,7 @@ Item {
     Connections {
       target: root
       function onElapsedOrbitSecondsChanged() { if (disc.visible) disc.requestPaint() }
+      function onOrbitLightChanged() { if (disc.visible) disc.requestPaint() }
       function onTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onLitTonesChanged() { if (disc.visible) disc.requestPaint() }
       function onMovingChanged() { if (disc.visible) disc.requestPaint() }
@@ -381,7 +385,7 @@ Item {
       }
       ctx.globalAlpha = 1
       const night = ctx.createLinearGradient(-r*.82,-r*.9,r*.86,r*.79)
-      night.addColorStop(0,Qt.rgba(.62,.99,1,.37))
+      night.addColorStop(0,Qt.rgba(ink.r,ink.g,ink.b,.37))
       night.addColorStop(.47,Qt.rgba(0,0,0,.08))
       night.addColorStop(.72,Qt.rgba(0,0,0,.65))
       night.addColorStop(1,Qt.rgba(0,0,0,.94))

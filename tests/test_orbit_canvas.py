@@ -22,18 +22,21 @@ class OrbitCanvasTest(unittest.TestCase):
         location = Path(__file__).resolve().parents[1] / "qml-1.1.1" / "OrbitCanvasFixture.qml"
         component.setData(b"""
             import QtQuick
+            import "Api.js" as Api
             Window {
                 id: window
                 width: 640; height: 360; visible: true
                 color: "black"
                 property bool usePalette: false
                 property bool large: false
+                property var swatches: []
                 property real orbitSeconds: 0
                 OrbitBands {
                     objectName: "fixtureOrbit"
                     anchors.fill: parent
                     elapsedOrbitSeconds: window.orbitSeconds
                     paletteTexture: null
+                    orbitLight: Api.orbitGlow(window.swatches)
                     envelope: AudioEnvelope {}
                     levels: []
                     tones: window.usePalette ? [Qt.rgba(0.44, 0.61, 0.91, 1)] : []
@@ -70,6 +73,19 @@ class OrbitCanvasTest(unittest.TestCase):
             window.setProperty("usePalette", True)
             normal = capture()
             self.assertNotEqual(normal[2], blank[2], "paint Orbit with its palette")
+            planet = window.findChild(QQuickItem, "fixtureOrbit")
+            # Only the cover changes here. The spectrum, clock and view stay fixed.
+            window.setProperty("swatches", [{"color": "#007bff", "weight": 18},
+                                            {"color": "#80250d", "weight": 82}])
+            warm = capture_image()
+            glow = planet.property("orbitLight")
+            self.assertGreater(glow.red() - glow.blue(), 110)
+            x = round(planet.property("originX"))
+            y = round(planet.property("centerY") - 1.04 * planet.property("planetRadius"))
+            self.assertGreater(warm.pixelColor(x, y).red(), warm.pixelColor(x, y).blue())
+            window.setProperty("swatches", [{"color": "#0f0f0f", "weight": 98},
+                                            {"color": "#00ff00", "weight": 2}])
+            self.assertEqual(capture(), normal, "a dark neutral cover should restore neutral lighting")
             window.setProperty("large", True)
             full = capture()
             self.assertEqual(normal[:2], full[:2], "no Canvas resize to hide a missing repaint")

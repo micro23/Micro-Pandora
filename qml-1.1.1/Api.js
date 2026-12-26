@@ -177,6 +177,23 @@ function chroma(c) {
   return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
 }
 
+// Orbit follows area, including neutral backgrounds. Keep the first
+// swatch on ties and limit the lift of near-black compression noise.
+function orbitGlow(swatches) {
+  let weight = 0, dominant = "#808080"
+  for (const s of swatches || []) {
+    const n = Number(s.weight)
+    if (n > weight && isFinite(n)) {
+      dominant = s.color
+      weight = n
+    }
+  }
+  const c = Qt.color(dominant)
+  const level = Math.max(.60, Math.min(.78, c.hslLightness))
+  const saturation = Math.min(c.hslSaturation, 5 * chroma(c))
+  return saturation < .02 ? Qt.rgba(level, level, level, 1) : Qt.hsla(c.hslHue, saturation, level, 1)
+}
+
 function hueDistance(a, b) {
   const delta = Math.abs(a.hslHue - b.hslHue)
   return Math.min(delta, 1 - delta)

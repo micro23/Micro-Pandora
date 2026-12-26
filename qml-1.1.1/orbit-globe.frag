@@ -7,6 +7,7 @@ layout(std140,binding=0) uniform buf {
   vec4 uDrive;
   float uPixel;
   vec2 globeSpin;
+  vec4 glowColor;
 };
 layout(binding=1) uniform sampler2D uAtmosphere;
 layout(binding=2) uniform sampler2D paletteStrip;
@@ -24,10 +25,9 @@ void main(){
   }
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,uDrive.w > .5 ? .875 : .5)).rgb+vec3(.025);
-  // Blue atmospheric scattering is strongest at a grazing angle.
-  // Keep the album hue in the illuminated cloud tops.
-  mineral=mix(mineral,vec3(.045,.39,.78),.51);
-  vec3 rimTone=mix(mineral,vec3(.37,.88,1.),.74);
+  // The cloud bands retain their local pigments under the cover's light.
+  vec3 rimTone=glowColor.rgb;
+  mineral=mix(mineral,rimTone*.68,.51);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;
     fragColor=vec4(rim,halo)*qt_Opacity;
@@ -72,7 +72,7 @@ void main(){
   vec3 lit=cloudTone*(.13+1.24*atlas)*(.19+day*1.12);
   vec3 dusk=mineral*(.02+.20*atlas)+rimTone*(.01+.12*ember+.24*smoothstep(.36,.78,gust));
   vec3 base=mix(dusk,lit,smoothstep(.00,.60,day))+mineral*ember*.095;
-  base+=rimTone*shoulder*(.63+.74*litEdge+.15*beat)+scatter*vec3(.38,.76,1.);
+  base+=rimTone*shoulder*(.63+.74*litEdge+.15*beat)+scatter*rimTone;
   float opaque=1.-smoothstep(radius-edgeWidth,radius+edgeWidth,distance);
   fragColor=vec4(base*opaque+rimTone*halo*(1.-opaque),opaque+halo*(1.-opaque))*qt_Opacity;
 }

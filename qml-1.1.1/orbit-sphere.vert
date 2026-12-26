@@ -9,6 +9,7 @@ layout(std140,binding=0) uniform buf {
   float qt_Opacity;
   vec4 sphereGeometry;
   vec2 globeSpin;
+  vec4 glowColor;
 };
 
 void main() {

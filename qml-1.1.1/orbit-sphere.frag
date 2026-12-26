@@ -8,6 +8,7 @@ layout(std140,binding=0) uniform buf {
   float qt_Opacity;
   vec4 sphereGeometry;
   vec2 globeSpin;
+  vec4 glowColor;
 };
 layout(binding=1) uniform sampler2D uAtmosphere;
 layout(binding=2) uniform sampler2D paletteStrip;
@@ -22,10 +23,9 @@ void main() {
   float litEdge=smoothstep(-.35,.65,dot(normalize(p+vec2(.0001)),vec2(-.64,.77)));
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,.875)).rgb+vec3(.025);
-  // Blue atmospheric scattering is strongest at a grazing angle.
-  // Keep the album hue in the illuminated cloud tops.
-  mineral=mix(mineral,vec3(.045,.39,.78),.51);
-  vec3 rimTone=mix(mineral,vec3(.37,.88,1.),.74);
+  // The cloud bands retain their local pigments under the cover's light.
+  vec3 rimTone=glowColor.rgb;
+  mineral=mix(mineral,rimTone*.68,.51);
   vec3 cloud=texture(uAtmosphere,materialUV).rgb;
   // A shallow second cloud deck breaks up the dark side. Both
   // maps rotate with the surface, so the highlights cannot slide over it.
@@ -46,7 +46,7 @@ void main() {
   vec3 lit=cloudTone*(.13+1.24*atlas)*(.19+day*1.12);
   vec3 dusk=mineral*(.02+.20*atlas)+rimTone*(.01+.12*ember+.24*smoothstep(.36,.78,gust));
   vec3 body=mix(dusk,lit,smoothstep(.00,.60,day))+mineral*ember*.095;
-  body+=rimTone*shoulder*(.78+.88*litEdge+.15*sphereGeometry.w)+scatter*vec3(.38,.76,1.);
+  body+=rimTone*shoulder*(.78+.88*litEdge+.15*sphereGeometry.w)+scatter*rimTone;
   float coverage = smoothstep(0.,max(.11,1.12 * fwidth(n.z)), n.z);
   fragColor = vec4(body * coverage, coverage) * qt_Opacity;
 }

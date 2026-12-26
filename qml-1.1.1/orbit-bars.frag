@@ -14,6 +14,7 @@ layout(std140,binding=0) uniform buf {
     float nearPass;
     vec4 b0; vec4 b1; vec4 b2; vec4 b3; vec4 b4; vec4 b5; vec4 b6;
     vec4 b7; vec4 b8; vec4 b9; vec4 b10; vec4 b11; vec4 b12; vec4 b13;
+    vec4 glowColor;
 };
 layout(binding=1) uniform sampler2D paletteStrip;
 
@@ -31,7 +32,7 @@ void main() {
     shade+=mix(mineral,vec3(1.),.34)*(.23*rim+.22*face+.12*drive*high);
     float rail = 1.-smoothstep(.0,.08,facet.y);
     float light = rail*.92+.28*rim+.30*face*drive;
-    shade += mix(mineral,vec3(.68,.92,1.),.56)*light + vec3(.012,.057,.086);
+    shade += mix(mineral,glowColor.rgb,.56)*light + glowColor.rgb*.08;
     float alpha=(.49+.11*nearPass+.12*drive)*(.65+.35*high);
     // Keep the glass faces translucent and only fade their rasterized edges.
     // Do not soften the interior crease at facet.y == .5.

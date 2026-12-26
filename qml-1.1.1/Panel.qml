@@ -1721,6 +1721,7 @@ Item {
                   root.sidebarCollapsed || root.browseTarget !== "player" ? 0.32 : 0.48), 1)
 
                 StageAtmosphere {
+                  orbitGlow: visualizer.orbitGlow
                   objectName: "stageAtmosphere"
                   visible: !root.artworkStage && visualizer.displayMode !== 1
                   anchors.fill: parent
@@ -2064,6 +2065,7 @@ Item {
 
                 Visualizer {
                   id: visualizer
+                  orbitSwatches: root.service?.artPalette?.swatches || []
                   objectName: "playerVisualizer"
                   streamName: root.service ? root.service.nativeAudioStream : ""
                   anchors.left: parent.left

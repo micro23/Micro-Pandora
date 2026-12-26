@@ -829,6 +829,7 @@ Window {
       borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.26), 1)
       readonly property bool shortStage: height < 490
       Player.StageAtmosphere {
+        orbitGlow: visualizer.orbitGlow
         anchors.fill: parent
         anchors.margins: 2
         baseColor: phone.base
@@ -989,6 +990,7 @@ Window {
         }
         Player.Visualizer {
           id: visualizer
+          orbitSwatches: player.artPalette?.swatches || []
           objectName: "playerVisualizer"
           visible: visualizing
           Layout.fillWidth: true
