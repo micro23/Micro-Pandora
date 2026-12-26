@@ -1,10 +1,13 @@
+from email.utils import formatdate
 import hashlib
 import json
 import tempfile
+import time
 import unittest
+from urllib.error import HTTPError
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import updates as u
 
@@ -222,11 +225,127 @@ class ResilientUpdates(unittest.TestCase):
     def page(self, *releases):
         return BytesIO(json.dumps(releases).encode())
 
-    def run_update(self, cached=0, sha="", stop=None, size=None):
+    def run_update(self, cached=0, sha="", stop=None, size=None, explicit=False):
         if size is None:
             size = len(self.data) if cached else 0
         return u.refresh_release(self.folder, 1047200, 28, self.abi, cached, sha,
-                                 size, stop, self.mirror, self.public)
+                                 size, stop, self.mirror, self.public, explicit=explicit)
+
+    def fresh(self, patch=73, elapsed=300, age=0, **edit):
+        response = self.feed(patch, **edit)
+        now = int(time.time())
+        response.headers = {"Date": formatdate(now, usegmt=True), "Age": str(age),
+                            "Last-Modified": formatdate(now - elapsed, usegmt=True)}
+        return response
+
+    @staticmethod
+    def limited(code, **headers):
+        return HTTPError(u.API, code, "Rate limited", headers, BytesIO())
+
+    def test_current_mirror_skips_api_for_check_cache_and_download(self):
+        self.mirror.open.side_effect = [self.fresh(72), self.fresh(), self.fresh(), BytesIO(self.data)]
+        self.assertEqual(self.run_update(), 0)
+        self.assertEqual(self.run_update(1047300, self.sha), -1047300)
+        self.assertEqual(self.run_update(), 1047300)
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+        self.public.open.assert_not_called()
+
+    def test_explicit_rechecks_even_when_mirror_fresh(self):
+        self.mirror.open.side_effect = [self.fresh(72)]
+        self.public.open.side_effect = [self.page(self.release(74)), BytesIO(self.data)]
+        self.assertEqual(self.run_update(explicit=True), 1047400)
+        self.assertEqual(self.public.open.call_args_list[0].args[0].full_url, u.API)
+
+    def test_stale_incomplete_old_or_malformed_freshness_checks_api(self):
+        malformed = self.fresh(72)
+        malformed.headers["Last-Modified"] = "invalid"
+        missing = self.fresh(72)
+        del missing.headers["Date"]
+        stale_wall_clock = self.fresh(72)
+        stale_wall_clock.headers = dict.fromkeys(("Last-Modified", "Date"),
+                                                 formatdate(time.time() - 86400, usegmt=True))
+        other = "arm64-v8a"
+        variant = dict(filename=u.TV_NAMES[other], size=len(self.data), sha256=self.sha)
+        for response in (self.fresh(71), self.fresh(72, elapsed=u.MIRROR_MAX_AGE + 5),
+                         self.fresh(72, elapsed=-60), self.fresh(72, age=u.MIRROR_MAX_AGE),
+                         self.fresh(72, age=-1), self.fresh(73, variants={other: variant}),
+                         stale_wall_clock, missing, malformed, self.feed(72)):
+            self.mirror.open.side_effect = [response]
+            self.public.open.side_effect = [self.page(self.release()), BytesIO(self.data)]
+            self.assertEqual(self.run_update(), 1047300)
+            self.assertEqual(self.candidate.read_bytes(), self.data)
+            self.candidate.unlink()
+
+    def test_fresh_mirror_behind_verified_cache_requires_confirmation(self):
+        self.mirror.open.side_effect = [self.fresh(72)]
+        self.public.open.side_effect = [self.page(self.release())]
+        self.assertEqual(self.run_update(1047300, self.sha), -1047300)
+        self.assertEqual(self.public.open.call_count, 1)
+
+    def test_rate_limited_mirror_download_uses_exact_official_asset_without_api(self):
+        for code in (403, 429, 503):
+            self.mirror.open.side_effect = [self.fresh(), self.limited(code)]
+            self.public.open.side_effect = [BytesIO(self.data)]
+            self.assertEqual(self.run_update(), 1047300)
+            self.assertEqual(self.public.open.call_args.args[0].full_url,
+                             self.release()["assets"][0]["browser_download_url"])
+            self.assertEqual(self.candidate.read_bytes(), self.data)
+            self.candidate.unlink()
+
+    def test_github_download_can_use_mirror_despite_manifest_outage(self):
+        for code in (403, 429, 503):
+            self.mirror.open.side_effect = [self.limited(code), BytesIO(self.data)]
+            self.public.open.side_effect = [self.page(self.release()), self.limited(code)]
+            self.assertEqual(self.run_update(), 1047300)
+            self.assertEqual(self.mirror.open.call_args.args[0].full_url,
+                             f"{u.MIRROR}/releases/tv-v1.4.73/{self.name}")
+            self.assertEqual(self.candidate.read_bytes(), self.data)
+            self.candidate.unlink()
+
+    def test_rate_limited_api_respects_retry_and_does_not_block_assets(self):
+        for code, headers in ((403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1900000600"}),
+                              (429, {"Retry-After": "600"})):
+            self.mirror.open.side_effect = [self.feed(), self.limited(403), self.feed(72), self.feed(72)]
+            self.public.open.side_effect = [self.limited(code, **headers), BytesIO(self.data),
+                                            self.page(self.release(72))]
+            with patch("updates.time.time", return_value=1900000000):
+                self.assertEqual(self.run_update(), 1047300)
+            self.assertEqual(self.public.open.call_args.args[0].full_url,
+                             self.release()["assets"][0]["browser_download_url"])
+            self.candidate.unlink()
+            with patch("updates.time.time", return_value=1900000599):
+                self.assertEqual(self.run_update(), 0)
+            with patch("updates.time.time", return_value=1900000601):
+                self.assertEqual(self.run_update(), 0)
+            self.assertEqual(self.public.open.call_args.args[0].full_url, u.API)
+            self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_no_current_source_never_claims_success(self):
+        self.mirror.open.side_effect = [self.fresh(71), self.limited(429)]
+        self.public.open.side_effect = [self.limited(429)]
+        with self.assertRaises(HTTPError):
+            self.run_update()
+        with self.assertRaises(BlockingIOError):
+            self.run_update()
+        self.assertEqual(self.public.open.call_count, 1)
+        self.assertFalse(self.candidate.exists())
+
+    def test_first_party_fallback_requires_same_verified_bytes(self):
+        self.mirror.open.side_effect = [self.fresh(), self.limited(403)]
+        self.public.open.side_effect = [BytesIO(b"!" + self.data[1:])]
+        with self.assertRaisesRegex(ValueError, "verification failed"):
+            self.run_update()
+        self.assertFalse(self.candidate.exists())
+        self.assertFalse(self.part.exists())
+
+    def test_invalid_resume_offset_restarts_at_other_host_without_range(self):
+        self.part.write_bytes(self.data[:5])
+        self.mirror.open.side_effect = [self.fresh(), self.limited(416)]
+        self.public.open.side_effect = [BytesIO(self.data)]
+        self.assertEqual(self.run_update(), 1047300)
+        self.assertEqual(self.mirror.open.call_args.args[0].get_header("Range"), "bytes=5-")
+        self.assertIsNone(self.public.open.call_args.args[0].get_header("Range"))
+        self.assertEqual(self.candidate.read_bytes(), self.data)
 
     def test_cached_length_must_match_publication_even_with_matching_digest(self):
         self.mirror.open.side_effect = [self.feed()]
@@ -337,7 +456,7 @@ class ResilientUpdates(unittest.TestCase):
 
     def test_interrupted_download_survives_and_ignored_range_restarts(self):
         self.mirror.open.side_effect = [self.feed(), BytesIO(self.data[:5]), self.feed(), BytesIO(self.data)]
-        self.public.open.side_effect = [OSError(), OSError()]
+        self.public.open.side_effect = [OSError(), OSError(), OSError()]
         with self.assertRaises(OSError):
             self.run_update()
         self.assertFalse(self.candidate.exists())

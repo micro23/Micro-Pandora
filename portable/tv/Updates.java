@@ -8,6 +8,7 @@ import android.os.*;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
+import com.chaquo.python.Kwarg;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
@@ -276,7 +277,7 @@ final class Updates {
         int code = Player.runtime(c).getModule("updates")
             .callAttr("refresh_release", c.getCacheDir().getAbsolutePath(), localCode,
                 Build.VERSION.SDK_INT, nativeAbi(), cached, verifiedSha,
-                cached == 0 ? 0L : apk.length(), stop).toInt();
+                cached == 0 ? 0L : apk.length(), stop, new Kwarg("explicit", explicit)).toInt();
         if (stop != null && stop.get()) return new Result(null, 0, false);
         if (code > 0) {
           if (code <= cached) throw new IOException("Update is not newer than the verified download");
@@ -323,8 +324,9 @@ final class Updates {
             status = "Installing…";
             schedule(60_000L);
             if (manual) notice("An Android installation is already in progress.");
-          } else if (!result.queried && manual) {
-            // Explicit checks always consult a current release source.
+          } else if (!explicit && manual) {
+            // A manual tap during a scheduled mirror-only query still gets
+            // an independent check against the official release channel.
             check(true);
           } else if (!result.queried && prefs.getLong("failed-at", 0) != 0) {
             status = "Try again";

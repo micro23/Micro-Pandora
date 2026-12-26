@@ -1,10 +1,13 @@
 """Public TV updates, with no listener cookies, credentials or API keys."""
 
+from email.utils import parsedate_to_datetime
 import hashlib
 from http.client import HTTPException
 import json
 import os
 import re
+import time
+from urllib.error import HTTPError
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -14,6 +17,7 @@ API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 ASSET = "Micro-Pandora-FireTV.apk"
 MAX_SIZE = 128 * 1024 * 1024
 MIRROR = "https://micro.bounceme.net/micro-pandora-tv/v1"
+MIRROR_MAX_AGE = 6 * 3600
 TV_PACKAGE = "org.micro23.micropandora.tv32"
 TV_SIGNER = "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0"
 TV_NAMES = {abi: ASSET.replace(".apk", f"-{abi}.apk")
@@ -60,15 +64,20 @@ def choose_mirror(manifest, installed, sdk, abi):
     return build, f"{MIRROR}/releases/{tag}/{row['filename']}", row["size"], row["sha256"]
 
 
-def mirror_offer(installed, sdk, abi, opener, published_builds=None):
+def _read_mirror(opener):
     def fetch(url):
         return opener.open(Request(url, headers={"User-Agent": "Micro-Pandora-TV"}), timeout=20)
 
     with fetch(MIRROR + "/latest.json") as response:
         data = response.read(8193)
+        headers = getattr(response, "headers", {})
     if len(data) > 8192:
         raise ValueError("Oversized TV update manifest")
-    manifest = json.loads(data)
+    return json.loads(data), headers, fetch
+
+
+def mirror_offer(installed, sdk, abi, opener, published_builds=None):
+    manifest, _, fetch = _read_mirror(opener)
     offer = choose_mirror(manifest, installed, sdk, abi)
     if published_builds is not None and manifest["minSdk"] <= sdk:
         published_builds.add(manifest["versionCode"])
@@ -202,6 +211,49 @@ def _active(stop):
         raise InterruptedError("Android stopped the update job")
 
 
+def _fresh_mirror(headers):
+    # The host refreshes Last-Modified only after it verifies the public
+    # release. Missing, future or stale dates require an independent check.
+    try:
+        modified = parsedate_to_datetime(headers["Last-Modified"])
+        served = parsedate_to_datetime(headers["Date"])
+        age = int(headers.get("Age", "0"))
+        if not modified.tzinfo or not served.tzinfo or age < 0:
+            return False
+        elapsed = (served - modified).total_seconds()
+        wall_age = time.time() - modified.timestamp()
+        return (0 <= elapsed and elapsed + age <= MIRROR_MAX_AGE
+                and -300 <= wall_age <= MIRROR_MAX_AGE)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return False
+
+
+def _github_check(folder, installed, abi, opener, stop, published_builds):
+    # A GitHub API limit does not apply to either independent asset host.
+    # Keep the server's retry deadline across activity and process restarts.
+    retry = folder / "tv-github-retry"
+    now = int(time.time())
+    try:
+        until = int(retry.read_text())
+        if now < until <= now + 7200:
+            raise BlockingIOError("GitHub API rate limited")
+        retry.unlink(missing_ok=True)
+    except (FileNotFoundError, ValueError):
+        pass
+    try:
+        return _github_offer(installed, abi, opener, stop, published_builds)
+    except HTTPError as error:
+        if error.code in (403, 429):
+            headers = error.headers or {}
+            seconds = headers.get("Retry-After", "")
+            reset = headers.get("X-RateLimit-Reset", "")
+            delay = int(seconds) if re.fullmatch(r"[0-9]{1,10}", seconds) else 60
+            if headers.get("X-RateLimit-Remaining") == "0" and re.fullmatch(r"[0-9]{1,10}", reset):
+                delay = max(delay, int(reset) - now)
+            retry.write_text(str(now + min(7200, max(60, delay))))
+        raise
+
+
 def _github_offer(installed, abi, opener, stop, published_builds):
     # Tags also include desktop releases. Walk past pages without a stable
     # TV build. A complete absence is an error, not evidence of being current.
@@ -295,14 +347,16 @@ def _save_release(folder, row, fetchers, stop):
                 raise ValueError("Update verification failed")
             os.replace(part, folder / "candidate.apk")
             return code
-        except (OSError, HTTPException):
+        except (OSError, HTTPException) as error:
             _active(stop)
+            if isinstance(error, HTTPError) and error.code == 416:
+                part.unlink(missing_ok=True)
             if fetch is fetchers[-1]:
                 raise
 
 
 def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, cached_size, stop=None,
-                    mirror=None, github=None):
+                    mirror=None, github=None, *, explicit=False):
     """Return a verified newer package, the confirmed negative cache code, or zero."""
     if abi not in TV_NAMES or sdk < 24:
         raise ValueError("Unsupported TV platform")
@@ -315,26 +369,37 @@ def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, cache
     _active(stop)
     mirror = mirror or build_opener(NoMirrorRedirects())
     github = github or build_opener(ReleaseRedirects())
+    folder = Path(folder)
     rows = []
     published_builds = set()
+    check_github = True
     try:
-        offered, _ = mirror_offer(installed, sdk, abi, mirror, published_builds)
-        rows.append((offered, mirror))
+        manifest, headers, _ = _read_mirror(mirror)
+        offered = choose_mirror(manifest, installed, sdk, abi)
+        build = manifest["versionCode"]
+        if manifest["minSdk"] <= sdk:
+            published_builds.add(build)
+        if build >= installed:
+            rows.append((offered, mirror))
+        check_github = (explicit or build < max(installed, cached_build)
+                        or abi not in manifest["variants"] or manifest["minSdk"] > sdk
+                        or not _fresh_mirror(headers))
     except (OSError, HTTPException, json.JSONDecodeError, UnicodeError):
         _active(stop)
-    try:
-        published = _github_offer(installed, abi, github, stop, published_builds)
-        rows.append((published, github))
-    except (OSError, HTTPException, ValueError):
-        _active(stop)
-        if not rows:
-            raise
+    if check_github:
+        try:
+            published = _github_check(folder, installed, abi, github, stop, published_builds)
+            rows.append((published, github))
+        except (OSError, HTTPException, ValueError):
+            _active(stop)
+            if not rows:
+                raise
+    _active(stop)
     best = max((row for row, _ in rows if row), key=lambda row: row[0], default=None)
     # A release may be visible before this ABI finishes uploading. Let either
     # source supply it; never treat an older asset as evidence of being current.
     if max(published_builds, default=0) > (best[0] if best else installed):
         raise ValueError("Newest TV build has no verified package for this ABI")
-    folder = Path(folder)
     if cached_build and (not best or best[0] < cached_build):
         raise ValueError("No current source confirms the cached build")
     for item in folder.glob("update-*.part"):
@@ -343,22 +408,36 @@ def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, cache
             item.unlink(missing_ok=True)
     if not best:
         return 0
-    fetchers = []
+    sources = []
     for row, opener in rows:
         if not row or row[0] != best[0]:
             continue
         if row[2:] != best[2:]:
             raise ValueError("Published builds disagree on package bytes")
-
-        def fetch(offset, url=row[1], source=opener):
-            headers = {"User-Agent": "Micro-Pandora-TV", "Accept-Encoding": "identity"}
-            if offset:
-                headers["Range"] = f"bytes={offset}-"
-            return source.open(Request(url, headers=headers), timeout=20)
-
-        fetchers.append(fetch)
+        sources.append((row[1], opener))
     if cached_build == best[0]:
         if cached_size != best[2] or cached_sha != best[3]:
             raise ValueError("Update bytes changed for the same build")
         return -cached_build
-    return _save_release(folder, best, fetchers, stop)
+    # A single trusted manifest already pins the exact tag, ABI, size and
+    # digest. Try the other fixed asset origin even if its metadata endpoint
+    # was rate limited. Never substitute a different build or universal APK.
+    if len(sources) == 1:
+        tag = best[1].rsplit("/", 2)[-2]
+        if _tv_build(tag) != best[0]:
+            raise ValueError("Unexpected TV tag")
+        name = TV_NAMES[abi]
+        if sources[0][1] is mirror:
+            sources.append((f"https://github.com/{REPO}/releases/download/{tag}/{name}", github))
+        else:
+            sources.append((f"{MIRROR}/releases/{tag}/{name}", mirror))
+
+    def fetcher(url, source):
+        def fetch(offset):
+            headers = {"User-Agent": "Micro-Pandora-TV", "Accept-Encoding": "identity"}
+            if offset:
+                headers["Range"] = f"bytes={offset}-"
+            return source.open(Request(url, headers=headers), timeout=20)
+        return fetch
+
+    return _save_release(folder, best, [fetcher(*source) for source in sources], stop)

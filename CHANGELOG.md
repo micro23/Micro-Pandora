@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.75 (TV)
+
+- A recently verified TV mirror can serve an automatic check without contacting GitHub. TV clients respect rate-limit delays, keep partial downloads and can switch sources without losing their progress.
+- A managed TV host can keep delivering its last verified build during a temporary GitHub outage. Failed signature and integrity checks still stop installation.
+
 ## 1.4.74 (TV)
 
 - Automatic installation waits while a track opens or buffers, including before the audio player starts.

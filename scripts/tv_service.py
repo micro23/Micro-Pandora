@@ -18,10 +18,10 @@ def run(config):
     if (directory / "PAUSE").exists():
         print("Service paused")
         return 0
-    # A failed verification never falls through to installation. launchd
-    # retries on the next interval, even when an earlier process timed out.
+    # Only the mirror verifier can authorize a cached feed during an outage.
+    # A failed check or timeout never falls through to the installer.
     for script, args, timeout in (
-        (MIRROR_SYNC, [settings["mirror"], settings["tools"]], 600),
+        (MIRROR_SYNC, [settings["mirror"], settings["tools"], "--managed"], 600),
         (HERE / "tv_fleet.py", [config, "--apply"], 1200),
     ):
         try:

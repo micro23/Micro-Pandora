@@ -6,10 +6,14 @@ No GitHub credential, device address, signing key or user data is used.
 """
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import ssl
 import tempfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from stage_https_mirror import TV_TAG, asset_info, check_file, release_code, stage
@@ -24,16 +28,40 @@ def request(url):
     return Request(url, headers={"User-Agent": "Micro-Pandora-TV-Mirror"})
 
 
+CHECK_INTERVAL = 15 * 60
+MAX_AGE = 24 * 60 * 60
+
+
+class Unavailable(Exception):
+    """Only failures opening an upstream connection permit cached deployment."""
+
+
+def fetch(opener, url, timeout):
+    try:
+        return opener.open(request(url), timeout=timeout)
+    except HTTPError as exc:
+        headers = exc.headers or {}
+        limited = exc.code == 403 and (headers.get("X-RateLimit-Remaining") == "0"
+                                       or "Retry-After" in headers or "rate limit" in str(exc).lower())
+        if not limited and exc.code not in (408, 429, 500, 502, 503, 504):
+            raise
+        raise Unavailable(f"HTTP {exc.code}") from exc
+    except (URLError, ConnectionError, TimeoutError) as exc:
+        if isinstance(getattr(exc, "reason", exc), ssl.SSLError):
+            raise
+        raise Unavailable("network unavailable") from exc
+
+
 def metadata(path):
     limit = 8 * 1024 * 1024
-    with build_opener(NoMirrorRedirects()).open(request(API + path), timeout=30) as response:
+    with fetch(build_opener(NoMirrorRedirects()), API + path, 30) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Oversized GitHub metadata")
     return json.loads(data)
 
 
-def latest_release():
+def latest_release(known_tag=None):
     # /latest belongs to desktop. Publication order need not match build order.
     candidates = []
     for page in range(1, 11):
@@ -44,7 +72,9 @@ def latest_release():
             if (TV_TAG.fullmatch(release["tag_name"]) and release["draft"] is False
                     and release["prerelease"] is False):
                 candidates.append(release)
-        if len(releases) < 100:
+        # Between full scans we need only visit pages through the last
+        # confirmed TV release. Never assume the first result is newest.
+        if len(releases) < 100 or any(row["tag_name"] == known_tag for row in candidates):
             break
     else:
         raise ValueError("Too many GitHub releases to establish the latest TV version")
@@ -57,7 +87,7 @@ def get_assets(assets, downloads):
     opener = build_opener(ReleaseRedirects())
     for name, asset in assets.items():
         path = downloads / name
-        with opener.open(request(asset["browser_download_url"]), timeout=60) as response, path.open("xb") as out:
+        with fetch(opener, asset["browser_download_url"], 60) as response, path.open("xb") as out:
             while True:
                 block = response.read(65536)
                 if not block:
@@ -78,20 +108,100 @@ def check_existing(directory, assets):
         check_file(directory / filename, assets[filename])
 
 
-def sync(root, tools, *, dry_run=False):
+def save_receipt(path, state):
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        json.dump(state, tmp)
+    os.replace(tmp.name, path)
+
+
+def check_cached(root, receipt):
+    latest = root / "latest.json"
+    if (latest.is_symlink() or not latest.is_file() or latest.stat().st_size > 8192
+            or latest.stat().st_mtime != receipt["checked"]):
+        raise ValueError("Unverified mirror timestamp or manifest")
+    raw = latest.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != receipt["digest"]:
+        raise ValueError("TV feed differs from last verified release")
+    manifest = json.loads(raw)
+    assets = {}
+    for abi, name in TV_NAMES.items():
+        row = choose_mirror(manifest, 0, 24, abi)
+        if not row or row[0] != receipt["versionCode"]:
+            raise ValueError("Unexpected cached TV build")
+        assets[name] = {"size": row[2], "digest": "sha256:" + row[3]}
+    check_existing(root / "releases" / manifest["tag"], assets)
+    return manifest["tag"]
+
+
+def managed_sync(root, tools, allow_cached):
+    # The receipt is private and lives outside the served directory. An APK
+    # and a matching public manifest alone cannot establish recent provenance.
+    path = root.parent / (root.name + ".verified.json")
+    latest = root / "latest.json"
+    now = int(time.time())
+    if path.is_symlink() or latest.is_symlink():
+        raise ValueError("Unexpected mirror or receipt link")
+    state = json.loads(path.read_text()) if path.exists() else None
+    known = None
+    if state is not None:
+        if (type(state["checked"]) is not int or not 0 < state["checked"] <= now
+                or type(state["versionCode"]) is not int):
+            raise ValueError("Invalid TV verification receipt")
+        if not latest.is_file() or latest.stat().st_size > 8192:
+            raise ValueError("Missing or oversized TV feed")
+        local = json.loads(latest.read_text())["versionCode"]
+        if local < state["versionCode"]:
+            raise ValueError("TV feed regressed since verification")
+        if local > state["versionCode"]:
+            # Another publisher switched the feed. Confirm it online first.
+            state["blocked"] = True
+        elif state["blocked"] is False:
+            tag = check_cached(root, state)
+            if allow_cached and now < min(state["retry"], state["checked"] + MAX_AGE):
+                return f"{tag} using verified TV feed during cooldown"
+            # Scan the full history at least hourly to include out-of-order tags.
+            if allow_cached and now // 3600 == state["checked"] // 3600:
+                known = tag
+        # A bad release, local failure, or interrupted check must not let a
+        # subsequent outage re-enable the last cached offer.
+        save_receipt(path, dict(state, blocked=True))
+    try:
+        result = sync_locked(root, tools, False, known_tag=known)
+    except Unavailable as exc:
+        now = int(time.time())
+        if not allow_cached or not state or state["blocked"] is not False or not 0 <= now - state["checked"] <= MAX_AGE:
+            raise ValueError("GitHub unavailable without a recent verified TV feed") from exc
+        tag = check_cached(root, state)
+        save_receipt(path, dict(state, retry=now + CHECK_INTERVAL))
+        return f"GitHub unavailable ({exc}), using last verified TV feed {tag}"
+    raw = latest.read_bytes()
+    checked = int(time.time())
+    os.utime(latest, (checked, checked))
+    save_receipt(path, dict(versionCode=json.loads(raw)["versionCode"],
+                            digest=hashlib.sha256(raw).hexdigest(), checked=checked,
+                            retry=checked + CHECK_INTERVAL, blocked=False))
+    return result
+
+
+def sync(root, tools, *, dry_run=False, managed=False):
     if root.is_symlink() or not root.is_dir() or (root / "releases").is_symlink():
         raise ValueError("Expected a real public mirror directory")
     # Serialize the comparison, download and switch without publishing a lock file.
     fd = os.open(root, os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return sync_locked(root, tools, dry_run)
+        if not dry_run and (managed or (root.parent / (root.name + ".verified.json")).exists()):
+            return managed_sync(root, tools, managed)
+        result = sync_locked(root, tools, dry_run)
+        if not dry_run:
+            os.utime(root / "latest.json")
+        return result
     finally:
         os.close(fd)
 
 
-def sync_locked(root, tools, dry_run):
-    release = latest_release()
+def sync_locked(root, tools, dry_run, known_tag=None):
+    release = latest_release(known_tag)
     tag = release["tag_name"]
     code = release_code(release)
     assets = {name: asset_info(release, name) for name in FILES}
@@ -146,8 +256,10 @@ def main():
     parser.add_argument("public_root", type=Path)
     parser.add_argument("build_tools", type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Verify all APKs without changing the mirror")
+    parser.add_argument("--managed", action="store_true",
+                        help="Allow up to 24 hours of verified cached service during GitHub outages")
     args = parser.parse_args()
-    print(sync(args.public_root, args.build_tools, dry_run=args.dry_run))
+    print(sync(args.public_root, args.build_tools, dry_run=args.dry_run, managed=args.managed))
 
 
 if __name__ == "__main__":
