@@ -64,6 +64,20 @@ public final class AlbumPaletteTest {
         0xff00cccc,0xff6822ff,0xff0016ff,0xffe812bc,0xffaaaaaa,0xffffffff});
     check(many.colors.length==7 && Arrays.stream(many.counts).sum()==10,"seven colors; every pixel counted");
     check(AlbumPalette.sample(new int[]{0x00ffffff})==AlbumPalette.DEFAULT,"transparent fallback");
+    check(AlbumPalette.DEFAULT.orbitGlow()==0,"no cover uses the original shader light");
+    AlbumPalette merged=AlbumPalette.sample(pixels(
+        new int[]{BLUE,0xff4b4b4b,0xff555555,0x00ff0000},new int[]{40,30,30,120}));
+    check(merged.orbitGlow()==0xff999999,"largest merged family wins over a vivid blue accent");
+    check(gray.orbitGlow()==0xff999999,"lift black without tinting it");
+    check(AlbumPalette.sample(new int[]{0xffffffff}).orbitGlow()==0xffc7c7c7,"cap white neutrally");
+    check(AlbumPalette.sample(new int[]{0xff004020}).orbitGlow()==0xff33ff99,"retain green hue in shadow");
+    check(AlbumPalette.sample(new int[]{0xff66cc99}).orbitGlow()==0xff66cc99,"preserve readable lightness");
+    check(AlbumPalette.sample(new int[]{0xff010102}).orbitGlow()==0xff97979b,"limit near-black chroma noise");
+    for (int channel=0;channel<256;channel++) {
+      int glow=AlbumPalette.sample(new int[]{0xff000000 | channel*0x10101}).orbitGlow();
+      int expected=Math.max(153,Math.min(199,channel));
+      check(glow==(0xff000000 | expected*0x10101),"neutral gray at "+channel);
+    }
     if(args.length>0) {
       AlbumPalette q=args[0].equals("green")?dark:args[0].equals("gray")?gray:p;
       int[] ramp=new int[AlbumPalette.SIZE];

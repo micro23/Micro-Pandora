@@ -655,6 +655,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           hit = a.beat;
       vec("geom", c, a.safe, sp, c);
       if (m == 2) {
+        SaturnRenderer.setGlow(u("uOrbitGlow"), a.orbitGlow);
         glUniform1f(u("outerRingTurns"), SaturnMotion.OrbitClock.outerTurns(a.orbitTime));
         glUniform2f(u("globeSpin"), (float)Math.cos(tiltRoll), (float)Math.sin(tiltRoll));
         vec("motion", b, mid, hi, phase);
@@ -702,7 +703,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glEnable(GL_SCISSOR_TEST);
             glScissor(vx, vy, vw, vh);
-            sky.draw(Math.min(sx, sy), phase * .73f, play > 0 ? .74f + .23f * hi : .36f);
+            // Shared GL program may still hold the last Orbit cover color.
+            sky.draw(Math.min(sx, sy), phase * .73f, play > 0 ? .74f + .23f * hi : .36f, 0);
             program = 0;
             glDisable(GL_SCISSOR_TEST);
           }

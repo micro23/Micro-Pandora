@@ -28,6 +28,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final Paint brush = new Paint(7);
   int[] palette;
   AlbumPalette visualColors=AlbumPalette.DEFAULT;
+  private int orbitGlow;
   private Bitmap paletteCover;
   private int paletteTheme=-1;
   private boolean originalCover, shadedForEffects;
@@ -172,6 +173,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     paletteTheme=theme;
     boolean album = b != null && AlbumBackdrop.usesPalette(theme);
     visualColors=album ? art.colors : AlbumPalette.DEFAULT;
+    // The glow follows the actual cover even on the plain dark/light stages.
+    orbitGlow = b == null ? 0 : art.colors.orbitGlow();
     boolean light = theme == 2;
     ink = light ? 0xff18172c : WHITE;
     muted = light ? 0xff464158 : 0xffcfcadd;
@@ -1312,6 +1315,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.history[0] = env.trail[0].clone();
     }
     if (mode == 2) {
+      a.orbitGlow = orbitGlow;
       a.orbitAttack = new float[56];
       for (int i = 0; i < 56; i++) {
         float fast = env.previous[i];

@@ -60,6 +60,22 @@ final class AlbumPalette {
   int ribbon(float x) {return silk[Math.min(SIZE-1,Math.max(0,(int)(inward(x)*SIZE)))];}
   int texel(int i) {return ramp[i];}
 
+  // The largest visible family sets Orbit's light. Zero alpha selects the
+  // original no-cover shader lighting, including for fully transparent art.
+  int orbitGlow() {
+    if (this == DEFAULT) return 0;
+    int c = colors[0], r = c>>16&255, g = c>>8&255, b = c&255;
+    int high = Math.max(r, Math.max(g,b)), low = Math.min(r, Math.min(g,b));
+    float mid = (high + low) * .5f;
+    float light = Math.max(255 * .60f, Math.min(255 * .78f, mid));
+    // Preserve HSL hue and saturation as the lightness changes. A minimum
+    // source range of 255/5 caps saturation at 5x the normalized chroma,
+    // so compression noise in nearly black or white covers stays faint.
+    float gain = (2 * (255 - light)) / Math.max(51, Math.min(high + low, 510 - high - low));
+    return 0xff000000 | Math.round(light + (r-mid)*gain)<<16
+        | Math.round(light + (g-mid)*gain)<<8 | Math.round(light + (b-mid)*gain);
+  }
+
   // Planet atmosphere uses a soft version of the same ramp. This runs only
   // when the palette texture changes, keeping the fragment shader to one sample.
   int atmosphere(int i) {

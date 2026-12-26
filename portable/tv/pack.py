@@ -124,6 +124,14 @@ for p in qml.glob("*.frag"):
         if set(re.findall(r"uniform vec4 (\w+);", code)) != uniforms:
             raise ValueError("Prism shader inputs must match Field.Renderer.prism")
     if p.stem == "orbit":
+        # Match Saturn's light on the legacy GLES path. Leave the material
+        # swatches and the original no-cover lighting intact.
+        code = code.replace("void main() {", "uniform vec4 uOrbitGlow;\nvoid main() {")
+        code = code.replace(
+            "    lit = mix(lit, shineAt(materialU).rgb, limb",
+            "    vec4 limbLight = uOrbitGlow.a > 0.0 ? uOrbitGlow : shineAt(materialU);\n"
+            "    lit = mix(lit, limbLight.rgb, limb",
+        )
         # Only fragments near the planet need cloud, atmosphere and shadow sampling.
         code = (
             code.replace(
@@ -137,7 +145,7 @@ for p in qml.glob("*.frag"):
             .replace("vec3 lit = mineral", "lit = mineral")
             .replace(
                 "vec4 halo = shineAt(materialU) * glow;",
-                "halo = shineAt(materialU) * glow; }",
+                "halo = limbLight * glow; }",
             )
         )
         # Derivatives are computed before branching. Skip optical calculations
@@ -172,9 +180,11 @@ for p in qml.glob("*.frag"):
             )
             .replace(
                 "vec4 moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow;",
-                "moonlight = vec4(moonRGB, 1.0) * moon + moonInk * moonGlow; }",
+                "moonlight = vec4(moonRGB, 1.0) * moon + (uOrbitGlow.a > 0.0 ? uOrbitGlow : moonInk) * moonGlow; }",
             )
         )
+        if code.count("limbLight") != 3 or code.count("uOrbitGlow") != 5:
+            raise ValueError("Orbit fallback lighting must follow the Saturn cover glow")
     if p.stem == "orbit":
         # Existing base, ink and shine rows now share the atlas with a new
         # smoothed fourth row. Sample each existing row at its new center.

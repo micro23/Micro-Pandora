@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.78 (TV)
+
+- Orbit’s glow follows the most common color on the album cover, even when Dark mode or Light mode is selected.
+
 ## 1.4.65 (desktop)
 
 - Nebula colors its clouds and highlights from the current cover. Even a small patch of color on a dark sleeve can light the scene.

@@ -22,7 +22,7 @@ Release and update tracks are separate:
 
 - **macOS (Apple silicon, macOS 26 or 27)** uses the [1.4.65 desktop release](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.65). Select **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
 - **Windows x64, Linux x64 and Omarchy** use the [stable desktop release](https://github.com/micro23/Micro-Pandora/releases/latest). Open the Windows EXE directly. It manages its runtime in LocalAppData. The ZIP remains available for existing folder installations. See the [standalone player guide](portable/README.md) and [Omarchy installation guide](docs/install.md).
-- **Fire TV and Android TV (ARM)** use [TV 1.4.77](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.77) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
+- **Fire TV and Android TV (ARM)** use [TV 1.4.78](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.78) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
 
 The desktop apps share the stations, playback, lyrics, visualizers and settings of the Omarchy player.
 

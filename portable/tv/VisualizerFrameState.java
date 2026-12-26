@@ -2,7 +2,7 @@ package org.micro23.micropandora.tv32;
 
 /** Visual inputs that can change independently of music playback. */
 class VisualizerFrameState {
-  int mode, orbitVariant;
+  int mode, orbitVariant, orbitGlow;
   float left, top, right, bottom, center, space, safe;
   boolean playing, full, immediate;
   AlbumPalette visualColors;
@@ -21,7 +21,7 @@ class VisualizerFrameState {
   boolean needsRedraw(VisualizerFrameState prior) {
     // Switching to a Canvas-only mode still needs one swap to clear old GLES content.
     if (prior == null || mode != prior.mode || orbitVariant != prior.orbitVariant
-        || immediate != prior.immediate) return true;
+        || immediate != prior.immediate || (mode == 2 && orbitGlow != prior.orbitGlow)) return true;
     if (canvasOnly()) return false;
     return playing || prior.playing
         || full != prior.full || left != prior.left || top != prior.top

@@ -20,6 +20,13 @@ public final class VisualizerFrameStateTest {
     prior.mode = current.mode = 2;
     check(current.needsRedraw(null), "draw first frame");
     check(!current.needsRedraw(prior), "no redraw when paused and unchanged");
+    redrawAfter("new Orbit glow redraws even with a fixed background", f -> f.orbitGlow = 0xffff9933);
+    prior.orbitGlow = 0xffff9933;
+    check(current.needsRedraw(prior), "clear previous Orbit glow on missing cover");
+    current.mode = prior.mode = 5;
+    check(!current.needsRedraw(prior), "Orbit glow cannot wake a paused Nebula");
+    current.mode = prior.mode = 2;
+    prior.orbitGlow = 0;
     redrawAfter("presentation mode toggle redraws while paused", f -> f.immediate = true);
     redrawAfter("top changed", f -> f.top = 18);
     redrawAfter("right changed", f -> f.right = 960);

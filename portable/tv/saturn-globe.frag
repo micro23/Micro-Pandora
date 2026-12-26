@@ -7,6 +7,7 @@ uniform vec4 uDrive;
 uniform float uPixel;
 uniform highp vec2 globeSpin;
 uniform sampler2D paletteStrip;
+uniform vec4 uOrbitGlow;
 void main(){
   vec2 p=localUV*1.22;
   float distance=length(p);
@@ -17,7 +18,8 @@ void main(){
   float halo=exp(-abs(distance-radius)*27.)*(.27+.44*litEdge+.10*beat);
   float area=clamp(.5+.30*p.x+.16*p.y+.020*sin(p.y*13.+p.x*4.),0.,1.);
   vec3 mineral=texture(paletteStrip,vec2(area,.875)).rgb+vec3(.025);
-  vec3 rimTone=mix(mineral,vec3(.25,.77,1.),.68);
+  bool cover=uOrbitGlow.a>0.;
+  vec3 rimTone=cover ? uOrbitGlow.rgb : mix(mineral,vec3(.25,.77,1.),.68);
   if (distance > radius+edgeWidth) {
     vec3 rim=rimTone*halo;
     color=vec4(rim,halo);
@@ -44,8 +46,9 @@ void main(){
   // The texture supplies the storm shapes and fine contrast, not a fixed color.
   float atlas=dot(cloud,vec3(.299,.587,.114));
   float streak=smoothstep(.31,.79,atlas);
-  vec3 duskBlue=mix(mineral,vec3(.047,.23,.42),.31);
-  vec3 cloudTone=mix(duskBlue,vec3(.82,.97,1.),streak*streak*.62);
+  vec3 shadow=mix(mineral,cover ? rimTone*.30 : vec3(.047,.23,.42),.31);
+  vec3 highlight=cover ? mix(rimTone,vec3(1.),.82) : vec3(.82,.97,1.);
+  vec3 cloudTone=mix(shadow,highlight,streak*streak*.62);
   vec3 lit=cloudTone*(.22+1.22*atlas)*(.28+day*1.15);
   vec3 dusk=mineral*(.075+.19*atlas)+rimTone*(.036+.11*ember);
   vec3 base=mix(dusk,lit,smoothstep(.05,.70,day))+mineral*ember*.095;

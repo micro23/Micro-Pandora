@@ -2,6 +2,7 @@
 precision highp float;
 uniform vec2 uSize;
 uniform mediump vec4 uDrive;
+uniform mediump vec4 uOrbitGlow;
 uniform vec4 uBands[14];
 uniform float uAspect;
 uniform float uFace;
@@ -44,7 +45,7 @@ void main(){
         wall=across;
         facetUV=vec2(0.);
         tracer=reflectionTracer(u+uSeconds*.041);
-        pigment=vec3(.26,.78,1.);
+        pigment=uOrbitGlow.a>0. ? uOrbitGlow.rgb : vec3(.26,.78,1.);
         return;
     }
     bool inner=id>=133;

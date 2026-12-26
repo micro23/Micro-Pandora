@@ -26,21 +26,26 @@ final class SaturnRenderer {
           + "gl_PointSize=max(1.,sizeTime.x*(1.25+peak*1.55+step(.99,v.z)*7.));}";
   private static final String STAR_FRAGMENT =
       "#version 300 es\nprecision mediump float;"
-          + "flat in lowp float power; out vec4 color;"
+          + "flat in lowp float power; out vec4 color; uniform vec4 uOrbitGlow;"
           + "void main(){vec2 p=abs(2.*gl_PointCoord-1.);"
           + "float a=max(0.,1.-dot(p,p));a*=a;"
           + "a*=1.-.87*smoothstep(.0,.19,min(p.x,p.y));"
-          + "color=vec4(.59,.83,1.,1.)*(a*power);}";
+          + "color=(uOrbitGlow.a>0.?uOrbitGlow:vec4(.59,.83,1.,1.))*(a*power);}";
+
+  static void setGlow(int location, int argb) {
+    glUniform4f(location, (argb>>16&255)/255f, (argb>>8&255)/255f, (argb&255)/255f, (argb>>>24)/255f);
+  }
   // One program per GL context shared by full-screen Orbit and Nebula.
   // The sky is optional, so a shader failure cannot interrupt the main effect.
   static final class Sky {
-    private int stars, sizeTime, array;
+    private int stars, sizeTime, array, glow;
 
-    void draw(float scale, float phase, float gain) {
+    void draw(float scale, float phase, float gain, int orbitGlow) {
       if (stars == 0) {
         try {
           stars = program(STAR_VERTEX, STAR_FRAGMENT);
           sizeTime = uniform(stars, "sizeTime");
+          glow = uniform(stars, "uOrbitGlow");
           array = vao();
         } catch (RuntimeException ex) {
           stars = -1;
@@ -51,6 +56,7 @@ final class SaturnRenderer {
       glUseProgram(stars);
       glBindVertexArray(array);
       glUniform3f(sizeTime, scale, phase, gain);
+      setGlow(glow, orbitGlow);
       glDrawArrays(GL_POINTS, 0, 1350);
       glBindVertexArray(0);
     }
@@ -62,7 +68,7 @@ final class SaturnRenderer {
   private AssetManager assets;
 
   private static final class Ring {
-    final int p, vao, size, drive, bands, face, seconds, rise, tilt;
+    final int p, vao, size, drive, bands, face, seconds, rise, tilt, glow;
     Ring(AssetManager assets, boolean indexed) throws Exception {
       String vertex = read(assets,"saturn-disc.vert");
       if (indexed) {
@@ -71,6 +77,7 @@ final class SaturnRenderer {
         vertex = vertex.substring(0,end+1) + "#define ORBIT_INDEXED_RINGS 1\n" + vertex.substring(end+1);
       }
       p = program(vertex, read(assets,"saturn-disc.frag")); vao = vao();
+      glow=uniform(p,"uOrbitGlow");
       size=uniform(p,"uSize"); drive=uniform(p,"uDrive"); bands=uniform(p,"uBands[0]");
       face=uniform(p,"uFace"); seconds=uniform(p,"uSeconds"); rise=uniform(p,"uRise"); tilt=uniform(p,"uTilt");
       glUseProgram(p); glUniform1i(uniform(p,"paletteStrip"),0); glUniform1f(uniform(p,"uAspect"),.29f);
@@ -97,9 +104,10 @@ final class SaturnRenderer {
   }
 
   private static final class Globe {
-    final int p, vao, drive, pixel, spin;
+    final int p, vao, drive, pixel, spin, glow;
     Globe(AssetManager assets, boolean clipped) throws Exception {
       p = program(clipped ? CLIPPED_VERTEX : GLOBE_VERTEX, read(assets,"saturn-globe.frag")); vao = vao();
+      glow=uniform(p,"uOrbitGlow");
       drive=uniform(p,"uDrive"); pixel=uniform(p,"uPixel"); spin=uniform(p,"globeSpin");
       // Field binds the same world atlas for control, test and fallback.
       glUseProgram(p); glUniform1i(uniform(p,"uAtmosphere"),2); glUniform1i(uniform(p,"paletteStrip"),0);
@@ -178,9 +186,10 @@ final class SaturnRenderer {
               Math.max(1,Math.round((f.right-f.left)*sx)),Math.max(1,Math.round((layout.bottom-layout.top)*sy)));
     if (f.full) {
       glViewport(0,0,Math.round(960*sx),Math.round(540*sy));
-      sky.draw(Math.min(sx,sy),phase,1);
+      sky.draw(Math.min(sx,sy),phase,1,f.orbitGlow);
     }
     glUseProgram(r.p); glBindVertexArray(r.vao);
+    setGlow(r.glow,f.orbitGlow);
     glUniform2f(r.size,.96f,.96f/layout.ringGutter);
     glUniform4f(r.drive,phase,drive,age,f.playing?1:0);
     glUniform4fv(r.bands,14,f.orbitAttack != null ? f.orbitAttack : QUIET_BANDS,0);
@@ -189,6 +198,7 @@ final class SaturnRenderer {
     viewport(f.center,cy,halfWidth,ringHeight,sx,sy);
     r.draw(0,bars,useIndices,f.full);
     glUseProgram(g.p); glBindVertexArray(g.vao);
+    setGlow(g.glow,f.orbitGlow);
     glUniform4f(g.drive,phase,drive,age,f.playing?1:0);
     glUniform2f(g.spin,rollCos,rollSin);
     glUniform1f(g.pixel,Math.max(.006f,1.35f/(radius*sy)));

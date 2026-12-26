@@ -7,19 +7,23 @@ in float wall;
 flat in mediump float level;
 flat in mediump float layer;
 in vec2 facetUV;
+uniform mediump vec4 uOrbitGlow;
 out vec4 color;
 void main(){
+    bool cover=uOrbitGlow.a>0.;
     if(layer>2.5){
         float a=1.-abs(wall);
         float light=a*(.73+.18*nearSide+.09*tracer)*level;
-        color=vec4(mix(pigment,vec3(.87,.98,1.),tracer),1.)*light;
+        vec3 shine=cover ? mix(pigment,vec3(1.),.80) : vec3(.87,.98,1.);
+        color=vec4(mix(pigment,shine,tracer),1.)*light;
         return;
     }
     // Tracer and lane properties are constant across a bar; the vertex
     // pass evaluates them once per vertex instead of once per covered pixel.
     // Obsidian stays neutral-dark, with just enough reflection to show its shape.
     float peak=max(pigment.r,max(pigment.g,pigment.b));
-    vec3 hue=pigment*(.85+.33*(1.-peak))+vec3(.032,.059,.082)*(1.-peak);
+    vec3 ambient=cover ? vec3(.055) : vec3(.032,.059,.082);
+    vec3 hue=pigment*(.85+.33*(1.-peak))+ambient*(1.-peak);
     vec3 highlight=mix(hue,vec3(1.),.34);
     float shade=layer>1.9?1.12:(layer>.9?.63:.81);
     float top=wall*(.21+.79*wall);
@@ -36,10 +40,10 @@ void main(){
     // Glancing light along the outer wall. Only one edge of the glass
     // catches it, so the tops and the inner facets keep the cover material.
     float glint=(1.-smoothstep(0.,.13,wall))*(1.-step(.5,layer));
-    lit+=glint*mix(hue,vec3(.28,.87,1.),.74)*(.50+.40*nearSide);
+    lit+=glint*mix(hue,cover ? uOrbitGlow.rgb : vec3(.28,.87,1.),.74)*(.50+.40*nearSide);
     // Continuous basal highlight stitches the facets into illuminated
     // orbital lanes while a narrow blade of light catches each raised cap.
-    vec3 seam=mix(hue,vec3(.26,.74,1.),.60);
+    vec3 seam=mix(hue,cover ? uOrbitGlow.rgb : vec3(.26,.74,1.),.60);
     float footing=1.-smoothstep(.0,.16,wall);
     float crest=smoothstep(.89,1.,wall);
     lit+=seam*footing*(.68+.51*tracer);
