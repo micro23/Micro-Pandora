@@ -36,7 +36,9 @@ Automatic checks and downloads are on by default. The app checks on opening when
 
 The client compares the HTTPS TV mirror with stable TV releases from this repository. An unavailable or lagging mirror can be covered by the official GitHub release. The updater requires the exact ABI, file size, SHA-256, package ID, newer version, compatible minimum SDK and pinned release signer. Interrupted downloads resume only for the same digest. Matching verified bytes can be reused. Changed bytes for an existing build or an unconfirmed cache block installation.
 
-When nothing is playing, the app offers the verified update. Allow installs from Micro-Pandora if Fire OS asks. Android 11 and earlier require user confirmation. On Android 12 or later **Install when idle** is available by opt-in. Only a focused player with playback stopped can request an automatic installation. Android may still require approval. The background job never starts the installer.
+If the newest release is still uploading and neither source has the APK for your TV, the app keeps the partial download and retries later. Use **App updates** to check again immediately.
+
+The app waits for playback and buffering to stop before offering an automatic update. Allow installs from Micro-Pandora if Fire OS asks. Android 11 and earlier require user confirmation. On Android 12 or later **Install when idle** is available by opt-in. Only a focused player with playback stopped can request an automatic installation. Android may still require approval. The background job never starts the installer.
 
 ## Private Orbit comparison build
 

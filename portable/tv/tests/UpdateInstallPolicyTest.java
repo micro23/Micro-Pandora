@@ -50,6 +50,22 @@ public final class UpdateInstallPolicyTest {
         || UpdateInstallPolicy.newer(1047200, 1047400, 1047300)
         || UpdateInstallPolicy.newer(1047200, 1_000_000_000, 1_000_000_000))
       throw new AssertionError("Incorrect build accepted");
+    String app = "org.micro23.micropandora.tv32";
+    String pin = "73e5f157dc7fbc0a41f2dcc42897a3bd0b3de0564c392504513dda90233a14d0";
+    if (!UpdateInstallPolicy.trustedRelease(app, app, pin, pin)
+        || UpdateInstallPolicy.trustedRelease(app, app, pin, "")
+        || UpdateInstallPolicy.trustedRelease(app, app, "", pin)
+        || UpdateInstallPolicy.trustedRelease(app, app, pin, "rotated")
+        || UpdateInstallPolicy.trustedRelease(app, app, "other", "other")
+        || UpdateInstallPolicy.trustedRelease(app, app + ".debug", pin, pin)
+        || UpdateInstallPolicy.trustedRelease("other", "other", pin, pin))
+      throw new AssertionError("Unexpected package or current signer accepted");
+    if (!UpdateInstallPolicy.loadingTrack(true, false, false, false)
+        || !UpdateInstallPolicy.loadingTrack(false, true, false, false)
+        || UpdateInstallPolicy.loadingTrack(false, true, true, false)
+        || UpdateInstallPolicy.loadingTrack(false, true, false, true)
+        || UpdateInstallPolicy.loadingTrack(false, false, false, false))
+      throw new AssertionError("Incorrect playback startup gate");
     System.out.println("Verified cache, rollback, retry, version and installer expiry policy passed");
     System.out.println("Automatic install permission gates: 160 cases passed");
   }

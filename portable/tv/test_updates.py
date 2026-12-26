@@ -222,9 +222,51 @@ class ResilientUpdates(unittest.TestCase):
     def page(self, *releases):
         return BytesIO(json.dumps(releases).encode())
 
-    def run_update(self, cached=0, sha="", stop=None):
+    def run_update(self, cached=0, sha="", stop=None, size=None):
+        if size is None:
+            size = len(self.data) if cached else 0
         return u.refresh_release(self.folder, 1047200, 28, self.abi, cached, sha,
-                                 stop, self.mirror, self.public)
+                                 size, stop, self.mirror, self.public)
+
+    def test_cached_length_must_match_publication_even_with_matching_digest(self):
+        self.mirror.open.side_effect = [self.feed()]
+        self.public.open.side_effect = [OSError()]
+        with self.assertRaisesRegex(ValueError, "bytes changed"):
+            self.run_update(1047300, self.sha, size=len(self.data) + 1)
+        self.assertFalse(self.candidate.exists())
+        with self.assertRaisesRegex(ValueError, "cache metadata"):
+            self.run_update(1047300, self.sha, size=True)
+        self.assertEqual(self.mirror.open.call_count, 1)
+
+    def test_unfinished_variant_waits_for_exact_build_and_preserves_progress(self):
+        other = "arm64-v8a"
+        variant = dict(filename=u.TV_NAMES[other], size=len(self.data), sha256=self.sha)
+        incomplete = self.release(74, state="starter")
+        self.part.write_bytes(self.data[:4])
+        for mirror, public in (
+            (self.feed(74, variants={other: variant}), self.page(self.release(72))),
+            (self.feed(73), self.page(incomplete, self.release(73))),
+            (self.feed(72), self.page(incomplete, self.release(72))),
+        ):
+            self.mirror.open.side_effect = [mirror]
+            self.public.open.side_effect = [public]
+            with self.assertRaisesRegex(ValueError, "no verified package"):
+                self.run_update()
+            self.assertEqual(self.part.read_bytes(), self.data[:4])
+            self.assertFalse(self.candidate.exists())
+        self.mirror.open.side_effect = [self.feed(74, variants={other: variant})]
+        self.public.open.side_effect = [self.page(self.release(74)), BytesIO(self.data)]
+        self.assertEqual(self.run_update(), 1047400)
+        self.assertEqual(self.candidate.read_bytes(), self.data)
+
+    def test_current_tv_can_skip_versions_or_use_mirror_while_public_asset_uploads(self):
+        for installed in (1030000, 1047300):
+            self.mirror.open.side_effect = [self.feed(74), BytesIO(self.data)]
+            self.public.open.side_effect = [self.page(self.release(74, state="starter"), self.release(73))]
+            self.assertEqual(u.refresh_release(self.folder, installed, 25, self.abi, 0, "", 0,
+                                               None, self.mirror, self.public), 1047400)
+            self.assertEqual(self.candidate.read_bytes(), self.data)
+            self.candidate.unlink()
 
     def test_github_overtakes_stale_mirror_across_pages(self):
         self.mirror.open.side_effect = [self.feed(72)]

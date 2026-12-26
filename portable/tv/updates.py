@@ -25,16 +25,22 @@ class NoMirrorRedirects(HTTPRedirectHandler):
         raise ValueError("Unexpected update redirect")
 
 
+def _tv_build(tag):
+    match = (re.fullmatch(r"tv-v([1-9][0-9]{0,2})\.([0-9]{1,2})\.([0-9]{1,2})", tag)
+             if isinstance(tag, str) else None)
+    if not match:
+        return None
+    major, minor, patch = map(int, match.groups())
+    return major * 1000000 + minor * 10000 + patch * 100
+
+
 def choose_mirror(manifest, installed, sdk, abi):
     if (not isinstance(manifest, dict) or type(manifest.get("schema")) is not int
             or manifest["schema"] != 1 or manifest.get("package") != TV_PACKAGE
             or manifest.get("certificateSha256") != TV_SIGNER):
         raise ValueError("Invalid TV update manifest")
     build, minimum, tag = (manifest.get(k) for k in ("versionCode", "minSdk", "tag"))
-    match = (re.fullmatch(r"tv-v([1-9][0-9]{0,2})\.([0-9]{1,2})\.([0-9]{1,2})", tag)
-             if isinstance(tag, str) else None)
-    if (not match or type(build) is not int or not 0 < build < 1000000000
-            or build != sum(a * b for a, b in zip(map(int, match.groups()), (1000000, 10000, 100)))
+    if (type(build) is not int or not 0 < build < 1000000000 or build != _tv_build(tag)
             or type(minimum) is not int or not 24 <= minimum <= 100):
         raise ValueError("Invalid TV release metadata")
     variants = manifest.get("variants")
@@ -54,7 +60,7 @@ def choose_mirror(manifest, installed, sdk, abi):
     return build, f"{MIRROR}/releases/{tag}/{row['filename']}", row["size"], row["sha256"]
 
 
-def mirror_offer(installed, sdk, abi, opener):
+def mirror_offer(installed, sdk, abi, opener, published_builds=None):
     def fetch(url):
         return opener.open(Request(url, headers={"User-Agent": "Micro-Pandora-TV"}), timeout=20)
 
@@ -62,7 +68,11 @@ def mirror_offer(installed, sdk, abi, opener):
         data = response.read(8193)
     if len(data) > 8192:
         raise ValueError("Oversized TV update manifest")
-    return choose_mirror(json.loads(data), installed, sdk, abi), fetch
+    manifest = json.loads(data)
+    offer = choose_mirror(manifest, installed, sdk, abi)
+    if published_builds is not None and manifest["minSdk"] <= sdk:
+        published_builds.add(manifest["versionCode"])
+    return offer, fetch
 
 
 def download_mirror(folder, installed, sdk, abi, opener=None):
@@ -192,7 +202,7 @@ def _active(stop):
         raise InterruptedError("Android stopped the update job")
 
 
-def _github_offer(installed, abi, opener, stop):
+def _github_offer(installed, abi, opener, stop, published_builds):
     # Tags also include desktop releases. Walk past pages without a stable
     # TV build. A complete absence is an error, not evidence of being current.
     best = None
@@ -212,10 +222,12 @@ def _github_offer(installed, abi, opener, stop):
         for row in rows:
             if (not isinstance(row, dict) or row.get("draft") is not False
                     or row.get("prerelease") is not False
-                    or not isinstance(row.get("assets"), list)
-                    or not isinstance(row.get("tag_name"), str)
-                    or not row["tag_name"].startswith("tv-v")):
+                    or not isinstance(row.get("assets"), list)):
                 continue
+            build = _tv_build(row.get("tag_name"))
+            if build is None:
+                continue
+            published_builds.add(build)
             # A universal APK has different bytes from either mirror slot.
             # Require the exact variant to keep the cache interchangeable.
             assets = [a for a in row.get("assets", []) if isinstance(a, dict)
@@ -289,31 +301,39 @@ def _save_release(folder, row, fetchers, stop):
                 raise
 
 
-def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, stop=None,
+def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, cached_size, stop=None,
                     mirror=None, github=None):
     """Return a verified newer package, the confirmed negative cache code, or zero."""
     if abi not in TV_NAMES or sdk < 24:
         raise ValueError("Unsupported TV platform")
-    if cached_build and (cached_build <= installed or not isinstance(cached_sha, str)
-                         or not re.fullmatch(r"[a-f0-9]{64}", cached_sha)):
+    if (type(cached_build) is not int or type(cached_size) is not int
+            or (not cached_build and (cached_sha != "" or cached_size != 0))
+            or (cached_build and (cached_build <= installed or not 0 < cached_size <= MAX_SIZE
+                                  or not isinstance(cached_sha, str)
+                                  or not re.fullmatch(r"[a-f0-9]{64}", cached_sha)))):
         raise ValueError("Invalid update cache metadata")
     _active(stop)
     mirror = mirror or build_opener(NoMirrorRedirects())
     github = github or build_opener(ReleaseRedirects())
     rows = []
+    published_builds = set()
     try:
-        offered, _ = mirror_offer(installed, sdk, abi, mirror)
+        offered, _ = mirror_offer(installed, sdk, abi, mirror, published_builds)
         rows.append((offered, mirror))
     except (OSError, HTTPException, json.JSONDecodeError, UnicodeError):
         _active(stop)
     try:
-        published = _github_offer(installed, abi, github, stop)
+        published = _github_offer(installed, abi, github, stop, published_builds)
         rows.append((published, github))
     except (OSError, HTTPException, ValueError):
         _active(stop)
         if not rows:
             raise
     best = max((row for row, _ in rows if row), key=lambda row: row[0], default=None)
+    # A release may be visible before this ABI finishes uploading. Let either
+    # source supply it; never treat an older asset as evidence of being current.
+    if max(published_builds, default=0) > (best[0] if best else installed):
+        raise ValueError("Newest TV build has no verified package for this ABI")
     folder = Path(folder)
     if cached_build and (not best or best[0] < cached_build):
         raise ValueError("No current source confirms the cached build")
@@ -338,7 +358,7 @@ def refresh_release(folder, installed, sdk, abi, cached_build, cached_sha, stop=
 
         fetchers.append(fetch)
     if cached_build == best[0]:
-        if cached_sha != best[3]:
+        if cached_size != best[2] or cached_sha != best[3]:
             raise ValueError("Update bytes changed for the same build")
         return -cached_build
     return _save_release(folder, best, fetchers, stop)
