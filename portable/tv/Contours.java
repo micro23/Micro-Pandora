@@ -19,13 +19,12 @@ final class Contours {
           + "layout(location=0) in vec2 point;layout(location=1) in vec4 color;out lowp vec4"
           + " tint;void"
           + " main(){gl_Position=vec4(point.x/480.-1.,1.-point.y/270.,0.,1.);tint=color;}";
-  // Includes the reflected caustics and maximum peak flares at full gain.
+  // Includes reflected caustics and peak flares. Mirror uses at most 12,600 vertices.
   private static final int MAX_VERTICES = 16384;
   final FloatBuffer buffer =
       ByteBuffer.allocateDirect(MAX_VERTICES * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
   final float[] vertices = new float[buffer.capacity()];
   final float[] y = new float[193], slope = new float[193];
-  final float[] levels=new float[193], headroom=new float[193], falloff=new float[193];
   final int[] vbo = new int[1];
   int n;
   boolean start;
@@ -136,7 +135,6 @@ final class Contours {
   final float[] ripple = new float[11];
   private static final float[] rippleSin = new float[11], rippleCos = new float[11];
   private static final float[] glintSin = new float[12], glintCos = new float[12];
-  private static final float[] sparkX = new float[48], sparkY = new float[48];
   static {
     for (int j = 0; j < 11; j++) {
       rippleSin[j] = (float) sin(j * 13.67);
@@ -145,10 +143,6 @@ final class Contours {
     for (int j = 0; j < 12; j++) {
       glintSin[j] = (float) sin(j * (15.57 + 21.5 / 12));
       glintCos[j] = (float) cos(j * (15.57 + 21.5 / 12));
-    }
-    for (int j = 0; j < 48; j++) {
-      sparkX[j] = (float) cos((j + 1) * 31.75) * 115;
-      sparkY[j] = (float) sin((j + 1) * 31.75) * 88;
     }
   }
 
@@ -286,10 +280,15 @@ final class Contours {
       float to,
       float light,
       float opacity) {
+    band(count, base, amp, a, b, from, to, light, opacity, 1);
+  }
+
+  private void band(int count, float base, float amp, float a, float b, float from,
+      float to, float light, float opacity, int step) {
     if (opacity == 0) return;
     start = true;
     float white = max(0, light), weight = 1 - abs(light);
-    for (int i = 0; i <= count; i++) {
+    for (int i = 0; i <= count; i += step) {
       float height = y[i] * amp;
       float alpha = opacity * feather[i];
       if (i == 0) {
@@ -343,97 +342,109 @@ final class Contours {
     rail(base);
   }
 
+  // Mirror uses the same crest for the two banks. There is no time or phase
+  // difference between them, even when the size changes as lyrics reflow.
+  private static final int MIRROR = 144;
+  private final float[] levels = new float[MIRROR + 1];
+  private final float[] crest = new float[MIRROR + 1], inner = new float[MIRROR + 1];
+
   void mirror() {
-    float axis = h - f.space * (f.full ? .556f : .48f);
-    prepareSpan(112, 0, w);
-    for (int i = 0; i <= 112; i++) {
-      float u=i/112f;
-      // Reuse the same cubic samples backwards for the opposing wave.
-      levels[i]=sample(f.latest,u);
-      float dist=(column[i]-f.center+f.left)/w;
-      // Gather the reflected layers into one optical waist in full screen.
-      float waist=f.full ? .045f+.955f*smooth(abs(dist)*5.2f) : 1;
-      headroom[i]=min(axis * (f.full ? .97f : .86f), limit(column[i]) * .71f)*waist;
-      if (!f.full) falloff[i] = .45f + .55f * (float) exp(-13 * dist * dist);
+    float axis = h - f.space * .5f;
+    float reach = max(1, f.space * .5f - 3);
+    prepareSpan(MIRROR, 0, w);
+    for (int i = 0; i <= MIRROR; i++) {
+      float u = i / (float) MIRROR;
+      levels[i] = sample(f.latest, u);
+      // Amplify existing differences between channels on muted album art.
+      // A neutral record keeps its silver highlights.
+      float peak = max(reds[i], max(greens[i], blues[i]));
+      float shade = min(reds[i], min(greens[i], blues[i]));
+      float scale = min(2.4f, peak / max(.001f, peak - shade));
+      reds[i] = max(0, peak - (peak - reds[i]) * scale);
+      greens[i] = max(0, peak - (peak - greens[i]) * scale);
+      blues[i] = max(0, peak - (peak - blues[i]) * scale);
     }
-    float reflection = f.full ? .84f : min(.66f, (h - axis) / max(1, axis * .86f));
-    for (int layer = 0; layer < 3; layer++) {
-      for (int i = 0; i <= 112; i++) {
-        float u = i / 112f, x = w * u;
-        float level=levels[i], opposite=levels[112-i];
-        float dist = (x - f.center + f.left) / w;
-        float power;
-        if (layer == 0)
-          power =
-              (.08f + .92f * (level * .9f + opposite * .1f))
-                  * (.86f + .14f * (float) sin(u * 11 - f.phase * 1.25) + .1f * f.flash);
-        // An independent bowed strand moves through the low and high bands.
-        else if (layer == 1 && f.full)
-          power = (.34f + .52f * f.mid + .10f * f.vocal) *
-              (float) sin(11.6f * dist + .9f * level + .62f * f.phase);
-        else if (layer == 1)
-          power =
-              (.05f
-                      + (.42f * f.mid + .58f * f.vocal + .25f * f.voice)
-                          * falloff[i])
-                  * (.68f + .32f * (float) cos(dist * 24 - f.phase * 1.35 + opposite * .42f));
-        else
-          power =
-              (.04f + (.66f * f.high + .34f * opposite) * (.56f + .22f * f.air))
-                  * (.6f + .4f * (float) sin(u * 25 - f.phase * 2.8));
-        if (f.full) {
-          if (layer == 0) power = power * .84f + .13f;
-          if (layer == 2) power = (.26f + power) * (float) cos(dist * 16 - .78f * f.phase);
-          y[i] = headroom[i] * max(-.96f, min(.96f, power)) * feather[i];
-        } else {
-          y[i] = max(1.5f, headroom[i] * power) * feather[i];
-        }
+
+    // Mids roll against the main fold. A traveling high-frequency detail
+    // weaves between its outer crest and a displaced edge on the same wave.
+    for (int layer = 1; layer >= 0; layer--) {
+      float drive = layer == 0 ? .42f * f.bass + .24f * f.energy + .10f * f.flash
+          : .33f * f.mid + .22f * f.vocal + .12f * f.high + .08f * f.voice;
+      float phase = layer == 0 ? -f.phase * .92f : f.phase * .78f + 1.6f;
+      float sweep = layer == 0 ? 27.5f : 22.1f;
+      for (int i = 0; i <= MIRROR; i++) {
+        float u = i / (float) MIRROR;
+        int j = layer == 0 ? i : MIRROR - i;
+        float level = .5f * levels[j] + .25f * (levels[max(0, j - 6)] + levels[min(MIRROR, j + 6)]);
+        float bend = (float) sin(u * 10.3f - phase * .74f);
+        float angle = sweep * u + phase + .87f * bend + .56f * level;
+        float wave = .5f + .5f * (float) cos(angle);
+        float twist = .5f + .5f * (float) cos(angle - 1.26f + .56f * bend + .27f * f.air);
+        float amplitude = .22f + .49f * level + .56f * drive + .09f * bend;
+        // A soft knee keeps loud notes round and leaves room for the edge light.
+        float excess = max(0, amplitude - .82f);
+        amplitude -= excess * excess / (excess + .16f);
+        float edge = smooth(6.5f * min(u, 1 - u));
+        float strength = reach * amplitude * edge * (layer == 0 ? 1 : .84f);
+        y[i] = crest[i] = strength * (.005f + .97f * wave * (.60f + .40f * wave));
+        inner[i] = strength * (.016f + .49f * twist * twist);
+        feather[i] = smooth(11 * min(u, 1 - u)) * (.87f + .13f * level);
       }
-      if (f.full && layer == 0) {
-        // Reflections follow each lobe's actual lower edge. Wider, brighter
-        // streaks gather beneath a crest or directly below the central glint.
-        for (int i = 0; i < 32; i++) {
-          int j = (int)((i + .5f) * 3.5f);
-          float glint = 1 - smooth(abs(j - 56) / 9f);
-          float edge = axis + y[j] * reflection;
-          float base = max(h * .61f, edge - 9);
-          float crest = smooth(y[j] / max(1, h * .31f));
-          float power = .16f + .78f * crest + .82f * glint;
-          pigment(f.visualColors.ribbon(column[j] / w));
-          reflection(column[j], w * (.016f + .018f * crest), base, h - base, min(1, power), i);
-          if (crest > .4f) flare(column[j], edge, 74, 7, .65f * crest, .51f);
-        }
+      for (int i = 0; i <= MIRROR; i++) {
+        float dy = (y[min(MIRROR, i + 1)] - y[max(0, i - 1)]) * MIRROR / (2 * w);
+        slope[i] = min(4, (float) sqrt(1 + dy * dy));
       }
-      float strength = 1 - layer * .12f;
-      ribbon(112, w, axis, 1, strength, true);
-      float echo = .67f + .10f * layer;
-      band(112, axis, 1, echo, echo, 0, 1.5f, .46f, strength * .51f);
-      if (f.full && layer > 0) {
-        // A small phase difference between upper and lower layers moves
-        // crossings off the axis. Keep the focal point fixed in the center.
-        for (int i = 0; i <= 112; i++) {
-          float offset = (levels[112 - i] - .45f) * headroom[i] * feather[i];
-          y[i] = .84f * y[i] + (layer == 1 ? .41f : -.41f) * offset;
-        }
+      float alpha = layer == 0 ? 1 : .58f;
+      band(MIRROR, axis, 1, 1, 0, 0, 0, -.12f, .31f * alpha);
+      for (int side = -1; side <= 1; side += 2) {
+        band(MIRROR, axis, 1, 1, 1, 0, side * 8, 0, .39f * alpha);
+        band(MIRROR, axis, 1, 1, 1, 0, side * 1.26f, .22f, alpha);
       }
-      band(112, axis, -reflection, echo, echo, 0, 1.3f, .55f, strength * .45f);
-      ribbon(112, w, axis, -reflection, strength * .82f, false);
-    }
-    rail(axis);
-    color(.5f);
-    float cx = f.center - f.left;
-    float power = .73f + .24f * f.flash;
-    flare(cx, axis, 93, 41, .55f * power, .65f);
-    flare(cx, axis, 63, 6, power, .97f);
-    flare(cx, axis, 5, 29, power, .97f);
-    if (f.full) {
-      for (int j = 0; j < 48; j++) {
-        float t = (f.phase * .063f + (j + 1) * .618034f) % 1;
-        float x = cx + sparkX[j] * t;
-        float y = axis + sparkY[j] * t;
-        flare(x, y, 1.5f, 1.4f, (1 - t) * power, .77f);
+      // Catch light on each moving summit. Only a small part of the line
+      // goes white, so the body keeps the record's colors.
+      for (int i = 1, count = 0; i < MIRROR && count < 12; i++) {
+        if (y[i] < y[i - 1] || y[i] <= y[i + 1]) continue;
+        float gleam = alpha * smooth(y[i] / reach) * (.69f + .31f * f.air);
+        red = reds[i]; green = greens[i]; blue = blues[i];
+        // Fit the peak between columns so the glint follows it continuously.
+        float left = y[i] - y[i - 1], right = y[i] - y[i + 1];
+        float offset = .5f * (left - right) / (left + right);
+        float x = column[i] + offset * w / MIRROR;
+        flare(x, axis - y[i], 15, 7, .4f * gleam, .37f);
+        flare(x, axis - y[i], 9, 2.1f, gleam, .96f);
+        count++;
+      }
+      // The four faint filaments need half the edge density.
+      for (int i = 0; i <= MIRROR; i += 2) slope[i] = .5f + .5f * slope[i];
+      for (int j = 1; j <= 4; j++) {
+        float t = j * .22f;
+        for (int i = 0; i <= MIRROR; i += 2)
+          y[i] = crest[i] + (inner[i] - crest[i]) * t;
+        float opacity = alpha * (.32f + .09f * f.high - .043f * j);
+        band(MIRROR, axis, 1, 1, 1, 0, 1.05f, .29f, opacity, 2);
+        band(MIRROR, axis, 1, 1, 1, 0, -1.05f, .29f, opacity, 2);
       }
     }
+
+    for (int i = 0; i <= MIRROR; i += 2) {
+      float dist = abs(column[i] / w - .5f);
+      float kick = f.beat * (1 - f.age) * smooth(1 - abs(dist - f.age * .55f) * 11);
+      slope[i] = 1;
+      feather[i] *= .2f + .62f * kick;
+    }
+    band(MIRROR, axis, 1, 0, 0, 0, -1.2f, .36f, 1, 2);
+    band(MIRROR, axis, 1, 0, 0, 0, -6, 0, .46f, 2);
+
+    // Mirror the premultiplied vertices instead of sampling the audio, colors
+    // and slopes a second time. Two degenerate vertices connect the strips.
+    int end = n;
+    System.arraycopy(vertices, 0, vertices, end + 12, end);
+    float twice = (axis + f.top) * 2;
+    for (int i = end + 13; i < 2 * end + 12; i += 6)
+      vertices[i] = twice - vertices[i];
+    System.arraycopy(vertices, end - 6, vertices, end, 6);
+    System.arraycopy(vertices, end + 12, vertices, end + 6, 6);
+    n = 2 * end + 12;
   }
 
   void echo() {

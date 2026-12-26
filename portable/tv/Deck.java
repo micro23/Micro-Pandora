@@ -7,6 +7,7 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.*;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.text.*;
 import android.view.*;
@@ -28,6 +29,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   AlbumPalette visualColors=AlbumPalette.DEFAULT;
   private Bitmap paletteCover;
   private int paletteTheme=-1;
+  private boolean originalCover;
   int ink, muted, panel, shell, accent;
   TransportPalette transport = new TransportPalette(0, false, 0, 0, 0);
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
@@ -66,7 +68,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     // Changing only the shader/geometry path cannot reset the Orbit clock
     // or enter the random bag. Retain the same underlying renderer mode.
     if ((next == 2 || next == 5) && next == viz && !rotation.random) return;
+    boolean wasOff = viz == 7;
     viz = rotation.choose(next);
+    // A mode change can leave the current track and its decoded artwork intact.
+    if (paletteCover != null && wasOff != (viz == 7)) setArt(p.art);
   }
 
   boolean side, lyrics, full, results, autoHideStations;
@@ -157,7 +162,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void setArt(TrackArtwork art) {
     Bitmap b = art == null ? null : art.cover;
     cover = b;
-    if (paletteTheme==theme && paletteCover==b) return;
+    boolean original = AlbumBackdrop.original(theme, viz, b != null);
+    if (paletteTheme==theme && paletteCover==b && originalCover==original) return;
+    originalCover=original;
     paletteCover=b;
     backdropRevision++;
     paletteTheme=theme;
@@ -170,20 +177,33 @@ final class Deck extends View implements Choreographer.FrameCallback {
     palette = new int[] {0xff6354ca, 0xff9183e3, 0xffffb5b0, 0xff98a3ee, 0xff5b52ae};
     background.setBackgroundColor(light ? 0xffdedfeb : 0xff121324);
     background.setImageBitmap(null);
+    background.setForeground(null);
+    int dominant = visualColors.colors[0];
+    int companion = visualColors.colors[min(1, visualColors.colors.length - 1)];
     if (b != null && theme == 0) {
       palette = art.controls;
-      background.setImageBitmap(art.backdrop);
+      // Reuse the decoded cover with the ImageView's existing center crop. The
+      // gradient belongs to the image, behind the sharp sleeve and all controls.
+      background.setImageBitmap(original ? b : art.backdrop);
       panel = alpha(mix(0xff151624, palette[0], .065f), 206);
     }
-    accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
-    transport = new TransportPalette(theme, b != null, visualColors.colors[0],
-        visualColors.colors[min(1, visualColors.colors.length - 1)], accent);
+    if (original) {
+      background.setForeground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+          AlbumBackdrop.shading(dominant)));
+      shell = alpha(mix(0xff09090c, dominant, .10f), 221);
+      muted = mix(WHITE, companion, .15f);
+      accent = mix(companion, WHITE, .66f);
+      panel = alpha(mix(0xff111114, dominant, .14f), 214);
+    } else {
+      accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
+    }
+    transport = new TransportPalette(theme, b != null, dominant, companion, accent);
     float playX = CONTROL_X[PlaybackControls.PLAY.ordinal()];
     playGradient = new LinearGradient(playX - 16, 485, playX + 18, 507,
         transport.playStart, transport.playEnd, Shader.TileMode.CLAMP);
     int base = mix(panel, shell, .46f);
-    int primary = theme == 0 ? palette[0] : accent;
-    int secondary = theme == 0 ? palette[3] : accent;
+    int primary = original ? dominant : theme == 0 ? palette[0] : accent;
+    int secondary = original ? companion : theme == 0 ? palette[3] : accent;
     stationWash =
         new LinearGradient(
             8,

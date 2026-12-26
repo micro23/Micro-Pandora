@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.76 (TV)
+
+- The Album cover theme fills the screen with the current cover when visualizers are off. Controls and song details follow its colors. Switching effects reuses the decoded artwork.
+- Mirror draws each wave and its reflection from the same music samples. The new folds respond to bass, vocals and treble while leaving room for lyrics.
+
 ## 1.4.63 (desktop)
 
 - macOS, Windows, Linux and Omarchy can discover and download releases from a signed HTTPS mirror during GitHub outages. Recent mirror checks use no GitHub API requests.

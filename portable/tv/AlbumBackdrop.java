@@ -1,9 +1,23 @@
 package org.micro23.micropandora.tv32;
 
-/** A low-frequency, opaque album wash. The cover itself stays sharp in the player. */
+/** Show the original sleeve when effects are off, a quiet wash behind effects. */
 final class AlbumBackdrop {
   static final int WIDTH = 48, HEIGHT = 27;
   private static final int RADIUS = 5;
+
+  static boolean original(int theme, int mode, boolean hasCover) {
+    return hasCover && theme == 0 && mode == 7;
+  }
+
+  // Evenly spaced vertical stops. Keep the upper artwork and bottom edge vivid.
+  // Protect the header and the entire range of credit positions as lyrics reflow.
+  static int[] shading(int pigment) {
+    int tint = TransportPalette.mix(0xff000000, pigment, .06);
+    int[] stops = {208, 105, 74, 166, 198, 201, 191, 124, 80};
+    for (int i = 0; i < stops.length; i++)
+      stops[i] = TransportPalette.alpha(tint, stops[i]);
+    return stops;
+  }
 
   // A separable tent kernel removes cover lettering. Fit the wide center crop once
   // on the artwork worker, so both the TextureView and direct path can reuse it.

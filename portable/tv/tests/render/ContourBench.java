@@ -50,6 +50,59 @@ public final class ContourBench {
     return hash;
   }
 
+  private static int mirror(Contours c) {
+    c.n = 0;
+    c.mirror();
+    int hash = verify(c, 0);
+    if (c.n / 6 > 12600) throw new AssertionError("Mirror exceeded its vertex budget");
+    // Two degenerate vertices connect the symmetrical strips.
+    float twice = 2 * c.f.bottom - c.f.space, reach = 0;
+    int half = (c.n - 12) / 2;
+    for (int i = 0; i < half; i += 6) {
+      int j = half + 12 + i;
+      if (c.vertices[i] != c.vertices[j]
+          || Math.abs(c.vertices[i+1] + c.vertices[j+1] - twice) > .0001f)
+        throw new AssertionError("Mirror geometry split");
+      for (int k = 2; k < 6; k++)
+        if (c.vertices[i+k] != c.vertices[j+k]) throw new AssertionError("Mirror tint split");
+      if (c.vertices[i+5] > .5f)
+        reach = Math.max(reach, Math.abs(c.vertices[i+1] - c.vertices[j+1]));
+    }
+    if (reach < .12f * c.f.space || reach > c.f.space)
+      throw new AssertionError("Crest collapsed or escaped its lane");
+    return hash;
+  }
+
+  private static void mirrorChecks() {
+    Field.Frame f = fixture();
+    f.mode = 1;
+    Contours c = new Contours();
+    c.f = f;
+    c.h = f.bottom - f.top;
+    for (float space : new float[] {37, 89, 125, c.h}) {
+      f.full = space == c.h;
+      f.space = space;
+      f.left = space == 89 ? 347 : 14;
+      c.w = f.right - f.left;
+      for (int i = 0; i < 32; i++) {
+        f.phase = i * .43f;
+        Arrays.fill(f.latest, 0);
+        f.bass = f.mid = f.high = f.vocal = f.energy = 0;
+        int quiet = mirror(c);
+        f.bass = 1;
+        int bass = mirror(c);
+        f.mid = f.vocal = 1;
+        int mid = mirror(c);
+        f.high = 1;
+        int high = mirror(c);
+        Arrays.fill(f.latest, 1);
+        if (quiet == bass || bass == mid || mid == high || high == mirror(c))
+          throw new AssertionError("Mirror stopped reacting to a band");
+      }
+    }
+    System.out.println("Mirror geometry, color, band response and lyric clearance passed");
+  }
+
   // Exercise every full-screen ornament, including all 32 detached caps,
   // at several travel phases. An underestimated vertex pool will fail here.
   private static void fullScreen() {
@@ -91,6 +144,7 @@ public final class ContourBench {
   }
 
   public static void main(String[] args) {
+    mirrorChecks();
     fullScreen();
     Field.Frame f = fixture();
     Contours c = new Contours();
