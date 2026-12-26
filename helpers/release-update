@@ -2,6 +2,7 @@
 """Check for and install Micro-Pandora releases in supported channels."""
 
 import argparse
+from email.utils import parsedate_to_datetime
 import hashlib
 from http.client import HTTPException
 import json
@@ -15,10 +16,15 @@ import subprocess
 import tarfile
 import sys
 import tempfile
+import time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 API = "https://api.github.com/repos/micro23/Micro-Pandora"
+MIRROR = "https://micro.bounceme.net/micro-pandora-desktop/v1"
+MAX_MIRROR_METADATA = 65536
+MIRROR_MAX_AGE = 6 * 3600
+FETCH_ERRORS = (OSError, HTTPException, ValueError, RecursionError)
 PLUGIN_ID = "io.github.micro23.micro-pandora"
 OMARCHY_ORIGIN = "https://github.com/micro23/Micro-Pandora.git"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -42,7 +48,7 @@ class ReleaseRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, newurl):
         from urllib.parse import urlparse
         target = urlparse(newurl)
-        if target.scheme != "https" or target.hostname not in self.hosts:
+        if target.scheme != "https" or target.netloc not in self.hosts:
             return None
         return super().redirect_request(request, fp, code, message, headers, newurl)
 
@@ -56,7 +62,36 @@ def get_metadata(path, *, max_size=MAX_METADATA):
         data = response.read(max_size + 1)
     if len(data) > max_size:
         raise ValueError("GitHub release metadata is too large.")
-    return json.loads(data)
+    result = json.loads(data)
+    # Provenance is set locally after signature verification, never by JSON.
+    for row in result if isinstance(result, list) else (result,):
+        if isinstance(row, dict):
+            row.pop("_verified_mirror", None)
+            row.pop("_mirror_stale", None)
+    return result
+
+
+def mirror_release():
+    request = Request(MIRROR + "/latest.json", headers={
+        "Accept": "application/json", "User-Agent": "Micro-Pandora", "Cache-Control": "no-cache",
+    })
+    with build_opener(FixedOrigin()).open(request, timeout=5) as response:
+        data = response.read(MAX_MIRROR_METADATA + 1)
+        headers = response.headers
+    if len(data) > MAX_MIRROR_METADATA:
+        raise ValueError("The update mirror returned too much data.")
+    release = verified_mirror(data)
+    # The sync job refreshes Last-Modified after verifying an unchanged tag.
+    # Publication time alone cannot tell us when the mirror last checked.
+    try:
+        served, checked = (parsedate_to_datetime(headers.get(key, "")).timestamp()
+                           for key in ("Date", "Last-Modified"))
+        now = time.time()
+        fresh = (-300 <= now - served <= MIRROR_MAX_AGE
+                 and -300 <= max(now, served) - checked <= MIRROR_MAX_AGE)
+    except (ValueError, TypeError, OverflowError, OSError):
+        fresh = False
+    return dict(release, _verified_mirror=True, _mirror_stale=not fresh)
 
 
 def version_key(version):
@@ -75,14 +110,11 @@ def latest_version():
 
 def recent_releases():
     # The repository also publishes TV and platform-specific releases.
-    # Bound the amount of metadata fetched by an unattended check.
-    for page in range(1, 4):
-        releases = get_metadata(f"/releases?per_page=10&page={page}", max_size=2 * MAX_METADATA)
-        if not isinstance(releases, list) or len(releases) > 10:
-            raise ValueError("Invalid GitHub release metadata.")
-        yield from releases
-        if len(releases) < 10:
-            break
+    # Keep the existing 30-release search window within a single API request.
+    releases = get_metadata("/releases?per_page=30&page=1", max_size=6 * MAX_METADATA)
+    if not isinstance(releases, list) or len(releases) > 30:
+        raise ValueError("Invalid GitHub release metadata.")
+    return releases
 
 
 def stable_desktop(release):
@@ -92,7 +124,7 @@ def stable_desktop(release):
     return isinstance(tag, str) and tag.startswith("v") and bool(VERSION.fullmatch(tag[1:]))
 
 
-def latest_release():
+def github_release():
     release = get_metadata("/releases/latest")
     if not isinstance(release, dict):
         raise ValueError("Invalid release metadata.")
@@ -109,8 +141,48 @@ def latest_release():
     raise ValueError("GitHub did not return a stable desktop release.")
 
 
+def discover(github, eligible):
+    try:
+        mirror = mirror_release()
+    except FETCH_ERRORS:
+        mirror = None
+    if not eligible(mirror):
+        return github()
+    folder = Path(__file__).resolve().parent
+    manifest = folder.parent / "manifest.json" if folder.name == "helpers" else folder / "assets/manifest.json"
+    installed = version_key(manifest_version(manifest)) if manifest.is_file() else None
+    offered = version_key(mirror["tag_name"][1:])
+    if not mirror["_mirror_stale"] and (not installed or offered >= installed):
+        return mirror
+    try:
+        release = github()
+    except (OSError, HTTPException):
+        # A signed offer can still upgrade an older install during an outage.
+        # Don't report "up to date" on stale evidence. Let the UI retry.
+        if not installed or offered > installed:
+            return mirror
+        raise
+    latest = version_key(release["tag_name"][1:])
+    if latest == offered:
+        # Keep the signed bundle available when GitHub confirms the same
+        # tag. Never switch the bytes assigned to an existing version.
+        if release.get("target_commitish") != mirror.get("target_commitish"):
+            raise ValueError("The release commit changed. Check for updates again.")
+        for item in mirror["assets"]:
+            asset = release_asset(release, item["name"])
+            if not asset or asset["size"] != item["size"] or asset["digest"] != item["digest"]:
+                raise ValueError("The release assets changed. Check for updates again.")
+    return mirror if offered >= latest else release
+
+
+def latest_release():
+    return discover(github_release, stable_desktop)
+
+
 def release_asset(release, name, max_size=MAX_ASSET):
-    tag = release["tag_name"]
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+        return None
     assets = release.get("assets")
     if not isinstance(assets, list):
         return None
@@ -146,7 +218,7 @@ def macos_offer(release):
     return version, asset
 
 
-def latest_macos_release():
+def github_macos_release():
     candidates = {}
     for release in recent_releases():
         offer = macos_offer(release)
@@ -162,6 +234,10 @@ def latest_macos_release():
     return candidates[max(candidates)][0]
 
 
+def latest_macos_release():
+    return discover(github_macos_release, macos_offer)
+
+
 def latest_desktop_release():
     if sys.platform == "darwin" and platform.machine() == "arm64":
         return latest_macos_release()
@@ -171,30 +247,64 @@ def latest_desktop_release():
     return release
 
 
+def save_asset(url, redirects, destination, exact_size, expected_digest):
+    request = Request(url, headers={
+        "Accept": "application/octet-stream",
+        "User-Agent": "Micro-Pandora",
+    })
+    digest = hashlib.sha256()
+    size = 0
+    deadline = time.monotonic() + 240
+    with tempfile.TemporaryDirectory(dir=Path(destination).parent) as work:
+        part = Path(work) / "download.part"
+        with build_opener(redirects).open(request, timeout=20) as response, part.open("xb") as output:
+            while chunk := response.read1(min(1024 * 1024, exact_size + 1 - size)):
+                if time.monotonic() > deadline:
+                    raise TimeoutError("The update download took too long.")
+                size += len(chunk)
+                if size > exact_size:
+                    raise ValueError("The release asset is too large.")
+                digest.update(chunk)
+                output.write(chunk)
+        if size != exact_size:
+            raise ValueError("The downloaded release has an unexpected size.")
+        if "sha256:" + digest.hexdigest() != expected_digest:
+            raise ValueError("The downloaded release failed its SHA-256 check.")
+        part.replace(destination)
+
+
+def download_mirror_asset(release, name, destination, size, digest):
+    tag = release["tag_name"]
+    if name == PLUGIN_BUNDLE and release.get("_verified_mirror") is True:
+        item = release["bundle"]
+    else:
+        item = release_asset(release, name)
+    if (not item or name != item["name"] or size != item["size"] or digest != item["digest"]
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name)):
+        raise ValueError("Invalid mirror download.")
+    save_asset(f"{MIRROR}/releases/{tag}/{name}", FixedOrigin(), destination, size, digest)
+
+
 def download_asset(release, name, destination, *, exact_size=None):
     asset = release_asset(release, name)
     if not asset:
         raise ValueError(f"The release does not include a verified {name}.")
     if exact_size is not None and exact_size != asset["size"]:
         raise ValueError("The selected release has an unexpected size.")
-    exact_size = asset["size"]
-    request = Request(asset["browser_download_url"], headers={
-        "Accept": "application/octet-stream",
-        "User-Agent": "Micro-Pandora",
-    })
-    digest = hashlib.sha256()
-    size = 0
-    with build_opener(ReleaseRedirect()).open(request, timeout=30) as response, open(destination, "wb") as output:
-        while chunk := response.read(1024 * 1024):
-            size += len(chunk)
-            if size > exact_size:
-                raise ValueError("The release asset is too large.")
-            digest.update(chunk)
-            output.write(chunk)
-    if size != exact_size:
-        raise ValueError("The downloaded release has an unexpected size.")
-    if "sha256:" + digest.hexdigest() != asset["digest"]:
-        raise ValueError("The downloaded release failed its SHA-256 check.")
+
+    def mirror():
+        download_mirror_asset(release, name, destination, asset["size"], asset["digest"])
+
+    def github():
+        save_asset(asset["browser_download_url"], ReleaseRedirect(), destination, asset["size"], asset["digest"])
+
+    # Try the origin that supplied the offer first. Both paths must deliver
+    # the same checked tag, filename, byte count and SHA-256, even on retry.
+    first, second = (mirror, github) if release.get("_verified_mirror") else (github, mirror)
+    try:
+        first()
+    except FETCH_ERRORS:
+        second()
 
 
 # Developer ID migration: legacy releases intentionally cannot install a new-signer
@@ -292,6 +402,115 @@ def manifest_version(file):
     return version
 
 
+# The HTTPS host holds only public files. Keep the release signing identity
+# off the web server and sign the exact bytes, including the channel prefix.
+FEED_CONTEXT = b"io.github.micro23.micro-pandora desktop update v1\n"
+FEED_PUBLIC = b"""-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsf/44Gtjt1LKS5AgZhbj
+P20gRE/9UVAEzjioEAf4qubGEnwfc5QVDSc3ieucaGgMYe3VK/kTyCvmYqZUe85r
+Axc398IonqNyaF3zre3sQNCT73uyaPhwEyLPYGdXE5Z2GAFIIiGpaFR98+g42qlj
+XnNVIMQsDpubI1hAJp9NjKJLLsaUrMlMk7pgMekgQtBVCi53bRHt4nJshWcdgV2f
+dgr23Kn+/8msST0oN5oR9TlS4oxE0kNCNtiigZvnMgJbYRQyhrlZUrXJBSPMrYKk
+oV3Ym5zlIT+YhgYpdxCnebVAJteeuQmw9j5tfehUgS2rVAQaj+u4sGEzVIVPTIue
+J0A77fwWXSRon66l/qPmfE7WD0oj29/tCTj9cetyWwINrA46EuiY6rYr9c3fx3/i
+FLYFUdXviPQsEzdQJrR7VKXMZNBE4IQGnzT9sKtlXQrCWGOchghjRJddUDpyNZL6
+C7Lp3IsGAqvzV9QprR+jo6zoMxSwNzvYWKAN+lIfBi7JAgMBAAE=
+-----END PUBLIC KEY-----
+"""
+PLUGIN_BUNDLE = "Micro-Pandora-Omarchy.bundle"
+
+
+def _verify_with_library(lib, payload, signature):
+    # Windows ships the OpenSSL used by its embedded Python, without a CLI.
+    import ctypes as ct
+    ptr = ct.c_void_p
+
+    def call(name, result, *types):
+        fn = getattr(lib, name)
+        fn.argtypes, fn.restype = types, result
+        return fn
+
+    bio = key = ctx = None
+    try:
+        bio = call("BIO_new_mem_buf", ptr, ptr, ct.c_int)(FEED_PUBLIC, len(FEED_PUBLIC))
+        if bio:
+            key = call("PEM_read_bio_PUBKEY", ptr, ptr, ptr, ptr, ptr)(bio, None, None, None)
+        ctx = call("EVP_MD_CTX_new", ptr)()
+        sha = call("EVP_sha256", ptr)()
+        if not key or not ctx or not sha:
+            return False
+        init = call("EVP_DigestVerifyInit", ct.c_int, ptr, ptr, ptr, ptr, ptr)
+        verify = call("EVP_DigestVerify", ct.c_int, ptr, ptr, ct.c_size_t, ptr, ct.c_size_t)
+        return (init(ctx, None, sha, None, key) == 1
+                and verify(ctx, signature, len(signature), payload, len(payload)) == 1)
+    finally:
+        if ctx:
+            call("EVP_MD_CTX_free", None, ptr)(ctx)
+        if key:
+            call("EVP_PKEY_free", None, ptr)(key)
+        if bio:
+            call("BIO_free", ct.c_int, ptr)(bio)
+
+
+def verify_feed_signature(payload, signature):
+    if len(signature) != 384:
+        return False
+    if sys.platform == "win32" or (sys.platform == "linux" and getattr(sys, "frozen", False)):
+        import ctypes as ct
+        try:
+            if sys.platform == "win32":
+                library = Path(sys.executable).resolve().parent / "libcrypto-3.dll"
+            else:
+                library = Path(sys._MEIPASS) / "libcrypto.so.3"
+            return _verify_with_library(ct.CDLL(str(library)), payload, signature)
+        except (AttributeError, OSError):
+            if sys.platform == "win32":
+                return False
+    # Omarchy has no Python package dependencies. Use the system verifier
+    # on macOS and native Linux rather than loading a library from the PATH.
+    with tempfile.TemporaryDirectory(prefix="micro-pandora-feed-") as folder:
+        key, sig = Path(folder) / "feed.pem", Path(folder) / "feed.sig"
+        key.write_bytes(FEED_PUBLIC)
+        sig.write_bytes(signature)
+        try:
+            return subprocess.run(["/usr/bin/openssl", "dgst", "-sha256", "-verify", str(key),
+                                   "-signature", str(sig)], input=payload, capture_output=True,
+                                  timeout=8, env={"PATH": "/usr/bin:/bin"}).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
+
+
+def verified_mirror(data):
+    import base64
+    try:
+        if len(data) > MAX_MIRROR_METADATA:
+            raise ValueError
+        envelope = json.loads(data)
+        signature = base64.b64decode(envelope["signature"], validate=True)
+        body = base64.b64decode(envelope["payload"], validate=True)
+        if not verify_feed_signature(FEED_CONTEXT + body, signature):
+            raise ValueError
+        release = json.loads(body)
+        bundle = release["bundle"]
+        tag = release["tag_name"]
+        if (not stable_desktop(release) or type(release["schema"]) is not int or release["schema"] != 1
+                or not re.fullmatch("[0-9a-f]{40}", release["target_commitish"])
+                or not macos_offer(release) or len(release["assets"]) != 9
+                or bundle["name"] != PLUGIN_BUNDLE or type(bundle["size"]) is not int
+                or not 0 < bundle["size"] <= MAX_ASSET
+                or not re.fullmatch("sha256:[0-9a-f]{64}", bundle["digest"])):
+            raise ValueError
+        for name in (MAC_ZIP, LINUX_ARCHIVE, "Micro-Pandora-Omarchy.tar.gz",
+                     "Micro-Pandora-Windows-x64.exe", "Micro-Pandora-Windows-x64.zip",
+                     f"Micro-Pandora-{tag[1:]}-source.zip",
+                     MAC_SUMS, "SHA256SUMS", "SHA256SUMS-Linux-Omarchy"):
+            if not release_asset(release, name, 4096 if name.startswith("SHA256") else MAX_ASSET):
+                raise ValueError
+        return release
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise ValueError("Invalid or unsigned desktop update manifest.") from None
+
+
 def official_repository(url):
     return url.lower().rstrip("/") in {OMARCHY_ORIGIN.lower(), OMARCHY_ORIGIN.lower()[:-4]}
 
@@ -318,8 +537,26 @@ def check_plugin_origin(git):
         raise ValueError("This plugin uses a different Git remote. Update it from its usual source.")
 
 
-def fetch_stable_plugin(git, version):
+def fetch_stable_plugin(git, version, release):
     tag = "v" + version
+    if release.get("_verified_mirror") is True:
+        # A full Git bundle preserves the exact release history, including
+        # the merge-base needed to protect users' local work.
+        bundle = release["bundle"]
+        try:
+            with tempfile.TemporaryDirectory(prefix="micro-pandora-bundle-") as folder:
+                candidate = Path(folder) / PLUGIN_BUNDLE
+                download_mirror_asset(release, PLUGIN_BUNDLE, candidate, bundle["size"], bundle["digest"])
+                git("bundle", "verify", str(candidate))
+                git("bundle", "unbundle", str(candidate))
+                target = release["target_commitish"]
+                if git("rev-parse", "--verify", target + "^{commit}").decode().strip() != target:
+                    raise ValueError("Unexpected commit in plugin bundle.")
+                return target
+        except FETCH_ERRORS + (subprocess.SubprocessError,):
+            # The signed commit remains pinned even on the second origin.
+            git("fetch", "--no-tags", "--no-write-fetch-head", OMARCHY_ORIGIN, "refs/tags/" + tag)
+            return git("rev-parse", "--verify", release["target_commitish"] + "^{commit}").decode().strip()
     ref = get_metadata("/git/ref/tags/" + tag)
     obj = ref.get("object", {}) if isinstance(ref, dict) else {}
     object_id = obj.get("sha", "") if isinstance(obj, dict) else ""
@@ -378,7 +615,8 @@ def install_omarchy(version, *, from_console=False, assume_yes=False):
             or not all(owner_writable(path) for path in (repo, repo / ".git"))):
         raise ValueError("This is not a writable Omarchy plugin checkout. Use your usual installer.")
     tag = "v" + version
-    if latest_release()["tag_name"] != tag:
+    release = latest_release()
+    if release["tag_name"] != tag:
         raise ValueError("The update offer changed. Check for updates again.")
     git = plugin_git(repo)
 
@@ -394,7 +632,7 @@ def install_omarchy(version, *, from_console=False, assume_yes=False):
             return reopen_omarchy(installed, changed=False)
         raise ValueError("This plugin is already at or newer than the offered version.")
     old = git("rev-parse", "HEAD").decode().strip()
-    new = fetch_stable_plugin(git, version)
+    new = fetch_stable_plugin(git, version, release)
     try:
         git("merge-base", "--is-ancestor", old, new)
     except subprocess.CalledProcessError:
@@ -466,7 +704,8 @@ def ensure_omarchy(assume_yes=False):
             if isinstance(manifest, dict) and manifest.get("id") == PLUGIN_ID:
                 raise ValueError("Another Micro-Pandora plugin folder was found: " + child.name + ". Nothing was replaced.")
 
-        version = latest_version()
+        release = latest_release()
+        version = release["tag_name"][1:]
         if repo.exists() or repo.is_symlink():
             return install_omarchy(version, from_console=True, assume_yes=assume_yes)
 
@@ -478,7 +717,7 @@ def ensure_omarchy(assume_yes=False):
             git("init", "--quiet", "--initial-branch=main")
             git("remote", "add", "origin", OMARCHY_ORIGIN)
             check_plugin_origin(git)
-            target = fetch_stable_plugin(git, version)
+            target = fetch_stable_plugin(git, version, release)
             git("checkout", "--quiet", "--detach", target)
             if manifest_version(staged / "manifest.json") != version or not validate_omarchy_plugin(staged):
                 raise ValueError("Omarchy rejected the verified stable plugin. Nothing was installed.")

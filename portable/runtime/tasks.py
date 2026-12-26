@@ -691,7 +691,8 @@ class PortableTask(QObject):
 
     def update(self, options):
         import release_update
-        # Keep the checked asset URL and digest even if GitHub's latest release changes.
+        # Keep both origins pinned to the checked release across the user's
+        # decision to install. Never reselect a version on a download retry.
         if options == ["check"]:
             self.offered_release = None
             release = release_update.latest_desktop_release()

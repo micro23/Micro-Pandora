@@ -1,4 +1,5 @@
 import copy
+from email.utils import formatdate
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -13,6 +14,7 @@ from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 loader = importlib.machinery.SourceFileLoader("release_update", str(ROOT / "helpers/release-update"))
@@ -36,7 +38,131 @@ def write_mac_info(app, version, bundle=updater.PLUGIN_ID):
     }))
 
 
+class MirrorTests(unittest.TestCase):
+    now = 1800000000
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.offer = mac_release("v1.4.80", prerelease=False)
+        self.payload = b"checked release bytes"
+        self.asset = self.offer["assets"][0]
+        self.asset.update(size=len(self.payload), digest="sha256:" + hashlib.sha256(self.payload).hexdigest())
+        self.mirror_asset = updater.MIRROR + "/releases/v1.4.80/" + updater.MAC_ZIP
+        self.enterContext(patch.object(updater.time, "time", return_value=self.now))
+        self.opener = self.enterContext(patch.object(updater, "build_opener"))
+        self.fetch = self.opener.return_value.open
+        self.verify = self.enterContext(patch.object(updater, "verified_mirror", return_value=self.offer))
+
+    def feed(self, age=0, data=b"signed envelope"):
+        response = io.BytesIO(data)
+        response.headers = {"Date": formatdate(self.now, usegmt=True),
+                            "Last-Modified": formatdate(self.now - age, usegmt=True)}
+        return response
+
+    def urls(self):
+        return [args.args[0].full_url for args in self.fetch.call_args_list]
+
+    def test_fresh_verified_mirror_needs_no_github_api_calls(self):
+        for platform, cpu in (("darwin", "arm64"), ("linux", "x86_64"), ("win32", "AMD64")):
+            with self.subTest(platform=platform), patch.object(updater.sys, "platform", platform), \
+                    patch.object(updater.platform, "machine", return_value=cpu), \
+                    patch.object(updater, "linux_install_root", return_value=None):
+                self.fetch.reset_mock()
+                self.fetch.side_effect = [self.feed()]
+                release = updater.latest_desktop_release()
+                self.assertTrue(release["_verified_mirror"])
+                self.assertFalse(release["_mirror_stale"])
+                self.assertEqual(self.urls(), [updater.MIRROR + "/latest.json"])
+                self.assertIsInstance(self.opener.call_args.args[0], updater.FixedOrigin)
+                self.verify.assert_called_with(b"signed envelope")
+
+    def test_invalid_or_stale_mirror_falls_back_to_bounded_github_metadata(self):
+        github = mac_release("v1.4.81", prerelease=False)
+        github.update(_verified_mirror=True, _mirror_stale=False)
+        missing_date = self.feed()
+        missing_date.headers = {}
+        for response in (TimeoutError(), self.feed(data=b"x" * 65537), missing_date,
+                         self.feed(age=updater.MIRROR_MAX_AGE + 1), self.feed(age=-3600), self.feed(data=b"forged")):
+            with self.subTest(response=response):
+                self.verify.side_effect = None
+                if isinstance(response, io.BytesIO) and response.getvalue() == b"forged":
+                    self.verify.side_effect = ValueError("Bad signature")
+                self.fetch.reset_mock()
+                self.fetch.side_effect = [response, io.BytesIO(json.dumps([github]).encode())]
+                release = updater.latest_macos_release()
+                self.assertEqual(release["tag_name"], "v1.4.81")
+                self.assertNotIn("_verified_mirror", release)
+                self.assertNotIn("_mirror_stale", release)
+                self.assertEqual(self.urls(), [updater.MIRROR + "/latest.json",
+                                               updater.API + "/releases?per_page=30&page=1"])
+
+    def test_stale_signed_offer_when_github_is_unavailable_requires_an_upgrade(self):
+        info = self.root / "assets/manifest.json"
+        info.parent.mkdir()
+        self.enterContext(patch.object(updater, "__file__", str(self.root / "release_update.py")))
+        for status in (403, 429, 503, None):
+            for installed in ("1.4.79", "1.4.80", "1.4.81"):
+                with self.subTest(status=status, installed=installed):
+                    info.write_text(json.dumps({"id": updater.PLUGIN_ID, "version": installed}))
+                    error = HTTPError(updater.API, status, "Unavailable", {}, None) if status else TimeoutError()
+                    self.fetch.reset_mock()
+                    self.fetch.side_effect = [self.feed(age=2 * updater.MIRROR_MAX_AGE), error]
+                    if installed == "1.4.79":
+                        release = updater.latest_release()
+                        self.assertEqual(release["tag_name"], self.offer["tag_name"])
+                        self.assertTrue(release["_verified_mirror"] and release["_mirror_stale"])
+                    else:
+                        with self.assertRaises(OSError):
+                            updater.latest_release()
+                    self.assertEqual(self.fetch.call_count, 2)
+
+    def test_two_origin_failure_retries_later_instead_of_claiming_current(self):
+        self.verify.side_effect = ValueError("Bad signature")
+        self.fetch.side_effect = [self.feed(), HTTPError(updater.API, 429, "Too many requests", {}, None)]
+        with self.assertRaises(HTTPError):
+            updater.latest_release()
+        self.assertEqual(self.fetch.call_count, 2)
+
+    def test_download_fallback_in_both_directions_pins_the_same_asset(self):
+        destination = self.root / "release.zip"
+        for verified in (False, True):
+            for failure in (OSError("Outage"), io.BytesIO(b"short"), io.BytesIO(b"X" * len(self.payload)),
+                            io.BytesIO(self.payload + b"extra")):
+                with self.subTest(verified=verified, failure=failure):
+                    self.fetch.reset_mock()
+                    self.fetch.side_effect = [failure, io.BytesIO(self.payload)]
+                    updater.download_asset(dict(self.offer, _verified_mirror=verified), updater.MAC_ZIP, destination)
+                    self.assertEqual(destination.read_bytes(), self.payload)
+                    urls = [self.mirror_asset, self.asset["browser_download_url"]]
+                    self.assertEqual(self.urls(), urls if verified else urls[::-1])
+                    handlers = [type(c.args[0]) for c in self.opener.call_args_list[-2:]]
+                    expected = [updater.FixedOrigin, updater.ReleaseRedirect]
+                    self.assertEqual(handlers, expected if verified else expected[::-1])
+
+    def test_corruption_at_both_origins_never_overwrites_previous_verified_file(self):
+        destination = self.root / "cached.zip"
+        destination.write_bytes(b"previous")
+        self.fetch.side_effect = [io.BytesIO(b"short"), io.BytesIO(b"X" * len(self.payload))]
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            updater.download_asset(dict(self.offer, _verified_mirror=True), updater.MAC_ZIP, destination)
+        self.assertEqual(destination.read_bytes(), b"previous")
+        self.assertEqual(list(self.root.iterdir()), [destination])
+
+    def test_untrusted_redirects_and_asset_paths_do_not_reach_network(self):
+        for host in ("http://github.com", "https://github.com:8443", "https://user@github.com",
+                     "https://github.com.example.invalid", "https://example.invalid"):
+            self.assertIsNone(updater.ReleaseRedirect().redirect_request(None, None, 302, "", {}, host))
+        for name in ("../other", "/other", "bad?query", "..", "https://example.invalid"):
+            with self.assertRaises(ValueError):
+                updater.download_mirror_asset(self.offer, name, self.root / "test", len(self.payload), self.asset["digest"])
+        self.fetch.assert_not_called()
+
+
 class ReleaseUpdateTests(unittest.TestCase):
+    def setUp(self):
+        # Exercise the GitHub and offline installer paths without contacting a live mirror.
+        self.enterContext(patch.object(updater, "mirror_release", side_effect=OSError("Offline mirror")))
+
     def test_latest_requires_a_stable_version(self):
         with patch.object(updater, "get_metadata", return_value={
             "tag_name": "v0.10.3", "draft": False, "prerelease": False,
@@ -67,13 +193,13 @@ class ReleaseUpdateTests(unittest.TestCase):
         newest = dict(tv, tag_name="v1.10.0")
         first = [tv, dict(tv, tag_name="v1.9.0"), dict(tv, tag_name="v1.11.0", draft=True),
                  dict(tv, tag_name="v3.0.0", prerelease=True), dict(tv, tag_name="v2.0.0-beta")] + [{}] * 5
-        with patch.object(updater, "get_metadata", side_effect=[tv, first, [newest]]) as get:
+        with patch.object(updater, "get_metadata", side_effect=[tv, first + [newest]]) as get:
             self.assertIs(updater.latest_release(), newest)
-            self.assertEqual(get.call_count, 3)
-        with patch.object(updater, "get_metadata", side_effect=[tv, [tv] * 10, [tv] * 10, [tv] * 10]) as get:
+            self.assertEqual(get.call_count, 2)
+        with patch.object(updater, "get_metadata", side_effect=[tv, [tv] * 30]) as get:
             with self.assertRaisesRegex(ValueError, "stable desktop"):
                 updater.latest_release()
-            self.assertEqual(get.call_count, 4)
+            self.assertEqual(get.call_count, 2)
 
     def test_linux_waits_for_verified_upload_and_rejects_short_body(self):
         name = updater.LINUX_ARCHIVE
@@ -91,7 +217,7 @@ class ReleaseUpdateTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Linux download"):
                         updater.latest_desktop_release()
             with patch.object(updater, "build_opener") as opener:
-                opener.return_value.open.return_value = io.BytesIO(b"dat")
+                opener.return_value.open.side_effect = [io.BytesIO(b"dat"), io.BytesIO(b"dat")]
                 with self.assertRaisesRegex(ValueError, "unexpected size"):
                     updater.download_asset(release, name, work / "linux.tar.gz")
 
@@ -102,13 +228,11 @@ class ReleaseUpdateTests(unittest.TestCase):
                  mac_release("v4.0.0", draft=True), mac_release("v1.4.51"),
                  {"tag_name": "v5.0.0", "prerelease": True, "draft": False, "assets": [{"name": "win.exe"}]}]
         first += [{}] * (10 - len(first))
-        with patch.object(updater, "get_metadata", side_effect=[first, [valid, newer]]) as feed, \
+        with patch.object(updater, "get_metadata", return_value=first + [valid, newer]) as feed, \
                 patch.object(updater.sys, "platform", "darwin"), \
                 patch.object(updater.platform, "machine", return_value="arm64"):
             self.assertIs(updater.latest_desktop_release(), newer)
-            self.assertEqual([c.args[0] for c in feed.call_args_list],
-                             ["/releases?per_page=10&page=1", "/releases?per_page=10&page=2"])
-            self.assertTrue(all(c.kwargs == {"max_size": 2 * updater.MAX_METADATA} for c in feed.call_args_list))
+            feed.assert_called_once_with("/releases?per_page=30&page=1", max_size=6 * updater.MAX_METADATA)
         stable = {"tag_name": "v1.4.49", "prerelease": False, "draft": False}
         for system, machine in (("win32", "AMD64"), ("linux", "arm64"), ("ios", "arm64"), ("darwin", "x86_64")):
             with self.subTest(system=system, machine=machine), \
@@ -198,7 +322,7 @@ class ReleaseUpdateTests(unittest.TestCase):
             http.open.return_value = io.BytesIO(fixture)
             with self.assertRaisesRegex(ValueError, "unexpected size"):
                 updater.download_asset(release, updater.MAC_ZIP, archive, exact_size=len(fixture) + 1)
-            http.open.return_value = io.BytesIO(b"x" * len(fixture))
+            http.open.side_effect = [io.BytesIO(b"x" * len(fixture)), io.BytesIO(b"x" * len(fixture))]
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 updater.download_asset(release, updater.MAC_ZIP, archive, exact_size=len(fixture))
 

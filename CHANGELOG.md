@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.63 (desktop)
+
+- macOS, Windows, Linux and Omarchy can discover and download releases from a signed HTTPS mirror during GitHub outages. Recent mirror checks use no GitHub API requests.
+- When the mirror is unavailable, the player checks GitHub. Download size, SHA-256 and platform checks still apply. Omarchy can fast-forward its existing checkout using the signed release’s Git bundle.
+- Update checks respect temporary failures and keep local changes and newer versions intact.
+
 ## 1.4.75 (TV)
 
 - A recently verified TV mirror can serve an automatic check without contacting GitHub. TV clients respect rate-limit delays, keep partial downloads and can switch sources without losing their progress.

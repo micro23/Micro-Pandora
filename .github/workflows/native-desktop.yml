@@ -46,6 +46,8 @@ jobs:
           $root = "build/windows/Micro-Pandora"
           & "$root/runtime/python.exe" "$root/app/main.py" --smoke-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$root/runtime/python.exe" scripts/check_feed_runtime.py "$root/app/release_update.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/stage.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python portable/check.py --view-defaults
@@ -88,6 +90,7 @@ jobs:
         run: |
           python -m pip install -r portable/requirements.txt
           python portable/linux.py
+          python scripts/check_feed_runtime.py helpers/release-update
       - name: Verify the packaged native application and deck
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'

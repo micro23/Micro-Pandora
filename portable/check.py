@@ -437,12 +437,13 @@ def verify(app, phone, store=None, unlock=None):
                    "assets": [asset(MAC_ZIP, 51_000_000), asset(MAC_SUMS, 96)]}
             unrelated = {"tag_name": "v9999.0.1", "draft": False, "prerelease": True,
                          "published_at": "2026-12-22T12:00:00Z", "assets": [{"name": "windows.exe"}]}
-            with patch("release_update.get_metadata", return_value=[unrelated, mac]) as metadata, \
+            with patch("release_update.mirror_release", side_effect=OSError("Offline mirror")), \
+                    patch("release_update.get_metadata", return_value=[unrelated, mac]) as metadata, \
                     patch("release_update.install_macos", side_effect=ValueError("Verified fixture; no install")) as install:
                 click("automaticUpdatesButton")
                 wait(5800)
                 expect('service.updater.latestVersion === "9999.0.0" && service.updater.updateAvailable')
-                metadata.assert_called_once_with("/releases?per_page=10&page=1", max_size=256 * 1024)
+                metadata.assert_called_once_with("/releases?per_page=30&page=1", max_size=768 * 1024)
                 install.assert_not_called()
                 click("automaticUpdatesButton")
                 wait(5600)

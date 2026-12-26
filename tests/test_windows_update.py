@@ -87,12 +87,41 @@ class WindowsUpdateTests(unittest.TestCase):
             with ZipFile(io.BytesIO(self.package(extra))) as z, self.assertRaises(ValueError):
                 updater.unpack(z, self.work, version, identity)
 
-    def test_verified_download_reuse_and_corruption(self):
+    def release_helper(self):
         source = Path(__file__).resolve().parents[1] / "helpers/release-update"
         loader = importlib.machinery.SourceFileLoader("release_update", str(source))
         releases = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(releases)
         self.enterContext(patch.dict(sys.modules, release_update=releases))
+        return releases
+
+    def test_mirror_and_github_fallback_preserve_the_checked_windows_download(self):
+        releases = self.release_helper()
+        data = self.package()
+        for launcher, extension in ((None, ".zip"), (str(self.root / "my-player.exe"), ".exe")):
+            name = "Micro-Pandora-Windows-x64" + extension
+            github = releases.OMARCHY_ORIGIN[:-4] + "/releases/download/v1.1.0/" + name
+            mirror = releases.MIRROR + "/releases/v1.1.0/" + name
+            asset = {"name": name, "size": len(data), "state": "uploaded",
+                     "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "browser_download_url": github}
+            release = {"tag_name": "v1.1.0", "_verified_mirror": True, "assets": [asset]}
+            with self.subTest(name=name), patch.object(updater, "LAUNCHER", launcher), \
+                    patch.object(updater, "ASSET", name), patch.object(releases, "build_opener") as opener, \
+                    patch.object(updater, "stage") as stage, patch.object(updater, "replace_single") as replace, \
+                    patch.object(sys, "executable", str(self.root / "runtime/pythonw.exe")):
+                fetch = opener.return_value.open
+                fetch.side_effect = [TimeoutError(), io.BytesIO(data)]
+                self.assertEqual(updater.prepare(self.cache, release), "1.1.0")
+                self.assertEqual([c.args[0].full_url for c in fetch.call_args_list], [mirror, github])
+                self.assertEqual((self.cache / name).read_bytes(), data)
+                stage.assert_not_called()
+                replace.assert_not_called()
+                updater.prepare(self.cache, release, install=True)
+                self.assertEqual(fetch.call_count, 2)
+                (replace if launcher else stage).assert_called_once()
+
+    def test_verified_download_reuse_and_corruption(self):
+        releases = self.release_helper()
         data = self.package()
         asset = {"name": updater.ASSET, "size": len(data), "state": "uploaded",
                  "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
@@ -101,7 +130,7 @@ class WindowsUpdateTests(unittest.TestCase):
         releases.latest_release = Mock(side_effect=AssertionError("Do not reselect the release"))
         releases.build_opener = Mock()
         fetch = releases.build_opener.return_value.open
-        fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"x" * len(data))]
+        fetch.side_effect = [io.BytesIO(data), io.BytesIO(b"x" * len(data)), io.BytesIO(b"x" * len(data))]
         for assets in ([None], [asset, asset], [dict(asset, state="new")], [dict(asset, digest="invalid")]):
             with self.subTest(assets=assets), self.assertRaisesRegex(ValueError, "verified Windows download"):
                 updater.prepare(self.cache, dict(release, assets=assets))
