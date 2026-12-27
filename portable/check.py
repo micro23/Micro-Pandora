@@ -57,8 +57,9 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards", "--transport-controls", "--visualizers", "--orbit-surface"}.intersection(sys.argv):
+        if {"--restore", "--cards", "--live-radio", "--transport-controls", "--visualizers", "--orbit-surface"}.intersection(sys.argv):
             self.session = "fixture"
+            self._device = "offline-fixture"
             return True
         return False
 
@@ -119,6 +120,7 @@ class Fixture(DirectPandora):
         return replace(item, index=item.index + 1, name="Third song")
 
     def event(self, action, item, position):
+        assert item.kind != "live", "Live playback must stay local"
         if action == "skip":
             self.remember_transport_action("skip")
             return replace(item, index=item.index + 1, name="Second song")
@@ -423,10 +425,144 @@ def verify(app, phone, store=None, unlock=None):
         js("service.updater.automaticChecks = false")
         setup = 'page === "setup"' if phone else 'panel.currentTab === "setup"'
         window, = [w for w in app.allWindows() if w.objectName() == ("phoneWindow" if phone else "fullWindow")]
+        if "--artwork-shutdown" in sys.argv:
+            from concurrent.futures import ThreadPoolExecutor
+            from tasks import save_image
+
+            reading, writing, resume, written = Event(), Event(), Event(), Event()
+            files = []
+            def reply(url, **kwargs):
+                if url.endswith("late.png"):
+                    reading.set()
+                    assert resume.wait(8)
+                return io.BytesIO(cover_bytes)
+
+            def write(image, target):
+                writing.set()
+                time.sleep(.12)
+                save_image(image, target)
+                files.append(target)
+                written.set()
+
+            with patch("tasks.build_opener") as loader, patch("tasks.save_image", side_effect=write):
+                loader.return_value.open.side_effect = reply
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    try:
+                        late = pool.submit(host.bridge.load_artwork, "https://fixture.p-cdn.com/late.png")
+                        assert reading.wait(3)
+                        active = pool.submit(host.bridge.load_artwork, "https://fixture.p-cdn.com/active.png")
+                        assert writing.wait(3)
+                        host.shutdown()
+                        assert written.is_set() and not late.done()
+                    finally:
+                        resume.set()
+                    active.result()
+                    assert late.result() == {}
+                    # Shutdown can cancel palette generation after the PNG
+                    # commit. No second write may start for the late reply.
+                    assert len(files) == 1 and not QImage(str(files[0])).isNull()
+            print("Shutdown finished an active image write and discarded the blocked network response")
+            return
+        if "--live-radio" in sys.argv:
+            assert not phone
+            expect("service.connected && service.stations.length === 2")
+            streams = []
+            # No audio or images leave the fixture. A saved logo exercises
+            # the same image path as the bounded broadcaster cache.
+            logo = host.directory / "station-art" / ("a" * 64 + ".station-image")
+            logo.parent.mkdir(exist_ok=True)
+            logo.write_bytes(Path(os.environ.get("MICRO_PANDORA_TEST_LOGO",
+                                                 STAGE / "assets/micro-pandora.png")).read_bytes())
+            logo_url = host.bridge.radio.logo("FM:wpdh")
+            assert logo_url and host.bridge.radio.logo("FM:wrrv") != logo_url
+
+            def cached(url):
+                return logo if url == logo_url else None
+
+            def live_fixture(url, progress, *, control):
+                streams.append(url)
+                progress(500)
+                control.done.wait()
+
+            def radio_buttons(surface, prefix):
+                row = locate(prefix + "TransportRow", surface.contentItem())
+                assert row and locate(prefix + "PlayButton", row)
+                for name in ("ThumbDown", "Snooze", "Next", "ThumbUp"):
+                    assert not locate(prefix + name + "Button", row), name
+
+            host.bridge.logos = SimpleNamespace(local=cached, fetch=cached)
+            host.bridge.render_live = live_fixture
+            js('panel.focusSearch(); panel.stationFilter = "KEXP"; panel.stationFilter = "wPdH"')
+            expect('!panel.waitingForRadio && panel.filteredStations[0]?.path === "FM:wpdh"')
+            expect('panel.filteredStations[0]?.scope === "local" && panel.filteredStations[0]?.callSign === "WPDH"')
+            expect('panel.filteredStations[0]?.cachedThumbnail?.endsWith(".station-image")')
+            js("panel.pinCursorStation()")
+            expect('service.isPinned("FM:wpdh") && service.stations.length === 3 && !service.playing')
+            expect('service.savedStationCover("FM:wpdh").endsWith(".station-image")')
+            js('panel.stationFilter = "nationwide"')
+            expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:npr" && s.scope === "national")')
+            js('panel.stationFilter = "local"')
+            expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:wrrv" && s.scope === "local")')
+            js('panel.stationFilter = "Poughkeepsie"')
+            expect('panel.filteredStations.some(s => s.path === "FM:wrrv")')
+            assert js('panel.filteredStations.filter(s => s.path === "FM:wpdh").length === 1')
+            js('panel.stationFilter = "wrrv"; panel.acceptStationSearch()')
+            expect('service.liveRadio && service.playing && service.stationPath === "FM:wrrv"')
+            assert js('!service.canRate && !service.canGoNext && !service.canSnooze && !service.lyricsKey')
+            expect('panel.currentTab === "nowplaying" && !panel.showEffects && service.radioCaption === "LIVE"')
+            wait()
+            radio_buttons(window, "player")
+            assert locate("heroArtRadioCover", window.contentItem())
+            click("playerPlayButton")
+            expect('service.radioCaption === "Paused"')
+            click("playerPlayButton")
+            expect("service.playing")
+            js('service.searchPandoraMusic("wpdh")')
+            expect('service.musicSearchResults[0]?.type === "live"')
+            js('service.createPandoraStation("FM:wpdh", true)')
+            expect('service.stationPath === "FM:wpdh" && service.playing')
+            expect('service.artUrl && service.artUrl === service.savedStationCover("FM:wpdh")')
+            for width, height in ((560, 420), (910, 660), (1440, 900)):
+                window.resize(width, height)
+                wait()
+                radio_buttons(window, "player")
+            js('service.enterMini("")')
+            wait()
+            mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
+            radio_buttons(mini, "mini")
+            click("miniPlayButton", mini)
+            expect('!service.playing && service.liveRadio')
+            click("miniPlayButton", mini)
+            expect('service.playing')
+            QTest.keyClick(mini, Qt.Key_Escape)
+            expect("!mini.opened && service.playing")
+            assert len(streams) == 2 and "wrrv" in streams[0] and "wpdh" in streams[1]
+            js('service.refreshLibrary(); service.activateStation("ST:1")')
+            expect('!service.liveRadio && service.stations.length === 4 && service.playing && service.canRate')
+            check_desktop_transport(window, "player")
+            js('service.editStation(service.pinnedStations[0], "rename", "Home radio")')
+            expect('service.pinnedStations[0]?.name === "Home radio"')
+            js('service.editStation(service.pinnedStations[0], "remove", "")')
+            expect('!service.isPinned("FM:wpdh") && service.stations.length === 3 && !service.editBusy')
+            js('service.createPandoraStation("FM:wpdh", false)')
+            expect('service.stations.length === 4 && !service.creatingStation')
+            assert js('!service.isPinned("FM:wpdh") && service.stationPath === "ST:1"')
+            js("service.nativeBackend.signOut()")
+            expect("!service.connected && !service.stations.length && !panel.filteredStations.length")
+            print("Radio search, pins, Add, full and mini, logo, fallback, Pandora handoff, edits and sign-out passed")
+            return
         if "--mac-update-channel" in sys.argv:
             assert not phone and window.property("cocoa")
             js('panel.chooseTab("setup")')
             wait()
+            # Maintenance lives below the account and listening controls.
+            settings = locate("playerSettings", window.contentItem())
+            def show_updates():
+                # An available update expands the card with install actions.
+                wait()
+                settings.setProperty("contentY", max(0, settings.property("contentHeight") - settings.height()))
+                wait()
+            show_updates()
             from release_update import MAC_ZIP, MAC_SUMS
             tag = "v9999.0.0"
             def asset(name, size):
@@ -453,6 +589,7 @@ def verify(app, phone, store=None, unlock=None):
                 assert metadata.call_count == 2 and js("!service.updater.automaticChecks")
                 assert js('service.updater.releaseUrl.endsWith("/releases/tag/v9999.0.0")')
                 metadata.return_value = [unrelated]
+                show_updates()
                 click("installUpdateButton")
                 expect("service.updater.failed && !service.updater.busy")
                 install.assert_called_once_with(mac)
@@ -532,7 +669,12 @@ def verify(app, phone, store=None, unlock=None):
                 wallpaper = locate("fullWindowCoverArt", window.contentItem())
                 assert wallpaper
                 expect("panel.artworkStage")
-                wait(310)
+                # The softened image arrives asynchronously. Wait for it and
+                # the subsequent 250 ms transition, even on busy hosts.
+                for _ in range(80):
+                    if abs(wallpaper.property("artworkOpacity") - .93) < .001:
+                        break
+                    wait(50)
                 assert abs(wallpaper.property("artworkOpacity") - .93) < .001
             off = snapshot()
             modes = {0: "Spectrum", 1: "Mirror", 2: "Orbit", 4: "Starling",
@@ -722,7 +864,8 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             assert deck.property("count") == 1 and deck.property("columns") == 1
             assert deck.property("contentY") == deck.property("originY")
-            assert locate("launchTitle_0", window.contentItem()).property("text") == "Library 21"
+            assert locate("launchTitle_0", window.contentItem()).property("text") == "Library 21 Radio"
+            assert locate("launchDetail_0", window.contentItem()).property("text") == "Saved"
             click("clearStationSearchButton")
             expect('panel.stationFilter === "" && panel.filteredStations.length === 21')
             for char in "library 21":
@@ -1439,7 +1582,7 @@ def verify(app, phone, store=None, unlock=None):
         for name in ("playerAppearance", "nativePandoraAccount", "lyricsPrivacyCard"):
             card = window.findChild(QQuickItem, name)
             if card and card.isVisible():
-                assert card.parentItem() == updates.parentItem() and card.y() > updates.y(), name
+                assert card.parentItem() == updates.parentItem() and (card.y() > updates.y() if phone else card.y() < updates.y()), name
         if not phone and sys.platform in ("darwin", "win32"):
             frame = window.geometry()
             window.resize(680, 480)

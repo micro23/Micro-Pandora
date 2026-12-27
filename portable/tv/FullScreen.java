@@ -45,7 +45,8 @@ final class FullScreen {
     // actually drawn rather than laying a curtain across the entire width.
     if (synced) d.lyricStrip.draw(d, frame, 480, 452, primary, secondary);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
-    float left = d.cover != null ? 96 : 38;
+    boolean live = d.p.liveRadio();
+    float left = !live && d.cover != null ? 96 : 38;
     float width = TvControlLayout.textLimit(left);
     boolean details = !artist.isEmpty() || !album.isEmpty();
     float titleY = details ? 470 : 481;
@@ -63,7 +64,8 @@ final class FullScreen {
     // long album/artist line when the title happens to be short.
     linePlate(d, left, titleY, titleWidth, 26);
     if (details) linePlate(d, left, 494, detailExtent, 20);
-    if (d.cover != null) {
+    if (live) d.radioImage(d.cover, 304, 80, 352);
+    else if (d.cover != null) {
       d.round(34, 455, 53, 53, 7, d.transport.surface);
       c.save();
       c.clipPath(sleeve);
@@ -72,9 +74,11 @@ final class FullScreen {
       d.outline(38, 459, 45, 45, 5, false);
     }
     d.target(9, 0, 880, 456, 56, 54);
-    // The note must read against any cover as the effect moves underneath it.
-    d.round(886, 464, 36, 36, 18, d.lyrics ? d.transport.playStart : d.transport.surface);
-    d.icon("󰎈", 904, 482, 20, d.lyrics ? d.transport.playGlyph : secondary);
+    d.round(886, 464, 36, 36, 18, live || d.lyrics ? d.transport.playStart : d.transport.surface);
+    if (live) {
+      d.liveBadge(821, 473);
+      d.icon(d.running || d.connectingLive() ? "󰏤" : "󰐊", 904, 482, 20, d.transport.playGlyph);
+    } else d.icon("󰎈", 904, 482, 20, d.lyrics ? d.transport.playGlyph : secondary);
     d.text(title, left, titleY, 20, primary, width, false, true, false);
     if (details) {
       if (artist.isEmpty() || album.isEmpty()) {
@@ -85,7 +89,7 @@ final class FullScreen {
         d.label(album, albumLeft, 494, 14, secondary, albumLimit);
       }
     }
-    if (d.duration > 0) {
+    if (!live && d.duration > 0) {
       if (second != d.pos / 1000 || length != d.duration) {
         second = d.pos / 1000;
         length = d.duration;

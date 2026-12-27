@@ -12,7 +12,7 @@ class OrbitCanvasTest(unittest.TestCase):
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtQml import QQmlComponent, QQmlEngine
         from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
-        from PySide6.QtTest import QTest
+        from PySide6.QtTest import QSignalSpy, QTest
 
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QGuiApplication.instance() or QGuiApplication([])
@@ -71,6 +71,14 @@ class OrbitCanvasTest(unittest.TestCase):
         try:
             blank = capture()
             window.setProperty("usePalette", True)
+            # The untextured globe paints before the atlas has decoded.
+            # Wait for the texture before comparing rolling landmarks.
+            canvas = window.findChild(QQuickItem, "orbitCanvas")
+            loaded = QSignalSpy(canvas.imageLoaded)
+            atlas = canvas.property("atlasUrl")
+            if not canvas.isImageLoaded(atlas):
+                self.assertTrue(loaded.wait(10000), "Orbit atlas did not finish loading")
+            self.assertTrue(canvas.isImageLoaded(atlas), "Orbit atlas failed to decode")
             normal = capture()
             self.assertNotEqual(normal[2], blank[2], "paint Orbit with its palette")
             planet = window.findChild(QQuickItem, "fixtureOrbit")

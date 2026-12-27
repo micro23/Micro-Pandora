@@ -1,6 +1,7 @@
 """Direct Pandora listener sessions using only the Python standard library."""
 
 from contextlib import closing
+from hashlib import sha256
 from http.client import HTTPException, HTTPSConnection
 import json
 import re
@@ -50,12 +51,18 @@ class LoginRejected(PandoraError):
 
 
 class RestSession:
+    @staticmethod
+    def _library_owner(login):
+        # Keep radio aliases across sign-ins without storing the login.
+        return sha256(("radio-user:" + login.email.strip().casefold()).encode()).hexdigest() if login else None
+
     def __init__(self, *, session_store=DEFAULT_STORE, connection=HTTPSConnection):
         if session_store is DEFAULT_STORE:
             session_store = KeyringSessionStore(KEYRING_SCOPE) if which("secret-tool") else None
         self.session_store = session_store
         self.connection = connection
         self.session = self._device = self._csrf = None
+        self.library_owner = None
         self._startup_read = None
         self.saved_session = False
         self.keep_signed_in = False
@@ -235,6 +242,7 @@ class RestSession:
         self._startup_read = None
         self.session = self._authenticate(login)
         self._device = str(uuid4())
+        self.library_owner = self._library_owner(login)
         self.session_notice = ""
         self.restore_retryable = False
         self._next_renewal = 0
@@ -263,7 +271,7 @@ class RestSession:
         with self.session_store.transaction():
             saved = self.session_store.load()
         # Drop any remembered login immediately, just as on a normal restore.
-        return (saved.device, saved.token, saved.login is not None) if saved else None
+        return (saved.device, saved.token, self._library_owner(saved.login)) if saved else None
 
     def prefetch_restore(self):
         """Overlap one secure store lookup with desktop window construction."""
@@ -311,7 +319,8 @@ class RestSession:
                 sleep(delay)
         if saved is None:
             return False
-        self._device, self.session, self.keep_signed_in = saved
+        self._device, self.session, self.library_owner = saved
+        self.keep_signed_in = self.library_owner is not None
         self.saved_session = True
         self.restore_retryable = False
         self.session_notice = ""
@@ -409,6 +418,7 @@ class RestSession:
         """Clear our saved token without deleting a newer sign-in from another player."""
         device, token, saved = self._device, self.session, self.saved_session
         self.session = self._device = self._csrf = None
+        self.library_owner = None
         self.high_quality_available = self.high_quality_enabled = None
         self._startup_read = None
         self.saved_session = False

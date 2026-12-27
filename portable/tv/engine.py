@@ -1,22 +1,92 @@
 from http.client import HTTPException
+from hashlib import sha256
 import json
 import os
 import tempfile
 from pathlib import Path
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import replace
 from subprocess import CompletedProcess
 from urllib.request import build_opener
 
-from native_pandora import MediaRedirects, PandoraError, media_url
+from native_pandora import Item, MediaRedirects, PandoraError, media_url
 from cover_art import cover_decoder
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
 from native_pandora_session import KeyringError, KeyringSessionStore
 from station_art_cache import StationArtCache, cache_key, fetch_image
+from live_radio import allowed_logo, radio_library
+from radio_logos import RadioLogos
+
+
+def radio_row(row):
+    logo = row.get("logo", "")
+    return (row["path"], row["name"], logo, sha256(logo.encode()).hexdigest() if logo else "",
+            row["location"], row.get("scope", "live"), row.get("callSign", ""), row.get("frequency", ""))
 
 
 class TVPandora(DirectPandora):
+    radio = None
+    radio_scope = ""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.visible_pandora = {}
+        self.broadcasts = {}
+        self.outgoing = None
+
+    def bind_radio(self):
+        self.radio = None
+        self.radio_scope = ""
+        self.visible_pandora = {}
+        self.broadcasts.clear()
+        self.outgoing = None
+        if self.station_cache:
+            directory = self.station_cache.parent.parent
+            self.radio, self.radio_scope = radio_library(directory, self)
+
+    def saved_radio(self):
+        self.broadcasts.clear()
+        if self.session and self.radio:
+            with suppress(PandoraError):
+                return self.replace_radio(self.radio.stations())
+        return []
+
+    def replace_radio(self, stations):
+        self.broadcasts = {row["path"]: row for row in stations}
+        return [radio_row(row) for row in self.broadcasts.values()]
+
+    def merged_rows(self, broadcasts):
+        return [self.saved_row(key, name) for key, name in self.visible_pandora.items()] + broadcasts
+
+    def search_both(self, text, local_only):
+        broadcasts = []
+        if self.session and self.radio and 0 < len(text.strip()) <= 128:
+            try:
+                # Keep the catalog copy canonical. The TV overlays any saved
+                # alias by ID so an old search cannot revive a removed name.
+                broadcasts = [radio_row(row) for row in self.radio.search(text)]
+            except PandoraError:
+                if local_only:
+                    raise
+        if local_only:
+            return broadcasts
+        query = text.strip().casefold()
+        if broadcasts:
+            first = broadcasts[0]
+            exact = {first[0][3:].casefold(), first[6].casefold(),
+                     *(number.strip() for number in first[7].split("/"))}
+        area = query.split(" ", 1)[0] in ("local", "national", "nationwide")
+        if broadcasts and (query in exact or area and not query.startswith("national public")):
+            self.seeds.clear()
+            return broadcasts
+        try:
+            return self.search_factories(text) + broadcasts
+        except PandoraError:
+            if not broadcasts or not self.session:
+                raise
+            return broadcasts
+
     def sync_art(self, *, partial=False):
         if station_cache is not None:
             station_cache.set_library(
@@ -33,15 +103,17 @@ class TVPandora(DirectPandora):
 
     def art_rows(self, rows, *, partial=False):
         self.sync_art(partial=partial)
-        return [self.saved_row(key, name) for key, name in rows]
+        self.visible_pandora = dict(rows)
+        return self.merged_rows(self.saved_radio())
 
     def launch_library(self, preview, *, restore=False):
+        self.bind_radio()
         if restore:
-            rows = self.cached_stations()
+            # The local copy can omit signed URLs. Defer the directory
+            # scan and pruning until the live response arrives.
+            rows = self.art_rows(self.cached_stations() or (), partial=True)
             if rows:
-                # The local copy can omit signed URLs. Defer the directory
-                # scan and pruning until the live response arrives.
-                return dict(rows=self.art_rows(rows, partial=True), cached=True)
+                return dict(rows=rows, cached=True)
 
         # A new account (or an upgrade without a snapshot) can fill the TV's
         # 16-card grid after the first page. Don't prune art for later pages.
@@ -49,7 +121,7 @@ class TVPandora(DirectPandora):
 
         def show_page(rows):
             nonlocal paged
-            preview.accept(json.dumps(self.art_rows(rows, partial=True)))
+            preview.accept(json.dumps(dict(rows=self.art_rows(rows, partial=True), radioScope=self.radio_scope)))
             paged = True
 
         rows = self.stations(first_page=show_page) if preview is not None else self.stations()
@@ -61,6 +133,13 @@ class TVPandora(DirectPandora):
 
 
 def station_art(url, saved=False, disk_only=False):
+    if allowed_logo(url):
+        if logos is not None:
+            with suppress(OSError):
+                path = logos.local(url) if disk_only else logos.fetch(url)
+                if path:
+                    return path.read_bytes()
+        return b""
     preferred = public_thumbnail(url)
     if disk_only:
         return station_cache.read(preferred) if saved and station_cache is not None else b""
@@ -81,6 +160,10 @@ def station_art(url, saved=False, disk_only=False):
 
 
 def invalid_station_art(url):
+    if allowed_logo(url):
+        if logos is not None:
+            logos.invalidate(url)
+        return
     if station_cache is not None:
         station_cache.invalidate(public_thumbnail(url))
 
@@ -122,15 +205,23 @@ class Store(KeyringSessionStore):
 client = None
 current = None
 station_cache = None
+logos = None
+# The Java personal music source and Pandora each own separate index ranges.
+radio_index = 1500000000
 
 
 def run(action, x="", y="", pos=0, preview=None):
-    global client, current, station_cache
+    global client, current, station_cache, logos, radio_index
     if action in ("boot", "restore"):
         if action == "boot":
+            # Activity recreation and returning from Personal both tear
+            # down the native stream, even if Python stayed resident.
+            if current and current.kind == "live":
+                current = None
             if station_cache is None and y:
                 station_cache = StationArtCache(Path(y) / "saved-station-art")
             if client is None:
+                logos = RadioLogos(Path(y) / "radio-logos") if y else None
                 client = TVPandora(
                     session_store=Store(x),
                     station_cache=Path(y) / "saved-stations" / "library.json" if y else None,
@@ -147,12 +238,14 @@ def run(action, x="", y="", pos=0, preview=None):
         return dict(message="Connected to Pandora. Ready to sign in.")
     if action == "login":
         client.login(x.strip(), y, keep_signed_in=pos == 1)
+        current = None
         return dict(**client.launch_library(preview), saved=client.saved_session)
     if action == "logout":
         current = None
         if station_cache is not None:
             station_cache.set_library(())
         client.sign_out()
+        client.bind_radio()
         return dict(notice=client.session_notice) if client.session_notice else {}
     if action == "stations":
         return dict(rows=client.art_rows(client.stations()))
@@ -161,12 +254,46 @@ def run(action, x="", y="", pos=0, preview=None):
         # edit or sign-out while the read was in flight supersedes this job.
         rows = x.apply(client)
         return {} if rows is None else dict(rows=client.art_rows(rows))
+    if action == "pause-previous":
+        # The selected live station has already been handed to Android. Keep
+        # the outgoing Pandora event serialized with all other API mutations.
+        previous, client.outgoing = client.outgoing, None
+        if previous and client.session and str(previous.index) == x:
+            client.event("paused", previous, pos)
+        return {}
+    if action in ("create", "play", "rename", "remove") and isinstance(x, str) and x.startswith("FM:"):
+        if not client.session or not client.radio:
+            raise PandoraError("Sign in before using live radio.")
+        if action in ("rename", "remove"):
+            if action == "remove" and current and current.source == x:
+                raise PandoraError("Play another station before removing this one.")
+            saved = client.radio.edit_station(x, action, y)
+            if current and current.source == x:
+                current = replace(current, name=y.strip())
+            return dict(rows=client.merged_rows(client.replace_radio(saved)))
+        if action == "play" and current and current.kind != "live" and y == str(current.index):
+            client.outgoing = current
+        # The API executor owns this session's saved rows. A repeat tune
+        # does not need a directory lock, file read or redundant save.
+        row = client.broadcasts.get(x)
+        if row is None:
+            row = client.broadcasts[x] = client.radio.save(x)
+        if action == "create":
+            return dict(created=radio_row(row))
+        radio_index += 1
+        current = Item(x, radio_index, client.radio.url(x), row["name"], "live", "",
+                       row["location"], 0, False, cover_url=row.get("logo", ""))
+        result = track_result(current)
+        result["track"]["mark"] = row.get("callSign") or row.get("frequency", "")
+        result["created"] = radio_row(row)
+        result["track"]["logoKey"] = result["created"][3]
+        return result
     if action in ("rename", "remove"):
         if action == "remove" and current and current.source == x:
             raise PandoraError("Play another station before removing this one.")
         return dict(rows=client.art_rows(client.edit_station(x, action, y)))
-    if action == "search":
-        return dict(results=client.search_factories(x))
+    if action in ("search", "radio-search"):
+        return dict(results=client.search_both(x, action == "radio-search"))
     if action == "create":
         image = client.search_images.get(x, "")
         key, name = client.create_station(x)
@@ -174,11 +301,14 @@ def run(action, x="", y="", pos=0, preview=None):
         # refresh. Admit its artwork only after the server confirms creation.
         if not client.station_images.get(key):
             client.station_images[key] = image
+        client.visible_pandora[key] = name
         client.sync_art()
         return dict(created=client.saved_row(key, name))
     if action == "play":
+        if current and current.kind == "live":
+            current = None
         item = client.select(x)
-    elif current is None or current.index != int(x):
+    elif current is None or current.kind == "live" or current.index != int(x):
         return {}
     elif action == "rate":
         item = client.rate(current, "" if y == current.rating else y, pos)
@@ -201,6 +331,10 @@ def run(action, x="", y="", pos=0, preview=None):
     if not item:
         return {}
     current = item
+    return track_result(item)
+
+
+def track_result(item):
     return dict(
         track={
             k: getattr(item, k)
@@ -230,12 +364,21 @@ def dispatch(*args):
     except Exception:
         result = dict(error="Could not complete the request. Please try again.")
     result["signed"] = bool(client and client.session)
+    if result["signed"] and client.radio_scope and ("rows" in result or args[0] in ("login", "boot", "restore")):
+        result["radioScope"] = client.radio_scope
     return json.dumps(result)
+
+
+def live_stream(idx):
+    item = current
+    if client and client.session and item and item.kind == "live" and item.index == idx:
+        return item.url
+    return ""
 
 
 def audio(idx, folder):
     item = current
-    if not item or item.index != idx:
+    if not item or item.kind == "live" or item.index != idx:
         return ""
     path = None
     try:
@@ -272,6 +415,10 @@ def art(idx):
     def current_song():
         latest = current
         return latest and (latest.source, latest.index, latest.track_token) == (item.source, idx, item.track_token)
+
+    if item.kind == "live":
+        image = station_art(item.cover_url, saved=True) if item.cover_url else b""
+        return image if current_song() else b""
 
     for url in (item.cover_url, *item.cover_fallbacks):
         if not url or not current_song():

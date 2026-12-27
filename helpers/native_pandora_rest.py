@@ -290,6 +290,7 @@ class DirectPandora(RestSession):
         self.station_cache = station_cache
         self._library_version = 0
         self._library_names = None
+        self._confirming_edit = None
         self._standard_only_routes = set()
         self.station_ids = {}
         self.locked_stations = set()
@@ -344,8 +345,15 @@ class DirectPandora(RestSession):
         return StationRefresh(self)
 
     def _accept_library(self, rows, ids, images, locked):
+        names = dict(rows)
+        if self._confirming_edit is not None:
+            # A lagging replica can return the pre-edit list. Reject it before
+            # replacing either the saved preview or the live station metadata.
+            key, expected = self._confirming_edit
+            if names.get(key) != expected:
+                raise PandoraError("Pandora has not confirmed this change. Refresh your stations.")
         self._library_version += 1
-        self._library_names = dict(rows)
+        self._library_names = names
         self.station_ids.update(ids)
         self.station_images, self.locked_stations = images, locked
         self._save_library()
@@ -415,10 +423,11 @@ class DirectPandora(RestSession):
             else:
                 self._library_names[key] = name
             self._save_library()
-        rows = self.stations()
-        names = {row[0]: row[1] for row in rows}
-        if (action == "remove" and key in names) or (action == "rename" and names.get(key) != name):
-            raise PandoraError("Pandora has not confirmed this change. Refresh your stations.")
+        self._confirming_edit = (key, name if action == "rename" else None)
+        try:
+            rows = self.stations()
+        finally:
+            self._confirming_edit = None
         if action == "remove":
             self.station_ids.pop(key, None)
         return rows

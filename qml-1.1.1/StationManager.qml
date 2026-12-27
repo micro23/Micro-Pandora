@@ -13,6 +13,8 @@ Item {
   property bool removing: false
   property var checkedRows: []
   property var pending: []
+  readonly property bool hasRadio: pending.some(row => !!row.live)
+  readonly property bool mixed: hasRadio && pending.some(row => !row.live)
   function toggle(station) {
     checkedRows = checkedRows.some(s => s.path === station.path)
       ? checkedRows.filter(s => s.path !== station.path) : checkedRows.concat([station])
@@ -101,6 +103,10 @@ Item {
       required property var modelData
       required property int index
       id: row
+      // A disconnected broadcast keeps its path for Retry. Once retries
+      // end there's no stream to stop and the saved row can be removed.
+      readonly property bool inUse: manager.service.stationPath === modelData.path
+        && (!modelData.live || manager.service.canStop)
       width: list.width - Style.space(manager.compact ? 4 : 16)
       height: Style.space(manager.compact ? 110 : 66)
       radius: Style.space(12)
@@ -114,7 +120,7 @@ Item {
           Layout.rowSpan: manager.compact ? 2 : 1
           objectName: "check-" + row.modelData.path
           Accessible.name: "Select " + row.modelData.name
-          enabled: !row.modelData.locked && manager.service.stationPath !== row.modelData.path
+          enabled: !row.modelData.locked && !row.inUse
           checked: manager.checkedRows.some(s => s.path === row.modelData.path)
           onClicked: manager.toggle(row.modelData)
         }
@@ -149,8 +155,8 @@ Item {
           Layout.row: manager.compact ? 1 : 0
           Layout.column: manager.compact ? 2 : 4
           objectName: "remove-" + row.modelData.path
-          text: row.modelData.path === manager.service.stationPath ? "In use" : "Remove"
-          enabled: !row.modelData.locked && row.modelData.path !== manager.service.stationPath
+          text: row.inUse ? "In use" : "Remove"
+          enabled: !row.modelData.locked && !row.inUse
           destructive: true
           onClicked: manager.begin(row.modelData, true)
         }
@@ -245,7 +251,11 @@ Item {
     }
     Text {
       Layout.fillWidth: true
-      text: manager.service && manager.service.editError || (manager.removing
+      text: manager.service && manager.service.editError || (manager.mixed
+        ? "Live radio stations will be removed from this device. Pandora stations will be removed from your account on every device."
+        : manager.hasRadio ? (manager.removing ? "This will remove the selected stations from this device."
+          : "This name is saved on this device.")
+        : manager.removing
         ? "Removal changes your Pandora library on every device."
         : "The new name will appear across your Pandora account.")
       textFormat: Text.PlainText
@@ -266,7 +276,8 @@ Item {
       Action {
         id: confirm
         objectName: "confirmStationEdit"
-        text: manager.busy ? "Saving…" : manager.removing ? "Remove from Pandora" : "Save name"
+        text: manager.busy ? "Saving…" : !manager.removing ? "Save name"
+          : manager.hasRadio ? "Remove" : "Remove from Pandora"
         destructive: manager.removing
         enabled: !!manager.target && !manager.busy && (manager.removing ||
           (draft.text.trim().length > 0 && draft.text.trim() !== manager.target.name))

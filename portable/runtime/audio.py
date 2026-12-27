@@ -10,7 +10,8 @@ from urllib.request import build_opener
 
 from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt, QUrl
 
-from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects, PandoraError, media_url
+from native_pandora import (AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects,
+                            PandoraError, allowed_host, media_url)
 from spectrum_feed import BAR_COUNT, RATE, WINDOW
 from personal_music import network_music, local_audio
 
@@ -33,6 +34,8 @@ class Track(AudioControl):
         self.engine = engine
         self.done = Event()
         self.failed = False
+        self.live_url = ""
+        self.live_us = self.live_reported = 0
 
     def local_transport(self, action):
         if self.cancelled or self.done.is_set():
@@ -85,7 +88,29 @@ def download(url, control):
         raise ConnectionUnavailable("Waiting for a connection to Pandora.") from None
 
 
+def prepare_live(url, control):
+    # Station selection supplies a trusted catalog URL. Keep file paths,
+    # credentials and plain HTTP away from both platform decoders.
+    if not allowed_host(url):
+        raise PandoraError("This radio station has no supported secure stream.")
+    # The bridge retries a dropped connection on the same track control.
+    control.done.clear()
+    if control.cancelled:
+        return False
+    control.failed = False
+    control.live_url = url
+    return True
+
+
+def wait_for_live(control):
+    control.done.wait()
+    if not control.cancelled:
+        # End-of-stream is a disconnect for live radio, never a Pandora skip.
+        raise ConnectionUnavailable("Waiting for the radio station to reconnect.")
+
+
 class AudioEngine(QObject):
+    prepareOutput = Signal(object)
     begin = Signal(object, object, object)
     changed = Signal(object)
     level = Signal(str, float)
@@ -111,7 +136,10 @@ class AudioEngine(QObject):
         self.analysis = QTimer(self)
         self.analysis.setSingleShot(True)
         self.analysis.timeout.connect(self.analyze)
+        self.live_timeout = QTimer(self, interval=15000, singleShot=True)
+        self.live_timeout.timeout.connect(self.live_stalled)
         self.transport.connect(self.apply_transport)
+        self.prepareOutput.connect(self.prepare_output, Qt.QueuedConnection)
         self.begin.connect(self.start, Qt.QueuedConnection)
         self.changed.connect(self.update, Qt.QueuedConnection)
         self.level.connect(self.set_level, Qt.QueuedConnection)
@@ -127,6 +155,13 @@ class AudioEngine(QObject):
             self.devices.audioOutputsChanged.connect(self.follow_default_output)
         return self._output
 
+    @Slot(object)
+    def prepare_output(self, control):
+        # Overlap first-use media imports and device enumeration with the
+        # first track download. Never open an output for library browsing.
+        if not control.cancelled and self._output is None:
+            _ = self.output
+
     @Slot()
     def follow_default_output(self):
         device = self.devices.defaultAudioOutput()
@@ -134,6 +169,8 @@ class AudioEngine(QObject):
             self.output.setDevice(device)
 
     def render(self, url, progress, *, control):
+        if self._output is None and url.startswith("https://"):
+            self.prepareOutput.emit(control)
         if getattr(control, "personal", False):
             if url.startswith("https://"):
                 data = network_music(url, control)
@@ -152,6 +189,15 @@ class AudioEngine(QObject):
         if control.failed:
             raise PandoraError("The audio decoder could not play this song.")
 
+    def render_live(self, url, progress, *, control):
+        if prepare_live(url, control):
+            self.begin.emit(control, None, progress)
+            wait_for_live(control)
+
+    def live_stalled(self):
+        if self.track and self.track.live_url:
+            self.finish(self.track, True)
+
     def adjust_volume(self, name, target):
         if target is not None:
             self.level.emit(name, target)
@@ -165,6 +211,7 @@ class AudioEngine(QObject):
             self.output.setVolume(target)
 
     def release(self):
+        self.live_timeout.stop()
         if self.video:
             self.video_timer.stop()
             self.video.stopCarVideo()
@@ -192,7 +239,7 @@ class AudioEngine(QObject):
         from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QMediaPlayer
         self.player = player = QMediaPlayer(self)
         self.source = None
-        if not isinstance(data,Path):
+        if not track.live_url and not isinstance(data,Path):
             self.source = QBuffer(player)
             self.source.setData(data)
             self.source.open(QIODevice.ReadOnly)
@@ -204,15 +251,19 @@ class AudioEngine(QObject):
         self.tap = QAudioBufferOutput(fmt, player)
         self.tap.audioBufferReceived.connect(self.on_buffer)
         player.setAudioBufferOutput(self.tap)
-        player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track
-                                       and not self.video_timer.isActive() else None)
-        player.mediaStatusChanged.connect(lambda status: self.status(track, status))
-        player.errorOccurred.connect(lambda *_: self.finish(track, True))
+        if not track.live_url:
+            player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track
+                                           and not self.video_timer.isActive() else None)
+        player.mediaStatusChanged.connect(lambda status: self.status(track, status) if self.player is player else None)
+        player.errorOccurred.connect(lambda *_: self.finish(track, True) if self.player is player else None)
         if getattr(track,"personal",False):
             track.reported_tags = {}
             track.cover_sent = False
             player.metaDataChanged.connect(lambda: self.personal_metadata(track))
             player.durationChanged.connect(lambda _: self.personal_metadata(track))
+        if track.live_url:
+            self.update(track)
+            return
         if isinstance(data,Path):
             player.setSource(QUrl.fromLocalFile(str(data)))
         else:
@@ -258,6 +309,8 @@ class AudioEngine(QObject):
     def finish(self, track, failed):
         if self.track is track and not track.done.is_set():
             track.failed = failed
+            if track.live_url:
+                self.release()
             track.done.set()
 
     def status(self, track, status):
@@ -280,6 +333,18 @@ class AudioEngine(QObject):
             return
         if self.video_timer.isActive():
             self.update_video(paused=paused)
+        elif track.live_url:
+            if paused:
+                self.live_timeout.stop()
+                self.reset_analysis()
+                self.player.stop()
+                self.player.setSource(QUrl())
+            elif self.player.source().isEmpty():
+                self.live_timeout.start()
+                player = self.player
+                player.setSource(QUrl(track.live_url))
+                if player is self.player:
+                    player.play()
         elif paused:
             self.reset_analysis()
             self.player.pause()
@@ -335,7 +400,20 @@ class AudioEngine(QObject):
 
     def on_buffer(self, buffer):
         collect = self.collecting_artwork()
-        if not (self.capture or self.meter or collect) or not buffer.isValid() or self.sender() != self.tap:
+        analyze = self.capture or self.meter or collect
+        if not self.track or not (analyze or self.track.live_url) or not buffer.isValid() or self.sender() != self.tap:
+            return
+        if self.track.live_url:
+            # Continuous radio streams may never expose a seekable position.
+            # Only decoded audio confirms that the station has started.
+            if self.track.paused or self.player.source().isEmpty():
+                return
+            self.track.live_us += buffer.duration()
+            if not self.track.live_reported or self.track.live_us - self.track.live_reported >= 250000:
+                self.live_timeout.start()
+                self.track.live_reported = self.track.live_us
+                self.progress(max(1, self.track.live_us // 1000))
+        if not analyze:
             return
         samples = bytes(buffer.constData())
         if self.meter:

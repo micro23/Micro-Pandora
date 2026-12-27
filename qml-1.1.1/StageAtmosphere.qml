@@ -12,48 +12,53 @@ Canvas {
   property color bounceLight: secondary
   property bool artworkVisible: false
   property bool immersive: false
-  onImmersiveChanged: requestPaint()
+  // A hidden Canvas can still rasterize. On return, draw once with the
+  // current palette, lighting and dimensions.
+  function refresh() {
+    if (visible) requestPaint()
+  }
+  onImmersiveChanged: refresh()
   property real lighting: artworkVisible ? 0 : 1
   property real centerX: width / 2
   property real horizon: 0.80
   property int mode: 0
   property color orbitGlow: primary
-  onOrbitGlowChanged: if (mode === 2) requestPaint()
+  onOrbitGlowChanged: if (mode === 2) refresh()
   property var swatches: []
   readonly property var lamps: visible && immersive && (mode === 4 || mode === 6)
     ? Api.albumLamps(swatches) : null
-  onLampsChanged: requestPaint()
+  onLampsChanged: refresh()
   property real cornerRadius: 0
 
-  onBaseColorChanged: requestPaint()
-  onPrimaryChanged: requestPaint()
-  onSecondaryChanged: requestPaint()
-  onRimLightChanged: if (mode === 2) requestPaint()
-  onBounceLightChanged: requestPaint()
-  onLightingChanged: requestPaint()
-  onHorizonChanged: requestPaint()
+  onBaseColorChanged: refresh()
+  onPrimaryChanged: refresh()
+  onSecondaryChanged: refresh()
+  onRimLightChanged: if (mode === 2) refresh()
+  onBounceLightChanged: refresh()
+  onLightingChanged: refresh()
+  onHorizonChanged: refresh()
   property real stageHeight: height
-  onStageHeightChanged: if (immersive && mode < 2) requestPaint()
-  onCenterXChanged: if (mode < 3) requestPaint()
+  onStageHeightChanged: if (immersive && (mode < 2 || mode === 5)) refresh()
+  onCenterXChanged: if (mode < 3 || (immersive && mode === 5)) refresh()
   // Only decode the dusk panorama when Starling actually fills the player.
   // Paint it once in the clipped sky, extending behind the lyric inset.
   readonly property url sky: Qt.resolvedUrl("starling-light.png")
   readonly property bool showLake: visible && immersive && mode === 4 && !!sky.toString()
   function refreshLake() {
     if (showLake && !isImageLoaded(sky)) loadImage(sky)
-    requestPaint()
+    refresh()
   }
-  onImageLoaded: requestPaint()
+  onImageLoaded: refresh()
   onShowLakeChanged: refreshLake()
   Component.onCompleted: refreshLake()
-  onModeChanged: requestPaint()
-  onCornerRadiusChanged: requestPaint()
-  onWidthChanged: requestPaint()
-  onHeightChanged: requestPaint()
-  onVisibleChanged: if (visible) requestPaint()
+  onModeChanged: refresh()
+  onCornerRadiusChanged: refresh()
+  onWidthChanged: refresh()
+  onHeightChanged: refresh()
+  onVisibleChanged: refresh()
 
   Behavior on lighting {
-    enabled: root.mode !== 2 && !root.immersive
+    enabled: root.visible && root.mode !== 2 && !root.immersive
     NumberAnimation { duration: Commons.Style.duration(245); easing.type: Easing.OutCubic }
   }
 
@@ -167,8 +172,9 @@ Canvas {
   }
 
   onPaint: {
+    if (!visible || width <= 0 || height <= 0) return
     var ctx = getContext("2d")
-    if (!ctx || width <= 0 || height <= 0) return
+    if (!ctx) return
     ctx.reset()
     ctx.clearRect(0, 0, width, height)
     var radius = Math.min(cornerRadius, width / 2, height / 2)

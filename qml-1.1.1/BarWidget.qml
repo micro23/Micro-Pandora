@@ -316,10 +316,11 @@ BarWidget {
     onConnectedChanged: if (connected) console.debug("Micro-Pandora mini player connected")
     readonly property bool sessionPending: !connected && !!(root.pandora && root.pandora.sessionPending)
     readonly property bool playing: !!(root.pandora && root.pandora.playing)
+    readonly property bool liveRadio: !!root.pandora && root.pandora.liveRadio === true
 
-    Behavior on surface { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-    Behavior on foreground { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-    Behavior on muted { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+    Behavior on surface { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+    Behavior on foreground { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+    Behavior on muted { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on accent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on accentAlt { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on volumeAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
@@ -333,7 +334,8 @@ BarWidget {
       anchors.margins: -(popup.padding - Style.space(1))
       baseColor: popup.surface
       secondaryColor: Qt.tint(popup.surface, Util.alpha(popup.artPalette.backgroundAlt || popup.accent, 0.28))
-      showArtwork: !popup.useOmarchyTheme
+      animateColors: !popup.liveRadio
+      showArtwork: !popup.liveRadio && !popup.useOmarchyTheme
       artSource: root.popupOpen && root.pandora && root.pandora.artUrl
         ? root.pandora.backdropUrl || root.pandora.artUrl : ""
       radius: Math.max(0, Style.cornerRadius - Style.space(1))
@@ -454,7 +456,7 @@ BarWidget {
         TransportButton {
           focusable: true
           glyphText: "󰒓"
-          controlSize: Style.space(35)
+          controlSize: Style.space(38)
           glyphSize: Style.font.icon * 1.26
           foreground: popup.muted
           accent: popup.accentAlt
@@ -465,7 +467,7 @@ BarWidget {
         TransportButton {
           focusable: true
           glyphText: "󰘖"
-          controlSize: Style.space(35)
+          controlSize: Style.space(38)
           glyphSize: Style.font.icon * 1.26
           foreground: popup.accentAlt
           accent: popup.accentAlt
@@ -477,7 +479,7 @@ BarWidget {
         TransportButton {
           focusable: true
           glyphText: "󰅖"
-          controlSize: Style.space(35)
+          controlSize: Style.space(38)
           glyphSize: Style.font.icon * 1.26
           foreground: popup.muted
           accent: Commons.Color.urgent
@@ -599,7 +601,7 @@ BarWidget {
               if (root.pandora && modelData.path) root.pandora.activateStation(modelData.path)
             }
             Accessible.role: Accessible.Button
-            Accessible.name: "Play " + modelData.name
+            Accessible.name: "Play " + modelData.name + (modelData.live ? ", Live radio, " + modelData.location : "")
             Accessible.onPressAction: play()
 
             Rectangle {
@@ -621,6 +623,7 @@ BarWidget {
                     ? root.pandora.savedStationCover(thumbnail, true) : ""
                   tone: popup.accentAlt
                   stationKey: tile.modelData.path || label.text
+                  broadcastBadge: Api.broadcastBadge(tile.modelData)
                   radius: Style.space(7)
                 }
                 ColumnLayout {
@@ -628,8 +631,8 @@ BarWidget {
                   spacing: Style.space(2)
                   Text {
                     textFormat: Text.PlainText
-                    visible: tile.pinned
-                    text: "My list"
+                    visible: tile.pinned || !!tile.modelData.live
+                    text: tile.modelData.live ? (tile.pinned ? "My list · LIVE" : "LIVE RADIO") : "My list"
                     color: popup.accentAlt
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.body * 0.82
@@ -703,21 +706,40 @@ BarWidget {
             accentAlt: popup.artAccent
             tinted: true
             glow: !popup.useOmarchyTheme && miniArt.hasArtwork
+              && (!popup.liveRadio || GraphicsInfo.api !== GraphicsInfo.Software)
             lightLevel: popup.playing ? 0.33 : 0
 
             CoverTransition {
               id: miniArt
+              stationLogo: popup.liveRadio
+              surround: popup.liveRadio ? popup.surface : "transparent"
               cornerRadius: Style.space(8)
               anchors.fill: parent
               anchors.margins: Style.space(1)
               requestedSource: root.popupOpen && root.pandora ? root.pandora.artUrl : ""
               decodeSize: 320
+              onSourceFailed: source => {
+                if (popup.liveRadio && source === requestedSource) root.pandora.rejectRadioLogo(source)
+              }
             }
 
+            Loader {
+              anchors.fill: parent
+              anchors.margins: Style.space(1)
+              active: visible && popup.liveRadio && !miniArt.hasArtwork
+              sourceComponent: RadioCover {
+                objectName: "miniArtRadioCover"
+                badge: root.pandora ? root.pandora.radioBadge || "" : ""
+                cornerRadius: Style.space(8)
+                baseColor: popup.surface
+                foreground: popup.foreground
+                accent: popup.accent
+              }
+            }
             FallbackCover {
               anchors.fill: parent
               anchors.margins: Style.space(1)
-              visible: !miniArt.hasArtwork
+              visible: !popup.liveRadio && !miniArt.hasArtwork
               baseColor: popup.surface
               accent: popup.accent
               accentAlt: popup.accentAlt
@@ -758,7 +780,16 @@ BarWidget {
                 anchors.centerIn: parent
                 spacing: Style.space(5)
 
+                Rectangle {
+                  visible: popup.liveRadio
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(8)
+                  height: width
+                  radius: width / 2
+                  color: popup.playing ? Commons.Color.urgent : popup.muted
+                }
                 PlaybackIndicator {
+                  visible: !popup.liveRadio
                   width: Style.space(12)
                   height: Style.space(12)
                   anchors.verticalCenter: parent.verticalCenter
@@ -771,7 +802,9 @@ BarWidget {
                   id: stationText
                   width: Math.max(0, Math.min(implicitWidth, miniMetadata.width - Style.space(36)))
                   textFormat: Text.PlainText
-                  text: root.pandora && Api.metadataIsDistinct(root.pandora.stationName,
+                  objectName: "miniStationCaption"
+                  text: popup.liveRadio ? (popup.playing ? "LIVE RADIO" : "Live radio · " + root.pandora.radioCaption)
+                    : root.pandora && Api.metadataIsDistinct(root.pandora.stationName,
                     [miniTitle.text, miniArtist.text, miniAlbum.text]) ? root.pandora.stationName : ""
                   color: popup.accentAlt
                   font.family: root.displayFamily
@@ -784,6 +817,7 @@ BarWidget {
 
             FullLabel {
               id: miniTitle
+              objectName: "miniTrackTitle"
               Layout.fillWidth: true
               horizontalAlignment: Text.AlignLeft
               textFormat: Text.PlainText
@@ -848,7 +882,7 @@ BarWidget {
           ProgressTrack {
             Layout.fillWidth: true
             inlineTimes: false
-            visible: !!(root.pandora && root.pandora.hasMedia && root.pandora.lengthSeconds > 0)
+            visible: !popup.liveRadio && !!(root.pandora && root.pandora.hasMedia && root.pandora.lengthSeconds > 0)
             position: root.pandora ? root.pandora.positionSeconds : 0
             duration: root.pandora ? root.pandora.lengthSeconds : 0
             foreground: popup.foreground
@@ -868,6 +902,7 @@ BarWidget {
             readonly property real secondarySize: fit.secondary
 
             Row {
+              visible: !popup.liveRadio
               anchors.right: miniPlayButton.left
               anchors.rightMargin: miniTransportRow.gap
               anchors.verticalCenter: parent.verticalCenter
@@ -906,7 +941,7 @@ BarWidget {
               focusable: true
               anchors.centerIn: parent
               objectName: "miniPlayButton"
-              glyphText: popup.playing || (root.pandora && root.pandora.reconnecting) ? "󰏤" : "󰐊"
+              glyphText: popup.playing || (root.pandora && (root.pandora.reconnecting || root.pandora.startingRadio)) ? "󰏤" : "󰐊"
               glyphSize: Math.min(controlSize * 0.72, Style.font.iconLarge * 1.44)
               controlSize: miniTransportRow.fit.play
               foreground: popup.foreground
@@ -915,12 +950,13 @@ BarWidget {
               primary: true
               ringed: true
               tooltipText: root.pandora && root.pandora.reconnecting ? "Cancel automatic resume"
-                : popup.playing ? "Pause" : "Play"
+                : popup.playing || (root.pandora && root.pandora.startingRadio) ? "Pause" : "Play"
               enabled: !!root.pandora && root.pandora.canTogglePlayback !== false
               onClicked: if (enabled) root.pandora.togglePlayback()
             }
 
             Row {
+              visible: !popup.liveRadio
               anchors.left: miniPlayButton.right
               anchors.leftMargin: miniTransportRow.gap
               anchors.verticalCenter: parent.verticalCenter
@@ -969,7 +1005,8 @@ BarWidget {
             TransportButton {
               focusable: true
               glyphText: miniVolume.value <= 0.001 ? "󰝟" : "󰕾"
-              controlSize: Style.space(24)
+              objectName: "miniMuteButton"
+              controlSize: Style.space(36)
               glyphSize: Style.font.icon
               foreground: popup.volumeAccent
               accent: popup.volumeAccent
@@ -980,7 +1017,9 @@ BarWidget {
 
             PlaybackSlider {
               id: miniVolume
+              objectName: "miniVolumeSlider"
               Layout.fillWidth: true
+              Layout.preferredHeight: Style.space(36)
               Accessible.name: "Volume"
               activeFocusOnTab: true
               Keys.onLeftPressed: released(value - step)
@@ -997,8 +1036,8 @@ BarWidget {
                 visible: miniVolume.activeFocus
               }
               bar: root.bar
-              trackHeight: Style.space(4)
-              knobSize: Style.space(12)
+              trackHeight: Style.space(5)
+              knobSize: Style.space(16)
               trackColor: Util.alpha(popup.foreground, 0.16)
               fillColor: popup.volumeAccent
               knobColor: fillColor

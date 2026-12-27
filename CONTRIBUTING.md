@@ -39,6 +39,20 @@ Measure time to the first **selectable** station. Compare fresh and returning se
 
 After staging, run each of `python3 portable/check.py --restore`, `--cards`, `--transport-controls` and `--visualizers` as a separate invocation. Exercise the native renderer as well as the offscreen tests. Run the [TV tests](portable/tv/README.md#tests) for the Java and Python paths. A desktop render cannot verify TV performance. Use [PrismBench](portable/tv/README.md#prism-render-performance) and check a real remote on the target device when available.
 
+### Check live radio
+
+After staging in the disposable checkout, run these offline checks.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*radio*.py'
+python3 portable/check.py --live-radio
+python3 portable/check.py --artwork-shutdown
+python3 portable/check_radio_audio.py
+python3 portable/check_music_sources.py
+```
+
+The decoder check uses FFmpeg to make short synthetic HLS and MP3 fixtures and serves them only on loopback. The player is muted. Set `MICRO_PANDORA_TEST_LOGO` to a local square raster image to check logo rendering. WRRV deliberately uses the fallback in this test. Also check remote focus, pause and reconnect with the [TV tests](portable/tv/README.md#tests). Keep real listening results separate from these fixtures.
+
 ## Publish a release
 
 1. Update the affected versions, [changelog](CHANGELOG.md) and install notes. Verify that the manifest points at the intended QML directory. Keep unrelated platform versions unchanged. Freeze the release commit and verify its tag. On a desktop manifest change, a commit titled `Release vX.Y.Z` now stages a draft with changelog notes. It cannot mark an empty release Latest.

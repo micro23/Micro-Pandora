@@ -39,7 +39,15 @@ public final class VisualizerFrameStateTest {
     check(current.needsRedraw(prior), "clear stale GLES scene when turned off");
     prior.mode = 7;
     check(!current.needsRedraw(prior), "unchanged Off stays idle");
+    check(!VisualizerFrameState.needsClock(true, false), "no animation clock on the station grid");
+    check(!VisualizerFrameState.needsClock(false, true), "no hidden live radio clock");
+    check(VisualizerFrameState.needsClock(false, false), "music resumes its progress clock");
     for (int mode = 0; mode < 8; mode++) {
+      check(VisualizerFrameState.displayMode(mode, false, false) == 7, "no track yet");
+      current.mode = VisualizerFrameState.displayMode(mode, true, true);
+      current.playing = true;
+      check(current.mode == 7 && !current.needsRedraw(prior), "static live station for saved mode " + mode);
+      check(VisualizerFrameState.displayMode(mode, true, false) == mode, "restore selected effect " + mode);
       current.mode = mode;
       check(!current.redrawDeck(false, mode, 9000, true), "paused deck redraw " + mode);
       check(current.redrawDeck(false, (mode + 1) % 8, 0, false), "paused mode switch " + mode);

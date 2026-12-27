@@ -65,8 +65,9 @@ for abi in abis if target == "tv" else (target,):
         with z.ZipFile(a / ("requirements-" + t + ".imy"), "w") as f:
             f.writestr("empty.txt", "")
 with z.ZipFile(a / "app.imy", "w", 8) as f:
-    for name in "native_pandora native_pandora_pulse native_pandora_rest native_pandora_rest_session native_pandora_session native_pandora_art cover_art station_art_cache station_library".split():
+    for name in "native_pandora native_pandora_pulse native_pandora_rest native_pandora_rest_session native_pandora_session native_pandora_art cover_art station_art_cache station_library live_radio pins_store radio_logos".split():
         f.write(s / "helpers" / (name + ".py"), name + ".py")
+    f.write(s / "helpers/radio_stations.json", "radio_stations.json")
     f.write(s / "helpers/lyrics", "lyrics.py")
     f.write("engine.py", "engine.py")
     f.write("updates.py", "updates.py")

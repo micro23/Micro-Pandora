@@ -7,6 +7,16 @@ class VisualizerFrameState {
   boolean playing, full, immediate;
   AlbumPalette visualColors;
 
+  // Live stations have no decoded audio envelope. Present a static player
+  // without changing the remembered music effect or the random shuffle.
+  static int displayMode(int selection, boolean hasTrack, boolean live) {
+    return hasTrack && !live ? selection : 7;
+  }
+
+  static boolean needsClock(boolean launchGrid, boolean live) {
+    return !launchGrid && !live;
+  }
+
   boolean canvasOnly() {
     return mode == 3 || mode == 7;
   }

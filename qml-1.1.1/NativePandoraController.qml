@@ -30,7 +30,8 @@ Item {
   // format. Sample its local cover once, including when playback is paused.
   Process {
     id: legacyPalette
-    readonly property string wanted: root.cover.artUrl && !root.cover.artPalette.swatches
+    readonly property string wanted: root.cover.artUrl && !root.cover.artUrl.endsWith(".station-image")
+      && !root.cover.artPalette.swatches
       ? root.cover.artUrl : ""
     property string pending: ""
     function sample() {
@@ -72,8 +73,10 @@ Item {
 
   function send(action, value) {
     if (!ready) return false
-    error = ""
-    connectionChecked = false
+    if (action !== "radio-search" && action !== "radio-logo-failed") {
+      error = ""
+      connectionChecked = false
+    }
     backend.write(JSON.stringify({ action: action, value: value }) + "\n")
     return true
   }

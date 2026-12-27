@@ -146,6 +146,41 @@ class VisualizerQualityTest(unittest.TestCase):
         self.assertTrue(envelope.switchToMirror())
         self.assertTrue(envelope.clearBands())
 
+    def test_hidden_stage_defers_cover_paint_until_shown(self):
+        from PySide6.QtTest import QSignalSpy, QTest
+
+        window = self.fixture(b"""
+            Window {
+                width: 910; height: 660; visible: true
+                property alias showing: page.visible
+                Item {
+                    id: page
+                    anchors.fill: parent
+                    StageAtmosphere {
+                        anchors.fill: parent
+                        baseColor: "#101217"
+                        primary: "#ff3399"
+                        secondary: "#3355ee"
+                    }
+                }
+            }
+        """)
+        self.addCleanup(window.close)
+        page, = window.contentItem().childItems()
+        stage, = page.childItems()
+        painted = QSignalSpy(stage.painted)
+        self.assertTrue(painted.wait(5000))
+        window.setProperty("showing", False)
+        QTest.qWait(80)  # Drain any previously queued visible frame.
+        hidden = painted.count()
+        stage.setProperty("baseColor", "#e1d4cd")
+        stage.setProperty("artworkVisible", True)
+        QTest.qWait(350)
+        self.assertEqual(painted.count(), hidden)
+        window.setProperty("showing", True)
+        self.assertTrue(painted.wait(5000))
+        self.assertEqual(stage.property("lighting"), 0)
+
     def test_mirror_paints_after_band_or_geometry_change(self):
         from PySide6.QtGui import QVector4D
         from PySide6.QtTest import QSignalSpy, QTest

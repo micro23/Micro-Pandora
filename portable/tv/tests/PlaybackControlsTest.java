@@ -24,5 +24,27 @@ public final class PlaybackControlsTest {
     check(!PlaybackControls.SKIP.enabled(true, true, true, false));
     check(PlaybackControls.SKIP.enabled(true, false, false, true));
     check(PlaybackControls.move(5, 1) == PlaybackControls.FULL_SCREEN);
+    // The only live transport target is Play. Skip the hidden buttons in
+    // both directions, even on the first frame of a station change.
+    for (int i = 0; i < 5; i++) {
+      check(PlaybackControls.move(i, -1, true) == null);
+      check(PlaybackControls.move(i, 1, true) == PlaybackControls.FULL_SCREEN);
+      check(PlaybackControls.move(i, -1, false) == PlaybackControls.move(i, -1));
+    }
+    check(HeaderControls.move(HeaderControls.FULL_SCREEN.ordinal(), 1, true) == HeaderControls.SETTINGS);
+    check(HeaderControls.move(HeaderControls.SETTINGS.ordinal(), -1, true) == HeaderControls.FULL_SCREEN);
+    check(HeaderControls.move(HeaderControls.VISUALIZER.ordinal(), 1, false) == HeaderControls.LYRICS);
+    check(HeaderControls.playerFocus(true) == HeaderControls.FULL_SCREEN.ordinal());
+    check(HeaderControls.playerFocus(false) == HeaderControls.VISUALIZER.ordinal());
+    for (int direction : new int[]{1, -1}) {
+      int choice = 0;
+      for (int i = 0; i < 8; i++) {
+        choice = HeaderControls.moveSetting(choice, direction, 10, true);
+        check(choice != 1 && choice != 2 && HeaderControls.showSetting(choice, true));
+        check((choice == 0) == (i == 7));
+      }
+    }
+    check(HeaderControls.moveSetting(0, 1, 10, false) == 1);
+    check(HeaderControls.moveSetting(1, 1, 10, false) == 2);
   }
 }

@@ -5,11 +5,11 @@ from queue import Full
 from threading import Thread
 
 from native_pandora import PandoraError
-from native_pandora_bridge import PlaybackBridge
+from radio_bridge import RadioPlaybackBridge
 from personal_music import FAVORITES
 
 
-class MusicPlaybackBridge(PlaybackBridge):
+class MusicPlaybackBridge(RadioPlaybackBridge):
     def __init__(self, pandora, emit, *, personal, embedded_art, **kwargs):
         self.pandora = pandora
         self.personal = personal

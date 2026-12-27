@@ -86,11 +86,15 @@ Flickable {
     id: layout
     readonly property bool splitSignIn: root.directSignIn && columns === 2
     readonly property bool libraryFirst: !!(root.service && root.service.connected && root.hasThemePreference)
-    readonly property int updateOffset: root.updater ? 1 : 0
+    // Desktop starts with everyday listening options or the sign-in form.
+    // Keep the phone's independent layout unchanged.
+    readonly property int updateOffset: root.updater && root.phoneAppearance ? 1 : 0
     readonly property int accountRow: libraryFirst ? 2 : root.directSignIn || !root.hasThemePreference ? 0 : 1
     readonly property int launcherRow: accountRow + (columns === 1 && !root.macDesktop ? 1 : 0)
-    readonly property int themeRow: root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
-    readonly property int lyricsRow: libraryFirst ? 1 : Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
+    readonly property int themeRow: libraryFirst && !root.phoneAppearance ? 1
+      : root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
+    readonly property int lyricsRow: libraryFirst ? (root.phoneAppearance ? 1 : 0)
+      : Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
     width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn ? 1000 : 940)))
     anchors.horizontalCenter: parent.horizontalCenter
     y: Style.space(18)
@@ -100,7 +104,7 @@ Flickable {
 
     DeckSurface {
       objectName: "appUpdates"
-      Layout.row: 0
+      Layout.row: root.phoneAppearance ? 0 : Math.max(layout.lyricsRow, layout.launcherRow) + 1
       Layout.column: 0
       visible: !!root.updater
       Layout.columnSpan: layout.columns

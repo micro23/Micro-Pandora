@@ -7,7 +7,7 @@ enum PlaybackControls {
   PLAY("", "", ""),
   SKIP("Skip forward", "", ""),
   UP("Thumbs up", "rate", "UP"),
-  FULL_SCREEN("Select for full-screen visualizers", "", "");
+  FULL_SCREEN("Select for full screen", "", "");
 
   final String label, command, rating;
 
@@ -27,6 +27,12 @@ enum PlaybackControls {
   }
 
   static PlaybackControls move(int column, int direction) {
+    return move(column, direction, false);
+  }
+
+  static PlaybackControls move(int column, int direction, boolean live) {
+    // Live streams have no ratings, snooze or skip targets.
+    if (live) return direction < 0 ? null : FULL_SCREEN;
     int next = column + direction;
     return next < 0 ? null : values()[Math.min(next, FULL_SCREEN.ordinal())];
   }

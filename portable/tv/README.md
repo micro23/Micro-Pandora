@@ -8,13 +8,21 @@ The app targets ARM Fire TV and Android TV devices with Android API 24 or later.
 
 ## Touch controls
 
-Tap a station to play, hold a station to pin or unpin it, and swipe vertically to browse. Tap the playback row to use its buttons.
+Tap a station to play. Tap its pin or hold the station to pin or unpin it. Swipe vertically to browse. Tap × to clear a search.
 
 ## Using the remote
 
 When signed in, launch into a centered grid of up to 16 station covers. After the first successful load, the TV restores a private copy of your stations with your saved sign-in and refreshes it while you browse or start playback. Signing out clears that copy. On a first load with more than 50 stations, you can browse the first page while the others arrive.
 
-Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to filter saved stations, add a station or open Settings.
+Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to search stations, add a station or open Settings.
+
+**Live radio** appears in **Filter** and **Add Station**. Try WPDH, WRRV, Poughkeepsie, 101.5, NPR or KEXP. Search for `local` for Hudson Valley stations or `national` for nationwide broadcasts. Naming a city can also identify local results. The app uses no device location.
+
+Press Select on a live result to play and save it. Press Menu on a grid card or Left on a drawer row to pin it without changing playback. Back from the player returns to your place in the search. Press Back again to clear it. Live saves, pins, renames and removals are local to this listener on this TV.
+
+Unsaved live results reuse cached logos without downloading new ones. The selected station's logo becomes the cover. If artwork is unavailable, a broadcast tower shows the call sign or frequency when known.
+
+Press Select on Play or the remote’s Play/Pause button to pause or rejoin the current broadcast. Live full screen shows the station logo and status. Song feedback, skip, lyrics and effects return with Pandora. See the [shared directory notes](../README.md#live-radio-on-desktop).
 
 On a fresh install, the visualizer starts in **Random**, synced lyrics are **On**, and the current **Album cover** fills the player behind every effect. Full screen and Off use the same artwork. If a track has no picture, the player uses a neutral background until the next cover arrives.
 
@@ -26,11 +34,11 @@ From Play, press Left once for **Snooze (Tired of this song)**, again for **Thum
 
 Stations closes when your selected station starts playing. Turn off **Settings → Auto-hide Stations** to keep the list open. From a station row, press Right for the rating controls or Back for Play. Press Next or Fast Forward to skip one song when Pandora allows it, including in full screen. Use the TV remote for volume. The TV app does not offer a Previous song button for Pandora; supported Android Now Playing surfaces can show distinct Thumbs down, Snooze, and Thumbs up actions when Pandora allows them.
 
-The Stations panel shows seven rows. The grid, drawer and editor reuse decoded artwork. Saved station art also stays in private storage across restarts. The player loads nearby rows from disk and downloads missing covers when they become visible. Search art stays in memory. Removing a station or signing out clears saved images no longer in use. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. **Filter** applies only to saved stations.
+The Stations panel shows seven rows. The grid, drawer and editor reuse decoded artwork. Saved station art also stays in private storage across restarts. The player loads nearby rows from disk and downloads missing covers when they become visible. Search art stays in memory. Removing a station or signing out clears saved images no longer in use. A radio icon appears when artwork is unavailable. The solid highlight follows remote focus, and the playback indicator marks the current station. Press Left on a station to pin or unpin it. Pinned stations appear first. **Filter** includes live radio when using the Pandora library.
 
-Choose **Add Station** and search Pandora for an artist, song or genre. Select a result, then choose **Add only** to keep listening or **Add and play** to switch stations. Press Back from the results to return to your saved stations and previous filter. If search is unavailable, add the station at pandora.com with the same account and choose **Add Station → Refresh** on the TV. Personal audio still has **Add Music**.
+Choose **Add Station** and search Pandora for an artist, song or genre. For a Pandora result, choose **Add only** to keep listening or **Add and play** to switch stations. Press Back from the results to return to your saved stations and previous filter. If search is unavailable, add the station at pandora.com with the same account and choose **Add Station → Refresh** on the TV. Personal audio still has **Add Music**.
 
-In Settings, choose **Manage stations** to open the full-screen editor. Use Up and Down to browse, Left or Right to choose Rename or Remove, and Select to open the dialog. Removal affects your Pandora account on all devices. Back returns to Settings.
+In Settings, choose **Manage stations** to open the full-screen editor. Use Up and Down to browse, Left or Right to choose Rename or Remove, and Select to open the dialog. Removing a Pandora station affects your Pandora account on all devices. Removing a broadcast affects only this TV. Back returns to Settings.
 
 ## Updates
 

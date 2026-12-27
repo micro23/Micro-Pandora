@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.67 (desktop)
+
+- Find U.S. live radio alongside your saved Pandora stations on macOS, Windows, Linux and Omarchy. Search by call sign, frequency or city, or type **local** for the Hudson Valley and **national** for nationwide broadcasts.
+- Pin a result without interrupting playback with **Command+P** on Mac or **Ctrl+P** elsewhere. Live radio saves, pins and edits stay on this device for the signed-in listener.
+- The full and mini players show the station’s logo or a radio tower with its call sign or frequency when available. **Pause** disconnects from the broadcast and **Play** rejoins it live.
+- Compact windows give the pin and volume controls more room. Returning from Preferences restores your filtered selection, and listening settings now appear above app updates.
+
+## 1.4.79 (TV)
+
+- Find local and nationwide broadcasts in Filter or Add Station. Try **WPDH**, **WRRV**, **local**, **national** or a frequency.
+- Select plays and saves a station. Menu pins a grid card and Left pins a drawer row without interrupting playback. Back returns to the filtered list.
+- Live radio keeps Play and Pause, shows the station logo when available and restores song controls when you switch back to Pandora.
+- Larger labels, clearer remote focus and listening preferences above account and update tools make the player easier to use from across the room.
+
 ## 1.4.66 (desktop)
 
 - Orbit now lights the planet, rings and sky with the most common color on the current album cover. Grayscale artwork gives a neutral glow. The lighting updates even while paused.

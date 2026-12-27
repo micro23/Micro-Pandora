@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import qs.Commons as Commons
+import "Api.js" as Api
 
 Popup {
   id: root
@@ -9,6 +10,7 @@ Popup {
   required property var service
   signal stationAdded(string message)
   property bool allowBrowser: false
+  property bool liveRadioAvailable: false
   property color ink: "#eeeeef"
   property color surface: "#1e232c"
   property color accent: "#a9c8ff"
@@ -125,7 +127,7 @@ Popup {
   contentItem: ColumnLayout {
     id: body
     Accessible.role: Accessible.Dialog
-    Accessible.name: "Add a Pandora station"
+    Accessible.name: root.liveRadioAvailable ? "Add a Pandora or live radio station" : "Add a Pandora station"
     spacing: root.room < 380 ? 6 : 12
     RowLayout {
       Layout.fillWidth: true
@@ -157,8 +159,8 @@ Popup {
         Layout.preferredHeight: 46
         maximumLength: 128
         enabled: !root.busy
-        placeholderText: "Artist, song or genre"
-        Accessible.name: "Search Pandora by artist, song or genre"
+        placeholderText: root.liveRadioAvailable ? "Artist, song or radio station" : "Artist, song or genre"
+        Accessible.name: root.liveRadioAvailable ? "Search by artist, song, genre or radio station" : "Search Pandora by artist, song or genre"
         placeholderTextColor: root.muted
         color: root.ink
         selectionColor: Commons.Util.alpha(root.accent, 0.42)
@@ -194,7 +196,8 @@ Popup {
       font.family: root.fontFamily
       font.pixelSize: 15
       wrapMode: Text.Wrap
-      text: root.busy ? "Adding station…" : root.searching ? "Searching Pandora…"
+      text: root.busy ? "Adding station…" : root.searching ? (root.liveRadioAvailable ? "Searching…" : "Searching Pandora…")
+        : !root.currentSearch && root.liveRadioAvailable ? "Search Pandora or find live radio by call sign, city or frequency."
         : !root.currentSearch ? "Search Pandora to start a new station."
         : root.service.musicSearchError || (root.selection && root.selection.musicId === root.submitted && root.service.createStationError)
           || (results.count ? "Choose a result to add a station." : "No matches. Try a different artist, song or genre.")
@@ -231,7 +234,7 @@ Popup {
         padding: 8
         readonly property bool selected: results.currentIndex === index
         readonly property string kind: modelData.type === "artist" ? "Artist" : modelData.type === "song" ? "Song"
-          : modelData.type === "genre" ? "Genre" : "Station"
+          : modelData.type === "genre" ? "Genre" : modelData.type === "live" ? Api.stationScope(modelData) : "Station"
         Accessible.name: modelData.title + ", " + detail.text
         Accessible.selected: selected
         focusPolicy: Qt.NoFocus
@@ -252,6 +255,10 @@ Popup {
             Layout.preferredWidth: 44
             Layout.preferredHeight: 44
             tone: root.accent
+            stationKey: row.modelData.type === "live" ? row.modelData.musicId : ""
+            broadcastBadge: Api.broadcastBadge(row.modelData)
+            cachedThumbnail: row.modelData.cachedThumbnail || (stationKey && root.service.savedStationCover
+              ? root.service.savedStationCover(stationKey, true) : "")
             decodeSize: 128
             thumbnail: row.modelData.thumbnail || ""
             cardSurface: Qt.tint(root.surface, row.background.color)

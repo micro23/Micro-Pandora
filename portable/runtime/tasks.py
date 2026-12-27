@@ -1,4 +1,5 @@
 """Route the plugin's fixed helper operations to in-process platform services."""
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 from http.client import HTTPException
 import json
@@ -19,6 +20,7 @@ from cover_art import cover_decoder, palette_from_rgba, prune_cache
 from native_pandora_art import CoverRedirects, MAX_COVER_BYTES, supported_url
 from native_pandora_bridge import PlaybackBridge
 from music_bridge import MusicPlaybackBridge
+from radio_logos import RadioLogos
 from personal_music import PersonalLibrary
 from station_art_cache import StationArtCache
 from native_pandora_rest import DirectPandora
@@ -74,7 +76,7 @@ def smooth_backdrop(cover):
     return image.convertToFormat(QImage.Format_RGBA8888)
 
 
-def artwork(cache, url, *, mobile=False):
+def artwork(cache, url, *, mobile=False, access=nullcontext):
     try:
         key = sha256(supported_url(url).encode()).hexdigest()
         cache.mkdir(parents=True, exist_ok=True)
@@ -82,21 +84,25 @@ def artwork(cache, url, *, mobile=False):
         # Reuse the original download but never display an old 65px thumbnail.
         style = "phone-gaussian-640:" if mobile else "gaussian-v2:"
         backdrop = cache / (sha256((style + key).encode()).hexdigest() + ".backdrop.png")
-        image = QImage(str(cover)) if cover.is_file() else QImage()
+        with access():
+            image = QImage(str(cover)) if cover.is_file() else QImage()
         if image.isNull():
+            # Never wait on this network request when closing the application.
             with build_opener(CoverRedirects()).open(url, timeout=6) as response:
                 data = response.read(MAX_COVER_BYTES + 1)
             if len(data) > MAX_COVER_BYTES:
                 return {}
             cover_decoder(data)
-            image = QImage.fromData(data)
-            if image.isNull() or max(image.size().toTuple()) > 8 * min(image.size().toTuple()):
-                return {}
-            if max(image.size().toTuple()) > 960:
-                image = image.scaled(960, 960, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            save_image(image, cover)
+            with access():
+                image = QImage.fromData(data)
+                if image.isNull() or max(image.size().toTuple()) > 8 * min(image.size().toTuple()):
+                    return {}
+                if max(image.size().toTuple()) > 960:
+                    image = image.scaled(960, 960, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                save_image(image, cover)
             prune_cache(cache, ".cover.png", 23, cover)
-        sample = image.scaled(96, 96, Qt.KeepAspectRatio).convertToFormat(QImage.Format_RGBA8888)
+        with access():
+            sample = image.scaled(96, 96, Qt.KeepAspectRatio).convertToFormat(QImage.Format_RGBA8888)
         result = {"artUrl": cover.as_uri(), "artPalette": palette_from_rgba(bytes(sample.constBits()))}
     except (OSError, ValueError, HTTPException):
         return {}
@@ -104,9 +110,10 @@ def artwork(cache, url, *, mobile=False):
         if not backdrop.exists():
             # Only the blurred background needs a smaller working surface.
             # Keep the original sharp for the player, widgets and lock screen.
-            if mobile and max(image.size().toTuple()) > 640:
-                image = image.scaled(640, 640, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            save_image(smooth_backdrop(image), backdrop)
+            with access():
+                if mobile and max(image.size().toTuple()) > 640:
+                    image = image.scaled(640, 640, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                save_image(smooth_backdrop(image), backdrop)
             prune_cache(cache, ".backdrop.png", 23, backdrop)
         result["backdropUrl"] = backdrop.as_uri()
     except OSError:
@@ -207,6 +214,7 @@ class Platform(QObject):
             audio_control = lambda: Track(self.audio)
         self.backend = None
         self.stopping = Event()
+        self._artwork_lock = Lock()
         self.client = client or DirectPandora(
             session_store=None if "--smoke-test" in sys.argv else vault(state),
             station_cache=(state if mobile else cache) / "station-library" / "stations.json")
@@ -216,13 +224,15 @@ class Platform(QObject):
             (state if mobile else cache) / "station-art")
         if station_cache is not None and mobile:
             station_cache.adopt(cache / "station-art")
-        options=dict(render=self.audio.render, artwork=lambda url: artwork(cache, url, mobile=mobile),
+        options=dict(render=self.audio.render, artwork=lambda url: artwork(cache, url, mobile=mobile, access=self._artwork_access),
                      volume=self.audio.adjust_volume, audio_control=audio_control,
                      station_art_cache=station_cache)
         self.bridge = (PlaybackBridge(self.client,self.emit_message,**options) if mobile or tv else
                        MusicPlaybackBridge(self.client,self.emit_message,
+                           directory=state, render_live=self.audio.render_live,
+                           logos=RadioLogos(cache / "radio-logos" / "station-art") if client is None else None,
                            personal=PersonalLibrary(state/"personal-music.json"),
-                           embedded_art=lambda image:embedded_artwork(cache/"personal-art",image),
+                           embedded_art=lambda image:self._embedded_art(cache/"personal-art",image),
                            **options))
         self.worker = Thread(target=self.serve, daemon=True)
         # Only overlap an explicitly enabled desktop restore. Never probe a
@@ -232,6 +242,20 @@ class Platform(QObject):
             settings = QSettings(str(state / "micro-pandora-native-session.ini"), QSettings.IniFormat)
             if settings.value("Session/signedOutOrigins") == "[]" and settings.status() == QSettings.NoError:
                 self.client.prefetch_restore()
+
+    @contextmanager
+    def _artwork_access(self):
+        with self._artwork_lock:
+            if self.stopping.is_set():
+                raise OSError("Player is closing")
+            yield
+
+    def _embedded_art(self, cache, image):
+        try:
+            with self._artwork_access():
+                return embedded_artwork(cache, image)
+        except OSError:
+            return {}
 
     @Slot(QObject, result=bool)
     def toggleDisplayFullscreen(self, window):
@@ -613,7 +637,9 @@ class Platform(QObject):
 
     @Slot()
     def shutdown(self):
-        self.stopping.set()
+        # Wait for a current Qt image write, never for a network response.
+        with self._artwork_lock:
+            self.stopping.set()
         self.audio.release()
         try:
             self.bridge.inbox.put_nowait(None)

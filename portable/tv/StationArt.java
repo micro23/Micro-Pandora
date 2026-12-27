@@ -50,13 +50,22 @@ final class StationArt {
   }
 
   Bitmap get(String url, String savedKey) {
-    Sleeve sleeve = lookup(url, savedKey, true);
+    Sleeve sleeve = lookup(url, savedKey, true, true);
+    return sleeve == null ? null : sleeve.image;
+  }
+
+  Bitmap cached(String key) {
+    Sleeve sleeve = cache.get(key);
     return sleeve == null ? null : sleeve.image;
   }
 
   boolean draw(Canvas canvas, String[] row, RectF bounds, float radius) {
-    Sleeve sleeve = lookup(row[2], row[3], true);
+    Sleeve sleeve = lookup(row[2], row[3], true, !StationGrid.radio(row[0]) || deck.savedRadio.containsKey(row[0]));
     if (sleeve == null) return false;
+    if (StationGrid.radio(row[0]) && sleeve.image.getHeight() != sleeve.image.getWidth()) {
+      deck.radioImage(sleeve.image, bounds.left, bounds.top, bounds.width());
+      return true;
+    }
     if (sleeve.shader == null) {
       sleeve.shader = new BitmapShader(sleeve.image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
     }
@@ -67,6 +76,10 @@ final class StationArt {
       sleeve.shader.setLocalMatrix(transform);
       sleeve.bounds.set(bounds);
     }
+    if (StationGrid.radio(row[0]) && sleeve.image.hasAlpha()) {
+      paint.setColor(Deck.LOGO_BACKING);
+      canvas.drawRoundRect(bounds, radius, radius, paint);
+    }
     paint.setShader(sleeve.shader);
     canvas.drawRoundRect(bounds, radius, radius, paint);
     paint.setShader(null);
@@ -74,10 +87,10 @@ final class StationArt {
   }
 
   void warm(String[] row) {
-    if (!row[3].isEmpty()) lookup(row[2], row[3], false);
+    if (!row[3].isEmpty()) lookup(row[2], row[3], false, false);
   }
 
-  private Sleeve lookup(String url, String savedKey, boolean visible) {
+  private Sleeve lookup(String url, String savedKey, boolean visible, boolean networkAllowed) {
     if (url.isEmpty()) return null;
     boolean saved = !savedKey.isEmpty();
     // Saved keys are digests. Search URLs are transient and cannot mask
@@ -89,8 +102,8 @@ final class StationArt {
     if (after == null || SystemClock.elapsedRealtime() >= after) {
       // An eight-column grid uses ~190 physical pixels per cover at 1080p.
       // Fit 16 cards and both adjacent rows within the same 6 MiB budget.
-      int count = saved ? deck.p.rows.length() : deck.entries.size();
-      queue.want(key, url, count > 16 ? 208 : 288, saved, visible);
+      int count = saved ? Math.max(deck.p.rows.length(), deck.entries.size()) : deck.entries.size();
+      queue.want(key, url, count > 16 ? 208 : 288, saved, visible, networkAllowed);
     }
     return null;
   }

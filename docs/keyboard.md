@@ -22,7 +22,8 @@ To change just Micro-Pandora’s volume, use the slider or the player shortcuts 
 | --- | --- |
 | `Command+F` on Mac / `Ctrl+F` elsewhere | Toggle full screen |
 | `F` or `/` | Find stations |
-| `P` | Open Preferences |
+| `P` | Open Preferences outside text fields |
+| `Command+P` on Mac / `Ctrl+P` elsewhere | Pin or unpin the highlighted station, including while typing in search |
 | `S` | Hide or show the station sidebar |
 | `Tab` / `F6` | Cycle **My list**, **Your stations**, then the **big player** |
 | `↑` / `↓` | Move highlight inside the current Tab group (wraps) |
@@ -68,7 +69,7 @@ preserves stock Super+Q for other apps and leaves Super+W alone.
 The example uses Hyprland's [conditional bindings](https://wiki.hypr.land/configuring/core/binds/)
 and [window dispatchers](https://wiki.hypr.land/configuring/core/dispatchers/).
 
-Use **F** to filter your library by words in any order. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
+Use **F** to search your library and live radio by words in any order. Try a call sign such as `WPDH`, `local` for the Hudson Valley, or `nationwide` for national broadcasts. Live broadcasts use Play/Pause and volume. Play after a pause rejoins the live stream. For example, `jazz cafe` finds **Café Jazz Radio**. Use the arrow keys to highlight a match and **Enter** to play it. If there are no matches, **Enter** searches the Pandora catalog with the original spelling.
 
 ## Tab groups
 

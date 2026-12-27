@@ -7,7 +7,60 @@ public final class StationGridTest {
     if (!ok) throw new AssertionError();
   }
 
+  static void liveRadio() {
+    check(StationGrid.radio("FM:wpdh"));
+    check(!StationGrid.radio("ST:wpdh"));
+    check(!StationGrid.radio("SF:wpdh"));
+    check(!new StationGrid.Filter("", true).pending);
+    StationGrid.Filter personal = new StationGrid.Filter("Hudson", false);
+    check(!personal.pending);
+    check(personal.matches("personal", "Hudson Blues", ""));
+    check(!personal.matches("ST:1", "Blues", "Hudson"));
+
+    StationGrid.Filter lookup = new StationGrid.Filter("HUdson valley", true);
+    check(lookup.pending);
+    check(lookup.matches("FM:wrrv", "92.7 WRRV", "Hudson Valley, NY"));
+    check(lookup.matches("ST:1", "Valley of the Hudson", ""));
+    check(!lookup.matches("ST:2", "Valley", ""));
+    lookup.radio.put("FM:wpdh", new String[]{"FM:wpdh", "101.5 WPDH"});
+    lookup.radio.put("FM:wrrv", new String[]{"FM:wrrv", "92.7 WRRV"});
+    lookup.radio.put("FM:wdst", new String[]{"FM:wdst", "Radio Woodstock"});
+    check(lookup.matches("FM:wrrv", "My station", "New York"));
+    List<String[]> merged = new ArrayList<>();
+    merged.add(new String[]{"FM:wrrv", "My station"});
+    merged.add(new String[]{"ST:1", "Hudson Valley Radio"});
+    lookup.appendTo(merged);
+    lookup.appendTo(merged);
+    check(merged.size() == 4);
+    check(merged.get(0)[1].equals("My station"));
+    check(merged.get(1)[0].equals("ST:1"));
+    check(merged.get(2)[0].equals("FM:wpdh"));
+    check(merged.get(3)[0].equals("FM:wdst"));
+    // Saving an unsaved match moves it into the underlying library, while
+    // its filtered position and the user's renamed copy remain stable.
+    merged.add(0, new String[]{"FM:wdst", "My Woodstock"});
+    merged.remove(4);
+    lookup.appendTo(merged);
+    check(merged.size() == 4 && merged.get(3)[1].equals("My Woodstock"));
+    merged.remove(3);
+    lookup.appendTo(merged);
+    check(merged.get(3)[1].equals("Radio Woodstock"));
+    check(StationGrid.label("local", true).equals("Saved"));
+    check(StationGrid.label("local", false).equals("Local"));
+    check(StationGrid.label("national", false).equals("National"));
+    check(StationGrid.label("unknown", false).equals("Live"));
+    check(StationGrid.returnToSearch(true, "", false, 0));
+    check(StationGrid.returnToSearch(false, "wrrv", true, 1));
+    check(!StationGrid.returnToSearch(false, "wrrv", true, 2));
+    check(!StationGrid.returnToSearch(false, "", false, 0));
+    StationGrid grid = new StationGrid(merged.size());
+    check(grid.hint(true, false, false, true).contains("Menu to pin"));
+    check(grid.hint(true, false, false, true).contains("Select to play"));
+    check(grid.hint(true, true, true, true).contains("Hold to unpin"));
+  }
+
   public static void main(String[] args) {
+    liveRadio();
     for (int n = 0; n <= 500; n++) {
       StationGrid g = new StationGrid(n);
       check(g.visible * g.columns <= 16);

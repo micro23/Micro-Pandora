@@ -30,6 +30,18 @@ Item {
     // Media, CarPlay and widgets continue to receive a local file or "".
     return tile && file === null ? "pending" : file || ""
   }
+  // Both standalone desktops and Quickshell return matches through the
+  // native player link. Only the currently visible search consumes them.
+  readonly property bool radioAvailable: connected && !personalActive
+    && (typeof AppPlatform === "undefined" || (!AppPlatform.tv && !AppPlatform.mobile))
+  signal radioMatches(string term, var rows)
+  function searchRadio(term) {
+    return radioAvailable && !!term && player.send("radio-search", term)
+  }
+  function rejectRadioLogo(source) {
+    if (liveRadio && source && source === artUrl)
+      player.send("radio-logo-failed", {station: stationPath, source: source})
+  }
   property var musicSearchResults: []
   property string musicSearchQuery: ""
   property bool musicSearching: false
@@ -37,18 +49,21 @@ Item {
   property string musicSearchMessage: ""
   property bool creatingStation: false
   property string creatingMusicId: ""
+  property string pinAfterSave: ""
   property string createStationError: ""
   property int nativeSearchRevision: 0
   property int nativeSearchInFlight: 0
   property int nativeCreationRevision: 0
   property int editRevision: 0
   property bool editBusy: false
+  property string removingRadioPin: ""
   property string editError: ""
   signal stationEdited()
 
   function editStation(station, action, name) {
     if (editBusy || !connected || !station) return
     editError = ""
+    removingRadioPin = action === "remove" && station.live && isPinned(station.path) ? station.pinKey || "" : ""
     editBusy = player.send("edit-station", {request: ++editRevision, key: station.path,
       original: station.name, action: action, name: name})
     if (!editBusy) editError = "Pandora is not connected."
@@ -74,6 +89,11 @@ Item {
     readonly property alias sessionPending: root.sessionPending
     readonly property alias connected: root.connected
     readonly property alias playing: root.playing
+    readonly property alias liveRadio: root.liveRadio
+    readonly property alias radioCaption: root.radioCaption
+    readonly property alias radioBadge: root.radioBadge
+    readonly property alias startingRadio: root.startingRadio
+    function rejectRadioLogo(source) { root.rejectRadioLogo(source) }
     readonly property alias reconnecting: root.reconnecting
     readonly property alias hasMedia: root.hasMedia
     readonly property alias playerAvailable: root.playerAvailable
@@ -190,7 +210,7 @@ Item {
     if (!raw) return ""
     return String(raw).replace(/\s*[\(\[\{]\s*explicit(\s+version|\s+content)?\s*[\)\]\}]\s*/gi, " ").trim()
   }
-  readonly property string title: cleanTrackTitle(status.title)
+  readonly property string title: liveRadio ? stationName || String(status.title || "") : cleanTrackTitle(status.title)
   readonly property string artist: String(status.artist || "")
   readonly property string album: cleanTrackTitle(status.album)
   readonly property string artUrl: String(status.artUrl || "")
@@ -198,6 +218,11 @@ Item {
   readonly property var artPalette: paletteColors
   readonly property string stationName: String(status.stationName || "")
   readonly property string stationPath: String(status.stationPath || "")
+  readonly property bool liveRadio: stationPath.startsWith("FM:") && !personalActive
+  readonly property string radioBadge: liveRadio ? Api.broadcastBadge(stations.find(row => row.path === stationPath)) : ""
+  readonly property bool startingRadio: liveRadio && !!status.trackId && status.status === "Stopped"
+  readonly property string radioCaption: !liveRadio ? "" : reconnecting ? "Reconnecting…"
+    : startingRadio || status.switchingStation ? "Connecting…" : playing ? "LIVE" : "Paused"
   readonly property var stations: stationRows
   readonly property bool loved: !!status.loved
   readonly property real volume: Api.clampUnit(status.volume)
@@ -230,7 +255,7 @@ Item {
   property string lyricsFetchedKey: ""
   property bool lyricsPanelVisible: false
   readonly property string legacyLyricsKey: title !== "" ? artist + "\u0001" + title : ""
-  readonly property string lyricsKey: !personalActive && title !== "" && !status.isAd
+  readonly property string lyricsKey: !liveRadio && !personalActive && title !== "" && !status.isAd
     ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
   // Offsets belong to the recording. A lookup belongs to one playback instance.
   readonly property string lyricsRequestKey: connected && lyricsKey
@@ -443,8 +468,8 @@ Item {
   }
 
   readonly property bool canGoNext: connected && !!status.canGoNext
-  readonly property bool canPlay: !playing && !reconnecting
-  readonly property bool canPause: reconnecting || (playing && hasMedia)
+  readonly property bool canPlay: !playing && !reconnecting && !startingRadio
+  readonly property bool canPause: reconnecting || startingRadio || (playing && hasMedia)
   readonly property bool canTogglePlayback: canPause || canPlay
   readonly property bool canStop: connected && (!!status.trackId || reconnecting)
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
@@ -481,13 +506,14 @@ Item {
       }
     }
     // Only display saved pins that still belong to the signed-in library.
-    const live = new Map(stations.map(station => [station.path, station]))
+    const live = new Map(stations.map(station => [station.pinKey || station.path, station]))
     const out = []
     for (const savedPin of saved) {
-      const path = Api.stationPath(savedPin)
-      const station = live.get(path)
-      if (!station || !Api.isNativeStationPath(path)) continue
-      out.push({ path: path, locked: !!station.locked, name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "", thumbnail: station.thumbnail || "" })
+      const station = live.get(Api.stationPath(savedPin))
+      if (!station || !Api.isNativeStationPath(station.path)) continue
+      const path = station.path
+      out.push(Object.assign({}, station, {path: path, locked: !!station.locked,
+        name: station.name || savedPin.name || "Station", id: station.id || savedPin.id || "", thumbnail: station.thumbnail || ""}))
     }
     return sortStations(out)
   }
@@ -531,10 +557,12 @@ Item {
       nativeSearchInFlight = 0
       ++editRevision
       editBusy = false
+      removingRadioPin = ""
       editError = ""
       ++nativeCreationRevision
       creatingStation = false
       creatingMusicId = ""
+      pinAfterSave = ""
       createStationError = ""
     }
     if (parsed.connected === false) stationCoverFiles = ({})
@@ -554,7 +582,12 @@ Item {
     if (parsed.backdropUrl === undefined && parsed.artUrl === status.artUrl)
       parsed.backdropUrl = status.backdropUrl || ""
     status = parsed
-    if (!connected) pendingStationPick = ""
+    if (radioAvailable && parsed.radioQuery && Array.isArray(parsed.radioMatches))
+      radioMatches(parsed.radioQuery, parsed.radioMatches)
+    // Pause can arrive before the first live packet. A canceled connection
+    // must not leave its card marked Starting or block the next selection.
+    if (!connected || (liveRadio && pendingStationPick === stationPath
+        && parsed.status === "Paused" && !reconnecting)) pendingStationPick = ""
     else finishStationPickIfPlaying()
   }
 
@@ -570,7 +603,7 @@ Item {
 
   function pause() { if (canPause) player.pause() }
   function stopPlayback() { if (canStop) player.stop() }
-  function togglePlayback() { playing || reconnecting ? pause() : play() }
+  function togglePlayback() { playing || reconnecting || startingRadio ? pause() : play() }
   function next() { if (canGoNext) player.next() }
   function snooze() { if (canSnooze) player.snooze() }
 
@@ -586,7 +619,7 @@ Item {
   function adjustVolume(delta) { setVolume(volume + delta) }
 
   function activateStation(path) {
-    if (!connected || !Api.isNativeStationPath(path)) return
+    if (!connected || !Api.isNativeStationPath(path) || (path.startsWith("FM:") && !radioAvailable)) return
     pendingStationPick = player.play(String(path)) ? String(path) : ""
     finishStationPickIfPlaying()
   }
@@ -641,10 +674,13 @@ Item {
   }
 
   function finishStationCreation(station, error, playAfter, playbackError) {
+    const pin = pinAfterSave
+    pinAfterSave = ""
     creatingStation = false
     creatingMusicId = ""
     if (error) {
       createStationError = error
+      if (pin) { commandError = error; errorTimeout.restart() }
       return
     }
     if (!station || !station.id) {
@@ -655,6 +691,7 @@ Item {
     createStationError = ""
     var name = String(station.name || "")
     var path = String(station.path || "")
+    if (pin === path && !isPinned(path)) togglePin(station, true)
     musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
     stationCreated(path, name)
     if (playbackError) {
@@ -682,15 +719,25 @@ Item {
     viewPreferences.stationOrderJson = JSON.stringify(next)
   }
 
-  function togglePin(station) {
+  function togglePin(station, justSaved) {
     if (!connected || !station || currentPins.state !== "ok") return
     var path = Api.stationPath(station)
-    if (!path || !Api.isNativeStationPath(path)) return
+    if (!path || !Api.isNativeStationPath(path) || (path.startsWith("FM:") && !radioAvailable)) return
+    if (!justSaved && path.startsWith("FM:") && !stations.some(row => row.path === path)) {
+      if (creatingStation) return
+      pinAfterSave = path
+      createPandoraStation(path, false)
+      return
+    }
+    const radio = path.startsWith("FM:")
+    const key = radio ? (station.pinKey || stations.find(row => row.path === path)?.pinKey) : path
+    if (!key) return
+    savePin(key, !isPinned(path), radio ? "" : station.name, radio ? "" : station.id)
+  }
+
+  function savePin(key, pinned, name, id) {
     pinSaver.changes = pinSaver.changes.concat([{
-      path: path,
-      name: String(station.name || ""),
-      id: String(station.id || ""),
-      pinned: !isPinned(path)
+      path: key, name: String(name || ""), id: String(id || ""), pinned: pinned
     }])
     if (!pinSaver.running) pinSaver.running = true
   }
@@ -904,6 +951,8 @@ Item {
       if (message.type === "edit-station" && message.request === root.editRevision) {
         root.editBusy = false
         root.editError = String(message.error || "")
+        if (!root.editError && root.removingRadioPin) root.savePin(root.removingRadioPin, false, "", "")
+        root.removingRadioPin = ""
         if (!root.editError) root.stationEdited()
       } else if (message.type === "search" && message.request === root.nativeSearchInFlight) {
         root.nativeSearchInFlight = 0

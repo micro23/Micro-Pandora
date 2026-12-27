@@ -20,9 +20,9 @@ Review the stable release when prompted. You need internet access and a Pandora 
 
 Release and update tracks are separate:
 
-- **macOS (Apple silicon, macOS 26 or 27)** uses the [1.4.66 desktop release](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.66). Select **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
+- **macOS (Apple silicon, macOS 26 or 27)** uses the [1.4.67 desktop release](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.67). Select **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
 - **Windows x64, Linux x64 and Omarchy** use the [stable desktop release](https://github.com/micro23/Micro-Pandora/releases/latest). Open the Windows EXE directly. It manages its runtime in LocalAppData. The ZIP remains available for existing folder installations. See the [standalone player guide](portable/README.md) and [Omarchy installation guide](docs/install.md).
-- **Fire TV and Android TV (ARM)** use [TV 1.4.78](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.78) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
+- **Fire TV and Android TV (ARM)** use [TV 1.4.79](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.79) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
 
 The desktop apps share the stations, playback, lyrics, visualizers and settings of the Omarchy player.
 
@@ -40,9 +40,15 @@ Use **Check connection** to test the connection before entering your account det
 | --- | --- |
 | [![Sign-in form and Check connection](docs/screenshots/sign-in.webp)](docs/screenshots/sign-in.webp) | [![The mini player under the Omarchy music note](docs/screenshots/mini-bar.webp)](docs/screenshots/mini-bar.webp) |
 
+## Live radio on desktop
+
+After signing in, open **Stations** and try **WPDH**, **WRRV**, **Poughkeepsie**, **101.5**, **NPR** or **KEXP**. The same search returns saved stations and U.S. broadcasts. Try **local** for the Hudson Valley or **national** for nationwide broadcasts. No location permission is needed. Pin a live result to save it without changing playback, or press Play to save it and listen. **Add station** can also find broadcasts. A logo appears on the cover when available. A radio tower fills in when it is missing.
+
+**Pause** disconnects and **Play** rejoins the current broadcast. Pandora track controls and effects return when you switch back. Live saves, pins, renames and removals are local to the signed-in listener on this device. Individual broadcasts may contain ads or be unavailable in some locations. See [how the directory works](portable/README.md#live-radio-on-desktop).
+
 ## Controls
 
-Both players put **Play/Pause** in the center. The sleeping note on its left means **Tired of this song**. It asks Pandora to give the track a break while keeping your thumb rating. Use **Skip** on the right to move on just this once. The thumbs sit at the two ends.
+For Pandora tracks, both players put **Play/Pause** in the center. The sleeping note on its left means **Tired of this song**. It asks Pandora to give the track a break while keeping your thumb rating. Use **Skip** on the right to move on just this once. The thumbs sit at the two ends.
 
 [![Mini player with thumbs down, Tired of this song, Pause, Skip and thumbs up](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp)
 
@@ -55,8 +61,8 @@ Once a station is playing, use your keyboard’s **Play/Pause** and **Next** key
 | Stop playback | Press the **Media Stop** key to release the audio stream. Press **Play** to reconnect to the selected station. |
 | Change volume | Drag the slider, use **Ctrl+Up** or **Ctrl+Down**, or press **M** to mute and restore |
 | Rate a track | Click a thumb when feedback is available. Click it again to remove the rating. |
-| Find a station | Press **F** to search your library. Type words in any order, then use the arrow keys and **Enter**. |
-| Manage stations | Choose **Preferences → Manage stations** or **Stations → Manage**. Rename a station or check several and confirm removal across your Pandora account. Switch stations before removing the one in use. |
+| Find a station | Press **F** to search your library and live radio. Type words in any order, then use the arrow keys and **Enter**. |
+| Manage stations | Choose **Preferences → Manage stations** or **Stations → Manage**. Pandora edits apply to your account. Live radio edits stay on this device. Switch stations before removing the one in use. |
 | Reorder stations | In the full desktop player, clear the search field and drag the station card or row itself. The Play and pin buttons keep their own actions, and pinned stations stay together at the top. Your order is saved on this device. |
 | Toggle full screen | Press **Command+F** on Mac or **Ctrl+F** elsewhere. |
 | Open Preferences | Press **P**. |

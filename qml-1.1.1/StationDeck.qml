@@ -10,13 +10,18 @@ GridView {
   property bool touchLayout: false
   property bool compactCards: false
   readonly property bool desktopCards: !touchLayout && !panel.tv
+  readonly property bool filtering: desktopCards && !!panel.stationFilter.trim() && panel.radioAvailable === true
   readonly property var service: panel.service
+  function pinStation(row) {
+    if (desktopCards) panel.pinResult(row)
+    else service.togglePin(row)
+  }
   readonly property int visiblePins: service ? service.pinnedStations.length : 0
   readonly property int gap: Style.space(touchLayout || compactCards ? 8 : 12)
   // Fit a single row for small collections and balance larger ones across
   // the available rows. Keep a readable minimum width for long libraries.
   readonly property int capacity: compactCards
-    ? Math.max(1, Math.min(10, Math.floor(width / Style.space(122))))
+    ? Math.max(1, Math.min(10, Math.floor(width / Style.space(filtering ? 156 : 122))))
     : Math.max(1, Math.min(10, Math.round(width / Style.space(170))))
   readonly property int maxRows: Math.max(1, Math.min(capacity > 6 ? 2 : 3, Math.floor(height / Style.space(178))))
   readonly property int pageRows: {
@@ -33,7 +38,8 @@ GridView {
     return best
   }
   readonly property int columns: Math.max(1, Math.min(capacity, compactCards ? count : Math.ceil(count / pageRows)))
-  readonly property real cardStride: Math.min(cellWidth, Math.round(cellHeight * 1.05))
+  readonly property real cardStride: Math.min(cellWidth, Math.max(
+    compactCards && filtering ? Style.space(156) : 0, Math.round(cellHeight * 1.05)))
   readonly property real topInset: Math.max(0, (height - Math.ceil(count / columns) * cellHeight) / 2)
   readonly property bool reorderable: !!service && !panel.stationFilter.trim()
     && !service.creatingStation && typeof service.setStationOrder === "function" && count > 1
@@ -266,7 +272,9 @@ GridView {
     GridView.onReused: pooled = false
     visible: !pooled
     readonly property string name: station.name || "Station"
-    readonly property bool radio: /.+ Radio$/i.test(name)
+    readonly property bool radio: !grid.filtering && !station.live && /.+ Radio$/i.test(name)
+    readonly property string detail: grid.filtering ? Api.stationDetail(station, true)
+      : station.live ? ["LIVE", station.location].filter(Boolean).join(" · ") : radio ? "RADIO" : ""
     readonly property bool currentStation: !!grid.service && grid.service.hasMedia
       && grid.service.stationPath === station.path
     readonly property bool pinned: !!grid.service && grid.service.isPinned(station.path)
@@ -294,7 +302,8 @@ GridView {
         : hover.hovered && grid.moving < 0 ? 1.025 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
       Accessible.role: grid.desktopCards ? Accessible.ListItem : Accessible.Button
-      Accessible.name: grid.desktopCards ? slot.name : "Play " + slot.name
+      Accessible.name: (grid.desktopCards ? slot.name : "Play " + slot.name)
+        + (slot.detail ? ", " + slot.detail : "")
       Accessible.description: slot.starting ? "Starting station" : slot.currentStation ? (grid.service.playing ? "Now playing" : "Paused") : ""
       Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.station.path)
       HoverHandler { id: hover }
@@ -350,8 +359,8 @@ GridView {
         }
         onClicked: mouse => {
           if (held || !pressedPath || pressedPath !== slot.station.path) return
-          if (mouse.button === Qt.RightButton) grid.service.togglePin(slot.station)
-          else if (grid.desktopCards) grid.panel.stationCursor = slot.index
+          if (mouse.button === Qt.RightButton) grid.pinStation(slot.station)
+          else if (grid.desktopCards) grid.panel.selectResult(slot.index)
           else grid.panel.playStation(slot.station.path)
         }
       }
@@ -363,9 +372,12 @@ GridView {
         objectName: "launchArt_" + slot.index
         y: Style.space(grid.touchLayout || grid.compactCards ? 5 : 8)
         width: parent.width - 2 * y
-        height: Math.max(1, parent.height - Style.space(grid.compactCards ? 55 : grid.touchLayout ? 72 : 80))
+        height: Math.max(1, parent.height - Style.space(grid.compactCards ? 55
+          : grid.touchLayout ? 72 : grid.filtering ? 90 : 80))
         thumbnail: slot.station.thumbnail || ""
-        cachedThumbnail: grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail, true) : ""
+        broadcastBadge: slot.station.badge || ""
+        cachedThumbnail: slot.station.cachedThumbnail
+          || (grid.service && grid.service.savedStationCover ? grid.service.savedStationCover(thumbnail, true) : "")
         tone: grid.panel.selectionAccent
         // Match the station API target. Resizing the window should never churn
         // between a 500px texture and an upsampled 960px copy of the same art.
@@ -376,19 +388,21 @@ GridView {
           id: playButton
           stationPath: slot.station.path
           objectName: "launchPlay_" + slot.index
-          anchors.horizontalCenter: parent.horizontalCenter
+          // Keep the call sign and the center of the station logo clear.
+          anchors.horizontalCenter: slot.station.live ? undefined : parent.horizontalCenter
+          anchors.left: slot.station.live ? parent.left : undefined
           anchors.bottom: parent.bottom
-          anchors.bottomMargin: Style.space(3)
+          anchors.bottomMargin: Style.space(slot.station.live ? 0 : 3)
           visible: grid.desktopCards
           enabled: grid.moving < 0 && !slot.starting
-          width: Style.space(44)
+          width: Style.space(slot.station.live && grid.compactCards ? 36 : 44)
           height: Math.min(width, parent.height)
           diameter: Style.space(34)
           glyphSize: Style.space(22)
           glyph: "󰐊"
           focusable: true
           accented: slot.highlighted
-          tooltipText: "Play " + slot.name
+          tooltipText: "Play " + slot.name + (slot.detail ? " · " + slot.detail : "")
           onClicked: grid.panel.playStation(slot.station.path)
         }
       }
@@ -396,8 +410,8 @@ GridView {
       Loader {
         objectName: "launchCurrent_" + slot.index
         anchors.left: art.left
-        anchors.bottom: art.bottom
-        anchors.margins: 5
+        anchors.leftMargin: slot.station.live ? 0 : 5
+        y: slot.station.live ? art.y : art.y + art.height - height - 5
         visible: active
         active: slot.visible && (slot.currentStation || slot.starting)
         sourceComponent: Rectangle {
@@ -430,14 +444,17 @@ GridView {
           text: slot.radio ? slot.name.slice(0, -6) : slot.name
           staticLines: 2
         }
-        Text {
+        FullLabel {
+          width: parent.width
           textFormat: Text.PlainText
-          anchors.horizontalCenter: parent.horizontalCenter
-          visible: slot.radio
-          text: "RADIO"
+          horizontalAlignment: Text.AlignHCenter
+          objectName: "launchDetail_" + slot.index
+          staticLines: grid.compactCards || grid.touchLayout ? 1 : 2
+          visible: !!slot.detail
+          text: slot.detail
           font.family: grid.panel.displayFamily
-          font.pixelSize: Style.space(grid.compactCards ? 9 : 10)
-          font.letterSpacing: 2
+          font.pixelSize: Style.space(grid.compactCards ? 10 : 12)
+          font.letterSpacing: slot.radio ? 2 : 0
           font.weight: Font.Medium
           color: slot.highlighted ? grid.panel.selectionAccent : grid.panel.muted
         }
@@ -447,18 +464,19 @@ GridView {
         objectName: "launchPin_" + slot.index
         anchors.right: art.right
         anchors.top: art.top
-        anchors.margins: Style.space(grid.touchLayout ? 3 : 5)
-        width: Style.space(grid.touchLayout ? 44 : 30)
+        anchors.margins: Style.space(grid.touchLayout ? 3 : 0)
+        width: Style.space(grid.touchLayout ? 44 : grid.compactCards ? 36 : 42)
         height: width
-        diameter: Style.space(grid.touchLayout ? 32 : 30)
+        diameter: Style.space(grid.touchLayout ? 32 : grid.compactCards ? 30 : 34)
+        focusable: grid.desktopCards
         glyph: slot.pinned ? "󰐃" : "󰤱"
         accented: slot.pinned
         Accessible.name: tooltipText + ", " + slot.name
         Accessible.checkable: true
         Accessible.checked: slot.pinned
         tooltipText: slot.pinned ? "Unpin from My list" : "Pin to My list"
-        visible: grid.touchLayout || slot.pinned || hover.hovered || slot.highlighted
-        onClicked: grid.service.togglePin(slot.station)
+        visible: grid.touchLayout || grid.filtering || slot.pinned || hover.hovered || slot.highlighted || activeFocus
+        onClicked: grid.pinStation(slot.station)
       }
       Rectangle {
         anchors.left: art.left

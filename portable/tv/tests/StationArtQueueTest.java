@@ -65,6 +65,25 @@ public final class StationArtQueueTest {
     check(next.url.equals("rotated"));
     q.complete(next, true);
     check(q.take() == null);
+    // A live search can immediately reuse a thumbnail from disk. Even a
+    // visible miss must stay local until that station is saved or selected.
+    q.begin();
+    q.want("radio", "logo", 208, true, true, false);
+    q.end();
+    Request logo = q.take();
+    check(logo.disk && logo.visible);
+    q.complete(logo, false);
+    check(q.take() == null);
+    q.begin();
+    q.want("radio", "logo", 208, true, true, false);
+    q.end();
+    check(q.take() == null);
+    q.begin();
+    q.want("radio", "logo", 208, true, true, true);
+    q.end();
+    check(q.take() == logo && !logo.disk);
+    q.complete(logo, true);
+    check(q.take() == null);
     System.out.println("Station art disk priority, request bounds, scrolling and reuse passed");
   }
 }

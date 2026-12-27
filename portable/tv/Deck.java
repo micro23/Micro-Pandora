@@ -2,6 +2,7 @@ package org.micro23.micropandora.tv32;
 
 import static android.view.KeyEvent.*;
 import static java.lang.Math.*;
+import static org.micro23.micropandora.tv32.StationGrid.radio;
 
 import android.app.ActivityManager;
 import android.app.AlertDialog;
@@ -78,11 +79,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
   boolean side, lyrics, full, results, autoHideStations;
   int zone = 0, col = 2, sel = 0, start = 0, popup = 0, choice = 0;
   String filter = "", catalogQuery = "", notice = "";
+  private StationGrid.Filter filterResults;
+  private String radioScope = "";
+  private final Set<String> pendingPins = new HashSet<>();
+  final Map<String, JSONArray> savedRadio = new HashMap<>();
+  private JSONArray catalogRows;
   AlertDialog catalogDialog;
   final String versionLabel;
   long until;
   final ArrayList<String[]> entries = new ArrayList<>();
-  final Set<String> pins;
+  final Set<String> pins = new HashSet<>();
+  final Set<String> radioPins = new HashSet<>();
   Bitmap cover;
   Canvas c;
   int pos, duration;
@@ -124,7 +131,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         Build.MANUFACTURER, Build.MODEL, Build.DEVICE, reportedGles);
     if (orbitComparison || directPresentationDevice) field.prepareDirect(p.stack, background);
     prefs = p.getSharedPreferences("stage", 0);
-    pins = new HashSet<>(sourcePreferences().getStringSet("pins", Collections.emptySet()));
+    loadPins();
     // Read defaults only for unset keys; upgrades respect any saved selection.
     setMode(prefs.getInt("mode", Shuffle.RANDOM_SELECTION));
     theme = AlbumBackdrop.saved(prefs.getInt("theme", AlbumBackdrop.COVER));
@@ -162,9 +169,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void setArt(TrackArtwork art) {
     Bitmap b = art == null ? null : art.cover;
-    cover = b;
+    cover = b == null && p.liveRadio() ? stationArt.cached(val("logoKey")) : b;
     boolean original = AlbumBackdrop.original(theme, b != null);
-    boolean effects = original && viz != 7;
+    boolean effects = original && !p.liveRadio() && viz != 7;
     if (paletteTheme==theme && paletteCover==b && shadedForEffects==effects) return;
     originalCover=original;
     shadedForEffects=effects;
@@ -232,10 +239,59 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return p.personalActive ? p.personal.prefs : prefs;
   }
 
+  private void loadPins() {
+    pins.clear();
+    for (String id : sourcePreferences().getStringSet("pins", Collections.emptySet()))
+      if (!radio(id)) pins.add(id);
+    syncRadioScope();
+  }
+
+  private void syncRadioScope() {
+    String scope = p.personalActive ? "" : p.radioScope;
+    if (radioScope.equals(scope)) return;
+    radioScope = scope;
+    radioPins.clear();
+    pendingPins.clear();
+    if (!scope.isEmpty())
+      radioPins.addAll(prefs.getStringSet("radio.pins." + scope, Collections.emptySet()));
+  }
+
+  private Set<String> pinSet(String id) {
+    return radio(id) ? radioPins : pins;
+  }
+
+  private boolean pinned(String id) {
+    return pinSet(id).contains(id);
+  }
+
+  private String lastStation() {
+    if (!radioScope.isEmpty()) {
+      String live = prefs.getString("radio.last." + radioScope, "");
+      if (radio(live)) return live;
+    }
+    String last = sourcePreferences().getString("last", "");
+    return radio(last) ? "" : last;
+  }
+
+  private void rememberStation(String id) {
+    SharedPreferences.Editor edit = sourcePreferences().edit();
+    if (!radioScope.isEmpty()) {
+      if (radio(id)) edit.putString("radio.last." + radioScope, id);
+      else edit.remove("radio.last." + radioScope);
+    }
+    if (id.isEmpty() || radio(id)) edit.remove("last");
+    else edit.putString("last", id);
+    edit.apply();
+  }
+
   void sourceChanged() {
     dismissCatalog();
-    pins.clear();
-    pins.addAll(sourcePreferences().getStringSet("pins",Collections.emptySet()));
+    loadPins();
+    filterResults = null;
+    catalogRows = null;
+    results = false;
+    savedRadio.clear();
+    pendingPins.clear();
     savingStation=false;
     popup=0; full=false; filter=""; catalogQuery="";
     setArt(null);
@@ -251,11 +307,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .putBoolean("lyrics", lyrics)
         .apply();
     sourcePreferences().edit().putStringSet("pins",new HashSet<>(pins)).apply();
+    if (!radioScope.isEmpty() && radioScope.equals(p.radioScope) && !p.personalActive)
+      prefs.edit().putStringSet("radio.pins." + radioScope, new HashSet<>(radioPins)).apply();
   }
 
   private final Runnable expireNotice = this::invalidate;
+  private boolean guidance;
 
   void say(String s) {
+    guidance = false;
     notice = s;
     until = SystemClock.uptimeMillis() + 4000;
     // Paused and station-management screens have no regular redraws.
@@ -264,29 +324,59 @@ final class Deck extends View implements Choreographer.FrameCallback {
     invalidate();
   }
 
+  // Remote guidance can replace an earlier hint, never a transport error,
+  // account notice or explicit update result still on screen.
+  private void hint(String text) {
+    if (!guidance && !notice.isEmpty() && SystemClock.uptimeMillis() < until) return;
+    say(text);
+    guidance = true;
+  }
+
+  private String[] stationRow(JSONArray row, boolean directory) {
+    String id = row.optString(0), name = row.optString(1), location = row.optString(4, "");
+    if (!radio(id)) return new String[] {id, name, row.optString(2, ""), row.optString(3, "")};
+    JSONArray saved = directory ? null : savedRadio.get(id);
+    if (saved != null) name = saved.optString(1, name);
+    String badge = StationGrid.label(row.optString(5), saved != null);
+    String detail = (results || !filter.isEmpty() ? badge : "LIVE")
+        + (location.isEmpty() ? "" : "   ·   " + location);
+    String mark = row.optString(6);
+    return new String[] {id, name, row.optString(2, ""), row.optString(3, ""), location,
+        detail, mark.isEmpty() ? row.optString(7) : mark, badge};
+  }
+
+  private void indexSavedRadio() {
+    savedRadio.clear();
+    if (p.personalActive) return;
+    for (int i = 0; i < p.rows.length(); i++) {
+      JSONArray row = p.rows.optJSONArray(i);
+      if (row != null && radio(row.optString(0))) savedRadio.put(row.optString(0), row);
+    }
+  }
+
   void rows(JSONArray data, boolean search) {
+    syncRadioScope();
+    indexSavedRadio();
+    if (filter.isEmpty()) filterResults = null;
     entries.clear();
     results = search;
-    String[] words = search || filter.isEmpty() ? null : filter.toLowerCase(Locale.ROOT).split(" +");
+    catalogRows = search ? data : null;
     for (int k = 0; k < (search ? 1 : 2); k++)
       for (int i = 0; i < data.length(); i++) {
         JSONArray row = data.optJSONArray(i);
         if (row == null) continue;
-        String id = row.optString(0), name = row.optString(1);
-        if (!search && pins.contains(id) != (k == 0)) continue;
-        boolean match = true;
-        if (words != null) {
-          String normalized = name.toLowerCase(Locale.ROOT);
-          for (String word : words)
-            if (!normalized.contains(word)) { match = false; break; }
-        }
-        if (match) entries.add(new String[] {id, name, row.optString(2, ""), row.optString(3, "")});
+        String id = row.optString(0);
+        if (!search && pinned(id) != (k == 0)) continue;
+        if (search || filterResults == null
+            || filterResults.matches(id, row.optString(1), row.optString(4, "")))
+          entries.add(stationRow(row, false));
       }
+    if (!search && filterResults != null) filterResults.appendTo(entries);
     measureStationDrawer();
     grid = new StationGrid(entries.size());
     sel = 0;
     start = 0;
-    String last = p.stationId.isEmpty() ? sourcePreferences().getString("last", "") : p.stationId;
+    String last = p.stationId.isEmpty() ? lastStation() : p.stationId;
     for (int i = 0; i < entries.size(); i++)
       if (entries.get(i)[0].equals(last)) { sel = i; break; }
     if (entries.isEmpty()) sel = !p.personalActive && filter.isEmpty() ? -1 : -2;
@@ -302,7 +392,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     // A search, filter, menu or station pick may be in progress. Replacing
     // a cached library must not reset a user's active screen or focus.
     JSONArray editing = popup == 5 ? p.rows.optJSONArray(editIndex) : null;
-    if (!results && (pressedArea == 2 || pressedArea == 5 || pressedArea == 6)) {
+    if (!results && (pressedArea == 2 || pressedArea == 5 || pressedArea == 6 || pressedArea == 7)) {
       // A touch-down index may now point at another station.
       pressedArea = -2;
       targetCount = 0;
@@ -315,6 +405,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       else removeAction = false;
     }
     if (results) {
+      syncRadioScope();
+      indexSavedRadio();
+      for (int i = 0; i < entries.size(); i++) {
+        if (radio(entries.get(i)[0])) entries.set(i, stationRow(catalogRows.optJSONArray(i), false));
+      }
       invalidate();
       return;
     }
@@ -450,6 +545,67 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
   }
 
+  static final int LOGO_BACKING = 0xff767a80;
+
+  // Brand marks can be wide or transparent. Show the entire logo on a
+  // square tile, with the same broadcast mark at every missing-art size.
+  void radioImage(Bitmap logo, float x, float y, float size) {
+    radioImage(logo, x, y, size, val("mark"));
+  }
+
+  void radioImage(Bitmap logo, float x, float y, float size, String mark) {
+    round(x, y, size, size, size * .10f, panel);
+    if (logo != null) {
+      float scale = size / max(logo.getWidth(), logo.getHeight());
+      float dx = (size - logo.getWidth() * scale) / 2;
+      float dy = (size - logo.getHeight() * scale) / 2;
+      imageBounds.set(x + dx, y + dy, x + size - dx, y + size - dy);
+      if (logo.hasAlpha()) {
+        brush.setColor(LOGO_BACKING);
+        c.drawRect(imageBounds, brush);
+      }
+      brush.setColor(WHITE);
+      c.drawBitmap(logo, null, imageBounds, brush);
+      return;
+    }
+    c.save();
+    boolean marked = !mark.isEmpty() && size >= 30;
+    c.translate(x + size / 2, y + size * (marked ? .32f : .42f));
+    float scale = size / (marked ? 138 : 100);
+    c.scale(scale, scale);
+    brush.setStrokeCap(Paint.Cap.ROUND);
+    brush.setStyle(Paint.Style.STROKE);
+    brush.setStrokeWidth(size < 80 ? 5 : 3);
+    brush.setColor(ink);
+    c.drawLine(-13, 35, 0, 5, brush);
+    c.drawLine(13, 35, 0, 5, brush);
+    c.drawLine(-8, 24, 8, 24, brush);
+    for (int i = 0; i < 3; i++) {
+      float radius = 14 + i * 10;
+      brush.setColor(alpha(accent, 255 - i * 38));
+      c.drawArc(-radius, -radius, radius, radius, -46, 92, false, brush);
+      c.drawArc(-radius, -radius, radius, radius, 134, 92, false, brush);
+    }
+    brush.setStyle(Paint.Style.FILL);
+    brush.setStrokeCap(Paint.Cap.BUTT);
+    brush.setColor(ink);
+    c.drawCircle(0, 0, size < 80 ? 7 : 5, brush);
+    c.restore();
+    if (marked) text(mark, x + size / 2, y + size * .79f, size * .19f, ink, size * .88f, true, true, false);
+  }
+
+  void stationBadge(String title, float x, float y) {
+    float width = "National".equals(title) ? 57 : 42;
+    round(x, y, width, 18, 5, stationFocus);
+    text(title, x + width / 2, y + 9, 11, stationText, width - 6, true, true, false);
+  }
+
+  void liveBadge(float x, float y) {
+    round(x, y, 43, 17, 5, stationFocus);
+    round(x + 6, y + 6, 5, 5, 3, stationText);
+    text("LIVE", x + 26, y + 8.5f, 10, stationText, 26, true, true, false);
+  }
+
   boolean focus(int z, int n) {
     return popup == 0 && zone == z && (z == 2 ? sel : col) == n;
   }
@@ -498,7 +654,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     boolean active = focus(2, index);
     round(x, 20, width, 34, 10, active ? stationFocus : alpha(ink, 22));
     icon(glyph, x + 18, 37, 16, active ? stationText : accent);
-    label(title, x + 34, 37, 13, active ? stationText : ink, width - 44);
+    boolean clear = index == -2 && (results || !filter.isEmpty());
+    label(title, x + 34, 37, 13, active ? stationText : ink, width - (clear ? 70 : 44));
+    if (clear) {
+      target(11, 0, x + width - 36, 17, 36, 40);
+      center("×", x + width - 17, 37, 20, active ? stationText : ink, 22);
+    }
   }
 
   // Register bounds in the same logical space and paint order as the controls.
@@ -559,14 +720,22 @@ final class Deck extends View implements Choreographer.FrameCallback {
           } else if (popup!=0) {
             choice=pressedItem;
             select();
+          } else if (pressedArea==7) {
+            zone=2;
+            sel=pressedItem;
+            if (canPinSelection()) pin(entries.get(sel)[0]);
+          } else if (pressedArea==11) {
+            if (results) rows(p.rows, false);
+            else library();
           } else if (pressedArea==8 && !full) {
             expand();
           } else if (pressedArea==9 && full) {
-            toggleLyrics();
+            if (p.liveRadio()) p.toggle();
+            else toggleLyrics();
           } else {
             zone=pressedArea;
             if (zone==2) sel=pressedItem; else col=pressedItem;
-            if (zone==2 && !results && sel>=0 && sel<entries.size()
+            if (zone==2 && canPinSelection()
                 && e.getEventTime()-e.getDownTime()>=550) pin(entries.get(sel)[0]);
             else select();
           }
@@ -594,12 +763,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     label(sel >= 0 && sel < count ? (sel + 1) + " / " + count : Integer.toString(count),
         205, 37, 13, muted, 94);
     gridButton(-2, 374, 290, "󰍉", results ? catalogQuery :
-        filter.isEmpty() ? (p.personalActive ? "Filter audio" : "Filter saved stations") : filter);
+        filter.isEmpty() ? (p.personalActive ? "Filter audio" : "Filter stations and live radio") : filter);
     gridButton(-1, 674, 138, results ? "󰐹" : "󰐕",
         results ? "My stations" : p.personalActive ? "Add music" : "Add station");
     gridButton(count, 822, 110, "󰒓", "Settings");
     if (count == 0) {
-      center(results || !filter.isEmpty() ? "No matches. Press Back to clear." :
+      center(searchingRadio() ? "Searching live radio…" : results || !filter.isEmpty() ? "No matches. Press Back to clear." :
           p.personalActive ? "Choose Add music to pick files or a folder." : "Choose Add station to find your first station.", 480, 265, 19, ink, 800);
       return;
     }
@@ -616,20 +785,29 @@ final class Deck extends View implements Choreographer.FrameCallback {
         float x = 480 + (j - (length - 1) * .5f) * (width + gap) - width / 2;
         target(2,i,x,y,width,height);
         String[] row = entries.get(i);
+        boolean live = radio(row[0]);
         boolean active = focus(2, i);
         if (active) round(x - 4, y - 4, width + 8, height + 8, 15, alpha(stationFocus, 80));
         round(x, y, width, height, 11, active ? stationFocus : shell);
         if (!active) outline(x, y, width, height, 11, false);
         sleeveBounds.set(x + 5, y + 5, x + 5 + art, y + 5 + art);
         if (!stationArt.draw(c, row, sleeveBounds, 8)) {
-          round(x + 5, y + 5, art, art, 8, panel);
-          icon("󰝚", x + 5 + art / 2, y + 5 + art / 2, art * .38f, accent);
+          if (live) radioImage(null, x + 5, y + 5, art, row[6]);
+          else {
+            round(x + 5, y + 5, art, art, 8, panel);
+            icon("󰝚", x + 5 + art / 2, y + 5 + art / 2, art * .38f, accent);
+          }
         }
-        if (pins.contains(row[0])) {
-          round(x + width - 30, y + 9, 21, 21, 11, stationFocus);
-          icon("󰐃", x + width - 19.5f, y + 19.5f, 14, stationText);
+        if (results || !filter.isEmpty()) {
+          if (live || !results) stationBadge(live ? row[7] : "Saved", x + 9, y + 9);
+        } else if (live) liveBadge(x + 9, y + 9);
+        boolean pin = pinned(row[0]);
+        if ((!results || live) && (pin || active || isInTouchMode())) {
+          target(7, i, x + width - 37, y, 37, 38);
+          round(x + width - 32, y + 8, 24, 24, 12, pin ? stationFocus : shell);
+          icon(pin ? "󰐃" : "󰤱", x + width - 20, y + 20, 16, pin ? stationText : ink);
         }
-        if (active) {
+        if (active && !live) {
           round(x + 10, y + art - 25, 25, 25, 13, stationFocus);
           icon(results ? "󰐕" : "󰐊", x + 23, y + art - 12.5f, 18, stationText);
         }
@@ -646,8 +824,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     // Keep the remote actions readable even with a long station title.
     if (sel >= 0 && sel < count) {
       String[] row = entries.get(sel);
-      String hint = grid.hint(results, pins.contains(row[0]), isInTouchMode());
-      text(row[1], 32, 508, 16, ink, 490, false, true, false);
+      String hint = grid.hint(results, pinned(row[0]), isInTouchMode(), radio(row[0]));
+      text(radio(row[0]) && !row[4].isEmpty() ? row[1] + "   ·   " + row[4] : row[1],
+          32, 508, 16, ink, 490, false, true, false);
       float extent = fittedTextWidth(hint, 14, false, 388);
       label(hint, 928 - extent, 508, 14, muted, 388);
     } else {
@@ -674,7 +853,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     outline(8, 8, width, 462, 15, false);
 
     text(results ? "Add station" : "Stations", 25, 29, 24, ink, 200 + extra, false, true, false);
-    label(results ? "Select a result to add it" : "Your library", 26, 49, 12.5f, quiet, 193 + extra);
+    label(results ? "Select live radio to play" : p.personalActive ? "Your library" : "Saved stations and live radio",
+        26, 49, 12.5f, quiet, 193 + extra);
     round(right - 50, 19, 33, 33, 16, alpha(key, light ? 25 : 34));
     for (int j = 0; j < 4; j++) {
       float h = j == 1 ? 15 : j == 2 ? 11 : j == 3 ? 7 : 8;
@@ -688,7 +868,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(20, 65, searchW - 2, 32, 7, search ? picked : control);
     icon("󰍉", 36, 81, 16, search ? onPicked : key);
     label(results ? catalogQuery : filter.isEmpty() ? "Filter" : filter, 51, 81, 13.5f,
-        search ? onPicked : ink, searchW - 42);
+        search ? onPicked : ink, searchW - (searching ? 68 : 42));
+    if (searching) {
+      target(11, 0, 19 + searchW - 32, 62, 32, 39);
+      center("×", 19 + searchW - 16, 81, 19, search ? onPicked : ink, 22);
+    }
     target(2, -1, addX, 62, 65, 39);
     round(addX, 64, 65, 34, 8, add ? key : divider);
     round(addX + 1, 65, 63, 32, 7, add ? picked : addFill);
@@ -703,7 +887,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (count == 0) {
       round(mid - 23, 193, 46, 46, 14, alpha(key, light ? 25 : 32));
       icon(searching ? "󰍉" : "󰐹", mid, 216, 24, key);
-      text(searching ? "No matches" : "No stations yet", mid, 254, 19, ink,
+      text(searchingRadio() ? "Searching live radio…" : searching ? "No matches" : "No stations yet", mid, 254, 19, ink,
           width - 27, true, true, false);
       center(searching ? "Press Back to clear search" : p.personalActive ? "Choose Add music" : "Choose Add to find a station",
           mid, 280, 13.5f, quiet, width - 26);
@@ -713,8 +897,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     warmNeighbors(start, start + VISIBLE_ROWS, 2);
     for (int i = start; i < min(count, start + VISIBLE_ROWS); i++) {
       String[] row = entries.get(i);
-      boolean selected = focus(2, i), active = row[0].equals(p.stationId),
-          pinned = pins.contains(row[0]);
+      boolean selected = focus(2, i), active = row[0].equals(p.stationId), live = radio(row[0]),
+          pinned = pinned(row[0]);
       float y = 142 + (i - start) * 42;
       target(2, i, 16, y - 21, width - 22, 42);
       int fg = selected ? onPicked : ink;
@@ -728,12 +912,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       sleeveBounds.set(28, y - 15, 58, y + 15);
       if (!stationArt.draw(c, row, sleeveBounds, 5)) {
-        round(28, y - 15, 30, 30, 5, alpha(key, 35));
-        icon("󰐹", 43, y, 16, detail);
+        if (live) radioImage(null, 28, y - 15, 30, row[6]);
+        else {
+          round(28, y - 15, 30, 30, 5, alpha(key, 35));
+          icon("󰐹", 43, y, 16, detail);
+        }
       }
-      text(row[1], mid, active ? y - 6.5f : y, STATION_NAME_SIZE, fg,
+      boolean hasDetail = active || live || searching;
+      text(row[1], mid, hasDetail ? y - 6.5f : y, STATION_NAME_SIZE, fg,
           width - STATION_NAME_PADDING, true, selected || active, false);
-      if (active) {
+      if (live) {
+        text(active ? (running ? "LIVE   ·   NOW PLAYING" : connectingLive() ? "LIVE   ·   CONNECTING" : "LIVE   ·   PAUSED") : row[5],
+            mid, y + 10, 10.5f, detail, width - STATION_NAME_PADDING, true, true, false);
+      } else if (searching && !active) {
+        center(results ? "Pandora" : "Saved", mid, y + 10, 11, detail, width - STATION_NAME_PADDING);
+      } else if (active) {
         String status = running ? "NOW PLAYING" : "PAUSED";
         float statusWidth = running ? nowPlayingWidth : pausedWidth;
         float meterX = mid - (statusWidth + 16) / 2;
@@ -743,7 +936,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
         text(status, mid + 8, y + 10, 10.5f, detail, statusWidth, true, true, false);
       }
-      if (pinned) icon("󰐃", right - 31, y, 14, selected || active ? detail : quiet);
+      if ((!results || live) && (pinned || selected || isInTouchMode())) {
+        target(7, i, right - 50, y - 20, 36, 40);
+        icon(pinned ? "󰐃" : "󰤱", right - 32, y, 17, selected || active ? detail : quiet);
+      }
     }
     if (count > VISIBLE_ROWS) {
       float rail = 293, h = max(18, rail * VISIBLE_ROWS / count);
@@ -761,11 +957,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }
     icon("󰒓", 34, 446, 15, settings ? onPicked : key);
     text("Settings", 49, 446, 14, settings ? onPicked : ink, 69, false, settings, false);
-    String hint = results ? (sel == -2 ? "Search again" : sel == -1 ? "My stations" : "Select to add")
-        : sel == -1 ? (p.personalActive ? "Open Music Sources" : "Search Pandora")
+    String hint = canPinSelection() && radio(entries.get(sel)[0])
+        ? (pinned(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
+        : results ? (sel == -2 ? "Search again" : sel == -1 ? "My stations" : "Select to add")
+        : sel == -1 ? (p.personalActive ? "Open Music Sources" : "Find a station")
         : searching && count > 0 ? "Back to clear"
         : sel >= 0 && sel < count
-            ? (pins.contains(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
+            ? (pinned(entries.get(sel)[0]) ? "Left to unpin" : "Left to pin")
             : "Rewind to close";
     float hintRight = right - 15, hintWidth = min(139, hintRight - 130);
     center(hint, hintRight - hintWidth / 2, 446, 12.5f, quiet, hintWidth);
@@ -779,11 +977,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void header(float x) {
+    boolean live = p.liveRadio();
     float fullX = TvControlLayout.fullScreenX(x);
     target(1, HeaderControls.STATIONS.ordinal(), x, 3, 78, 36);
     target(1, HeaderControls.FULL_SCREEN.ordinal(), fullX, 3, TvControlLayout.FULLSCREEN_WIDTH + 6, 36);
-    target(1, HeaderControls.VISUALIZER.ordinal(), 737, 3, 86, 36);
-    target(1, HeaderControls.LYRICS.ordinal(), 824, 3, 59, 36);
+    if (!live) {
+      target(1, HeaderControls.VISUALIZER.ordinal(), 737, 3, 86, 36);
+      target(1, HeaderControls.LYRICS.ordinal(), 824, 3, 59, 36);
+    }
     target(1, HeaderControls.SETTINGS.ordinal(), 884, 3, 33, 36);
     target(1, HeaderControls.HELP.ordinal(), 917, 3, 37, 36);
     tile(x, 9, 72, 24, focus(1, HeaderControls.STATIONS.ordinal()), shell);
@@ -797,13 +998,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
     icon("󰊓", fullX + 11, 21, 11, ink);
     center("Full screen", fullX + 48, 21, 11, ink, TvControlLayout.FULLSCREEN_WIDTH - 22);
     float tx = 885;
-    tile(tx - 144, 9, 80, 24, focus(1, HeaderControls.VISUALIZER.ordinal()), shell);
-    icon(marks[OrbitComparison.mode(selected(),orbitComparison)], tx - 132, 21, 11, accent);
-    center(visualizerName(), tx - 102, 21, 10, ink, 46);
-    icon("󰅀", tx - 73, 21, 10, muted);
-    tile(tx - 59, 9, 54, 24, focus(1, HeaderControls.LYRICS.ordinal()), shell);
-    icon("󰎈", tx - 48, 21, 11, lyrics ? accent : muted);
-    center("Lyrics", tx - 26, 21, 10, lyrics ? ink : muted, 34);
+    if (live) liveBadge(tx - 54, 12.5f);
+    else {
+      tile(tx - 144, 9, 80, 24, focus(1, HeaderControls.VISUALIZER.ordinal()), shell);
+      icon(marks[OrbitComparison.mode(selected(),orbitComparison)], tx - 132, 21, 11, accent);
+      center(visualizerName(), tx - 102, 21, 10, ink, 46);
+      icon("󰅀", tx - 73, 21, 10, muted);
+      tile(tx - 59, 9, 54, 24, focus(1, HeaderControls.LYRICS.ordinal()), shell);
+      icon("󰎈", tx - 48, 21, 11, lyrics ? accent : muted);
+      center("Lyrics", tx - 26, 21, 10, lyrics ? ink : muted, 34);
+    }
     tile(tx, 9, 952 - tx, 24, false, shell);
     for (int i = 0; i < tools.length; i++) {
       float cx = tx + 17 + 32 * i;
@@ -814,6 +1018,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   String val(String k) {
     return p.track == null ? "" : p.track.optString(k);
+  }
+
+  boolean connectingLive() {
+    return p.liveRadio() && !p.ready && !p.retry;
   }
 
   private static final float[] CONTROL_X = {408, 442, 480, 518, 552};
@@ -833,7 +1041,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void footer() {
     // No shared player pill. Keep contrast immediately beneath the glyphs
     // and time/progress, while leaving the intervening artwork uncovered.
+    boolean live = p.liveRadio();
     for (int k = 0; k < 5; k++) {
+      if (live && k != PlaybackControls.PLAY.ordinal()) continue;
       boolean enabled = p.controlEnabled(CONTROLS[k]);
       boolean rated = (k == 0 && val("rating").equals("DOWN")) || (k == 4 && val("rating").equals("UP"));
       float x = CONTROL_X[k];
@@ -847,7 +1057,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         round(x - 17, 482, 34, 34, 17, -1);
         brush.setShader(null);
         if (focused) outline(x - 19, 480, 38, 38, 19, true);
-        icon(running ? "󰏤" : "󰐊", x, 499, 20, transport.playGlyph);
+        icon(running || connectingLive() ? "󰏤" : "󰐊", x, 499, 20, transport.playGlyph);
       } else {
         if (focused) {
           round(x - 14, 485, 28, 28, 6, transport.focus);
@@ -862,6 +1072,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
       }
     }
+    if (live) return;
     if (elapsedSecond != pos / 1000) {
       elapsedSecond = pos / 1000;
       elapsed = p.stamp(pos);
@@ -888,14 +1099,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   private void meter(boolean playing) {
     running = playing;
-    pos = p.ready ? max(0, p.player.getCurrentPosition()) : 0;
-
+    if (p.liveRadio()) return;
     if (lastTrack != p.index) {
       lastTrack = p.index;
       duration = 0;
       env = new Envelope();
       levels = env.display;
     }
+    pos = p.ready ? max(0, p.player.getCurrentPosition()) : 0;
     if (p.ready && duration <= 0) duration = max(0, p.player.getDuration());
     viz = rotation.tick(SystemClock.elapsedRealtime(), running);
     if (running && viz != 7 && popup != 5) env.step(p.bands, pos, viz);
@@ -907,7 +1118,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private float stationWidth;
 
   void stage(float left) {
-    if (viz == 3 && flight == null) {
+    boolean live = p.liveRadio();
+    int mode = VisualizerFrameState.displayMode(viz, p.track != null, live);
+    if (mode == 3 && flight == null) {
       flight = new Flight();
       p.io.execute(() -> {
         Bitmap atlas = asset("starling-flight.png");
@@ -917,7 +1130,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         });
       });
     }
-    if (viz == 3 && full && !originalCover && !requestedHorizon) {
+    if (mode == 3 && full && !originalCover && !requestedHorizon) {
       requestedHorizon = true;
       p.io.execute(() -> {
         Bitmap sky = asset("starling-sky.jpg");
@@ -928,11 +1141,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       });
     }
     float width = 952 - left, cx = left + width / 2, available = 2 * min(cx - left, 952 - cx) - 18;
-    float reserve = lyrics && p.lrc.length() > 0 ? lyricStrip.prepare(this,full ? 928 : available) : 0;
+    float reserve = !live && lyrics && p.lrc.length() > 0 ? lyricStrip.prepare(this,full ? 928 : available) : 0;
     boolean singing = reserve > 0;
     float bottom = singing ? 459 - reserve : 467;
-    float size = STAGE_SIZES[viz];
-    if (singing) size -= (viz == 4 ? 19 : 52) + max(0,reserve-70)*.55f;
+    float size = STAGE_SIZES[mode];
+    if (singing) size -= (mode == 4 ? 19 : 52) + max(0,reserve-70)*.55f;
     if (p.track == null) size = 155;
     float title = min(37, 20 + size * .077f), y = 54 + size;
     String name = p.track == null ? "Opening station…" : val("name");
@@ -944,7 +1157,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         sy = by + (album.isEmpty() ? 0 : 21);
     float space = max(37, bottom - sy - 12);
     Field.Frame a = new Field.Frame();
-    a.mode = p.track == null ? 7 : viz;
+    a.mode = mode;
     a.left = left + 6;
     a.right = 946;
     a.top = 46;
@@ -958,22 +1171,25 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.center = 480;
       a.top = 2;
       // Orbit extends its ring below the stage. Leave it clear of the captions.
-      a.bottom = (singing ? 449 - reserve : 454) - (viz == 2 ? 10 : 0);
+      a.bottom = (singing ? 449 - reserve : 454) - (mode == 2 ? 10 : 0);
       a.space = a.bottom - a.top;
       a.safe = 0;
-      if (viz == 3) flight.draw(c, birds, originalCover ? null : horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
+      if (mode == 3) flight.draw(c, birds, originalCover ? null : horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
       immersive.draw(this, a, singing);
-      if (!running) {
+      if (!running && !connectingLive()) {
         round(451, 24, 58, 35, 17, shell);
         icon("󰏤", 480, 41, 23, ink);
       }
       return;
     }
     // Main stage is edge-to-edge artwork; focus outlines belong to controls.
-    if (p.track != null && viz == 3)
+    if (mode == 3)
       flight.draw(c, birds, null, left + 12, sy + 13, width - 24, space, env, visualColors, theme == 2);
     if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
-    image(cover, cx - size / 2, 54, size);
+    if (live) {
+      radioImage(cover, cx - size / 2, 54, size);
+      target(8, 0, cx - size / 2, 54, size, size);
+    } else image(cover, cx - size / 2, 54, size);
     brush.clearShadowLayer();
     if (theme != 2) brush.setShadowLayer(4, 0, 2, 0xff000000);
     float titleWidth = text(name, cx, ty, title, ink, available, true, true, false);
@@ -984,20 +1200,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
       center(p.station, cx, ty + 37, 15, muted, available);
       return;
     }
-    if (!p.station.equals(measuredStation)) {
-      measuredStation = p.station;
-      stationWidth = min(299, max(104, fittedTextWidth(p.station, 10.2f, true, 269) + 36));
+    String station = live ? (pinned(p.stationId) ? "Unpin station" : "Pin station") : p.station;
+    if (!station.equals(measuredStation)) {
+      measuredStation = station;
+      stationWidth = min(299, max(104, fittedTextWidth(station, 10.2f, true, 269) + 36));
     }
     float sw = min(available, stationWidth);
     // Keep tall peaks away from wide titles and credits, including non-Latin text.
     a.safe = TvControlLayout.protectedWidth(size, sw, titleWidth, max(artistWidth, albumWidth), available);
     round(cx - sw / 2, sy - 10, sw, 20, 10, shell);
     outline(cx - sw / 2, sy - 10, sw, 20, 10, focus(3, 0));
-    indicator(cx - sw / 2 + 10, sy);
-    if (viz != 7) target(8,0,a.left,sy+14,a.right-a.left,bottom-sy-14);
+    if (!live) indicator(cx - sw / 2 + 10, sy);
+    if (mode != 7) target(8,0,a.left,sy+14,a.right-a.left,bottom-sy-14);
     target(3,0,cx-sw/2,sy-14,sw,28);
-    text(p.station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
-    icon(pins.contains(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
+    text(station, cx, sy, 10.2f, ink, sw - 30, true, true, false);
+    icon(pinned(p.stationId) ? "󰐃" : "󰤱", cx + sw / 2 - 10, sy, 10, accent);
     if (singing) lyricStrip.draw(this, a, cx, 462, ink, muted);
   }
 
@@ -1006,14 +1223,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
       say("Choose a station to start the visualizer.");
       return;
     }
-    if (viz == 7) {
+    if (viz == 7 && !p.liveRadio()) {
       setMode(0);
       save();
     }
     full = true;
     zone = 0;
     col = 2;
-    say("Left: lyrics    •    Right: effects    •    Back or tap visualizer: player");
+    hint(p.liveRadio() ? "Select to pause or play   ·   Back to return"
+        : "Left for lyrics   ·   Right for effects   ·   Back to return");
   }
 
   String[] options() {
@@ -1025,28 +1243,33 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Visualizer     ·     " + visualizerName(),
         "Manage stations",
         "Auto-hide Stations",
+        "Music sources",
+        p.personalActive ? "Switch to Pandora" : "Sign out",
         "Updates",
         "Update preferences",
-        p.personalActive ? "Switch to Pandora" : "Sign out",
-        "Music sources",
         "Back to player"
       };
     if (popup == 4) return new String[] {"Cancel", "Sign out of Pandora"};
     return new String[] {
       "Back     ·     Stations / Player",
       "Up from Play     ·     Pin this station",
-      "Menu     ·     Visualizers",
-      "Next / Fast Forward     ·     Skip song",
+      p.liveRadio() ? "Menu     ·     Settings" : "Menu     ·     Visualizers",
+      p.liveRadio() ? "Select or Play/Pause     ·     Pause or rejoin live" : "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
       "Rewind     ·     Show or hide Stations",
-      "Left past Thumbs down     ·     Stations",
-      "Full screen     ·     Left lyrics / Right effect",
-      "Full screen     ·     Back, Up, Down or tap visualizer to return",
+      p.liveRadio() ? "Left from Play     ·     Stations" : "Left past Thumbs down     ·     Stations",
+      p.liveRadio() ? "Full screen     ·     Select to play or pause" : "Full screen     ·     Left lyrics / Right effect",
+      p.liveRadio() ? "Full screen     ·     Back, Up, Down or tap artwork to return"
+          : "Full screen     ·     Back, Up, Down or tap visualizer to return",
       "Select to return"
     };
   }
 
   void menu(int which) {
+    if (which == 1 && p.liveRadio()) {
+      full = false;
+      which = 2;
+    }
     popup = which;
     choice = which == 1 ? visualizerChoice() : 0;
     invalidate();
@@ -1072,8 +1295,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
       boolean playing = row.optString(0).equals(p.stationId);
       round(46, y, 868, 53, 10, current ? mix(shell, accent, .24f) : alpha(ink, 15));
       if (current) outline(46, y, 868, 53, 10, true);
-      image(stationArt.get(row.optString(2), row.optString(3)), 54, y + 6, 41);
-      text(row.optString(1), 112, y + 26, 16, ink, 495, false, current, false);
+      Bitmap art = stationArt.get(row.optString(2), row.optString(3));
+      boolean live = radio(row.optString(0));
+      if (live) radioImage(art, 54, y + 6, 41, row.optString(6).isEmpty() ? row.optString(7) : row.optString(6));
+      else image(art, 54, y + 6, 41);
+      if (live) liveBadge(112, y + 18);
+      text(row.optString(1), live ? 166 : 112, y + 26, 16, ink, live ? 441 : 495, false, current, false);
       boolean rename = current && !removeAction;
       boolean remove = current && removeAction;
       round(635, y + 10, 123, 33, 17, rename ? stationFocus : alpha(ink, 16));
@@ -1102,9 +1329,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     AlertDialog.Builder dialog = new AlertDialog.Builder(p).setNegativeButton("Cancel", null);
     if (remove) {
       dialog.setTitle("Remove “" + name + "”?")
-          .setMessage(p.personalActive ? "This removes the source. For a picked folder, it also revokes access and forgets favorites from that folder. Your audio files are not deleted."
+          .setMessage(radio(key) ? "This removes the saved live station from your library on this TV."
+              : p.personalActive ? "This removes the source. For a picked folder, it also revokes access and forgets favorites from that folder. Your audio files are not deleted."
               : "This removes the station from your Pandora library on every device.")
-          .setPositiveButton(p.personalActive ? "Remove source" : "Remove from Pandora", (d, k) -> saveStation(key, true, ""));
+          .setPositiveButton(radio(key) ? "Remove station" : p.personalActive ? "Remove source" : "Remove from Pandora",
+              (d, k) -> saveStation(key, true, ""));
     } else {
       EditText input = new EditText(p);
       input.setSingleLine(true);
@@ -1142,10 +1371,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (p.deck != this) return;
       p.rows = response.getJSONArray("rows");
       if (remove) {
-        pins.remove(key);
-        if (key.equals(sourcePreferences().getString("last", ""))) sourcePreferences().edit().remove("last").apply();
+        pinSet(key).remove(key);
+        if (key.equals(lastStation())) rememberStation("");
         save();
-      } else if (key.equals(p.stationId)) p.station = title;
+      } else if (key.equals(p.stationId)) {
+        p.station = title;
+        if (p.liveRadio()) p.track.put("name", title);
+      }
       removeAction = false;
       library();
       say(remove ? "Station removed" : "Station renamed");
@@ -1177,10 +1409,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Visualizer",
       "Stations",
       "Auto-hide Stations",
+      "Music sources",
+      p.personalActive ? "Pandora radio" : "Pandora account",
       "App updates",
       "Update preferences",
-      p.personalActive ? "Pandora radio" : "Pandora account",
-      "Music Sources",
       "Now playing"
     };
     String[] captions = {
@@ -1189,31 +1421,33 @@ final class Deck extends View implements Choreographer.FrameCallback {
       visualizerName(),
       "Manage stations",
       autoHideStations ? "On" : "Off",
+      p.personalActive ? "Personal library" : "Pandora",
+      p.personalActive ? "Switch" : "Sign out",
       p.updates.status,
       !p.updates.enabled() ? "Off" : p.updates.autoInstall() ? "Install when idle" : "Checks on",
-      p.personalActive ? "Switch" : "Sign out",
-      p.personalActive ? "Personal library" : "Pandora",
       "Return"
     };
     String[] notes = {
-      "Select for album artwork, a soft color wash, dark or light.",
+      "Choose artwork, album colors, dark or light.",
       p.personalActive ? "Timed lyrics are not fetched for personal music." : "Use song details to find timed lyrics on LRCLIB.",
       "Choose how the player responds to music.",
-      p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove stations from Pandora.",
-      "Hide the list when your chosen station starts playing.",
-      "Check the TV update feed for a signed Android app update.",
-      "Change automatic checks or opt in to installing when the player is idle.",
+      p.personalActive ? "Rename or remove a source without deleting its music." : "Rename or remove Pandora and saved live stations.",
+      "Close the list when playback starts.",
+      "Choose Pandora, live radio or your own audio.",
       p.personalActive ? "Return to your Pandora stations and personal settings." : "Your saved session is encrypted on this TV.",
-      "Play from Pandora, audio files, or a trusted HTTPS source.",
+      "Check for an update.",
+      "Manage downloads and installation when idle.",
       versionLabel
     };
+    int visible = 0;
     for (int j = 0; j < names.length; j++) {
-      float y = 86 + j * 37;
+      if (!HeaderControls.showSetting(j, p.liveRadio())) continue;
+      float y = 86 + visible++ * 37;
       target(4,j,x,y,w,35);
       tile(x, y, w, 35, choice == j, alpha(ink, 18));
       text(names[j], x + 14, y + 12, 14, ink, w - 162, false, true, false);
-      label(notes[j], x + 14, y + 26, 10.5f, muted, w - 165);
-      round(x + w - 138, y + 5, 124, 25, j == 8 ? 13 : 6, j == 8 ? alpha(accent, 64) : alpha(ink, 26));
+      label(notes[j], x + 14, y + 26, 11.5f, muted, w - 165);
+      round(x + w - 138, y + 5, 124, 25, j == 5 ? 13 : 6, j == 5 ? alpha(accent, 64) : alpha(ink, 26));
       center(captions[j], x + w - 76, y + 18, 12, ink, 116);
     }
   }
@@ -1280,7 +1514,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.orbitVariant = a.mode == 2 ? orbitVariant : OrbitComparison.CONTROL;
     a.immediate = immediateVisuals && (a.mode == 2 || a.mode == 5);
     a.full = full;
-    a.playing = running;
+    a.playing = running && l.mode != 7;
     a.position = pos;
     a.left = l.left;
     a.right = l.right;
@@ -1349,8 +1583,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void schedule() {
-    // The idle library only redraws for focus, artwork and status changes.
-    if (!scheduled && !launchGrid() && p.foreground && isAttachedToWindow()) {
+    // The library and live radio only redraw for focus, artwork, long
+    // text, or transport changes. Neither needs a playback frame clock.
+    if (!scheduled && VisualizerFrameState.needsClock(launchGrid(), p.liveRadio())
+        && p.foreground && isAttachedToWindow()) {
       scheduled = true;
       Choreographer.getInstance().postFrameCallbackDelayed(this, running && viz != 7 && popup != 5 ? 0 : 150);
     }
@@ -1359,7 +1595,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   @Override
   public void doFrame(long ns) {
     scheduled = false;
-    if (!p.foreground || !isAttachedToWindow() || launchGrid()) return;
+    if (!p.foreground || !isAttachedToWindow()
+        || !VisualizerFrameState.needsClock(launchGrid(), p.liveRadio())) return;
     // Choreographer already follows the active display cadence.
     int previousPosition = pos, previousDuration = duration, previousTrack = lastTrack;
     boolean active = running;
@@ -1422,10 +1659,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     stationArt.end();
     if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
       if (libraryOnly || popup == 5) round(20, 490, 920, 35, 10, shell);
-      float w = min(649, notice.length() * 6.4f + 40);
+      float w = min(892, fittedTextWidth(notice, 14, false, 862) + 30);
       float y = libraryOnly || popup == 5 ? 508 : full ? (running ? 42 : 77) : 452;
       round(480 - w / 2, y - 14, w, 28, 9, shell);
-      center(notice, 480, y, 12, ink, w - 20);
+      center(notice, 480, y, 14, ink, w - 20);
     }
     c.restore();
     c = null;
@@ -1450,20 +1687,24 @@ final class Deck extends View implements Choreographer.FrameCallback {
                     : zone == 2 ? stationDescription()
                     : p.track == null
                         ? "Micro-Pandora station library"
+                        : p.liveRadio() ? "Live radio, " + p.station + (running ? ", playing" : connectingLive() ? ", connecting" : ", paused")
                         : running ? "Playing with " + visualizerName() : "Paused";
-    if (full && popup == 0) description += ". Full screen. Tap the visualizer or press Back to return.";
+    if (full && popup == 0) description += p.liveRadio()
+        ? ". Full screen. Tap the artwork or press Back to return."
+        : ". Full screen. Tap the visualizer or press Back to return.";
     if (!description.equals(getContentDescription())) setContentDescription(description);
     publish();
     schedule();
   }
 
   String stationDescription() {
-    if (sel == -2) return results ? "Search Pandora" : "Filter stations";
+    if (sel == -2) return results ? "Search Pandora and live radio" : "Filter stations";
     if (sel == -1) return results ? "My stations" : p.personalActive ? "Add music" : "Add station";
     if (sel >= entries.size()) return "Settings";
     String[] row = entries.get(sel);
-    return (results ? "Pandora search, " : "Stations, ") + (sel + 1) + " of " + entries.size()
-        + ", " + row[1] + (!results && pins.contains(row[0]) ? ", pinned" : "");
+    return (results ? "Station search, " : "Stations, ") + (sel + 1) + " of " + entries.size()
+        + ", " + row[1] + (radio(row[0]) ? ", live radio, " + row[4] : "")
+        + (pinned(row[0]) ? ", pinned" : "");
   }
 
   void library() {
@@ -1482,7 +1723,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void closeStations() {
     full = false;
     popup = 0;
-    notice = "";
+    if (guidance) notice = "";
     side = false;
     zone = 0;
     col = 2;
@@ -1493,9 +1734,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void openStations() {
     popup = 0;
-    notice = "";
+    if (guidance) notice = "";
     showSide();
-    library();
+    if (!results && filter.isEmpty()) library();
     requestFocus();
   }
 
@@ -1506,33 +1747,111 @@ final class Deck extends View implements Choreographer.FrameCallback {
     save();
   }
 
+  private boolean canPinSelection() {
+    return sel >= 0 && sel < entries.size() && (!results || radio(entries.get(sel)[0]));
+  }
+
+  private int savedIndex(String id) {
+    int index = 0;
+    while (index < p.rows.length() && !id.equals(p.rows.optJSONArray(index).optString(0))) index++;
+    return index;
+  }
+
   void pin(String id) {
     if (id.startsWith("SF:") || id.isEmpty()) return;
-    boolean add = pins.add(id);
-    if (!add) pins.remove(id);
+    if (radio(id)) {
+      if (p.personalActive || radioScope.isEmpty()) return;
+      if (savedIndex(id) == p.rows.length()) {
+        if (!pendingPins.add(id)) return;
+        String scope = radioScope;
+        p.request("create", id, "", 0, reply -> {
+          if (p.deck != this || !scope.equals(radioScope)) return;
+          pendingPins.remove(id);
+          JSONArray created = reply.getJSONArray("created");
+          if (!id.equals(created.optString(0))) {
+            say("Could not save this live station.");
+            return;
+          }
+          p.rows.put(savedIndex(id), created);
+          radioPins.add(id);
+          save();
+          refreshed(p.rows);
+          say("Live station saved and pinned");
+        }, error -> {
+          pendingPins.remove(id);
+          if (p.deck == this && scope.equals(radioScope)) say(error);
+        });
+        return;
+      }
+    }
+    Set<String> source = pinSet(id);
+    boolean add = source.add(id);
+    if (!add) source.remove(id);
     save();
-    rows(p.rows, false);
-    for (int i = 0; i < entries.size(); i++) if (entries.get(i)[0].equals(id)) sel = i;
+    if (!results) {
+      rows(p.rows, false);
+      for (int i = 0; i < entries.size(); i++) if (entries.get(i)[0].equals(id)) sel = i;
+    }
     say(add ? "Pinned to My list" : "Removed from My list");
   }
 
   void filterSavedStations() {
     EditText edit = new EditText(p);
     edit.setSingleLine();
+    edit.setSaveEnabled(false);
+    edit.setFilters(new InputFilter[] {new InputFilter.LengthFilter(128)});
+    edit.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     edit.setText(filter);
-    edit.setHint(p.personalActive ? "Filter your audio" : "Filter your saved stations");
+    edit.selectAll();
+    edit.setHint(p.personalActive ? "Filter your audio" : "Name, call sign, frequency or city");
     AlertDialog dialog = new AlertDialog.Builder(p)
-        .setTitle(p.personalActive ? "Filter your audio" : "Filter saved stations")
+        .setTitle(p.personalActive ? "Filter your audio" : "Filter saved stations and live radio")
         .setView(edit)
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Filter", (d, k) -> {
+          if (p.deck != this) return;
           filter = edit.getText().toString().trim();
+          StationGrid.Filter lookup = new StationGrid.Filter(filter, !p.personalActive);
+          filterResults = lookup;
           showSide();
           rows(p.rows, false);
+          if (lookup.pending) searchRadio(lookup);
         })
         .create();
+    if (!p.personalActive)
+      dialog.setMessage("Playing or pinning a live station saves it on this TV.");
     dialog.show();
+    edit.setOnEditorActionListener((v, action, event) -> {
+      if (action != EditorInfo.IME_ACTION_SEARCH && action != EditorInfo.IME_ACTION_DONE) return false;
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      return true;
+    });
     edit.requestFocus();
+  }
+
+  private boolean searchingRadio() {
+    return !results && filterResults != null && filterResults.pending;
+  }
+
+  private void searchRadio(StationGrid.Filter lookup) {
+    // Make saved matches immediately available. A refresh may change the library
+    // before the local catalog returns, so merge into the latest rows by ID.
+    p.request("radio-search", lookup.query, "", 0, response -> {
+      if (p.deck != this || lookup != filterResults) return;
+      lookup.pending = false;
+      JSONArray found = response.getJSONArray("results");
+      for (int i = 0; i < found.length(); i++) {
+        String[] row = stationRow(found.getJSONArray(i), true);
+        if (radio(row[0])) lookup.radio.put(row[0], row);
+      }
+      boolean wasEmpty = entries.isEmpty() && sel == -2;
+      refreshed(p.rows);
+      if (wasEmpty && !entries.isEmpty() && !results) sel = 0;
+    }, error -> {
+      if (p.deck != this || lookup != filterResults) return;
+      lookup.pending = false;
+      if (!results) say(error);
+    });
   }
 
   void dismissCatalog() {
@@ -1545,14 +1864,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
     EditText input = new EditText(p);
     input.setSingleLine();
     input.setSaveEnabled(false);
-    input.setHint("Artist, song or genre");
+    input.setHint("Artist, song, genre, station, frequency or city");
     input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(128)});
     input.setText(catalogQuery);
     input.selectAll();
     AlertDialog dialog = new AlertDialog.Builder(p)
-        .setTitle("Add a Pandora station")
-        .setMessage("Search Pandora or refresh your stations after adding one at pandora.com.")
+        .setTitle("Add a station")
+        .setMessage("Select live radio to play and save. Pin it to save without playing.")
         .setView(input)
         .setPositiveButton("Search", null)
         .setNeutralButton("Refresh", null)
@@ -1576,7 +1895,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (p.deck != this || p.personalActive || !dialog.isShowing() || !input.isEnabled()) return;
     String query = input.getText().toString().trim();
     if (!refresh && query.isEmpty()) {
-      input.setError("Enter an artist, song or genre.");
+      input.setError("Enter an artist, song, genre, station, frequency or city.");
       input.requestFocus();
       return;
     }
@@ -1586,7 +1905,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     input.setEnabled(false);
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-    dialog.setMessage(refresh ? "Refreshing your stations…" : "Searching Pandora…");
+    dialog.setMessage(refresh ? "Refreshing your stations…" : "Searching Pandora and live radio…");
     p.request(refresh ? "stations" : "search", refresh ? "" : query, "", 0, j -> {
       if (p.deck != this || !dialog.isShowing()) return;
       if (refresh) {
@@ -1596,12 +1915,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
       } else {
         JSONArray found = j.getJSONArray("results");
         if (found.length() == 0) {
-          catalogRetry(dialog, input, "No matching stations. Try another artist, song or genre.");
+          catalogRetry(dialog, input, "No matching stations. Try another name, artist or city.");
           return;
         }
         showSide();
         rows(found, true);
-        say("Select a result to add a station.");
       }
       dismissCatalog();
     }, error -> catalogRetry(dialog, input, error));
@@ -1643,9 +1961,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       // The save is complete even if playback fails or the library hasn't synced yet.
       JSONArray created = j.getJSONArray("created");
       String key = created.getString(0), name = created.getString(1);
-      int index = 0;
-      while (index < p.rows.length() && !key.equals(p.rows.getJSONArray(index).optString(0))) index++;
-      p.rows.put(index, created);
+      p.rows.put(savedIndex(key), created);
       if (!dialog.isShowing()) {
         if (!results) rows(p.rows, false);
         say("Added " + name);
@@ -1669,7 +1985,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (popup > 0) {
       int which = popup;
       popup = 0;
-      if (which == 1) {
+      if (which == 1 && !p.liveRadio()) {
         chooseVisualizer(choice);
         if (viz == 7) full = false;
         save();
@@ -1701,19 +2017,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
             popup = 2;
             break;
           case 5:
-            popup = 2;
-            p.updates.check(true);
+            p.musicSources();
             break;
           case 6:
-            popup = 2;
-            p.updates.configure();
-            break;
-          case 7:
             if(p.personalActive) p.enterPandora();
             else menu(4);
             break;
+          case 7:
+            popup = 2;
+            p.updates.check(true);
+            break;
           case 8:
-            p.musicSources();
+            popup = 2;
+            p.updates.configure();
             break;
         }
       if (which == 4 && choice == 1 && !p.personalActive) {
@@ -1745,7 +2061,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         return;
       }
       String[] row = entries.get(sel);
-      if (results) confirmStation(row);
+      if (results && !radio(row[0])) confirmStation(row);
       else p.choose(row[0], row[1]);
       return;
     }
@@ -1784,6 +2100,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.toggle();
       return;
     }
+    if (p.liveRadio()) return;
     if (col == 3) {
       p.skip();
       return;
@@ -1797,6 +2114,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void toggleLyrics() {
+    if (p.liveRadio()) {
+      say("Synced lyrics are unavailable for live radio.");
+      return;
+    }
     lyrics = !lyrics;
     save();
     if (lyrics && p.lrc.length() == 0) p.fetchLyrics();
@@ -1806,18 +2127,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
   boolean key(int key, int repeat) {
     if (popup == 5) return manageKey(key, repeat);
     if (key == KEYCODE_DPAD_LEFT && popup == 0 && full) {
-      if (repeat == 0) toggleLyrics();
+      if (repeat == 0 && !p.liveRadio()) toggleLyrics();
       return true;
     }
     if (full && popup == 0) {
       if (key == KEYCODE_BACK || key == KEYCODE_DPAD_UP || key == KEYCODE_DPAD_DOWN) {
         full = false;
-        notice = "";
+        if (guidance) notice = "";
       } else if (key == KEYCODE_DPAD_RIGHT) {
-        if (repeat % 5 == 0) {
+        if (!p.liveRadio() && repeat % 5 == 0) {
           nextVisualizer();
           save();
-          say(rotation.random ? "Random   ·   30s" : visualizerName());
+          hint(rotation.random ? "Random   ·   30s" : visualizerName());
         }
       } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
         if (repeat == 0) p.toggle();
@@ -1829,6 +2150,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (key == KEYCODE_BACK) {
       if (popup > 0) popup = 0;
       else if (full) full = false;
+      else if (StationGrid.returnToSearch(results, filter, side, zone)) showSide();
       else if (results) rows(p.rows, false);
       else if (!filter.isEmpty()) library();
       else if (zone == 2) {
@@ -1837,7 +2159,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         col = 2;
       } else showSide();
     } else if (key == KEYCODE_MENU) {
-      if (repeat == 0 && popup == 0 && launchGrid() && !results && sel >= 0 && sel < entries.size())
+      if (repeat == 0 && popup == 0 && launchGrid() && canPinSelection())
         pin(entries.get(sel)[0]);
       else if (repeat == 0) menu(popup == 1 ? 0 : 1);
     } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
@@ -1847,12 +2169,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
       int dir = left || up ? -1 : 1;
       if (popup > 0) {
         int len = options().length;
-        choice = (choice + dir + len) % len;
+        choice = popup == 2 ? HeaderControls.moveSetting(choice, dir, len, p.liveRadio())
+            : (choice + dir + len) % len;
       } else if (launchGrid()) {
         grid.reveal(sel);
         sel = grid.move(sel, left ? -1 : right ? 1 : 0, up ? -1 : down ? 1 : 0);
         grid.reveal(sel);
-        notice = "";
       } else if (zone == 2) {
         int move = StationDrawerNav.UNHANDLED;
         if (right || left) {
@@ -1867,8 +2189,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (move == StationDrawerNav.SEARCH || move == StationDrawerNav.ADD) sel = move;
         else if (move == StationDrawerNav.PLAYER) {
           zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
-          col = 0;
-        } else if (left && !results && sel >= 0 && sel < entries.size() && repeat == 0)
+          col = zone == 0 && p.liveRadio() ? PlaybackControls.PLAY.ordinal() : 0;
+        } else if (left && canPinSelection() && repeat == 0)
           pin(entries.get(sel)[0]);
         else if (up && sel < 0) {
           zone = 1;
@@ -1886,15 +2208,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
           }
         } else if (left && col == 0) openStations();
         else if (left || right) {
-          HeaderControls next = HeaderControls.move(col, dir);
+          HeaderControls next = HeaderControls.move(col, dir, p.liveRadio());
           col = next.ordinal();
-          say(next.hint);
+          hint(next.hint);
         }
       } else if (zone == 3) {
         if (left) showSide();
         else {
           zone = up || right ? 1 : 0;
-          col = zone == 1 ? HeaderControls.VISUALIZER.ordinal() : 2;
+          col = zone == 1 ? HeaderControls.playerFocus(p.liveRadio()) : 2;
         }
       } else if (up) {
         if (col == 2 && p.track != null) {
@@ -1902,11 +2224,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
           col = 0;
         } else {
           zone = 1;
-          col = HeaderControls.VISUALIZER.ordinal();
+          col = HeaderControls.playerFocus(p.liveRadio());
         }
       } else if (down) expand();
       else if (left || right) {
-        PlaybackControls next = PlaybackControls.move(col, dir);
+        PlaybackControls next = PlaybackControls.move(col, dir, p.liveRadio());
         if (next == null) {
           if (repeat == 0) openStations();
         } else if (next == PlaybackControls.FULL_SCREEN) {
@@ -1914,10 +2236,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
           // the now-visible header control rather than an invisible footer slot.
           zone = 1;
           col = HeaderControls.FULL_SCREEN.ordinal();
-          say(next.label);
+          hint(next.label);
         } else {
           col = next.ordinal();
-          say(next.label);
+          hint(next.label);
         }
       }
     } else return false;
@@ -1926,7 +2248,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void firstTrack() {
-    field.setVisibility(VISIBLE);
+    if (!p.liveRadio()) field.setVisibility(VISIBLE);
     // The launch grid isn't an open drawer. Only show it again on explicit request.
     if (side) closeStations();
     else {
@@ -1936,13 +2258,29 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void playing() {
+    if (p.liveRadio()) {
+      // A live station can be the first selection. Do not create a GL
+      // surface for it, or leave a previous music effect ticking behind it.
+      if (scheduled) {
+        Choreographer.getInstance().removeFrameCallback(this);
+        scheduled = false;
+      }
+      rotation.tick(SystemClock.elapsedRealtime(), false);
+      field.updateDirect(false, null, backdropRevision);
+      field.setVisibility(GONE);
+      if (popup == 1) popup = 0;
+      if (popup == 2 && !HeaderControls.showSetting(choice, true)) choice = 0;
+      if (zone == 0) col = PlaybackControls.PLAY.ordinal();
+      if (zone == 1 && (col == HeaderControls.LYRICS.ordinal() || col == HeaderControls.VISUALIZER.ordinal()))
+        col = HeaderControls.playerFocus(true);
+    } else if (p.track != null) field.setVisibility(VISIBLE);
     if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))
-      sourcePreferences().edit().putString("last", p.stationId).apply();
+      rememberStation(p.stationId);
     setArt(p.art);
     invalidate();
   }
 
   void stationSelected() {
-    if (autoHideStations && side && !results) closeStations();
+    if (autoHideStations && side && (!results || p.liveRadio())) closeStations();
   }
 }

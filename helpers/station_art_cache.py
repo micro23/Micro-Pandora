@@ -123,7 +123,9 @@ class StationArtCache:
 
     def _prune(self):
         keep = set(self.allowed.values())
-        self.probed.clear()
+        # A preview already checked these headers. Keep those checks through
+        # confirmation and edits. _path still verifies each file's version.
+        self.probed = {name: version for name, version in self.probed.items() if name in keep}
         self.sizes.clear()
         # Reuse files saved by the exact-URL cache on the first upgrade.
         legacy = {hashlib.sha256(url.encode("ascii")).hexdigest() + ".station-image": name
@@ -192,6 +194,12 @@ class StationArtCache:
         with self.lock:
             return generation == self.generation
 
+    @staticmethod
+    def _file_version(info):
+        # An in-place restore can preserve size and mtime. POSIX ctime
+        # still changes, while a replacement normally changes the inode.
+        return info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino
+
     def _path(self, name):
         try:
             target = self.directory / name
@@ -199,7 +207,7 @@ class StationArtCache:
             if stat.S_ISREG(info.st_mode) and 12 <= info.st_size <= MAX_IMAGE:
                 # Recheck deletion/replacement, but don't reopen every unchanged
                 # image every time the user refreshes or reattaches the library.
-                version = info.st_mtime_ns, info.st_size, info.st_ino
+                version = self._file_version(info)
                 if self.probed.get(name) != version:
                     with target.open("rb") as source:
                         if not is_image(source.read(12)):
@@ -308,7 +316,7 @@ class StationArtCache:
             # the first run for a large library into thousands of system calls.
             info = target.lstat()
             self.sizes[name] = info.st_mtime_ns, info.st_size
-            self.probed[name] = info.st_mtime_ns, info.st_size, info.st_ino
+            self.probed[name] = self._file_version(info)
             self._trim()
         except OSError:
             self.needs_prune = True

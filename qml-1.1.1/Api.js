@@ -30,6 +30,20 @@ function metadataIsDistinct(value, otherValues) {
   return true
 }
 
+function broadcastBadge(row) {
+  return row && String(row.callSign || row.frequency || "").trim() || ""
+}
+
+function stationScope(row) {
+  if (row.saved !== false && row.type !== "live") return "Saved"
+  return row.scope === "local" ? "Local" : row.scope === "national" ? "National" : "Live"
+}
+
+function stationDetail(row, filtering) {
+  if (!filtering) return row.live ? ["Live radio", row.location].filter(Boolean).join(" · ") : ""
+  return [stationScope(row), row.location].filter(Boolean).join(" · ")
+}
+
 // Reuse the existing viewport when saved stations receive live data,
 // search results narrow or another page arrives. Update only changed slots.
 // Give optional fields explicit defaults so a recycled row can lose its art.
@@ -40,9 +54,15 @@ function updateStationView(entries, rows) {
   for (let i = 0; i < count; ++i) {
     const row = rows[i]
     const old = i < existing ? entries.get(i).station : null
+    const badge = broadcastBadge(row)
     if (old && old.path === row.path && old.name === row.name
-        && old.id === (row.id || "") && old.thumbnail === (row.thumbnail || "")) continue
-    const station = { path: row.path, id: row.id || "", name: row.name, thumbnail: row.thumbnail || "" }
+        && old.id === (row.id || "") && old.thumbnail === (row.thumbnail || "")
+        && old.live === !!row.live && old.location === (row.location || "")
+        && old.saved === (row.saved !== false) && old.scope === (row.scope || "")
+        && old.badge === badge && old.cachedThumbnail === (row.cachedThumbnail || "")) continue
+    const station = { path: row.path, id: row.id || "", name: row.name, thumbnail: row.thumbnail || "",
+                      live: !!row.live, location: row.location || "", saved: row.saved !== false,
+                      scope: row.scope || "", badge: badge, cachedThumbnail: row.cachedThumbnail || "" }
     if (old) entries.set(i, {station: station})
     else entries.append({station: station})
   }
@@ -138,7 +158,7 @@ function stationPath(item) {
 }
 
 function isNativeStationPath(path) {
-  return /^ST(?::[A-Za-z0-9_-]{1,64}){1,4}$/.test(path)
+  return /^ST(?::[A-Za-z0-9_-]{1,64}){1,4}$/.test(path) || /^FM:[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(path)
 }
 
 function playbackSliderFeedbackComplete(sourceValue, pendingValue, sourcePending,

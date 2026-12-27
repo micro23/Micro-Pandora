@@ -35,6 +35,9 @@ public class Player extends Activity {
       CARD = 0xff352d43;
   static final ExecutorService api = Executors.newSingleThreadExecutor();
   final ExecutorService io = Executors.newFixedThreadPool(3);
+  // A listener's explicit station choice must not wait for outstanding covers,
+  // lyrics, library refreshes or an abandoned song download.
+  private final ExecutorService liveOpen = Executors.newSingleThreadExecutor();
   final Handler timer = new Handler(Looper.getMainLooper());
   PyObject engine;
   LinearLayout root, body;
@@ -50,7 +53,10 @@ public class Player extends Activity {
   MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
   int mode = 0, index = -1, pendingStationIndex = -1;
-  String station = "", stationId = "";
+  String station = "", stationId = "", radioScope = "";
+  private volatile int liveGeneration;
+  private int reconnects;
+  private Runnable liveTimeout;
   JSONArray rows = new JSONArray(), lrc = new JSONArray();
   JSONObject track;
   TrackArtwork art;
@@ -193,7 +199,7 @@ public class Player extends Activity {
 
           @Override
           public void onCustomAction(String action, Bundle extras) {
-            if (closed || !foreground || changing || !ready || personalActive || track == null
+            if (closed || !foreground || changing || !ready || personalActive || liveRadio() || track == null
                 || extras == null || extras.getInt("track", -1) != index
                 || extras.getInt("source", -1) != sourceEpoch) return;
             for (PlaybackControls control : STATION_FEEDBACK) {
@@ -293,11 +299,14 @@ public class Player extends Activity {
     boolean launch = cmd.equals("boot") || cmd.equals("restore") || cmd.equals("login");
     Consumer<String> preview = launch ? data -> {
       try {
-        JSONArray page = new JSONArray(data);
+        JSONObject previewPage = new JSONObject(data);
+        JSONArray page = previewPage.getJSONArray("rows");
+        String scope = previewPage.optString("radioScope");
         ui(() -> {
           if (epoch != sourceEpoch || personalActive) return;
           changing = false;
           signed = true;
+          radioScope = scope;
           rows = page;
           stations(rows, false);
         });
@@ -316,6 +325,8 @@ public class Player extends Activity {
                   if (epoch!=sourceEpoch || personalActive) return;
                   if (editing != null) editing.savingStation = false;
                   signed = result.optBoolean("signed");
+                  if (!signed) radioScope = "";
+                  else if (result.has("radioScope")) radioScope = result.optString("radioScope");
                   if (result.optBoolean("snoozed") && track != null && result.optInt("index") == index) {
                     track.remove("can_snooze");
                     deck.invalidate();
@@ -431,6 +442,8 @@ public class Player extends Activity {
   }
 
   void login() {
+    radioScope = "";
+    changing = false;
     if (deck != null) {
       stack.removeAllViews();
       stack.addView(root);
@@ -551,8 +564,14 @@ public class Player extends Activity {
   }
 
   void logout() {
+    // Invalidate selections, paged results and artwork queued before sign-out.
+    sourceEpoch++;
+    radioScope = "";
+    changing = true;
     release();
     index = -1;
+    track = null;
+    retry = false;
     request(
         "logout",
         "",
@@ -582,7 +601,13 @@ public class Player extends Activity {
     pendingStationIndex = -1;
     changing = true;
     status("Opening " + name + "…");
-    pause();
+    // Stop the old audio immediately. Send its normal Pandora pause event
+    // just after the local tune request, so a slow POST cannot block radio.
+    boolean switchingToLive = StationGrid.radio(id);
+    boolean reportPause = switchingToLive && !liveRadio() && ready && player != null && player.isPlaying();
+    String previous = reportPause ? Integer.toString(index) : "";
+    int elapsed = reportPause ? player.getCurrentPosition() : 0;
+    if (!switchingToLive && !liveRadio()) pause();
     // A previous track may still be buffering/preparing and therefore
     // impossible to pause. Invalidate that download/player before switching.
     release();
@@ -599,7 +624,7 @@ public class Player extends Activity {
     request(
         "play",
         id,
-        "",
+        previous,
         0,
         j -> {
           if (!j.has("track")) {
@@ -611,11 +636,24 @@ public class Player extends Activity {
             status("Pandora returned an item from a different station.");
             return;
           }
-          station = name;
+          JSONArray saved = j.optJSONArray("created");
+          boolean inserted = false;
+          if (saved != null && id.equals(saved.optString(0))) {
+            int i = 0;
+            while (i < rows.length() && !id.equals(rows.optJSONArray(i).optString(0))) i++;
+            if (i == rows.length()) {
+              rows.put(saved);
+              inserted = true;
+            }
+          }
+          station = saved == null ? name : saved.optString(1, name);
           stationId = id;
           accept(j, firstTrack);
           pendingStationIndex = index;
+          // Start the native tune before remeasuring a large station drawer.
+          if (inserted && deck != null) deck.refreshed(rows);
         });
+    if (reportPause) request("pause-previous", previous, "", elapsed, j -> {}, this::status);
   }
 
   void accept(JSONObject result) throws Exception {
@@ -691,6 +729,7 @@ public class Player extends Activity {
     personalQueue=Collections.emptyList();
     track=null; index=-1; pendingStationIndex=-1;
     station=""; stationId=""; rows=new JSONArray(); lrc=new JSONArray();
+    radioScope="";
     art=null;
     retry=false; changing=false;
   }
@@ -1083,7 +1122,7 @@ public class Player extends Activity {
   int fetchingLyrics = -1;
 
   void fetchLyrics() {
-    if (personalActive || !ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
+    if (personalActive || liveRadio() || !ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
       return;
     final int id = index, seconds = player.getDuration() / 1000;
     fetchingLyrics = id;
@@ -1109,7 +1148,7 @@ public class Player extends Activity {
   }
 
   void act(String cmd, String opt) {
-    if (changing || !ready) return;
+    if (changing || !ready || liveRadio()) return;
     if(personalActive) {
       if(cmd.equals("skip") || cmd.equals("ended")) nextPersonal();
       else if(cmd.equals("rate") && personalSong!=null) {
@@ -1145,6 +1184,12 @@ public class Player extends Activity {
       return;
     }
     final int id = index;
+    if (liveRadio()) {
+      reconnects = 0;
+      openLive();
+      if (art == null) loadArtwork(id);
+      return;
+    }
     status("Buffering audio…");
     io.execute(
         () -> {
@@ -1203,6 +1248,10 @@ public class Player extends Activity {
             ui(() -> failed(id));
           }
         });
+    loadArtwork(id);
+  }
+
+  void loadArtwork(int id) {
     io.execute(
         () -> {
           try {
@@ -1229,6 +1278,98 @@ public class Player extends Activity {
         });
   }
 
+  boolean liveRadio() {
+    return !personalActive && track != null && "live".equals(track.optString("kind"));
+  }
+
+  private boolean currentLive(int attempt) {
+    return !closed && liveRadio() && attempt == liveGeneration;
+  }
+
+  private void watchLive(int attempt, boolean buffering) {
+    if (liveTimeout != null) timer.removeCallbacks(liveTimeout);
+    liveTimeout = buffering ? () -> interruptedLive(attempt) : null;
+    if (liveTimeout != null) timer.postDelayed(liveTimeout, 20000);
+  }
+
+  // Live audio has no end-of-track event or finite download. Opening a
+  // fresh native player on resume rejoins the station at its live edge.
+  private void openLive() {
+    if (!foreground || closed) {
+      retry = true;
+      return;
+    }
+    final int id = index, attempt = ++liveGeneration;
+    status(reconnects == 0 ? "Connecting to live radio…" : "Reconnecting to live radio…");
+    syncTransport();
+    watchLive(attempt, true);
+    liveOpen.execute(() -> {
+      if (attempt != liveGeneration) return;
+      MediaPlayer m = new MediaPlayer();
+      try {
+        // Only the selected bundled catalog entry is eligible. No Pandora
+        // headers, cookies, file cache or second decoder for this stream.
+        Uri uri = Uri.parse(engine.callAttr("live_stream", id).toString());
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) throw new IOException();
+        m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+        m.setDataSource(this, uri);
+      } catch (Exception error) {
+        m.release();
+        ui(() -> interruptedLive(attempt));
+        return;
+      }
+      runOnUiThread(() -> {
+        if (!currentLive(attempt)) {
+          m.release();
+          return;
+        }
+        player = m;
+        m.setOnPreparedListener(p -> {
+          if (!currentLive(attempt)) return;
+          watchLive(attempt, false);
+          ready = true;
+          status("");
+          if (foreground) play();
+          else pause();
+        });
+        m.setOnInfoListener((p, what, extra) -> {
+          if (!currentLive(attempt) || !ready) return false;
+          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) watchLive(attempt, true);
+          else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) watchLive(attempt, false);
+          return false;
+        });
+        m.setOnErrorListener((p, what, extra) -> {
+          interruptedLive(attempt);
+          return true;
+        });
+        m.setOnCompletionListener(p -> interruptedLive(attempt));
+        try {
+          m.prepareAsync();
+        } catch (IllegalStateException error) {
+          interruptedLive(attempt);
+        }
+      });
+    });
+  }
+
+  private void interruptedLive(int attempt) {
+    if (!currentLive(attempt)) return;
+    release();
+    final int waiting = liveGeneration;
+    if (foreground && reconnects < 3) {
+      long delay = 1000L << reconnects++;
+      status("Reconnecting to live radio…");
+      timer.postDelayed(() -> {
+        if (currentLive(waiting)) openLive();
+      }, delay);
+    } else {
+      retry = true;
+      status("This station is unavailable. Press Play to reconnect or choose another station.");
+    }
+    syncTransport();
+  }
+
   void failed(int id) {
     if (index != id || closed) return;
     release();
@@ -1243,20 +1384,44 @@ public class Player extends Activity {
   }
 
   void play() {
+    if (liveRadio() && !ready) {
+      if (retry && foreground && !closed && !changing) load();
+      return;
+    }
     if (!ready || player.isPlaying()) return;
     if (sound.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         != 1) {
+      if (liveRadio()) pause();
       status("Audio is in use. Press Play to try again.");
       return;
     }
-    player.start();
+    try {
+      player.start();
+    } catch (IllegalStateException error) {
+      if (liveRadio()) interruptedLive(liveGeneration);
+      else failed(index);
+      return;
+    }
+    if (liveRadio() && reconnects > 0) {
+      final int attempt = liveGeneration;
+      timer.postDelayed(() -> { if (currentLive(attempt)) reconnects = 0; }, 30000);
+    }
     finishStationPick();
     syncTransport();
     getWindow().addFlags(128);
-    if(!personalActive) request("started", "" + index, "", player.getCurrentPosition(), j -> {});
+    if(!personalActive && !liveRadio()) request("started", "" + index, "", player.getCurrentPosition(), j -> {});
   }
 
   void pause() {
+    if (liveRadio()) {
+      if (!retry) {
+        release();
+        retry = true;
+        syncTransport();
+        if (!changing) status("");
+      }
+      return;
+    }
     if (!ready || !player.isPlaying()) return;
     player.pause();
     syncTransport();
@@ -1268,6 +1433,7 @@ public class Player extends Activity {
     if (changing || track == null) return;
     if (!ready) {
       if (player == null && retry) load();
+      else if (liveRadio()) pause();
       return;
     }
     if (player.isPlaying()) pause();
@@ -1275,6 +1441,8 @@ public class Player extends Activity {
   }
 
   void release() {
+    liveGeneration++;
+    watchLive(liveGeneration, false);
     if (bands != null) {
       bands.stop = true;
       bands = null;
@@ -1308,19 +1476,24 @@ public class Player extends Activity {
   }
 
   void syncTransport() {
-    if (!foreground || !ready || player == null || track == null || closed) return;
-    boolean playing = player.isPlaying();
-    if (deck != null) deck.transportChanged(playing);
+    boolean live = liveRadio();
+    if (!foreground || track == null || closed || (!live && (!ready || player == null))) return;
+    boolean playing = ready && player != null && player.isPlaying();
+    if (deck != null) {
+      deck.transportChanged(playing);
+      if (live) deck.invalidate();
+    }
     long actions =
         PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE;
     // Previous/Rewind opens Stations on the physical remote, not a prior song.
     // Do not advertise a previous-song control to Android's Now Playing host.
     if (controlEnabled(PlaybackControls.SKIP))
       actions |= PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_FAST_FORWARD;
+    int mode = live && !ready && !retry ? PlaybackState.STATE_BUFFERING :
+        playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
     PlaybackState.Builder state = new PlaybackState.Builder().setActions(actions)
-        .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-            player.getCurrentPosition(), playing ? 1f : 0f);
-    if (!personalActive) {
+        .setState(mode, live ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : player.getCurrentPosition(), playing ? 1f : 0f);
+    if (!personalActive && !live) {
       Bundle snapshot = new Bundle();
       snapshot.putInt("track", index);
       snapshot.putInt("source", sourceEpoch);
@@ -1343,7 +1516,7 @@ public class Player extends Activity {
   }
 
   void skip() {
-    if (closed || !foreground || changing || !ready || track == null) return;
+    if (closed || !foreground || changing || !ready || track == null || liveRadio()) return;
     if (!track.optBoolean("can_skip")) {
       status(personalActive?"No more songs in this music source.":"Pandora hasn’t enabled skipping for this track.");
       return;
@@ -1431,6 +1604,7 @@ public class Player extends Activity {
     release();
     transport.release();
     if (deck != null) deck.stationArt.close();
+    liveOpen.shutdownNow();
     io.shutdownNow();
     super.onDestroy();
   }

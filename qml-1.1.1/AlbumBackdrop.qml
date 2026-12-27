@@ -17,6 +17,7 @@ Rectangle {
   readonly property bool softenedArtwork: silhouetteSource === backdropSource && silhouetteSource !== artSource
   property bool holdArtworkDuringGap: true
   property bool showArtwork: true
+  property bool animateColors: true
   readonly property string silhouetteSource: backdropSource && backdropSource !== failedBackdrop
     ? backdropSource : artSource
 
@@ -24,9 +25,11 @@ Rectangle {
   readonly property bool silhouetteReady: !!(silhouette.item && silhouette.item.hasArtwork)
 
   Behavior on baseColor {
+    enabled: root.animateColors
     ColorAnimation { duration: Commons.Style.duration(295); easing.type: Easing.OutCubic }
   }
   Behavior on secondaryColor {
+    enabled: root.animateColors
     ColorAnimation { duration: Commons.Style.duration(295); easing.type: Easing.OutCubic }
   }
 

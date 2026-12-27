@@ -24,6 +24,7 @@ Item {
   }
 
   property string requestedSource: ""
+  property bool stationLogo: false
   property bool active: visible
   property int decodeSize: 192
   property int fillMode: Image.PreserveAspectFit
@@ -123,6 +124,14 @@ Item {
 
   }
 
+  Rectangle {
+    anchors.centerIn: parent
+    visible: root.stationLogo && root.hasArtwork
+    readonly property var logo: root.displayIndex === 0 ? first : second
+    width: visible ? logo.paintedWidth : 0
+    height: visible ? logo.paintedHeight : 0
+    color: "#767a80"
+  }
   Buffer { id: first; bufferIndex: 0 }
   Buffer { id: second; bufferIndex: 1 }
 

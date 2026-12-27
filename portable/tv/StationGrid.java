@@ -1,5 +1,7 @@
 package org.micro23.micropandora.tv32;
 
+import java.util.*;
+
 /** Center each row independently. Navigation follows the nearest card in the next row. */
 final class StationGrid {
   final int count, columns, rows, visible;
@@ -16,8 +18,67 @@ final class StationGrid {
     return Math.min(columns, count - row * columns);
   }
 
+  static boolean radio(String id) {
+    return id.startsWith("FM:");
+  }
+
+  static String label(String scope, boolean saved) {
+    if (saved) return "Saved";
+    if ("local".equals(scope)) return "Local";
+    if ("national".equals(scope)) return "National";
+    return "Live";
+  }
+
+  static boolean returnToSearch(boolean results, String filter, boolean side, int zone) {
+    return (results || !filter.isEmpty()) && (!side || zone != 2);
+  }
+
+  // Results arrive independently from library refreshes. Keep the catalog order,
+  // but prefer the saved copy (including a local rename) when IDs overlap.
+  static final class Filter {
+    final String query;
+    final String[] words;
+    final Map<String, String[]> radio = new LinkedHashMap<>();
+    private final List<String> order = new ArrayList<>();
+    boolean pending;
+
+    Filter(String query, boolean includeRadio) {
+      this.query = query;
+      words = query.toLowerCase(Locale.ROOT).split(" +");
+      pending = includeRadio && !query.isEmpty();
+    }
+
+    boolean matches(String id, String name, String location) {
+      if (query.isEmpty() || radio.containsKey(id)) return true;
+      String normalized = (radio(id) ? name + " " + location : name).toLowerCase(Locale.ROOT);
+      for (String word : words) if (!normalized.contains(word)) return false;
+      return true;
+    }
+
+    void appendTo(List<String[]> entries) {
+      if (radio.isEmpty()) return;
+      Map<String, String[]> byId = new LinkedHashMap<>();
+      for (String[] row : entries) byId.put(row[0], row);
+      for (String[] row : radio.values()) byId.putIfAbsent(row[0], row);
+      // Playing a directory result saves it. Keep its position for Back
+      // instead of moving it to the top while the filter is still active.
+      entries.clear();
+      for (String id : order) {
+        String[] row = byId.remove(id);
+        if (row != null) entries.add(row);
+      }
+      entries.addAll(byId.values());
+      order.clear();
+      for (String[] row : entries) order.add(row[0]);
+    }
+  }
+
   String hint(boolean results, boolean pinned, boolean touch) {
-    if (results) return touch ? "Tap to add" : "Select to add   ·   Back to your stations";
+    return hint(results, pinned, touch, false);
+  }
+
+  String hint(boolean results, boolean pinned, boolean touch, boolean live) {
+    if (results && !live) return touch ? "Tap to add" : "Select to add";
     String action = pinned ? "unpin" : "pin";
     if (touch) return "Tap to play   ·   Hold to " + action + (rows > visible ? "   ·   Swipe to scroll" : "");
     return "Select to play   ·   Menu to " + action;

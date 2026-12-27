@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import os
 from pathlib import Path
 from queue import Queue
 from tempfile import TemporaryDirectory
@@ -88,6 +89,48 @@ class StationArtTests(unittest.TestCase):
                 scans.assert_called_once()
             cache.path(urls[0]).unlink()
             self.assertNotIn(urls[0], cache.paths())
+
+    def test_preview_confirmation_and_edits_reuse_only_unchanged_header_probes(self):
+        with TemporaryDirectory() as tmp:
+            urls = [f"{SAVED}-{n}" for n in range(50)]
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library(urls)
+            for url in urls:
+                cache.get(url, download=lambda _: PHOTO)
+
+            warm = StationArtCache(cache.directory)
+            warm.set_library(urls, partial=True)
+            self.assertEqual(len(warm.paths()), len(urls))
+            with patch.object(Path, "open", side_effect=AssertionError("unchanged file reopened")):
+                warm.set_library(urls)
+                self.assertEqual(len(warm.paths()), len(urls))
+                warm.set_library(urls[1:])
+                self.assertEqual(len(warm.paths()), len(urls) - 1)
+            target = warm.path(urls[1])
+            replacement = target.with_suffix(".new")
+            replacement.write_bytes(b"!" * len(PHOTO))
+            replacement.replace(target)
+            warm.set_library(urls[1:-1])
+            self.assertNotIn(urls[1], warm.paths())
+            warm.set_library(())
+            self.assertFalse(warm.probed)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX ctime tracks in-place changes")
+    def test_confirmation_rechecks_a_rewrite_that_preserves_size_and_mtime(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED], partial=True)
+            cache.get(SAVED, download=lambda _: PHOTO)
+            path = cache.path(SAVED)
+            original = path.stat()
+            path.write_bytes(b"!" * len(PHOTO))
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+            if path.stat().st_ctime_ns == original.st_ctime_ns:
+                self.skipTest("File system did not distinguish the two writes")
+            cache.set_library([SAVED])
+            self.assertNotIn(SAVED, cache.paths())
+            self.assertEqual(cache.get(SAVED, download=lambda _: PHOTO), PHOTO)
+            self.assertEqual(cache.path(SAVED), path)
 
     def test_concurrent_aliases_share_one_download_and_disk_only_lookup_does_not_wait(self):
         with TemporaryDirectory() as tmp:

@@ -104,6 +104,9 @@ class PlaybackBridge:
                 self.station_art_worker = Thread(target=self._load_station_art, daemon=True)
                 self.station_art_worker.start()
 
+    def _station_cover_files(self):
+        return {**dict.fromkeys(self.station_art_pending), **self.station_art_paths}
+
     def _fetch_station_art(self, work):
         cache = self.station_art_cache
         while not self.artwork_stopped.is_set():
@@ -191,6 +194,9 @@ class PlaybackBridge:
     def track_key(self):
         return f"native-{self.generation}" if self.item else ""
 
+    def _extend_snapshot(self, snapshot):
+        pass
+
     def snapshot(self, *, switching_station=False):
         if self.client.session is None or getattr(self, "in_personal", False):
             self.station_refresh = None
@@ -259,11 +265,12 @@ class PlaybackBridge:
         if self.station_art_changed:
             # Null means the cache owns an in-flight download. A missing entry
             # permits the tile to fall back to its public URL after a failure.
-            snapshot["stationCoverFiles"] = {**dict.fromkeys(self.station_art_pending), **self.station_art_paths}
+            snapshot["stationCoverFiles"] = self._station_cover_files()
             self.station_art_changed = False
         if self.cover_changed:
             snapshot["artwork"] = self.cover
             self.cover_changed = False
+        self._extend_snapshot(snapshot)
         self.emit("state", snapshot)
 
     def _report_progress(self, generation, position):
@@ -279,6 +286,9 @@ class PlaybackBridge:
         with suppress(Full):
             inbox.put_nowait(("progress", generation, position))
 
+    def _renderer_for(self, item):
+        return self.render
+
     def _render(self, item, audio, generation):
         def report(position):
             if not audio.cancelled:
@@ -286,7 +296,7 @@ class PlaybackBridge:
                 self._report_progress(generation, position)
 
         try:
-            self.render(item.url, report, control=audio)
+            self._renderer_for(item)(item.url, report, control=audio)
         except ConnectionUnavailable:
             outcome = "download-interrupted"
         except AudioUrlExpired:
@@ -512,13 +522,16 @@ class PlaybackBridge:
             self.library_changed = True
         self.snapshot()
 
+    def _cached_rows(self):
+        return self.client.cached_stations() if self._has_station_cache else None
+
     def _restore(self):
         try:
             # An already connected player may be reattaching after shell reload.
             if self.client.restore():
                 self.stopped_station = ""
                 self.stations_loaded = False
-                rows = self.client.cached_stations() if self._has_station_cache else None
+                rows = self._cached_rows()
                 if rows:
                     self._refresh_preview()
                     self._preview(rows)
@@ -568,6 +581,9 @@ class PlaybackBridge:
             results.append(result)
         return {"results": results}
 
+    def _select_item(self, station):
+        return self.client.select(station)
+
     def _start_selected_station(self, station, *, refresh_collection=False):
         if self.item is not None:
             # A station switch is explicit: silence the previous stream before
@@ -580,7 +596,7 @@ class PlaybackBridge:
             self.snapshot(switching_station=True)
         else:
             self.stopped_station = station
-        item = self.client.select(station)
+        item = self._select_item(station)
         if item is not None and item.source != station:
             raise PandoraError("Pandora returned an item from a different station.")
         self._start(item, refresh_collection=refresh_collection)
@@ -626,6 +642,9 @@ class PlaybackBridge:
                 result["playbackError"] = "Station saved. Choose it in Stations to retry playback."
         return result
 
+    def _edit_station(self, key, action, name):
+        self.stations = dict(self.client.edit_station(key, action, name))
+
     def _station_command(self, name, value):
         request = value.get("request") if isinstance(value, dict) else None
         if type(request) is not int or not 0 < request < 2**53:
@@ -638,7 +657,7 @@ class PlaybackBridge:
                     raise PandoraError("The station changed. Refresh your stations and try again.")
                 if action == "remove" and self.item and self.item.source == key:
                     raise PandoraError("Play a different station before removing this one.")
-                self.stations = dict(self.client.edit_station(key, action, value.get("name")))
+                self._edit_station(key, action, value.get("name"))
                 if action == "remove":
                     self.station_origins.pop(key, None)
                     if self.stopped_station == key:
@@ -656,6 +675,9 @@ class PlaybackBridge:
             self.close()
             self.snapshot()
         self.emit(name, {"request": request, **result})
+
+    def _report_playback(self, event, item, position):
+        self.client.event(event, item, position)
 
     def _transport(self, action):
         # An explicit Pause during a call must win even if already paused.
@@ -680,7 +702,7 @@ class PlaybackBridge:
         self.snapshot()
         if self.started:
             try:
-                self.client.event("paused" if paused else "started", self.item, self.position)
+                self._report_playback("paused" if paused else "started", self.item, self.position)
             except ConnectionUnavailable:
                 if not paused:
                     self._hold("started")
@@ -825,12 +847,12 @@ class PlaybackBridge:
             self.close(stopped_station=item.source)
             self.snapshot()
             if was_playing:
-                self.client.event("paused", item, position)
+                self._report_playback("paused", item, position)
         else:
             raise PandoraError("Unknown native player command.")
 
     def _confirm_started(self):
-        self.client.event("started", self.item, self.position)
+        self._report_playback("started", self.item, self.position)
         self.started = True
         if self.refresh_collection:
             self.refresh_collection = False
@@ -947,7 +969,7 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
         if session is None:
             print(json.dumps({"type": kind, **payload}), file=output, flush=True)
         elif session.output is not None:
-            replaceable = kind == "state" and not {"stations", "artwork", "stationCoverFiles"}.intersection(payload)
+            replaceable = kind == "state" and not {"stations", "artwork", "stationCoverFiles", "radioMatches"}.intersection(payload)
             session.send(json.dumps({"type": kind, **payload}), replaceable=replaceable)
         if kind != "state":
             return
@@ -996,8 +1018,15 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
     station_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     if hasattr(client, "station_cache") and client.station_cache is None:
         client.station_cache = station_cache / "micro-pandora" / "stations.json"
-    bridge = PlaybackBridge(client, emit, render=render, artwork=artwork, volume=volume,
-                            station_art_cache=StationArtCache(station_cache / "micro-pandora-station-art"))
+    from radio_bridge import RadioPlaybackBridge
+    from radio_logos import RadioLogos
+    from radio_audio import RadioControl, render_live
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "micro-pandora"
+    bridge = RadioPlaybackBridge(
+        client, emit, render=render, artwork=artwork, volume=volume, audio_control=RadioControl,
+        render_live=render_live, directory=state,
+        logos=RadioLogos(station_cache / "micro-pandora" / "radio-logos" / "station-art"),
+        station_art_cache=StationArtCache(station_cache / "micro-pandora-station-art"))
     signal.signal(signal.SIGTERM, interrupt)
     if session is None:
         Thread(target=receive, daemon=True).start()

@@ -24,7 +24,7 @@ The header holds the sidebar toggle, visualizer picker, lyrics switch, mini play
 
 Search, create, and switch stations or leave feedback directly in Micro-Pandora. [Sign-in and account details](native-sign-in.md)
 
-- **Search stations** opens the library filter. Choose **Add station** there to search the Pandora catalog.
+- **Search stations** combines saved stations with live broadcasts. Use **Add station** to search the Pandora catalog and live radio. Pinning a live result saves it locally.
 - **My list** — pinned stations (Tab group 1)
 - **Your stations** — remaining stations (Tab group 2)
 - **Preferences** includes the player theme, account, launcher, lyrics, and updates.

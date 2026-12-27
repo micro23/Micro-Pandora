@@ -142,6 +142,25 @@ class StationLibraryTests(unittest.TestCase):
             expected = [("ST:0:42", name)] if name else []
             self.assertEqual(self.restored().cached_stations(), expected + [ROWS[1]])
 
+    def test_stale_confirmation_cannot_undo_accepted_edit_or_replace_other_rows(self):
+        for action, name in (("rename", "New name"), ("remove", "")):
+            with self.subTest(action=action):
+                self.fetch(self.client, STATION, MIX)
+                job = self.client.station_refresh()
+                stale = {"stations": [dict(STATION, artUrl=COVER + ".old")]}
+                with patch.object(job.reader, "request", return_value=stale):
+                    job.fetch()
+                with patch.object(self.client, "request", side_effect=[{"success": True}, stale]):
+                    with self.assertRaisesRegex(PandoraError, "not confirmed"):
+                        self.client.edit_station("ST:0:42", action, name)
+                self.assertIsNone(job.apply(self.client))
+                expected = [("ST:0:42", name)] if name else []
+                self.assertEqual(self.restored().cached_stations(), expected + [ROWS[1]])
+                self.assertEqual(self.client.locked_stations, {"ST:7"})
+                self.assertEqual(self.client.station_images["ST:0:42"], COVER)
+                # A later explicit refresh must still be authoritative.
+                self.assertEqual(self.fetch(self.client, STATION, MIX), ROWS)
+
     def test_only_owner_applies_a_refresh_and_only_once(self):
         job = self.client.station_refresh()
         with patch.object(job.reader, "request", return_value={"stations": [MIX]}):

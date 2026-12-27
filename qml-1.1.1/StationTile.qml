@@ -11,6 +11,7 @@ Button {
   ListView.onReused: visible = true
 
   property alias stationKey: cover.stationKey
+  property alias broadcastBadge: cover.broadcastBadge
   property string thumbnail: ""
   property string cachedThumbnail: ""
   property bool stationRow: false
@@ -20,6 +21,7 @@ Button {
   // available room beside the artwork and playing indicator instead.
   property string centeredTitle: ""
   property string rowTitle: ""
+  property string rowDetail: ""
   property bool pinnedInDrawer: false
   readonly property bool centeredRow: stationRow && centeredTitle !== ""
   readonly property real drawerGutter: Style.space(46)
@@ -27,7 +29,7 @@ Button {
   Accessible.role: Accessible.Button
   Accessible.selected: active
   Accessible.name: root.centeredTitle || root.rowTitle || root.text
-  Accessible.description: root.currentStation ? "Current station" : ""
+  Accessible.description: (root.currentStation ? "Current station. " : "") + root.rowDetail
   Accessible.onPressAction: if (root.enabled) root.clicked()
 
   leftAlign: true
@@ -75,12 +77,26 @@ Button {
       width: parent.width
       textFormat: Text.PlainText
       text: root.centeredTitle || root.rowTitle
-      staticLines: root.centeredRow || root.height < Style.space(50) ? 1 : 2
+      staticLines: root.centeredRow || root.rowDetail || root.height < Style.space(50) ? 1 : 2
       color: root.foreground
       font.family: root.fontFamily
       font.pixelSize: root.fontSize
       font.weight: root.active || root.currentStation ? Font.DemiBold : Font.Normal
       horizontalAlignment: root.centeredRow ? Text.AlignHCenter : Text.AlignLeft
+    }
+    Loader {
+      width: parent.width
+      active: !!root.rowDetail
+      visible: active
+      sourceComponent: FullLabel {
+        text: root.rowDetail
+        staticLines: 1
+        textFormat: Text.PlainText
+        font.family: root.fontFamily
+        font.pixelSize: Style.space(13)
+        color: root.foreground
+        opacity: .85
+      }
     }
     Row {
       visible: root.centeredRow && root.currentStation

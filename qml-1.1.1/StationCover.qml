@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Rectangle {
@@ -33,6 +34,8 @@ Rectangle {
   }
   property int decodeSize: 256
   property string stationKey: ""
+  property string broadcastBadge: ""
+  readonly property bool broadcast: stationKey.startsWith("FM:")
   radius: Style.space(6)
   color: Util.alpha(tone, 0.15)
 
@@ -46,14 +49,37 @@ Rectangle {
     fontFamily: Style.font.family
     fontSize: width
   }
-  Loader {
-    anchors.fill: parent
-    active: root.visible && !!root.stationKey && root.cachedThumbnail !== "pending"
-      && ((!root.local && photo.status === Image.Null) || photo.status === Image.Error)
-    sourceComponent: StationSleeve {
+  Component {
+    id: stationArt
+    StationSleeve {
       stationKey: root.stationKey
       cornerRadius: root.radius
     }
+  }
+  Component {
+    id: broadcastArt
+    RadioCover {
+      badge: root.broadcastBadge
+      baseColor: root.directPhoto ? root.cardSurface : Commons.Color.background
+      foreground: Commons.Color.foreground
+      accent: root.tone
+      cornerRadius: root.radius
+    }
+  }
+  Loader {
+    anchors.fill: parent
+    active: root.visible && !!root.stationKey && (root.broadcast ? photo.status !== Image.Ready
+      : root.cachedThumbnail !== "pending" && ((!root.local && photo.status === Image.Null) || photo.status === Image.Error))
+    sourceComponent: root.broadcast ? broadcastArt : stationArt
+  }
+  // Keep black and white lettering legible through transparent pixels.
+  // Leave the space around a wide mark in the current theme.
+  Rectangle {
+    anchors.centerIn: parent
+    visible: root.broadcast && photo.status === Image.Ready
+    width: visible ? photo.paintedWidth : 0
+    height: visible ? photo.paintedHeight : 0
+    color: "#767a80"
   }
   Image {
     id: photo
@@ -61,7 +87,7 @@ Rectangle {
     asynchronous: true
     sourceSize.width: root.decodeSize
     sourceSize.height: root.decodeSize
-    fillMode: Image.PreserveAspectCrop
+    fillMode: root.broadcast ? Image.PreserveAspectFit : Image.PreserveAspectCrop
     clip: true
     cache: true
     onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)

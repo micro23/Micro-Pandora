@@ -10,7 +10,7 @@ final class StationArtQueue {
     final String key, url;
     final int edge;
     final boolean saved;
-    boolean disk, running, wanted, visible;
+    boolean disk, running, wanted, visible, networkAllowed;
 
     Request(String key, String url, int edge, boolean saved) {
       this.key = key;
@@ -26,11 +26,15 @@ final class StationArtQueue {
   void begin() {
     for (int i = 0; i < requests.size(); i++) {
       Request r = requests.get(i);
-      r.wanted = r.visible = false;
+      r.wanted = r.visible = r.networkAllowed = false;
     }
   }
 
   void want(String key, String url, int edge, boolean saved, boolean visible) {
+    want(key, url, edge, saved, visible, true);
+  }
+
+  void want(String key, String url, int edge, boolean saved, boolean visible, boolean networkAllowed) {
     for (int i = 0; i < requests.size(); i++) {
       Request r = requests.get(i);
       if (!r.key.equals(key)) continue;
@@ -42,11 +46,13 @@ final class StationArtQueue {
       }
       r.wanted = true;
       r.visible |= visible;
+      r.networkAllowed |= networkAllowed;
       return;
     }
     Request r = new Request(key, url, edge, saved);
     r.wanted = true;
     r.visible = visible;
+    r.networkAllowed = networkAllowed;
     requests.add(r);
   }
 
@@ -62,7 +68,7 @@ final class StationArtQueue {
     for (int i = 0; i < requests.size(); i++) {
       Request r = requests.get(i);
       if (r.running || !r.wanted) continue;
-      if (r.disk ? local >= PER_LANE : (network >= PER_LANE || !r.visible)) continue;
+      if (r.disk ? local >= PER_LANE : (network >= PER_LANE || !r.visible || !r.networkAllowed)) continue;
       next = r;
       if (r.visible) break;
     }

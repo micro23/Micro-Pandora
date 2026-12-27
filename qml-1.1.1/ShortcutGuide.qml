@@ -29,7 +29,9 @@ FocusScope {
       ["Esc", "Close the active view"], [primaryModifier + " + /", "Open or close shortcuts"]
     ] },
     { title: "Stations", rows: [
-      ["F  or  /", "Find stations"], ["P", "Open preferences"], ["S", "Show or hide the station sidebar"],
+      ["F  or  /", "Find stations"], ["P", "Open preferences"],
+      [primaryModifier + " + P", "Pin or unpin a station without switching playback"],
+      ["S", "Show or hide the station sidebar"],
       ["Tab  /  F6", "Cycle through My list, stations, and the player"],
       ["↑  /  ↓", "Move within the current section"],
       ["←  /  →", "Move between Search and Add; Right from a station closes the drawer"],
