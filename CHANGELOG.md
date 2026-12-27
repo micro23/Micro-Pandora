@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.70 (desktop)
+
+- Fix Micro-Pandora failing to load on Omarchy 4.6.0+, where `BorderSurface` and `Button` no longer inherit from Qt `Rectangle`. `DeckSurface` and `TransportButton` now draw their gradients on nested native `Rectangle` items inset by the border width.
+- Preserves compatibility with the portable desktop `Rectangle`-based shims.
+
 ## 1.4.69 (desktop)
 
 - Browse Pinned, Recent, Local and Nationwide stations. Scroll for another 30 matches, or try a phrase like “WPDH radio.” Play and Pause stay responsive while Add station waits for Pandora.

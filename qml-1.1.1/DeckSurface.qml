@@ -15,9 +15,19 @@ BorderSurface {
   readonly property bool lightSurface: baseColor.hslLightness > 0.55
 
   radius: Style.space(11)
-  color: Util.alpha(root.baseColor, 0.83)
+  color: root.themed ? "transparent" : Util.alpha(root.baseColor, 0.83)
   borderSpec: Border.flat(Util.alpha(root.accent, root.emphasized ? 0.52 : root.litEdge ? 0.45 : 0.19), 1)
-  gradient: root.themed ? wash : null
+
+  Rectangle {
+    anchors.fill: parent
+    anchors.topMargin: root.borderTop
+    anchors.rightMargin: root.borderRight
+    anchors.bottomMargin: root.borderBottom
+    anchors.leftMargin: root.borderLeft
+    visible: root.themed
+    radius: Math.max(0, root.radius - root.borderTop)
+    gradient: wash
+  }
 
   Gradient {
     id: wash

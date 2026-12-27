@@ -30,7 +30,14 @@ Button {
   horizontalPadding: 0
   verticalPadding: 0
   radius: root.primary ? width / 2 : Style.space(8)
-  gradient: root.primary && enabled ? (root.ringed ? ringSurface : transportShine) : null
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: root.borderTop
+    visible: root.primary && root.enabled
+    radius: Math.max(0, root.radius - root.borderTop)
+    antialiasing: true
+    gradient: root.ringed ? ringSurface : transportShine
+  }
   Rectangle {
     anchors.fill: parent
     visible: root.ringed
