@@ -4,6 +4,29 @@ import java.util.*;
 
 /** Center each row independently. Navigation follows the nearest card in the next row. */
 final class StationGrid {
+  enum Section {
+    ALL("All", ""), PINNED("Pinned", ""), RECENT("Recent", ""),
+    LOCAL("Local", "local"), NATIONAL("Nationwide", "nationwide");
+    final String title, query;
+    Section(String title, String query) { this.title = title; this.query = query; }
+    static int count(boolean personal) { return personal ? 3 : 5; }
+    boolean includes(String id, boolean pinned, List<String> recent, Filter lookup) {
+      if (this == PINNED) return pinned;
+      if (this == RECENT) return recent.contains(id);
+      // A Pandora title or local alias containing “Local” must not change
+      // the geographic scope defined by the radio directory.
+      return this == ALL || lookup != null && lookup.radio.containsKey(id);
+    }
+  }
+
+  static final int RECENT_LIMIT = 20;
+  static boolean remember(List<String> recent, String id) {
+    if (id.isEmpty() || id.startsWith("SF:") || (!recent.isEmpty() && id.equals(recent.get(0)))) return false;
+    recent.remove(id);
+    recent.add(0, id);
+    if (recent.size() > RECENT_LIMIT) recent.remove(recent.size()-1);
+    return true;
+  }
   final int count, columns, rows, visible;
   int first, remembered;
 
@@ -29,23 +52,42 @@ final class StationGrid {
     return "Live";
   }
 
-  static boolean returnToSearch(boolean results, String filter, boolean side, int zone) {
-    return (results || !filter.isEmpty()) && (!side || zone != 2);
+  static boolean returnToSearch(boolean results, boolean filtered, boolean side, int zone) {
+    return (results || filtered) && (!side || zone != 2);
+  }
+
+  boolean focusSections(int index, boolean down, boolean up, boolean results) {
+    if (results) return false;
+    return down && (index < 0 || index == count) || up && index >= 0 && index < Math.min(count, columns);
   }
 
   // Results arrive independently from library refreshes. Keep the catalog order,
   // but prefer the saved copy (including a local rename) when IDs overlap.
   static final class Filter {
+    static final int PAGE = 30;
     final String query;
     final String[] words;
     final Map<String, String[]> radio = new LinkedHashMap<>();
     private final List<String> order = new ArrayList<>();
-    boolean pending;
+    boolean pending, more;
+    int limit = PAGE;
 
     Filter(String query, boolean includeRadio) {
       this.query = query;
       words = query.toLowerCase(Locale.ROOT).split(" +");
       pending = includeRadio && !query.isEmpty();
+    }
+
+    void complete(int found) {
+      pending = false;
+      more = found >= limit && limit < 10000;
+    }
+
+    boolean advance(int index, int count) {
+      if (pending || !more || index < 0 || index >= count || index < count - 8) return false;
+      pending = true;
+      limit = Math.min(10000, limit + PAGE);
+      return true;
     }
 
     boolean matches(String id, String name, String location) {

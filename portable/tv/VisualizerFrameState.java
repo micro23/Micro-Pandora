@@ -7,14 +7,23 @@ class VisualizerFrameState {
   boolean playing, full, immediate;
   AlbumPalette visualColors;
 
-  // Live stations have no decoded audio envelope. Present a static player
-  // without changing the remembered music effect or the random shuffle.
-  static int displayMode(int selection, boolean hasTrack, boolean live) {
-    return hasTrack && !live ? selection : 7;
+  static int displayMode(int selection, boolean hasTrack) {
+    return hasTrack ? selection : 7;
   }
 
-  static boolean needsClock(boolean launchGrid, boolean live) {
-    return !launchGrid && !live;
+  static boolean needsClock(boolean covered, boolean live, boolean playing, int mode) {
+    return !covered && playing && (!live || mode != 7);
+  }
+
+  // A slow traveling wave for broadcasts, independent of the song. No
+  // playback position, microphone, second stream or inferred audio levels.
+  static void ambient(float[] wave, int elapsedMs) {
+    double t = elapsedMs * .001;
+    for (int i = 0; i < wave.length; i++) {
+      double motion = .5 + .5 * Math.sin(t * 1.7 - i * .18);
+      double light = .5 + .5 * Math.cos(t * 2.3 + i * .4);
+      wave[i] = (float)(.07 + .41 * motion * motion + .18 * light);
+    }
   }
 
   boolean canvasOnly() {

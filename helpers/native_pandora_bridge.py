@@ -1022,10 +1022,20 @@ def serve(client, source, output, *, render=render_audio, artwork=load_artwork, 
     from radio_logos import RadioLogos
     from radio_audio import RadioControl, render_live
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "micro-pandora"
+    def live_tags(control, pair):
+        try:
+            bridge.inbox.put_nowait(("audio-session", control, pair))
+            return True
+        except Full:
+            return False
+
+    def render_broadcast(url, progress, *, control):
+        return render_live(url, progress, control=control, metadata=live_tags)
+
     bridge = RadioPlaybackBridge(
         client, emit, render=render, artwork=artwork, volume=volume, audio_control=RadioControl,
-        render_live=render_live, directory=state,
-        logos=RadioLogos(station_cache / "micro-pandora" / "radio-logos" / "station-art"),
+        render_live=render_broadcast, directory=state, metadata=True,
+        logos=RadioLogos(station_cache / "micro-pandora" / "radio-logos" / "station-art", bundled=True),
         station_art_cache=StationArtCache(station_cache / "micro-pandora-station-art"))
     signal.signal(signal.SIGTERM, interrupt)
     if session is None:

@@ -194,13 +194,42 @@ class Port(unittest.TestCase):
                 event.assert_not_called()
                 opener.assert_not_called()
 
+    def test_slow_add_publishes_live_first_and_rejects_stale_pandora_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.launch(directory)
+            self.radio_login()
+            preview, resume = Event(), Event()
+            pages = []
+            def wait_for_network(*_):
+                self.assertTrue(resume.wait(5))
+                return [("SF:mcR1", "Artist", "")]
+            callback = Mock()
+            callback.accept.side_effect = lambda data: (pages.append(json.loads(data)), preview.set())
+            with patch.object(engine.client, "search_factories", side_effect=wait_for_network):
+                job = engine.CatalogLookup("Poughkeepsie")
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    finished = pool.submit(job.fetch, callback)
+                    try:
+                        self.assertTrue(preview.wait(3))
+                        self.assertEqual(pages[0][0][0], "FM:wpdh")
+                        self.assertFalse(finished.done())
+                        self.assertEqual(call("play", "FM:wrrv")["track"]["source"], "FM:wrrv")
+                        next_job = engine.CatalogLookup("WRRV")
+                    finally:
+                        resume.set()
+                    finished.result()
+                self.assertIn("error", json.loads(job.finish()))
+                next_job.fetch(callback)
+                self.assertEqual(json.loads(next_job.finish())["results"][0][0], "FM:wrrv")
+                self.assertFalse(engine.client.seeds)
+
     def test_radio_add_search_merges_pandora_and_falls_back_to_local(self):
         with tempfile.TemporaryDirectory() as directory:
             self.launch(directory)
             self.radio_login()
             with patch.object(engine.client, "search_factories", return_value=[("SF:mcR1", "Artist", "")]):
                 found = call("search", "Hudson Valley")["results"]
-                self.assertEqual(found[0][0], "SF:mcR1")
+                self.assertEqual(found[-1][0], "SF:mcR1")
                 self.assertIn("FM:wrrv", [row[0] for row in found])
             with patch.object(engine.client, "search_factories", side_effect=engine.PandoraError("Offline")):
                 self.assertTrue(call("search", "Hudson Valley")["results"])
@@ -241,7 +270,8 @@ class Port(unittest.TestCase):
                     patch("radio_logos._download") as fetch:
                 found = call("search", "101.5")["results"][0]
                 self.assertEqual(found[5:], ["local", "WPDH", "101.5"])
-                self.assertFalse(engine.station_art(found[2], True, True))
+                logo = engine.station_art(found[2], True, True)
+                self.assertTrue(logo.startswith(b"\xff\xd8") and logo.endswith(b"\xff\xd9"))
                 with patch.object(radio, "save", return_value=station):
                     track = call("play", "FM:wpdh")["track"]
                 self.assertEqual(track["mark"], "WPDH")
@@ -326,11 +356,34 @@ class Port(unittest.TestCase):
             self.assertEqual(back["rows"][-1][1], "My local station")
             self.assertEqual([row[0] for row in call("remove", "FM:wpdh")["rows"]], ["ST:1"])
 
+    def test_first_launch_radio_logos_work_from_apk_without_network_or_cache(self):
+        with tempfile.TemporaryDirectory() as directory, patch("radio_logos._download") as fetch:
+            self.launch(directory)
+            self.radio_login(empty=True)
+            local = call("radio-search", "local")["results"]
+            self.assertGreaterEqual(len(local), 13)
+            for row in local:
+                self.assertTrue(engine.station_art(row[2], True, True), row[1])
+            marks = set()
+            for station in ("wpdh", "wrrv"):
+                found = call("radio-search", station + " radio")["results"][0]
+                self.assertEqual(found[0], "FM:" + station)
+                mark = engine.station_art(found[2], True, True)
+                self.assertTrue(mark.startswith(b"\xff\xd8") and len(mark) > 20000)
+                marks.add(found[3])
+                track = call("play", found[0])["track"]
+                self.assertEqual(track["logoKey"], found[3])
+                self.assertTrue(engine.art(track["index"]) == mark)
+                engine.invalid_station_art(found[2])
+                self.assertTrue(engine.station_art(found[2], True, True) == mark)
+            self.assertEqual(len(marks), 2)
+            fetch.assert_not_called()
+
     def test_radio_cover_reuses_logo_and_saved_radio_opens_without_pandora_rows(self):
         with tempfile.TemporaryDirectory() as directory, patch("radio_logos._download", return_value=PHOTO) as fetch:
             self.launch(directory)
             self.radio_login(empty=True)
-            saved = call("create", "FM:wpdh")["created"]
+            saved = call("create", "FM:npr")["created"]
             url = saved[2]
             self.assertFalse(engine.station_art(url, True, True))
             fetch.assert_not_called()
@@ -339,7 +392,7 @@ class Port(unittest.TestCase):
                 restored = self.launch(directory)
                 self.assertEqual(restored["rows"], [saved])
                 self.assertTrue(restored["cached"])
-                idx = call("play", "FM:wpdh")["track"]["index"]
+                idx = call("play", "FM:npr")["track"]["index"]
                 self.assertEqual(engine.art(idx), PHOTO)
                 request.assert_not_called()
             fetch.assert_called_once_with(url)

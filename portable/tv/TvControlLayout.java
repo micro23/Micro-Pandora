@@ -27,6 +27,21 @@ final class TvControlLayout {
     return overflow * min(1f, max(0f, (phase - 1900) / (float) travelMs));
   }
 
+  static long scrollDelay(float overflow, long elapsedMs) {
+    long travel = (long) ceil(overflow * 1000 / 29);
+    long phase = elapsedMs % (travel + 3800);
+    if (phase < 1900) return 1900 - phase;
+    if (phase >= travel + 1900) return travel + 3800 - phase;
+    return 32;
+  }
+
+  static int titleBreak(String title, int fit) {
+    if (fit >= title.length() || fit <= 0) return 0;
+    if (Character.isLowSurrogate(title.charAt(fit))) fit--;
+    int space = title.lastIndexOf(' ', fit);
+    return space >= Math.max(1, fit / 2) ? space : fit;
+  }
+
   static float footerTimeWidth(float extent) { return extent + 6; }
 
   static float footerTrackStart(float elapsedWidth) { return max(367, 350 + elapsedWidth / 2 + 6); }

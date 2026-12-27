@@ -28,21 +28,27 @@ Item {
   property string filteredChoice: ""
   function selectResult(index) {
     stationCursor = index
-    if (stationFilter.trim() && currentTab === "stations")
-      filteredChoice = filteredStations[index]?.path || ""
+    if (currentTab !== "stations") return
+    if (filteringLibrary) filteredChoice = filteredStations[index]?.path || ""
+    // A delegate's Play/Pin action can retain focus after a mouse click.
+    // Once the cursor moves, Enter must target the newly highlighted row.
+    if (!stationSearch.activeFocus) stationsDeck.forceActiveFocus()
+    if (index >= filteredStations.length - 5) requestMoreRadio()
   }
   function pinResult(row) {
     if (!row || !service) return
-    if (stationFilter.trim()) {
-      filteredChoice = row.path
-      restoreFilteredChoice()
-    }
+    acceptAfterSearch = false
+    if (!stationSearch.activeFocus) stationsDeck.forceActiveFocus()
+    if (filteringLibrary) filteredChoice = row.path
     service.togglePin(row)
+    const next = stationIndex(filteredStations, row.path)
+    if (next >= 0) stationCursor = next
+    if (filteringLibrary) restoreFilteredChoice()
   }
   function restoreFilteredChoice() {
     if (!filteredChoice || currentTab !== "stations" || stationMode !== "library") return
     const index = stationIndex(filteredStations, filteredChoice)
-    if (index < 0) return
+    if (index < 0 || stationCursor === index) return
     stationCursor = index
     Qt.callLater(revealFilteredChoice)
   }
@@ -101,8 +107,17 @@ Item {
   readonly property bool personalStations: !!(service && service.personalActive === true)
   readonly property bool liveRadio: !!service && service.liveRadio === true
   readonly property bool compactLive: liveRadio && currentTab === "nowplaying" && window.width < Style.space(960)
-  readonly property bool showEffects: !liveRadio && visualizer.visualizing
-  onLiveRadioChanged: if (liveRadio) visualizerPicker.close()
+  // QWindow.visible remains true when minimized. Keep playback alive but
+  // stop analysis, motion, lyric timers and lookups until the window returns.
+  // Quickshell attaches its native window after opening the panel. Until
+  // then Window.visibility reports Hidden, even with a visible content tree.
+  // Its FloatingWindow.onVisibleChanged already closes the panel on hide.
+  readonly property bool presented: opened && !movingScreen && keyRoot.Window.visibility !== Window.Minimized
+    && (typeof AppPlatform === "undefined" || keyRoot.Window.visibility !== Window.Hidden)
+  readonly property bool playerPresented: presented && currentTab === "nowplaying"
+  readonly property bool effectsAvailable: !liveRadio || !!service.nativeAudioStream
+  readonly property bool showEffects: effectsAvailable && visualizer.visualizing
+  onEffectsAvailableChanged: if (!effectsAvailable) visualizerPicker.close()
   onHasTrackChanged: {
     if (!opened || currentTab === "setup") return
     if (!hasTrack && currentTab === "nowplaying") focusSearch()
@@ -192,16 +207,13 @@ Item {
   readonly property color controlSurface: useOmarchyTheme ? background
     : artworkStage && artPalette.background ? Qt.darker(background, 1.55) : "#05070a"
 
-  // Keep live radio text and its plain backdrop in sync across light/dark switches.
-  Behavior on foreground { enabled: !root.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on background { enabled: !root.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+  // Keep ink and surfaces on the same frame during light/dark changes.
+  // Artwork crossfades separately. Only decorative colors interpolate.
   Behavior on accent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on alternateSurface { enabled: !root.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on volumeAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on artAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on detailAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on accentAlt { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on muted { enabled: !root.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   readonly property string fontFamily: Style.font.family
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool sessionPending: !!(service && service.sessionPending)
@@ -214,14 +226,60 @@ Item {
   readonly property bool connected: service && service.connected
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
-  readonly property string playbackError: service && service.reconnecting
-    ? "Waiting for service… Playback will resume automatically." : service ? service.lastError || "" : ""
+  readonly property bool failedRadio: liveRadio && !!service.radioError
+  readonly property string playbackError: failedRadio ? service.radioError : service && service.reconnecting
+    ? (liveRadio ? "Reconnecting to the broadcast…" : "Waiting for service… Playback will resume automatically.")
+    : service ? service.lastError || "" : ""
   // Fold only the local filter. Pandora gets the original spelling for catalog searches.
   readonly property bool desktopStationControls: !tv && !!service
   readonly property bool radioAvailable: !!service && service.radioAvailable === true && !tv
-  readonly property string radioTerm: radioAvailable && opened && currentTab === "stations"
-    && stationMode === "library" ? stationFilter.trim() : ""
+  readonly property var libraryFilters: ["All", "Pinned", "Recent", "Local", "Nationwide"]
+  property string libraryFilter: "All"
+  readonly property bool filteringLibrary: libraryFilter !== "All" || !!stationFilter.trim()
+  readonly property bool directoryFilter: libraryFilter === "Local" || libraryFilter === "Nationwide"
+  // When clearing a large result set, let both views discard the obsolete
+  // slots before they start incubating offscreen library cards again.
+  property bool prefetchLibrary: true
+  onFilteringLibraryChanged: {
+    if (filteringLibrary) prefetchLibrary = false
+    else Qt.callLater(function() { root.prefetchLibrary = !root.filteringLibrary })
+  }
+  function chooseFilter(name) {
+    libraryFilter = name
+    stationSearch.forceActiveFocus()
+    stationSearch.deselect()
+    stationSearch.cursorPosition = stationSearch.text.length
+  }
+  onLibraryFilterChanged: resetResults()
+  onRadioAvailableChanged: if (!radioAvailable) libraryFilter = "All"
+  readonly property bool browsingLibrary: presented && currentTab === "stations" && stationMode === "library"
+  readonly property string radioTerm: {
+    if (!radioAvailable || stationMode !== "library") return ""
+    const term = stationFilter.trim()
+    if (libraryFilter === "All") return term
+    if (!directoryFilter) return ""
+    return ((libraryFilter === "Local" ? "local " : "national ") + term).trim()
+  }
   property var radioResults: []
+  property int radioLimit: 30
+  property bool radioFailed: false
+  readonly property bool hasMoreRadio: radioResults.length >= radioLimit
+  function requestMoreRadio() {
+    if (!browsingLibrary || waitingForRadio || !hasMoreRadio || !radioTerm || radioFailed) return
+    radioLimit += 30
+    waitingForRadio = true
+    radioDelay.restart()
+  }
+  function checkRadioScroll(view) {
+    if (!view.visible || !hasMoreRadio || view.contentY <= view.originY) return
+    if (view.contentHeight - view.contentY + view.originY - view.height < Math.max(90, view.height * 0.55))
+      requestMoreRadio()
+  }
+  function retryRadioSearch() {
+    radioFailed = false
+    waitingForRadio = true
+    radioDelay.restart()
+  }
   property bool waitingForRadio: false
   property bool acceptAfterSearch: false
   onRadioTermChanged: {
@@ -229,25 +287,40 @@ Item {
     radioTimeout.stop()
     acceptAfterSearch = false
     radioResults = []
+    radioLimit = 30
+    radioFailed = false
     waitingForRadio = radioTerm.length >= 2 && radioTerm.length <= 128
-    if (waitingForRadio) radioDelay.restart()
+    if (waitingForRadio && browsingLibrary) radioDelay.restart()
+  }
+  // Preserve loaded pages and the selected station across Preferences and
+  // Now Playing. Leaving the browser always cancels a queued Enter.
+  onBrowsingLibraryChanged: {
+    if (!browsingLibrary) {
+      acceptAfterSearch = false
+      radioDelay.stop()
+    } else if (waitingForRadio && !radioTimeout.running) radioDelay.restart()
   }
   Timer {
     id: radioDelay
     interval: 120
     onTriggered: {
-      if (!root.waitingForRadio) return
+      if (!root.waitingForRadio || !root.browsingLibrary) return
       radioTimeout.restart()
-      if (!root.service.searchRadio(root.radioTerm)) root.showRadioResults(root.radioTerm, [])
+      if (!root.service.searchRadio(root.radioTerm, root.radioLimit)) {
+        radioTimeout.stop()
+        root.searchFailed()
+      }
     }
   }
   Timer {
     id: radioTimeout
     interval: 8000
-    onTriggered: {
-      root.waitingForRadio = false
-      root.acceptAfterSearch = false
-    }
+    onTriggered: root.searchFailed()
+  }
+  function searchFailed() {
+    waitingForRadio = false
+    acceptAfterSearch = false
+    radioFailed = true
   }
   Connections {
     target: root.service
@@ -259,17 +332,23 @@ Item {
     radioTimeout.stop()
     radioResults = rows
     waitingForRadio = false
-    if (acceptAfterSearch && !stationHelp.visible && !shortcutHelpOpen) acceptStationSearch()
+    if (acceptAfterSearch && browsingLibrary && !stationHelp.visible && !shortcutHelpOpen) acceptStationSearch()
     acceptAfterSearch = false
   }
   function acceptStationSearch() {
-    if (waitingForRadio) acceptAfterSearch = true
-    else if (!filteredStations.length && stationFilter.trim()) focusAddStation()
+    if (waitingForRadio && !radioResults.length && !filteredChoice) acceptAfterSearch = true
+    else if (radioFailed && !filteredStations.length) retryRadioSearch()
+    else if (!filteredStations.length && stationFilter.trim() && libraryFilter === "All") focusAddStation()
     else activateCursorStation()
   }
   readonly property var filteredStations: {
     const all = service ? service.orderedStations || service.stations || [] : []
-    const matches = Api.filterStations(all, stationFilter)
+    if (libraryFilter === "Pinned") return Api.filterStations(service?.pinnedStations || [], stationFilter)
+    if (libraryFilter === "Recent") {
+      const byPath = new Map(all.map(row => [row.path, row]))
+      return Api.filterStations((service?.recentPaths || []).map(path => byPath.get(path)).filter(Boolean), stationFilter)
+    }
+    const matches = Api.filterStations(directoryFilter ? [] : all, stationFilter)
     if (!radioTerm) return matches
     const saved = matches.map(row => Object.assign({}, row, {saved: true}))
     if (!radioResults.length) return saved
@@ -283,6 +362,7 @@ Item {
       const local = library.get(match.path)
       const row = Object.assign({}, match, local || {}, {
         saved: !!local,
+        cachedThumbnail: local?.cachedThumbnail || match.cachedThumbnail || "",
         scope: match.scope || local?.scope || "live"
       })
       if (row.path === exact) rows.unshift(row)
@@ -415,6 +495,7 @@ Item {
     else if (currentTab === "stations") {
       if (stationMode === "manage" && editor.target) editor.cancel()
       else if (stationFilter) stationFilter = ""
+      else if (libraryFilter !== "All") chooseFilter("All")
       else if (stationMode !== "library") focusSearch()
       else closeSearch()
     } else if (!sidebarCollapsed) toggleSidebar()
@@ -572,7 +653,7 @@ Item {
   function playStation(path) {
     acceptAfterSearch = false
     if (!service || !path || service.pendingStationPick === path) return
-    if (stationFilter.trim() && currentTab === "stations") filteredChoice = path
+    if (filteringLibrary && currentTab === "stations") filteredChoice = path
     service.activateStation(path)
     // The first title can reveal the player before audio starts. A pick
     // from the library must already have a closed drawer on that frame.
@@ -693,7 +774,8 @@ Item {
       var list = keyboardStations
       if (list.length) {
         var index = Math.max(0, Math.min(stationCursor, list.length - 1))
-        service.togglePin(list[index])
+        if (currentTab === "stations") pinResult(list[index])
+        else service.togglePin(list[index])
         return
       }
     }
@@ -708,9 +790,9 @@ Item {
   }
 
   onServiceChanged: {
-    if (service && opened) service.lyricsPanelVisible = true
+    if (service) service.lyricsPanelVisible = presented
   }
-  onOpenedChanged: if (service) service.lyricsPanelVisible = opened
+  onPresentedChanged: if (service) service.lyricsPanelVisible = presented
   onCurrentTabChanged: {
     if (!hasTrack && currentTab === "nowplaying") {
       focusSearch()
@@ -742,7 +824,8 @@ Item {
     if (stationCursor >= keyboardStations.length)
       stationCursor = Math.max(0, keyboardStations.length - 1)
   }
-  onStationFilterChanged: {
+  onStationFilterChanged: resetResults()
+  function resetResults() {
     filteredChoice = ""
     if (currentTab !== "stations") return
     stationCursor = 0
@@ -810,12 +893,12 @@ Item {
         id: windowBackdrop
         artworkStage: root.artworkStage
         effectStage: root.immersive && root.showEffects
-        orbitStage: !root.liveRadio && root.currentTab === "nowplaying" && visualizer.displayMode === 2
+        orbitStage: root.effectsAvailable && root.currentTab === "nowplaying" && visualizer.displayMode === 2
         objectName: "windowAlbumBackdrop"
         anchors.fill: parent
         visible: root.opened
         fullWindow: true
-        animateColors: !root.liveRadio
+        animateColors: false
         showArtwork: !root.liveRadio && !root.useOmarchyTheme && root.connected
         baseColor: (orbitStage || effectStage) && !root.useOmarchyTheme ? Qt.darker(root.background, 2.25) : root.surface
         secondaryColor: (orbitStage || effectStage) && !root.useOmarchyTheme ? baseColor : Qt.tint(root.surface, Util.alpha(root.alternateSurface, 0.52))
@@ -857,7 +940,7 @@ Item {
         sequence: "V"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.liveRadio && !root.shortcutHelpOpen && !stationHelp.visible
+        enabled: root.presented && root.effectsAvailable && !root.shortcutHelpOpen && !stationHelp.visible
           && root.currentTab !== "setup"
           && !(stationSearch.visible && stationSearch.activeFocus)
         onActivated: {
@@ -878,7 +961,7 @@ Item {
         sequence: "L"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.liveRadio && !root.shortcutHelpOpen && !stationHelp.visible
+        enabled: root.presented && (!root.liveRadio || !!root.service.lyricsKey) && !root.shortcutHelpOpen && !stationHelp.visible
           && root.currentTab !== "setup"
           && !(stationSearch.visible && stationSearch.activeFocus)
         onActivated: root.toggleLyrics()
@@ -970,6 +1053,12 @@ Item {
           return
         }
 
+        if (root.currentTab === "stations" && root.stationMode === "library" && root.radioAvailable
+            && (event.modifiers & Qt.AltModifier) && event.key >= Qt.Key_1 && event.key <= Qt.Key_5) {
+          root.chooseFilter(root.libraryFilters[event.key - Qt.Key_1])
+          event.accepted = true
+          return
+        }
         if (!ctrl && !(event.modifiers & Qt.AltModifier) && !typing && event.key === Qt.Key_F) {
           root.focusSearch()
           event.accepted = true
@@ -1001,7 +1090,12 @@ Item {
           return
         }
 
-        if (!typing && !root.liveRadio && root.currentTab === "nowplaying" && event.key === Qt.Key_V && (event.modifiers & Qt.AltModifier)) {
+        if (radioLyrics.active && !typing && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
+          radioLyrics.item.scrollPage(event.key === Qt.Key_PageUp ? -1 : 1)
+          event.accepted = true
+          return
+        }
+        if (!typing && root.effectsAvailable && root.currentTab === "nowplaying" && event.key === Qt.Key_V && (event.modifiers & Qt.AltModifier)) {
           visualizerPicker.openMenu(true)
           event.accepted = true
         } else if (!typing && event.key === Qt.Key_Slash) {
@@ -1018,6 +1112,7 @@ Item {
             root.chooseTab("stations")
           }
           else if (root.currentTab === "stations" && root.stationFilter) root.stationFilter = ""
+          else if (root.currentTab === "stations" && root.libraryFilter !== "All") root.chooseFilter("All")
           else if (root.currentTab === "stations") root.closeSearch()
           else root.requestClose()
           event.accepted = true
@@ -1552,7 +1647,8 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 textFormat: Text.PlainText
-                text: root.pageTitle()
+                text: root.compactMac && root.liveRadio && root.currentTab === "nowplaying" && root.effectsAvailable
+                  ? "" : root.pageTitle()
                 color: root.foreground
                 font.family: root.displayFamily
                 font.pixelSize: Style.font.title * 1.52
@@ -1565,7 +1661,7 @@ Item {
               ModePicker {
                 id: visualizerPicker
                 objectName: "visualizerPicker"
-                visible: root.currentTab === "nowplaying" && !root.liveRadio
+                visible: root.currentTab === "nowplaying" && root.effectsAvailable
                 Layout.alignment: Qt.AlignVCenter
                 Layout.preferredWidth: implicitWidth
                 Layout.preferredHeight: headerActionsPill.implicitHeight
@@ -1586,12 +1682,12 @@ Item {
               BorderSurface {
                 id: lyricsTogglePill
                 objectName: "lyricsTogglePill"
-                visible: root.currentTab === "nowplaying" && !root.liveRadio
+                visible: root.currentTab === "nowplaying" && (!root.liveRadio || !!root.service.lyricsKey)
                 Layout.alignment: Qt.AlignVCenter
                 readonly property string state: root.service ? root.service.lyricState : "none"
                 readonly property bool lyricsBusy: root.lyricsOn && state === "loading"
                 Accessible.role: Accessible.CheckBox
-                Accessible.name: "Synced lyrics"
+                Accessible.name: root.liveRadio ? "Radio lyrics, scroll manually" : "Synced lyrics"
                 Accessible.checked: root.lyricsOn
                 Accessible.onPressAction: root.toggleLyrics()
                 implicitWidth: lyricsRow.implicitWidth + Style.space(24)
@@ -1648,10 +1744,11 @@ Item {
                   text: {
                     var s = lyricsTogglePill.state
                     var hint = !root.lyricsOn ? "Show lyrics (queries lrclib.net while open)"
+                      : root.liveRadio && s === "ready" ? "Scroll lyrics with Page Up or Page Down"
                       : s === "ready" ? "Hide lyrics (synced via lrclib.net)"
-                      : s === "loading" ? "Searching lrclib.net for synced lyrics…"
+                      : s === "loading" ? "Searching lrclib.net for lyrics…"
                       : s === "unavailable" ? "Lyrics lookup failed (click to hide)"
-                      : (root.service && root.service.title ? "No synced lyrics for this track" : "Hide lyrics")
+                      : (root.service && root.service.title ? "No lyrics for this track" : "Hide lyrics")
                     return hint + " · L"
                   }
                   fontFamily: root.fontFamily
@@ -1868,7 +1965,7 @@ Item {
                 StageAtmosphere {
                   orbitGlow: visualizer.orbitGlow
                   objectName: "stageAtmosphere"
-                  visible: !root.liveRadio && !root.artworkStage && visualizer.displayMode !== 1
+                  visible: root.effectsAvailable && !root.artworkStage && visualizer.displayMode !== 1
                   anchors.fill: parent
                   anchors.margins: Style.space(2)
                   baseColor: root.background
@@ -1892,20 +1989,21 @@ Item {
                   visible: !root.immersive
                   // Orbit reserves the upper rim separately. Keep a centered
                   // sleeve while the vertical layout still has room for it.
-                  readonly property bool compact: height < Style.space(!root.liveRadio && visualizer.displayMode === 2 ? 316 : 360)
+                  readonly property bool compact: height < Style.space(root.effectsAvailable && visualizer.displayMode === 2 ? 316 : 360)
                   readonly property bool tight: height < Style.space(183)
                   readonly property bool shortWindow: parent.height < Style.space(330)
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
-                  anchors.margins: Style.space(28)
+                  anchors.margins: Style.space(shortWindow ? 16 : 28)
                   anchors.topMargin: Style.space(shortWindow ? 12 : 28)
                   anchors.bottomMargin: (root.showEffects
                       ? visualizer.reservedHeight + (visualizer.displayMode === 2
                         ? Math.ceil(visualizer.centerHeight * .10) + Style.space(5) : 0)
                       : Style.space(6))
-                    + (lyricsStage.visible ? lyricsStage.height + Style.space(18) : Style.space(8))
+                    + (lyricsStage.visible ? lyricsStage.height + Style.space(18)
+                        : radioLyrics.active ? radioLyrics.height + Style.space(14) : Style.space(8))
                   contentWidth: width
                   contentHeight: Math.max(height, nowPlayingHero.implicitHeight)
                   flickableDirection: Flickable.VerticalFlick
@@ -1964,7 +2062,7 @@ Item {
                     id: nowPlayingHero
                     // With a visualizer or lyrics, keep the art over the transport and its audio stage.
                     readonly property real screenCenterX: !root.showEffects && !lyricsStage.visible
-                      ? heroStage.width / 2 : workspace.width / 2 - sidebarSlot.width - Style.space(28)
+                      ? heroStage.width / 2 : workspace.width / 2 - sidebarSlot.width - heroStage.x
                     readonly property real maxCenteredWidth: Math.max(0, 2 * Math.min(screenCenterX, heroStage.width - screenCenterX))
                     readonly property real centeredLimit: heroStage.compact
                       ? (maxCenteredWidth >= coverSize + columnSpacing + Style.space(180) ? maxCenteredWidth : heroStage.width)
@@ -1977,7 +2075,7 @@ Item {
                           + Math.max(textWidth, heroTitle.implicitWidth))
                       : Math.min(heroStage.width, centeredLimit, Math.max(coverSize, textWidth, heroTitle.implicitWidth + Style.space(32)))
                     rowSpacing: Style.space(20)
-                    columnSpacing: Style.space(heroStage.tight ? 18 : 34)
+                    columnSpacing: Style.space(heroStage.shortWindow ? 18 : 30)
                     readonly property real coverSize: heroStage.compact
                       ? Math.max(1, Math.min(Style.space(264), heroStage.height, heroStage.width * 0.36))
                       : Math.min(Style.space(432), heroStage.width * 0.60,
@@ -2022,6 +2120,7 @@ Item {
                         sourceComponent: RadioCover {
                           objectName: "heroArtRadioCover"
                           badge: root.service ? root.service.radioBadge || "" : ""
+                          stationKey: root.service ? root.service.stationPath : ""
                           cornerRadius: Style.space(16)
                           baseColor: root.background
                           foreground: root.foreground
@@ -2050,7 +2149,7 @@ Item {
                       TrackFade {
                         trackKey: heroTitle.text + "\n" + (root.service ? root.service.artist : "")
                         target: nowPlayingMeta
-                        shown: root.opened && root.currentTab === "nowplaying"
+                        shown: root.playerPresented
                       }
 
                       Text {
@@ -2096,6 +2195,21 @@ Item {
                       }
 
                       Text {
+                        objectName: "radioNowPlaying"
+                        width: parent.width
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        text: root.liveRadio ? root.service.radioSong || "" : ""
+                        color: root.foreground
+                        font.family: root.displayFamily
+                        font.pixelSize: Math.round(Style.font.title * (heroStage.tight ? 1.08 : heroStage.compact ? 1.24 : 1.6))
+                        font.weight: Font.Medium
+                        horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        onTextChanged: heroStage.contentY = 0
+                      }
+
+                      Text {
                         width: parent.width
                         visible: root.service && Api.metadataIsDistinct(root.service.artist,
                           [root.service.title])
@@ -2105,8 +2219,8 @@ Item {
                         style: windowBackdrop.silhouetteReady ? Text.Raised : Text.Normal
                         styleColor: "#cc000000"
                         font.family: root.displayFamily
-                        font.pixelSize: Math.round(Style.font.title * (heroStage.tight
-                          || (root.liveRadio && heroTitle.font.pixelSize < Style.font.title * 1.8) ? 1.22 : 1.88))
+                        font.pixelSize: Math.round(Style.font.title * (root.liveRadio
+                          ? (heroStage.tight ? 0.99 : heroStage.compact ? 1.16 : 1.34) : heroStage.tight ? 1.22 : 1.88))
                         font.weight: Font.Medium
                         horizontalAlignment: heroStage.compact ? Text.AlignLeft : Text.AlignHCenter
                         wrapMode: Text.Wrap
@@ -2169,7 +2283,7 @@ Item {
                               height: Style.space(14)
                               anchors.verticalCenter: parent.verticalCenter
                               playing: !!(root.service && root.service.playing)
-                              active: root.opened && visible
+                              active: root.presented && visible
                               tone: root.accentAlt
                             }
 
@@ -2222,7 +2336,7 @@ Item {
                   // The water and the perspective grid continue behind the
                   // opaque lyric plate, even during an instrumental break.
                   z: visualizer.underLyrics ? 1 : 0
-                  darkSky: !root.liveRadio && visualizer.displayMode === 2 && root.background.hslLightness < 0.55
+                  darkSky: root.effectsAvailable && visualizer.displayMode === 2 && root.background.hslLightness < 0.55
                   background: root.controlSurface
                   objectName: "playerLyrics"
                   anchors.left: parent.left
@@ -2242,7 +2356,7 @@ Item {
                       playerPlayButton.width / 2, playerPlayButton.height / 2).x
                   }
                   visible: !root.liveRadio && root.lyricsOn && !!(root.service && root.service.lyricState === "ready")
-                  active: root.opened && root.currentTab === "nowplaying" && visible
+                  active: root.playerPresented && visible
                   trackDuration: root.service ? root.service.lengthSeconds : 0
                   timedLines: root.service && Array.isArray(root.service.lyricLines) ? root.service.lyricLines : []
                   reportInterval: 0.1
@@ -2257,22 +2371,74 @@ Item {
                   onResetRequested: if (root.service) root.service.resetLyricsOffset()
                 }
 
+                // Broadcast metadata identifies a recording but carries no
+                // playhead. Keep its lyrics independent of timed highlighting.
+                Loader {
+                  id: radioLyrics
+                  active: root.playerPresented && root.liveRadio && root.lyricsOn
+                    && root.service.lyricState === "ready"
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  anchors.bottom: parent.bottom
+                  anchors.bottomMargin: Style.space(9)
+                  width: Math.min(parent.width - Style.space(24), Style.space(760))
+                  height: active ? Math.min(Style.space(216), Math.max(Style.space(70), parent.height * 0.27)) : 0
+                  z: 2
+                  sourceComponent: Rectangle {
+                    objectName: "radioLyrics"
+                    color: Util.alpha(root.controlSurface, 0.88)
+                    border.color: Util.alpha(root.accentAlt, 0.35)
+                    radius: Style.space(12)
+                    function scrollPage(direction) {
+                      const amount = Math.max(1, radioLines.height - Style.space(20))
+                      const limit = radioLines.originY + radioLines.contentHeight - radioLines.height
+                      radioLines.contentY = Math.max(radioLines.originY, Math.min(limit, radioLines.contentY + amount * direction))
+                    }
+                    ListView {
+                      id: radioLines
+                      objectName: "radioLyricLines"
+                      cacheBuffer: 0
+                      anchors.fill: parent
+                      anchors.margins: Style.space(7)
+                      clip: true
+                      spacing: Style.space(5)
+                      boundsBehavior: Flickable.StopAtBounds
+                      Accessible.name: "Radio lyrics. Scroll with Page Up and Page Down."
+                      model: radioLyrics.active ? root.service.lyricLines : []
+                      onModelChanged: positionViewAtBeginning()
+                      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                      delegate: Text {
+                        required property var modelData
+                        x: Style.space(12)
+                        width: radioLines.width - Style.space(24)
+                        text: modelData.text
+                        textFormat: Text.PlainText
+                        font.family: root.displayFamily
+                        font.pixelSize: Style.font.title * (root.compactMac ? 1.08 : 1.3)
+                        color: root.foreground
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                      }
+                    }
+                  }
+                }
+
                 Visualizer {
                   id: visualizer
                   orbitSwatches: root.service?.artPalette?.swatches || []
                   objectName: "playerVisualizer"
-                  visible: !root.liveRadio
-                  streamName: !root.liveRadio && root.service ? root.service.nativeAudioStream : ""
+                  visible: root.effectsAvailable
+                  streamName: root.service ? root.service.nativeAudioStream : ""
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.top: parent.top
                   readonly property bool underLyrics: immersive && (displayMode === 0 || displayMode === 1
                     || displayMode === 5 || displayMode === 7)
-                  anchors.bottom: lyricsStage.visible && !underLyrics ? lyricsStage.top : parent.bottom
+                  anchors.bottom: radioLyrics.active ? radioLyrics.top
+                    : lyricsStage.visible && !underLyrics ? lyricsStage.top : parent.bottom
                   immersive: root.immersive
                   anchors.margins: immersive ? 0 : Style.space(15)
                   anchors.bottomMargin: immersive ? 0 : Style.space(6)
-                  lyricsBelow: lyricsStage.visible
+                  lyricsBelow: lyricsStage.visible || radioLyrics.active
                   targetCenterX: {
                     if (immersive) return width / 2
                     var geometryRevision = root.width + stage.width + sidebarSlot.width
@@ -2288,7 +2454,7 @@ Item {
                     : Math.max(nowPlayingHero.coverSize + Style.space(56),
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
-                  active: !root.liveRadio && root.opened && root.currentTab === "nowplaying"
+                  active: root.effectsAvailable && root.playerPresented
                   lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
                   lyricSinging: lyricsStage.visible && lyricsStage.singingNow
                   backdropColor: windowBackdrop.silhouetteReady && !root.useOmarchyTheme
@@ -2317,14 +2483,16 @@ Item {
                 litEdge: true
                 radius: Style.space(16)
 
+                readonly property bool shortDeck: height < Style.space(340)
+                readonly property bool narrowDeck: width < Style.space(590)
                 ColumnLayout {
                   anchors.fill: parent
-                  anchors.margins: Style.space(14)
-                  spacing: Style.space(10)
+                  anchors.margins: Style.space(stationsDeck.shortDeck ? 7 : 13)
+                  spacing: Style.space(stationsDeck.shortDeck ? 4 : 8)
 
                   RowLayout {
                     Layout.fillWidth: true
-                    spacing: Style.space(10)
+                    spacing: Style.space(8)
 
                     // Library actions
                     BorderSurface {
@@ -2340,7 +2508,7 @@ Item {
                         spacing: Style.space(4)
 
                         PlayerButton {
-                          text: "Your stations"
+                          text: stationsDeck.narrowDeck ? "Library" : "Your stations"
                           iconText: "󰐹"
                           active: root.stationMode === "library"
                           height: Style.space(36)
@@ -2354,7 +2522,10 @@ Item {
                           color: active ? Util.alpha(root.accentAlt, 0.22)
                             : (hot ? Util.alpha(root.accentAlt, 0.10) : "transparent")
                           borderSpec: active ? Border.flat(Util.alpha(root.accentAlt, 0.38), 1) : Border.none()
-                          onClicked: root.focusSearch()
+                          onClicked: {
+                            root.libraryFilter = "All"
+                            root.focusSearch()
+                          }
                         }
 
                         PlayerButton {
@@ -2391,6 +2562,7 @@ Item {
                           onClicked: {
                             if (active) root.focusSearch()
                             else {
+                              root.libraryFilter = "All"
                               root.stationMode = "manage"
                               root.stationFilter = ""
                             }
@@ -2405,7 +2577,8 @@ Item {
                       textFormat: Text.PlainText
                       objectName: "stationSearchHint"
                       readonly property bool compact: width < Style.space(240)
-                      text: root.waitingForRadio ? (compact ? "Searching…" : "Searching live radio…")
+                      text: root.radioFailed ? "" : root.waitingForRadio
+                        ? (compact ? "Searching…" : root.radioResults.length ? "Loading more stations…" : "Searching live radio…")
                         : root.radioResults.length ? (compact ? "Pin to save and keep listening" : "Pin a station to save it without changing playback.")
                         : root.stationFilter.trim() ? "Filtered library" : ""
                       color: root.muted
@@ -2415,20 +2588,61 @@ Item {
                       wrapMode: Text.Wrap
                     }
 
+                    PlayerButton {
+                      objectName: "retryStationSearch"
+                      visible: root.radioFailed
+                      text: "Retry search"
+                      foreground: root.foreground
+                      accent: root.accent
+                      bordered: true
+                      focusable: true
+                      onClicked: {
+                        stationSearch.forceActiveFocus()
+                        root.retryRadioSearch()
+                      }
+                    }
+
                     Text {
-                      visible: root.connected
+                      visible: root.connected && root.stationMode === "library"
                       textFormat: Text.PlainText
-                      text: Commons.I18n.formatNumber(root.filteredStations.length)
+                      text: Commons.I18n.formatNumber(root.filteredStations.length) + (root.hasMoreRadio ? "+" : "")
                       color: root.accentAlt
                       font.family: root.fontFamily
                       font.pixelSize: Style.font.body
                     }
                   }
 
-                  Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: Util.alpha(root.foreground, 0.10)
+                  Row {
+                    objectName: "stationQuickFilters"
+                    visible: root.radioAvailable && root.stationMode === "library"
+                    Layout.alignment: Qt.AlignLeft
+                    spacing: Style.space(stationsDeck.narrowDeck ? 3 : 5)
+                    Repeater {
+                      model: parent.visible ? root.libraryFilters : []
+                      PlayerButton {
+                        required property string modelData
+                        required property int index
+                        objectName: "stationFilter" + modelData
+                        text: modelData
+                        tooltipText: modelData + " · Alt+" + (index + 1)
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checkable: true
+                        Accessible.checked: active
+                        height: Style.space(stationsDeck.shortDeck ? 30 : 34)
+                        horizontalPadding: Style.space(stationsDeck.narrowDeck ? 8 : 13)
+                        verticalPadding: 0
+                        radius: height / 2
+                        fontFamily: root.displayFamily
+                        fontSize: Style.font.body * 1.1
+                        active: root.libraryFilter === modelData
+                        focusable: true
+                        foreground: root.foreground
+                        accent: root.selectionAccent
+                        color: Util.alpha(root.selectionAccent, active ? 0.21 : hot ? 0.12 : 0.04)
+                        borderSpec: Border.flat(Util.alpha(root.selectionAccent, active || activeFocus ? 0.85 : 0.24), 1)
+                        onClicked: root.chooseFilter(modelData)
+                      }
+                    }
                   }
 
                   StationManager {
@@ -2449,6 +2663,7 @@ Item {
                       id: launchGrid
                       panel: root
                       compactCards: root.macStationCards && root.compactMac
+                      onContentYChanged: root.checkRadioScroll(launchGrid)
                       visible: root.stationGridLayout
                       anchors.fill: searchFlick
                     }
@@ -2458,7 +2673,9 @@ Item {
                       visible: !root.stationGridLayout
                       service: root.service
                       reorderable: !!root.service && typeof root.service.setStationOrder === "function"
-                        && !root.stationFilter.trim() && !root.service.creatingStation
+                        && !root.filteringLibrary && !root.service.creatingStation
+                      onContentYChanged: root.checkRadioScroll(searchFlick)
+                      cacheBuffer: root.prefetchLibrary ? Math.ceil(height / 2) : 0
                       onReordered: index => root.stationCursor = index
                       anchors.left: parent.left
                       anchors.right: parent.right
@@ -2526,7 +2743,7 @@ Item {
                               anchors.fill: parent
                               objectName: "stationResult_" + searchResult.index
                               rowTitle: searchResult.station.name || "Station"
-                              rowDetail: Api.stationDetail(searchResult.station, !!root.radioTerm)
+                              rowDetail: Api.stationDetail(searchResult.station, root.filteringLibrary && root.radioAvailable)
                               broadcastBadge: searchResult.station.badge || ""
                               stationRow: true
                               stationKey: searchResult.station.path || ""
@@ -2613,6 +2830,7 @@ Item {
                     BorderSurface {
                       id: libraryPrompt
                       visible: root.connected && !root.loadingStations && !root.filteredStations.length
+                        && root.libraryFilter === "All" && !root.radioFailed
                       anchors.left: parent.left
                       anchors.right: parent.right
                       anchors.bottom: parent.bottom
@@ -2655,13 +2873,17 @@ Item {
                     }
 
                     Text {
-                      anchors.centerIn: parent
+                      anchors.horizontalCenter: parent.horizontalCenter
+                      anchors.verticalCenter: searchFlick.verticalCenter
                       width: Math.min(parent.width - Style.space(24), Style.space(460))
                       visible: !root.filteredStations.length
                       textFormat: Text.PlainText
                       text: root.waitingForRadio ? "Searching live radio…" : root.loadingStations ? "Loading stations…"
                         : !root.connected ? "Sign in through Preferences to load your stations."
-                        : root.stationFilter.trim() ? "No visible stations match “" + root.stationFilter.trim() + "”."
+                        : root.radioFailed ? "Radio search unavailable. Please retry."
+                        : root.stationFilter.trim() ? "No stations match your search."
+                        : root.libraryFilter === "Pinned" ? "Pin stations to keep them here."
+                        : root.libraryFilter === "Recent" ? "Stations you play will appear here."
                         : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter
                       wrapMode: Text.WordWrap
@@ -2683,6 +2905,7 @@ Item {
                   onManageStations: {
                     root.focusSearch()
                     root.stationFilter = ""
+                    root.libraryFilter = "All"
                     root.stationMode = "manage"
                   }
                   onNativeSignInStarted: root.returnAfterNativeSignIn = true
@@ -2704,18 +2927,21 @@ Item {
           anchors.bottom: playerFooter.top
           anchors.bottomMargin: Style.space(10)
           width: Math.min(parent.width - Style.space(20), Style.space(510))
-          height: playbackMessage.implicitHeight + Style.space(20)
+          height: Math.max(playbackMessage.implicitHeight, retryStation.visible ? retryStation.implicitHeight : 0) + Style.space(20)
           baseColor: root.useOmarchyTheme ? root.background : Qt.darker(root.background, 1.5)
           accent: Commons.Color.urgent
           emphasized: true
           objectName: "playbackErrorBanner"
           visible: root.playbackError !== "" && root.currentTab !== "setup"
+            && (!root.failedRadio || root.currentTab === "nowplaying")
           z: 2
 
           Text {
             id: playbackMessage
-            anchors.centerIn: parent
-            width: parent.width - Style.space(20)
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(10)
+            width: parent.width - Style.space(20) - (retryStation.visible ? retryStation.width + Style.space(8) : 0)
             text: root.playbackError
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
@@ -2723,6 +2949,23 @@ Item {
             color: root.foreground
             font.family: root.displayFamily
             font.pixelSize: Style.font.body
+          }
+          PlayerButton {
+            id: retryStation
+            objectName: "retryBroadcast"
+            visible: root.failedRadio
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(10)
+            text: "Retry"
+            focusable: true
+            bordered: true
+            foreground: root.foreground
+            accent: root.accent
+            onClicked: {
+              keyRoot.forceActiveFocus()
+              root.service.play()
+            }
           }
         }
 
@@ -2732,8 +2975,11 @@ Item {
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.bottom: parent.bottom
-          anchors.bottomMargin: root.compactMac ? 0 : Style.space(7)
-          height: Math.max(Style.space(root.compactMac ? 72 : 96),
+          // Stop clears track metadata but can leave a resumable station.
+          // Reclaim space only for a compact, empty launch screen.
+          visible: !root.compactMac || root.hasTrack || !!root.service?.stationPath
+          anchors.bottomMargin: root.compactMac || !visible ? 0 : Style.space(7)
+          height: !visible ? 0 : Math.max(Style.space(root.compactMac ? 72 : 96),
             root.compactLive ? 0 : footerTrackRow.implicitHeight + Style.space(18))
 
           Item {
@@ -2800,7 +3046,7 @@ Item {
               readonly property bool tight: footerTransportGroup.x < Style.space(235)
               readonly property real coverSize: Style.space(workspace.roomy ? 66 : tight ? 42 : 53)
               readonly property var credits: root.liveRadio && root.hasTrack
-                ? [root.service.radioCaption, root.service.artist].filter(Boolean) : root.immersive && root.service
+                ? [root.service.radioCaption, root.service.radioSong || root.service.artist].filter(Boolean) : root.immersive && root.service
                 ? [root.service.artist, root.service.album].filter(Boolean) : []
               TextMetrics {
                 id: creditMeasure
@@ -2845,6 +3091,7 @@ Item {
                     active: visible && root.liveRadio && !footerArtImage.hasArtwork
                     sourceComponent: RadioCover {
                       objectName: "footerArtImageRadioCover"
+                      stationKey: root.service ? root.service.stationPath : ""
                       badge: root.service ? root.service.radioBadge || "" : ""
                       cornerRadius: Style.space(6)
                       baseColor: root.background
@@ -2993,7 +3240,7 @@ Item {
                   accent: root.accent
                   accentAlt: lyricsStage.darkSky ? Qt.tint(root.accentAlt, "#8492ffee") : root.accentAlt
                   primary: true
-                  tooltipText: root.service && root.service.reconnecting ? "Cancel automatic resume"
+                  tooltipText: root.failedRadio ? "Retry broadcast" : root.service && root.service.reconnecting ? "Cancel automatic resume"
                     : root.service && (root.service.playing || root.service.startingRadio) ? "Pause" : "Play"
                   enabled: !!root.service && root.service.canTogglePlayback !== false
                   onClicked: if (enabled) root.service.togglePlayback()

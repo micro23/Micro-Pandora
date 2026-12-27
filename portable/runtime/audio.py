@@ -128,6 +128,7 @@ class AudioEngine(QObject):
         self.artwork_stream = ""
         self.artwork = bytearray()
         self.meter = None
+        self.radio_tags = None
         self.video = None
         self.video_timer = QTimer(self, interval=150)
         self.video_timer.timeout.connect(self.update_video)
@@ -262,6 +263,8 @@ class AudioEngine(QObject):
             player.metaDataChanged.connect(lambda: self.personal_metadata(track))
             player.durationChanged.connect(lambda _: self.personal_metadata(track))
         if track.live_url:
+            track.reported_tags = None
+            player.metaDataChanged.connect(lambda: self.live_metadata(track, player))
             self.update(track)
             return
         if isinstance(data,Path):
@@ -269,6 +272,21 @@ class AudioEngine(QObject):
         else:
             player.setSourceDevice(self.source)
         self.update(track)
+
+    def live_metadata(self, track, player):
+        from PySide6.QtMultimedia import QMediaMetaData
+        if (track is not self.track or player is not self.player or not self.radio_tags
+                or track.paused or track.cancelled):
+            return
+        tags = player.metaData()
+        title = tags.value(QMediaMetaData.Title)
+        artist = tags.value(QMediaMetaData.ContributingArtist) or tags.value(QMediaMetaData.AlbumArtist)
+        if isinstance(artist, (tuple, list)):
+            artist = ", ".join(map(str, artist))
+        pair = (title if isinstance(title, str) else "", artist if isinstance(artist, str) else "")
+        if pair != track.reported_tags:
+            track.reported_tags = pair
+            self.radio_tags(track, pair)
 
     def personal_metadata(self, track):
         from PySide6.QtMultimedia import QMediaMetaData

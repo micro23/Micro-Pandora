@@ -63,15 +63,17 @@ Flickable {
     width: Math.min(implicitWidth, Math.max(1, root.Window.width - Style.space(32)))
   }
 
+  readonly property bool presented: visible && Window.visibility !== Window.Minimized
+    && Window.visibility !== Window.Hidden
   function rewind() {
     reading.stop()
     contentX = 0
-    if (visible && overflow && autoScroll && distance > 0) reading.start()
+    if (presented && overflow && autoScroll && distance > 0) reading.start()
   }
   onTextChanged: rewind()
   onDistanceChanged: rewind()
   onOverflowChanged: rewind()
-  onVisibleChanged: rewind()
+  onPresentedChanged: rewind()
   onAutoScrollChanged: rewind()
   SequentialAnimation {
     id: reading

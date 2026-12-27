@@ -29,6 +29,19 @@ final class Envelope {
       airAttack;
   float time, flight, wing, energy, flockBass, flockMid, flockHigh;
   int last = -1, slice = -1;
+  private final float[][] ambient = new float[2][56];
+  private int ambientSlice = -1;
+
+  void drift(int elapsedMs, int mode) {
+    int frame = elapsedMs / 25;
+    if (ambientSlice != frame) {
+      ambientSlice = frame;
+      float[] next = previous == ambient[0] ? ambient[1] : ambient[0];
+      VisualizerFrameState.ambient(next, elapsedMs);
+      sample(next);
+    }
+    step(null, elapsedMs, mode);
+  }
 
   void sample(float[] v) {
     float a = 0, b = 0, c = 0;

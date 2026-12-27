@@ -49,20 +49,62 @@ public final class StationGridTest {
     check(StationGrid.label("local", false).equals("Local"));
     check(StationGrid.label("national", false).equals("National"));
     check(StationGrid.label("unknown", false).equals("Live"));
-    check(StationGrid.returnToSearch(true, "", false, 0));
-    check(StationGrid.returnToSearch(false, "wrrv", true, 1));
-    check(!StationGrid.returnToSearch(false, "wrrv", true, 2));
-    check(!StationGrid.returnToSearch(false, "", false, 0));
+    check(StationGrid.returnToSearch(true, false, false, 0));
+    check(StationGrid.returnToSearch(false, true, true, 1));
+    check(!StationGrid.returnToSearch(false, true, true, 2));
+    check(!StationGrid.returnToSearch(false, false, false, 0));
     StationGrid grid = new StationGrid(merged.size());
     check(grid.hint(true, false, false, true).contains("Menu to pin"));
     check(grid.hint(true, false, false, true).contains("Select to play"));
     check(grid.hint(true, true, true, true).contains("Hold to unpin"));
   }
 
+  static void filters() {
+    List<String> ids = new ArrayList<>();
+    check(!StationGrid.remember(ids, "SF:seed"));
+    check(!StationGrid.remember(ids, ""));
+    for (int i = 0; i < 50; i++) check(StationGrid.remember(ids, "ST:" + i));
+    check(ids.size() == StationGrid.RECENT_LIMIT && !ids.contains("ST:29"));
+    check(StationGrid.remember(ids, "ST:30") && ids.get(0).equals("ST:30"));
+    check(!StationGrid.remember(ids, "ST:30"));
+    check(StationGrid.remember(ids, "FM:wpdh") && ids.size() == 20);
+    check(StationGrid.Section.count(true) == 3 && StationGrid.Section.count(false) == 5);
+    check(StationGrid.Section.RECENT.includes("FM:wpdh", false, ids, null));
+    check(!StationGrid.Section.RECENT.includes("FM:wrrv", true, ids, null));
+    check(StationGrid.Section.PINNED.includes("FM:wrrv", true, ids, null));
+    check(!StationGrid.Section.PINNED.includes("FM:wpdh", false, ids, null));
+    StationGrid.Filter local = new StationGrid.Filter("local", true);
+    check(!StationGrid.Section.LOCAL.includes("ST:1", false, ids, local));
+    local.radio.put("FM:wpdh", new String[]{"FM:wpdh", "WPDH"});
+    check(StationGrid.Section.LOCAL.includes("FM:wpdh", false, ids, local));
+    StationGrid.Filter paging = new StationGrid.Filter("rock", true);
+    check(paging.limit == 30 && !paging.advance(29, 30));
+    paging.complete(30);
+    check(paging.more && !paging.advance(-1, 30) && !paging.advance(30, 30) && !paging.advance(20, 30));
+    check(paging.advance(22, 30) && paging.limit == 60 && !paging.advance(28, 30));
+    paging.complete(60);
+    check(paging.advance(58, 60) && paging.limit == 90);
+    paging.complete(64);
+    check(!paging.more && !paging.advance(63, 64));
+    List<String[]> page = new ArrayList<>();
+    for (int i = 0; i < 30; i++) page.add(new String[]{"FM:" + i});
+    StationGrid first = new StationGrid(page.size());
+    first.reveal(29);
+    for (int i = 30; i < 60; i++) page.add(new String[]{"FM:" + i});
+    StationGrid next = new StationGrid(page.size());
+    check(next.resume(first, 29, "FM:29", page, 0) == 29 && next.first == first.first);
+  }
+
   public static void main(String[] args) {
+    filters();
     liveRadio();
     for (int n = 0; n <= 500; n++) {
       StationGrid g = new StationGrid(n);
+      check(g.focusSections(-2, true, false, false));
+      check(g.focusSections(n, true, false, false));
+      check(g.focusSections(0, false, true, false) == (n > 0));
+      check(!g.focusSections(-1, true, false, true));
+      check(!g.focusSections(g.columns, false, true, false));
       check(g.visible * g.columns <= 16);
       Set<Integer> visited = new HashSet<>();
       Queue<Integer> queue = new ArrayDeque<>();

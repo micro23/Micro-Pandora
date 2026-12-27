@@ -16,7 +16,7 @@ from native_pandora_rest import DirectPandora, public_thumbnail, thumbnail
 from native_pandora_session import KeyringError, KeyringSessionStore
 from station_art_cache import StationArtCache, cache_key, fetch_image
 from live_radio import allowed_logo, radio_library
-from radio_logos import RadioLogos
+from radio_logos import RadioLogos, packaged_mark
 
 
 def radio_row(row):
@@ -59,13 +59,13 @@ class TVPandora(DirectPandora):
     def merged_rows(self, broadcasts):
         return [self.saved_row(key, name) for key, name in self.visible_pandora.items()] + broadcasts
 
-    def search_both(self, text, local_only):
+    def search_both(self, text, local_only, limit=30, preview=None):
         broadcasts = []
         if self.session and self.radio and 0 < len(text.strip()) <= 128:
             try:
                 # Keep the catalog copy canonical. The TV overlays any saved
                 # alias by ID so an old search cannot revive a removed name.
-                broadcasts = [radio_row(row) for row in self.radio.search(text)]
+                broadcasts = [radio_row(row) for row in self.radio.search(text, limit=limit)]
             except PandoraError:
                 if local_only:
                     raise
@@ -77,11 +77,14 @@ class TVPandora(DirectPandora):
             exact = {first[0][3:].casefold(), first[6].casefold(),
                      *(number.strip() for number in first[7].split("/"))}
         area = query.split(" ", 1)[0] in ("local", "national", "nationwide")
-        if broadcasts and (query in exact or area and not query.startswith("national public")):
+        if broadcasts and (query in exact or query.removesuffix(" radio") in exact
+                           or area and not query.startswith("national public")):
             self.seeds.clear()
             return broadcasts
+        if broadcasts and preview is not None:
+            preview.accept(json.dumps(broadcasts))
         try:
-            return self.search_factories(text) + broadcasts
+            return broadcasts + self.search_factories(text)
         except PandoraError:
             if not broadcasts or not self.session:
                 raise
@@ -132,8 +135,51 @@ class TVPandora(DirectPandora):
         return [(key, name, self.search_images.get(key, "")) for key, name in rows]
 
 
+class CatalogLookup:
+    """Prepare and apply on the API queue. Only the isolated reader waits for Pandora."""
+    def __init__(self, text):
+        self.query = text
+        self.owner = client
+        self.reader = client.catalog_reader()
+        client.pending_catalog = self
+        client.seeds.clear()
+        self.result = {}
+
+    def fetch(self, preview):
+        if not self.current():
+            return
+        try:
+            self.result = dict(results=self.reader.search_both(self.query, False, preview=preview))
+        except PandoraError as error:
+            self.result = dict(error=str(error))
+        except (ValueError, OSError, HTTPException, RecursionError):
+            self.result = dict(error="Could not search Pandora. Try again.")
+
+    def current(self):
+        return bool(client is self.owner and client.session and client.pending_catalog is self
+                    and client.session == self.reader.session and client.radio is self.reader.radio)
+
+    def finish(self):
+        if not self.current():
+            return json.dumps(dict(error="The station library changed. Search again."))
+        client.pending_catalog = None
+        if "results" in self.result:
+            client.adopt_catalog(self.reader)
+        return json.dumps(self.result)
+
+
 def station_art(url, saved=False, disk_only=False):
     if allowed_logo(url):
+        # Cold search tiles, saved stations and the playing cover all use
+        # the same verified public mark, even on the first offline launch.
+        if logos is not None and logos.bundled:
+            from pkgutil import get_data
+            with suppress(OSError, ImportError):
+                mark = packaged_mark(url)
+                if mark:
+                    data = get_data("radio_logos", mark)
+                    if data:
+                        return data
         if logos is not None:
             with suppress(OSError):
                 path = logos.local(url) if disk_only else logos.fetch(url)
@@ -221,7 +267,7 @@ def run(action, x="", y="", pos=0, preview=None):
             if station_cache is None and y:
                 station_cache = StationArtCache(Path(y) / "saved-station-art")
             if client is None:
-                logos = RadioLogos(Path(y) / "radio-logos") if y else None
+                logos = RadioLogos(Path(y) / "radio-logos", bundled=True) if y else None
                 client = TVPandora(
                     session_store=Store(x),
                     station_cache=Path(y) / "saved-stations" / "library.json" if y else None,
@@ -293,7 +339,8 @@ def run(action, x="", y="", pos=0, preview=None):
             raise PandoraError("Play another station before removing this one.")
         return dict(rows=client.art_rows(client.edit_station(x, action, y)))
     if action in ("search", "radio-search"):
-        return dict(results=client.search_both(x, action == "radio-search"))
+        limit = pos if type(pos) is int and 0 < pos <= 10000 else 30
+        return dict(results=client.search_both(x, action == "radio-search", limit))
     if action == "create":
         image = client.search_images.get(x, "")
         key, name = client.create_station(x)
@@ -367,6 +414,26 @@ def dispatch(*args):
     if result["signed"] and client.radio_scope and ("rows" in result or args[0] in ("login", "boot", "restore")):
         result["radioScope"] = client.radio_scope
     return json.dumps(result)
+
+
+def radio_now_playing(idx):
+    from radio_metadata import now_playing
+    item = current
+    if not item or item.kind != "live" or item.index != idx:
+        return "{}"
+    song = now_playing(item.source, item.url)
+    if not song or current is not item:
+        return "{}"
+    return json.dumps(dict(title=song[0], artist=song[1]))
+
+
+def radio_lines(idx, title, artist):
+    import lyrics
+    item = current
+    if not item or item.kind != "live" or item.index != idx:
+        return "[]"
+    text = lyrics.radio_text(artist, title)
+    return json.dumps(text.splitlines() if current is item else [])
 
 
 def live_stream(idx):

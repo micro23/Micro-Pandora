@@ -8,14 +8,34 @@ import java.util.*;
 /** Decode the same private track descriptor as MediaPlayer. Never opens the microphone. */
 final class Bands {
   volatile boolean stop;
-  volatile int count;
-  // The volatile count publishes completed rows to the UI. Allocate the
-  // index and FFT buffers on the decoder thread, only for a usable track.
-  private float[][] frames;
+  final Stereo.Window frames;
+  final int startMs;
+
+  Bands(int ms) {
+    startMs = Math.max(0, ms - 250);
+    frames = new Stereo.Window(ms);
+  }
+
+  synchronized void cancel() {
+    stop = true;
+    notifyAll();
+  }
+
+  synchronized void follow(int ms) {
+    frames.advance(ms);
+    if (waiting && !frames.full()) notifyAll();
+  }
+
+  private boolean waiting;
+  private synchronized boolean waitForSpace() throws InterruptedException {
+    waiting = true;
+    while (!stop && frames.full()) wait();
+    waiting = false;
+    return !stop;
+  }
 
   float[] at(int ms) {
-    int i = Math.max(0, ms / 25);
-    return i < count ? frames[i] : null;
+    return frames.get(ms);
   }
 
   void decode(MediaExtractor ex) {
@@ -32,8 +52,11 @@ final class Bands {
         }
       }
       if (fmt == null || stop) return;
-      frames = new float[60000][];
+      // Starting an effect in the middle of a song should neither restart
+      // playback nor require analysis from the beginning of the file.
+      if (startMs > 0) ex.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
       Stereo fft = new Stereo();
+      int count = 0;
       int remaining = 0;
       codec = MediaCodec.createDecoderByType(fmt.getString("mime"));
       codec.configure(fmt, null, null, 0);
@@ -42,7 +65,8 @@ final class Bands {
       boolean eos = false, floating = false;
       int channels = fmt.getInteger("channel-count"), rate = fmt.getInteger("sample-rate");
       int idle = 0;
-      while (!stop && count < frames.length && idle++ < 400) {
+      while (!stop && idle++ < 400) {
+        if (frames.full() && !waitForSpace()) break;
         if (!eos) {
           int i = codec.dequeueInputBuffer(3000);
           if (i >= 0) {
@@ -72,7 +96,8 @@ final class Bands {
         if (info.size > 0) {
           ByteBuffer pcm = codec.getOutputBuffer(k).order(ByteOrder.LITTLE_ENDIAN);
           int stride = (floating ? 4 : 2) * channels;
-          while (pcm.remaining() >= stride && count < frames.length) {
+          if (count == 0) frames.start(info.presentationTimeUs);
+          while (pcm.remaining() >= stride && !stop) {
             int next = pcm.position() + stride;
             float l = floating ? pcm.getFloat() : pcm.getShort() / 32768f;
             float r = channels < 2 ? l : floating ? pcm.getFloat() : pcm.getShort() / 32768f;
@@ -81,14 +106,13 @@ final class Bands {
             remaining -= Stereo.FPS;
             if (remaining <= 0) {
               remaining += rate;
-              frames[count] = fft.transform(rate);
+              frames.append(fft.transform(rate));
               count++;
             }
           }
         }
         codec.releaseOutputBuffer(k, false);
         if ((info.flags & 4) != 0) break;
-        if (count % 100 == 0) Thread.sleep(20);
       }
       if (!stop) android.util.Log.i("MicroBands", "Analyzed frames " + count);
     } catch (Exception e) {

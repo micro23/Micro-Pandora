@@ -432,6 +432,21 @@ class DirectPandora(RestSession):
             self.station_ids.pop(key, None)
         return rows
 
+    def catalog_reader(self):
+        # A search may outlive this listener. Isolate mutable results, cookies
+        # and auth failures. Only the real session may read or write credentials.
+        from copy import copy
+        reader = copy(self)
+        reader.session_store = reader.station_cache = None
+        reader.saved_session = reader.keep_signed_in = False
+        reader.seeds, reader.search_details, reader.search_images = {}, {}, {}
+        return reader
+
+    def adopt_catalog(self, reader):
+        self.seeds = reader.seeds
+        self.search_details = reader.search_details
+        self.search_images = reader.search_images
+
     def search_factories(self, text):
         self.seeds.clear()
         self.search_images.clear()

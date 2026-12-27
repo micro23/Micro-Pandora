@@ -89,18 +89,42 @@ Flickable {
     // Desktop starts with everyday listening options or the sign-in form.
     // Keep the phone's independent layout unchanged.
     readonly property int updateOffset: root.updater && root.phoneAppearance ? 1 : 0
-    readonly property int accountRow: libraryFirst ? 2 : root.directSignIn || !root.hasThemePreference ? 0 : 1
+    readonly property bool grouped: libraryFirst && !root.phoneAppearance
+    readonly property int accountRow: grouped ? 4 : libraryFirst ? 2 : root.directSignIn || !root.hasThemePreference ? 0 : 1
     readonly property int launcherRow: accountRow + (columns === 1 && !root.macDesktop ? 1 : 0)
-    readonly property int themeRow: libraryFirst && !root.phoneAppearance ? 1
+    readonly property int themeRow: grouped ? 2
       : root.directSignIn && !(root.macDesktop && splitSignIn) ? launcherRow + 1 : 0
-    readonly property int lyricsRow: libraryFirst ? (root.phoneAppearance ? 1 : 0)
+    readonly property int lyricsRow: libraryFirst ? 1
       : Math.max(launcherRow, root.hasThemePreference ? themeRow : 0) + 1
     width: Math.max(0, Math.min(root.width - Style.space(30), Style.space(root.directSignIn ? 1000 : 940)))
     anchors.horizontalCenter: parent.horizontalCenter
-    y: Style.space(18)
+    y: Style.space(root.phoneAppearance ? 18 : 10)
     columns: width >= Style.space(850) ? 2 : 1
     columnSpacing: Style.space(14)
     rowSpacing: Style.space(12)
+
+    component SectionTitle: Text {
+      visible: layout.grouped
+      Layout.column: 0
+      Layout.columnSpan: layout.columns
+      Layout.fillWidth: true
+      Layout.leftMargin: Style.space(4)
+      textFormat: Text.PlainText
+      color: root.foreground
+      font.family: root.displayFamily
+      font.pixelSize: root.readingSize * 1.30
+      font.weight: Font.DemiBold
+      wrapMode: Text.Wrap
+    }
+    SectionTitle {
+      Layout.row: 0
+      text: "Listening"
+    }
+    SectionTitle {
+      Layout.row: 3
+      Layout.topMargin: Style.space(5)
+      text: root.service && root.service.personalActive ? "Application" : "Account and application"
+    }
 
     DeckSurface {
       objectName: "appUpdates"
@@ -410,6 +434,9 @@ Flickable {
           textFormat: Text.PlainText
           text: {
             const s = root.playback
+            if (root.service && root.service.liveRadio)
+              return ["Live radio", root.service.stationName, s.sourceKbps ? s.sourceKbps + " kbps" : "",
+                      root.outputQuality].filter(Boolean).join("  ·  ")
             const lines = [s.highQualityAvailable === false
               ? "Pandora · Standard quality available" : "Pandora · Prefer high quality"]
             if (s.isAd) lines.push("Playing an ad")
@@ -654,14 +681,14 @@ Flickable {
 
         CardHeading {
           Layout.fillWidth: true
-          title: "Synced lyrics"
+          title: root.phoneAppearance ? "Synced lyrics" : "Lyrics"
           symbol: "󰎈"
           tone: root.accentAlt
         }
 
         PreferenceSwitch {
           objectName: "settingsLyricsButton"
-          Accessible.name: "Synced lyrics"
+          Accessible.name: root.phoneAppearance ? "Synced lyrics" : "Lyrics for Pandora and live radio"
           checked: !!(root.service && root.service.lyricsOn)
           enabled: !!root.service
           onToggled: if (root.service) root.service.lyricsOn = checked
@@ -672,6 +699,8 @@ Flickable {
           Layout.fillWidth: true
           textFormat: Text.PlainText
           text: root.service && root.service.personalActive ? "Personal music is not sent to a lyrics service."
+            : !root.phoneAppearance ? "Look up lyrics on lrclib.net using the artist and title, plus album and duration when available. "
+              + "Pandora lyrics follow the song. Scroll radio lyrics when the station identifies the track."
             : "Lyrics use the artist, title, album and duration sent to lrclib.net over HTTPS. "
             + "Turn off lyrics or close the player to stop lookups."
           color: root.muted
@@ -694,7 +723,7 @@ Flickable {
           Layout.row: 3
           Layout.column: 0
           Layout.fillWidth: true
-          title: "Station list"
+          title: root.phoneAppearance ? "Station list" : "Auto-hide station list"
           symbol: "󰀘"
           tone: root.accent
         }
@@ -714,7 +743,7 @@ Flickable {
           Layout.columnSpan: 2
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "Close the list and return to Now Playing when you choose a station."
+          text: "Return to Now Playing when a station starts."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize

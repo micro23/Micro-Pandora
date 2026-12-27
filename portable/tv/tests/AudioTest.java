@@ -4,6 +4,26 @@ import java.util.*;
 
 public class AudioTest {
   public static void main(String[] args) {
+    Stereo.Window buffer = new Stereo.Window(0);
+    for (int i = 0; i < Stereo.FPS * 60 * 60; i++) {
+      buffer.advance(i * Stereo.Window.STEP);
+      if (buffer.full()) throw new AssertionError("decoder blocked at " + i);
+      float[] row = {(float) i};
+      buffer.append(row);
+      if (buffer.get(i * Stereo.Window.STEP) != row
+          || buffer.get((i+1) * Stereo.Window.STEP) != null
+          || i >= Stereo.Window.CAPACITY && buffer.get((i - Stereo.Window.CAPACITY) * Stereo.Window.STEP) != null)
+        throw new AssertionError("analysis window mismatch at " + i);
+    }
+    int resume = 32 * 60 * 1000;
+    buffer.advance(resume);
+    buffer.start(resume * 1000L);
+    if (buffer.get(resume) != null) throw new AssertionError("old analysis after seeking");
+    for (int i = 0; i < Stereo.Window.AHEAD; i++) buffer.append(new float[]{i});
+    if (!buffer.full() || buffer.get(resume)[0] != 0 || buffer.get(resume-25) != null)
+      throw new AssertionError("pause must bound the lookahead");
+    buffer.advance(resume + 25);
+    if (buffer.full()) throw new AssertionError("resume should allow more frames");
     Stereo fft = new Stereo();
     for (float x : fft.transform(44100)) if (x != 0) throw new AssertionError("Silence");
     for (int rate : new int[] {32000, 44100, 48000})

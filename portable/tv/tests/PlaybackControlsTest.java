@@ -1,11 +1,60 @@
 package org.micro23.micropandora.tv32;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import static org.micro23.micropandora.tv32.PlaybackControls.TimedSong;
+
 public final class PlaybackControlsTest {
   static void check(boolean condition) {
     if (!condition) throw new AssertionError();
   }
 
+  static int syncSafe(int n) {
+    return (n & 127) | (n >> 7) << 8;
+  }
+
+  static byte[] packet(int version, String title, String artist) {
+    ByteBuffer out = ByteBuffer.allocate(2048);
+    out.put(new byte[]{'I','D','3',(byte)version,0,0}).putInt(0);
+    for (String key : new String[]{"TIT2", "TPE1"}) {
+      if (key.equals("TPE1") && artist == null) continue;
+      byte[] raw = (key.equals("TIT2") ? title : artist).getBytes(version == 4 ?
+          StandardCharsets.UTF_8 : StandardCharsets.UTF_16);
+      out.put(key.getBytes(StandardCharsets.US_ASCII));
+      out.putInt(version == 4 ? syncSafe(raw.length+1) : raw.length+1);
+      out.putShort((short)0).put((byte)(version == 4 ? 3 : 1)).put(raw);
+    }
+    out.putInt(6,syncSafe(out.position()-10));
+    return Arrays.copyOf(out.array(),out.position());
+  }
+
+  static void timedMetadata() {
+    for (int version : new int[]{3, 4}) {
+      String title = "É" + new String(new char[142]).replace('\0','T');
+      byte[] valid = packet(version, title, "Fixture artist");
+      TimedSong song = TimedSong.read(valid, "FM");
+      check(song != null && song.title.equals(title) && song.artist.equals("Fixture artist"));
+      for (int i = 0; i < valid.length; i++) check(TimedSong.read(Arrays.copyOf(valid,i), "FM") == null);
+      valid[14] = (byte)255;
+      check(TimedSong.read(valid, "FM") == null);
+    }
+    check(TimedSong.read(packet(4,"Artist - Title",null),"FM").artist.equals("Artist"));
+    check(TimedSong.read(packet(3,"Station ID","Artist"),"FM") == null);
+    check(TimedSong.read(packet(3,"Title","FM"),"FM") == null);
+    check(TimedSong.read(packet(4,"Bad\nTitle","Artist"),"FM") == null);
+    check(TimedSong.read(packet(4,"https://example.invalid","Artist"),"FM") == null);
+    check(TimedSong.read(new byte[65537], "FM") == null);
+    TimedSong icy = TimedSong.read("StreamTitle='Artist - Title';StreamUrl='';".getBytes(StandardCharsets.UTF_8),"FM");
+    check(icy != null && icy.artist.equals("Artist") && icy.title.equals("Title"));
+    check(TimedSong.read("StreamTitle='A - B - C';".getBytes(StandardCharsets.UTF_8),"FM") == null);
+    check(TimedSong.read("StreamTitle='Unknown - Title';".getBytes(StandardCharsets.UTF_8),"FM") == null);
+    check(TimedSong.read("StreamTitle='Artist - Title".getBytes(StandardCharsets.UTF_8),"FM") == null);
+    System.out.println("Bounded ID3v2.3, ID3v2.4 and ICY title parsing, truncation and ad rejection passed");
+  }
+
   public static void main(String[] args) {
+    timedMetadata();
     PlaybackControls button = PlaybackControls.move(2, -1);
     check(button == PlaybackControls.TIRED && button.command.equals("snooze"));
     button = PlaybackControls.move(button.ordinal(), -1);
@@ -31,20 +80,21 @@ public final class PlaybackControlsTest {
       check(PlaybackControls.move(i, 1, true) == PlaybackControls.FULL_SCREEN);
       check(PlaybackControls.move(i, -1, false) == PlaybackControls.move(i, -1));
     }
-    check(HeaderControls.move(HeaderControls.FULL_SCREEN.ordinal(), 1, true) == HeaderControls.SETTINGS);
-    check(HeaderControls.move(HeaderControls.SETTINGS.ordinal(), -1, true) == HeaderControls.FULL_SCREEN);
-    check(HeaderControls.move(HeaderControls.VISUALIZER.ordinal(), 1, false) == HeaderControls.LYRICS);
-    check(HeaderControls.playerFocus(true) == HeaderControls.FULL_SCREEN.ordinal());
-    check(HeaderControls.playerFocus(false) == HeaderControls.VISUALIZER.ordinal());
-    for (int direction : new int[]{1, -1}) {
-      int choice = 0;
-      for (int i = 0; i < 8; i++) {
-        choice = HeaderControls.moveSetting(choice, direction, 10, true);
-        check(choice != 1 && choice != 2 && HeaderControls.showSetting(choice, true));
-        check((choice == 0) == (i == 7));
-      }
-    }
-    check(HeaderControls.moveSetting(0, 1, 10, false) == 1);
-    check(HeaderControls.moveSetting(1, 1, 10, false) == 2);
+    check(HeaderControls.move(HeaderControls.FULL_SCREEN.ordinal(), 1) == HeaderControls.VISUALIZER);
+    check(HeaderControls.move(HeaderControls.SETTINGS.ordinal(), -1) == HeaderControls.LYRICS);
+    check(PlaybackControls.liveStatus(false, false, false, false, 0).startsWith("Connecting"));
+    check(PlaybackControls.liveStatus(false, false, false, false, 2).contains("2 / 3"));
+    check(PlaybackControls.liveStatus(false, false, true, true, 1).startsWith("Buffering"));
+    check(PlaybackControls.liveStatus(false, false, true, false, 1).isEmpty());
+    check(PlaybackControls.liveStatus(false, true, false, false, 2).startsWith("Paused"));
+    check(PlaybackControls.liveStatus(true, true, false, false, 3).contains("retry"));
+    PlaybackControls.Broadcast item = new PlaybackControls.Broadcast();
+    check(!item.update("", "Artist") && !item.requestLyrics());
+    check(item.update("Title", "Artist") && item.requestLyrics() && !item.requestLyrics());
+    int revision = item.revision;
+    item.lyrics = "fixture";
+    check(!item.update(" Title", "Artist ") && item.revision == revision && item.lyrics.equals("fixture"));
+    check(item.update("Another", "Artist") && item.revision != revision && item.lyrics == null);
+    check(item.requestLyrics() && item.update("", "") && !item.hasSong() && !item.requestLyrics());
   }
 }

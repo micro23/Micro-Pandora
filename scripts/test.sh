@@ -105,6 +105,18 @@ from native_pandora_bridge import serve
 from native_pandora_link import PlayerSession
 from native_pandora_pulse import APPLICATION_NAME
 from native_pandora_rest import DirectPandora
+import radio_audio
+import radio_logos
+import radio_metadata
+
+# Search combines local directory matches with the fake Pandora results.
+# Even a misdirected click must never contact a broadcaster or an image host.
+def offline_radio(*args, **kwargs):
+    raise PandoraError("Live audio disabled in offline UI tests.")
+
+radio_audio.render_live = offline_radio
+radio_metadata.now_playing = lambda *args: None
+radio_logos._download = lambda url: b""
 
 if sys.argv[1:3] != ["--direct", "--session-fd"]:
     sys.exit("Expected detached native playback")

@@ -6,6 +6,8 @@ from http.client import HTTPException, HTTPSConnection
 from io import BytesIO
 from ipaddress import ip_address
 import os
+import json
+from functools import lru_cache
 from pathlib import Path
 import socket
 import ssl
@@ -144,8 +146,40 @@ def _valid_image(source):
     return 0 < min(width, height) and max(width, height) <= 4096 and width * height <= 8_388_608
 
 
+@lru_cache(maxsize=1)
+def packaged_marks():
+    """Only public station artwork shipped with the app, keyed by catalog URL."""
+    from pkgutil import get_data
+    for directory in ("assets/radio_marks", "radio_marks"):
+        try:
+            file = Path(__file__).parent / directory / "index.json"
+            if file.is_file():
+                raw = file.read_bytes()
+            elif directory == "radio_marks":
+                # Packaged Android resources use the Python archive loader.
+                raw = get_data(__name__, directory + "/index.json")
+            else:
+                continue
+            if raw:
+                names = json.loads(raw)
+                if isinstance(names, dict):
+                    return directory, names
+        except (ValueError, OSError, ImportError, NotImplementedError, AttributeError):
+            continue
+    return "", {}
+
+
+def packaged_mark(url):
+    directory, index = packaged_marks()
+    name = index.get(sha256(url.encode("ascii")).hexdigest())
+    if name and Path(name).name == name and name.endswith((".jpg", ".png", ".webp")):
+        return directory + "/" + name
+    return ""
+
+
 class RadioLogos:
-    def __init__(self, directory):
+    def __init__(self, directory, *, bundled=False):
+        self.bundled = bundled
         self.directory = Path(directory).absolute()
         self.lock = RLock()
         self.pending = {}
@@ -165,6 +199,12 @@ class RadioLogos:
         """Look up a local file without creating a directory or waiting on network I/O."""
         if not allowed_logo(url):
             return None
+        if self.bundled:
+            asset = packaged_mark(url)
+            if asset:
+                path = Path(__file__).parent / asset
+                if path.is_file():
+                    return path.absolute()
         target = self._path(url)
         with self.lock, suppress(OSError, ValueError, struct.error):
             self._private()

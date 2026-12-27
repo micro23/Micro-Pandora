@@ -249,7 +249,51 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
     return None
 
 
+def radio_text(artist, title, *, request=fetch):
+    """A broadcast supplies no trustworthy track clock. Only show exact matches."""
+    if not (isinstance(artist, str) and isinstance(title, str)
+            and 0 < len(artist) <= 180 and 0 < len(title) <= 180):
+        return ""
+    def key(s):
+        return " ".join(unicodedata.normalize("NFC", s.translate(PUNCT)).casefold().split())
+
+    target = key(artist), key(title)
+    if not all(target):
+        return ""
+    url = "https://lrclib.net/api/search?" + urlencode({"artist_name": artist, "track_name": title}, quote_via=quote)
+    try:
+        rows = request(url)
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return ""
+    if not isinstance(rows, list):
+        return ""
+    for row in rows[:30]:
+        if not isinstance(row, dict) or row.get("instrumental"):
+            continue
+        fields = (row.get("artistName"), row.get("trackName"))
+        if not all(isinstance(f, str) and len(f) <= 512 for f in fields) or tuple(map(key, fields)) != target:
+            continue
+        value = row.get("plainLyrics") or row.get("syncedLyrics")
+        if not isinstance(value, str) or SURROGATE.search(value) or len(value.encode()) > MAX_LYRICS:
+            continue
+        lines = []
+        for line in value.splitlines():
+            if OFFSET.match(line.strip()):
+                continue
+            text = LINE_TAG.sub("", WORDS.sub("", line)).strip()
+            if text and len(text) <= 1024 and not re.match(r"^\[(?:ar|ti|al|by|length|re|ve):", text, re.I):
+                lines.append(text)
+        if lines:
+            return "\n".join(lines)
+    return ""
+
+
 def main(args, *, request=fetch):
+    if len(args) == 4 and args[3] == "radio":
+        text = radio_text(args[0], args[1], request=request)
+        if text:
+            print("#plain\n" + text)
+        return 0
     try:
         record = lookup(*(args + [""] * 4)[:4], request=request)
     except OSError:

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
 import qs.Ui
+import "Api.js" as Api
 
 Item {
   id: manager
@@ -127,6 +128,7 @@ Item {
         StationCover {
           tone: manager.panel.accentAlt
           stationKey: row.modelData.path || ""
+          broadcastBadge: Api.broadcastBadge(row.modelData)
           thumbnail: row.modelData.thumbnail || ""
           cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail, true) : ""
           Layout.preferredWidth: Style.space(manager.compact ? 36 : 46)
@@ -204,6 +206,7 @@ Item {
       Layout.preferredHeight: Layout.preferredWidth
       tone: manager.panel.accentAlt
       stationKey: manager.target ? manager.target.path || "" : ""
+      broadcastBadge: Api.broadcastBadge(manager.target)
       thumbnail: manager.target ? manager.target.thumbnail || "" : ""
       cachedThumbnail: manager.service && manager.service.savedStationCover ? manager.service.savedStationCover(thumbnail, true) : ""
     }

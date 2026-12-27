@@ -318,9 +318,6 @@ BarWidget {
     readonly property bool playing: !!(root.pandora && root.pandora.playing)
     readonly property bool liveRadio: !!root.pandora && root.pandora.liveRadio === true
 
-    Behavior on surface { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-    Behavior on foreground { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-    Behavior on muted { enabled: !popup.liveRadio; ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on accent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on accentAlt { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
     Behavior on volumeAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
@@ -334,7 +331,7 @@ BarWidget {
       anchors.margins: -(popup.padding - Style.space(1))
       baseColor: popup.surface
       secondaryColor: Qt.tint(popup.surface, Util.alpha(popup.artPalette.backgroundAlt || popup.accent, 0.28))
-      animateColors: !popup.liveRadio
+      animateColors: false
       showArtwork: !popup.liveRadio && !popup.useOmarchyTheme
       artSource: root.popupOpen && root.pandora && root.pandora.artUrl
         ? root.pandora.backdropUrl || root.pandora.artUrl : ""
@@ -729,6 +726,7 @@ BarWidget {
               active: visible && popup.liveRadio && !miniArt.hasArtwork
               sourceComponent: RadioCover {
                 objectName: "miniArtRadioCover"
+                stationKey: root.pandora ? root.pandora.stationPath || "" : ""
                 badge: root.pandora ? root.pandora.radioBadge || "" : ""
                 cornerRadius: Style.space(8)
                 baseColor: popup.surface
@@ -836,7 +834,8 @@ BarWidget {
               horizontalAlignment: Text.AlignLeft
               visible: text !== ""
               textFormat: Text.PlainText
-              text: root.pandora && Api.metadataIsDistinct(root.pandora.artist, [miniTitle.text])
+              text: popup.liveRadio && root.pandora.radioSong ? root.pandora.radioSong
+                : root.pandora && Api.metadataIsDistinct(root.pandora.artist, [miniTitle.text])
                 ? root.pandora.artist : ""
               color: popup.foreground
               font.family: root.displayFamily
@@ -949,7 +948,8 @@ BarWidget {
               accentAlt: popup.volumeAccent
               primary: true
               ringed: true
-              tooltipText: root.pandora && root.pandora.reconnecting ? "Cancel automatic resume"
+              tooltipText: popup.liveRadio && root.pandora.radioError ? "Retry broadcast"
+                : root.pandora && root.pandora.reconnecting ? "Cancel automatic resume"
                 : popup.playing || (root.pandora && root.pandora.startingRadio) ? "Pause" : "Play"
               enabled: !!root.pandora && root.pandora.canTogglePlayback !== false
               onClicked: if (enabled) root.pandora.togglePlayback()

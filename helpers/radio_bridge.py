@@ -8,9 +8,10 @@ from threading import Thread
 from live_radio import radio_library
 from native_pandora import Item, PandoraError
 from native_pandora_bridge import PlaybackBridge
+from radio_session import RadioSession
 
 
-class RadioPlaybackBridge(PlaybackBridge):
+class RadioPlaybackBridge(RadioSession, PlaybackBridge):
     def __init__(self, client, emit, *, directory, render_live, logos=None, **kwargs):
         super().__init__(client, emit, **kwargs)
         self.directory = Path(directory)
@@ -84,18 +85,20 @@ class RadioPlaybackBridge(PlaybackBridge):
         # crosses to the worker, and intermediate keystrokes can be dropped.
         if not self._requested or self._searching:
             return
-        radio, query = self._requested
+        request = self._requested
+        radio, query, limit = request
         self._searching = True
 
         def find():
             matches = []
             with suppress(PandoraError):
-                matches = radio.search_tiles(query, self.logos)
-            self._publish_result(("radio-results", (radio, query), matches), lambda: True)
+                matches = radio.search_tiles(query, self.logos, limit=limit)
+            self._publish_result(("radio-results", request, matches), lambda: True)
 
         Thread(target=find, daemon=True, name="radio-search").start()
 
     def _extend_snapshot(self, snapshot):
+        self._radio_state(snapshot)
         if self._matches is not None:
             snapshot["radioQuery"], snapshot["radioMatches"] = self._matches
             self._matches = None
@@ -196,28 +199,6 @@ class RadioPlaybackBridge(PlaybackBridge):
         self._bind_radio()
         return [(key, row["name"]) for key, row in self.broadcasts.items()]
 
-    def _search(self, value):
-        query = value.get("query")
-        live = []
-        if self.radio and isinstance(query, str) and 0 < len(query.strip()) <= 128:
-            with suppress(PandoraError):
-                for row in self.radio.search_tiles(query, self.logos):
-                    result = dict(musicId=row["path"], title=row["name"], subtitle=row["location"], type="live")
-                    for field in ("scope", "callSign", "frequency", "thumbnail", "cachedThumbnail"):
-                        if field in row:
-                            result[field] = row[field]
-                    live.append(result)
-        if live and live[0]["musicId"].casefold() == "fm:" + query.strip().casefold():
-            self.factories.clear()
-            return {"results": live}
-        try:
-            found = super()._search(value)
-        except PandoraError:
-            if not live or not self.client.session:
-                raise
-            return {"results": live}
-        return {"results": found["results"] + live}
-
     def _save_radio(self, key, *, play=False):
         self._bind_radio()
         if not self.radio:
@@ -235,8 +216,13 @@ class RadioPlaybackBridge(PlaybackBridge):
     def command(self, name, value):
         if name == "radio-search":
             self._bind_radio()
-            if self.radio and isinstance(value, str) and 2 <= len(value.strip()) <= 128:
-                self._requested = self.radio, value
+            limit = 30
+            if isinstance(value, dict):
+                limit = value.get("limit", 30)
+                value = value.get("query")
+            if (self.radio and isinstance(value, str) and 2 <= len(value.strip()) <= 128
+                    and type(limit) is int and 0 < limit <= 10000):
+                self._requested = self.radio, value, limit
                 self._start_search()
             else:
                 self._requested = None
@@ -297,8 +283,12 @@ class RadioPlaybackBridge(PlaybackBridge):
             # Live audio never reports a completed song or advances Pandora.
             if event in ("finished", "download-interrupted"):
                 if self.retry_delay >= 8:
-                    raise PandoraError("The radio station is unavailable. Press Play to try again.")
+                    message = "The radio station is unavailable. Press Play to try again."
+                    self._radio_failure = self.item.source, self._pin_scope, message
+                    raise PandoraError(message)
                 event = "download-interrupted"
             elif event in ("failed", "expired"):
-                raise PandoraError("This live stream could not play. Try another station.")
+                message = "This live stream could not play. Press Play to retry."
+                self._radio_failure = self.item.source, self._pin_scope, message
+                raise PandoraError(message)
         super().audio_event(event, generation, payload)

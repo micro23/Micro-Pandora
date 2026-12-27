@@ -43,6 +43,79 @@ class RadioBridgeTests(unittest.TestCase):
         with patch.object(self.client, "_authenticate", return_value="fixture"):
             self.bridge.command("login", {"email": email, "password": "fixture"})
 
+    def test_search_cannot_delay_pause_or_replace_a_later_query(self):
+        player = self.bridge
+        entered, release = Event(), Event()
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 400)
+
+        def wait(query):
+            entered.set()
+            self.assertTrue(release.wait(4))
+            return [("SF:stale", "Old result")]
+
+        self.client.search_factories.side_effect = wait
+        try:
+            player.command("search", {"request": 20, "query": "Poughkeepsie"})
+            self.assertTrue(entered.wait(2))
+            preview = self.messages[-1][1]
+            self.assertTrue(preview["partial"])
+            self.assertEqual(preview["results"][0]["musicId"], "FM:wpdh")
+            player.command("pause", None)
+            self.assertTrue(player.audio.paused)
+            player.command("search", {"request": 21, "query": "WRRV radio"})
+            self.assertEqual(self.messages[-1][1]["results"][0]["musicId"], "FM:wrrv")
+        finally:
+            release.set()
+        player.dispatch(*player.inbox.get(timeout=4))
+        self.assertEqual(self.messages[-1][1]["request"], 21)
+        self.assertNotIn("SF:stale", player.factories)
+
+    def test_catalog_merges_once_and_keeps_the_real_player_session_isolated(self):
+        player = self.bridge
+        reader = self.client.catalog_reader()
+        self.assertIsNone(reader.session_store)
+        self.assertIsNot(reader.seeds, self.client.seeds)
+        player.command("search", {"request": 15, "query": "Poughkeepsie"})
+        preview = self.messages[-1][1]["results"]
+        player.dispatch(*player.inbox.get(timeout=4))
+        full = self.messages[-1][1]["results"]
+        self.assertEqual(preview, full[:-1])
+        self.assertEqual(full[-1]["musicId"], "F:7")
+        self.assertEqual(player.factories, {"F:7": "Sunshine"})
+        player.command("search", {"request": 16, "query": "Poughkeepsie"})
+        result = player.inbox.get(timeout=4)
+        player.command("sign-out", None)
+        player.dispatch(*result)
+        self.assertFalse(player.factories)
+        self.assertFalse(self.messages[-1][1]["results"])
+
+    def test_broadcast_text_never_changes_art_identity_or_survives_a_station_change(self):
+        player = self.bridge
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 300)
+        old, audio = player.generation, player.audio
+        song = ("Fixture song", "Fixture artist")
+        player.dispatch("audio-session", audio, song)
+        info = self.messages[-1][1]
+        self.assertEqual((info["radioTitle"], info["radioArtist"]), song)
+        self.assertEqual(info["stationPath"], "FM:wpdh")
+        self.assertEqual(info["title"], "101.5 WPDH")
+        self.assertTrue(info["libraryScope"])
+        self.assertFalse(info["canRate"] or info["canGoNext"] or info["canSnooze"])
+        player.command("pause", None)
+        self.assertFalse(self.messages[-1][1]["radioTitle"])
+        player.command("play", "FM:wrrv")
+        player.dispatch("progress", player.generation, 450)
+        player.dispatch("radio-metadata", old, song)
+        player.dispatch("audio-session", audio, song)
+        self.assertFalse(self.messages[-1][1]["radioArtist"])
+        player.dispatch("failed", player.generation, 0)
+        self.assertTrue(next(m["radioError"] for k, m in reversed(self.messages) if k == "state"))
+        player.command("resume", None)
+        self.assertFalse(self.messages[-1][1]["radioError"])
+        self.assertEqual(player.item.source, "FM:wrrv")
+
     def test_live_tune_starts_before_logo_lookup_and_preserves_art_queue(self):
         player = self.bridge
         order = []
@@ -133,10 +206,10 @@ class RadioBridgeTests(unittest.TestCase):
         original = player.radio.search
         entered, resume = Event(), Event()
 
-        def hold(query):
+        def hold(query, limit=30):
             entered.set()
             resume.wait(3)
-            return original(query)
+            return original(query, limit=limit)
 
         with patch.object(player.radio, "search", side_effect=hold) as lookup:
             player.command("radio-search", "wrr")

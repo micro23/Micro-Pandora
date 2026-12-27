@@ -46,7 +46,8 @@ final class FullScreen {
     if (synced) d.lyricStrip.draw(d, frame, 480, 452, primary, secondary);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
     boolean live = d.p.liveRadio();
-    float left = !live && d.cover != null ? 96 : 38;
+    boolean large = frame.mode == 7 && !synced;
+    float left = !large && (live || d.cover != null) ? 96 : 38;
     float width = TvControlLayout.textLimit(left);
     boolean details = !artist.isEmpty() || !album.isEmpty();
     float titleY = details ? 470 : 481;
@@ -64,7 +65,11 @@ final class FullScreen {
     // long album/artist line when the title happens to be short.
     linePlate(d, left, titleY, titleWidth, 26);
     if (details) linePlate(d, left, 494, detailExtent, 20);
-    if (live) d.radioImage(d.cover, 304, 80, 352);
+    if (live) {
+      if (large) d.radioImage(d.cover, 314, 59, 332);
+      else d.radioImage(d.cover, 38, 459, 45);
+      d.liveState(480, 425);
+    } else if (large && d.cover != null) d.image(d.cover, 304, 80, 352);
     else if (d.cover != null) {
       d.round(34, 455, 53, 53, 7, d.transport.surface);
       c.save();

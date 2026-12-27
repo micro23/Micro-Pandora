@@ -9,6 +9,18 @@ Canvas {
   required property color accent
   property real cornerRadius: 8
   property string badge: ""
+  property string stationKey: ""
+  // Use the public station ID so the same frequency always gets the same
+  // dial color across the grid, the player and the mini player.
+  readonly property real dialHue: {
+    const key = stationKey || badge
+    let value = 0
+    for (let i = 0; i < key.length; ++i) value = (value * 37 + key.charCodeAt(i)) % 359
+    return value / 359
+  }
+  readonly property color dialInk: stationKey || badge
+    ? Qt.hsla(dialHue, 0.82, baseColor.hslLightness > .55 ? .32 : .74, 1) : accent
+  onDialInkChanged: if (visible) requestPaint()
   readonly property bool showBadge: badge.length > 0 && width >= badge.length * 6 + 10 && height >= 42
   onShowBadgeChanged: if (visible) requestPaint()
   Text {
@@ -25,14 +37,13 @@ Canvas {
     font.weight: Font.Bold
     fontSizeMode: Text.HorizontalFit
     minimumPixelSize: 8
-    font.pixelSize: Math.round(Math.min(34, Math.max(10, Math.min(parent.width, parent.height) * .16)))
+    font.pixelSize: Math.round(Math.min(34, Math.max(10, Math.min(parent.width, parent.height) * .18)))
   }
   onVisibleChanged: if (visible) requestPaint()
   onWidthChanged: if (visible) requestPaint()
   onHeightChanged: if (visible) requestPaint()
   onBaseColorChanged: if (visible) requestPaint()
   onForegroundChanged: if (visible) requestPaint()
-  onAccentChanged: if (visible) requestPaint()
   onCornerRadiusChanged: if (visible) requestPaint()
 
   onPaint: {
@@ -48,17 +59,17 @@ Canvas {
     const scale = (showBadge ? .78 : 1) * size / 100
     ctx.translate(width * .5, centerY)
     ctx.scale(scale, scale)
-    const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, 76)
-    wash.addColorStop(0, Qt.tint(baseColor, Commons.Util.alpha(accent, .36)))
-    wash.addColorStop(.58, Qt.tint(baseColor, Commons.Util.alpha(accent, .09)))
-    wash.addColorStop(1, baseColor)
+    const wash = ctx.createLinearGradient(-58, -48, 42, 70)
+    wash.addColorStop(0, Qt.tint(baseColor, Commons.Util.alpha(dialInk, .32)))
+    wash.addColorStop(.52, Qt.tint(baseColor, Commons.Util.alpha(dialInk, .095)))
+    wash.addColorStop(1, Qt.tint(baseColor, Commons.Util.alpha(dialInk, .21)))
     ctx.fillStyle = wash
     ctx.fillRect(-width / (2 * scale), -centerY / scale, width / scale, height / scale)
     ctx.lineCap = "round"
     ctx.lineJoin = "round"
     if (!small) {
       // Fine dial markings stay out of the small artwork variants.
-      ctx.strokeStyle = Commons.Util.alpha(accent, .18)
+      ctx.strokeStyle = Commons.Util.alpha(dialInk, .18)
       ctx.lineWidth = .35
       for (const r of [37, 43, 49, 55, 61]) {
         ctx.beginPath()
@@ -86,7 +97,7 @@ Canvas {
     ctx.lineTo(8, 24)
     ctx.stroke()
     for (let i = 0; i < 3; ++i) {
-      ctx.strokeStyle = Commons.Util.alpha(accent, 1 - i * .16)
+      ctx.strokeStyle = Commons.Util.alpha(dialInk, 1 - i * .16)
       for (const direction of [0, Math.PI]) {
         ctx.beginPath()
         ctx.arc(0, 0, 14 + i * (small ? 11 : 8), direction - .81, direction + .81)

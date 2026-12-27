@@ -8,6 +8,32 @@ import static java.lang.Math.*;
  */
 final class Stereo {
   static final int N = 2048, BINS = 56, FPS = 40;
+  // The decoder can outrun playback by minutes. Retain only a short window.
+  // Frames are immutable after publication: Envelope can keep the last one.
+  static final class Window {
+    static final int STEP = 1000 / FPS;
+    static final int AHEAD = 8 * FPS, CAPACITY = AHEAD + 2 * FPS;
+    private final float[][] rows = new float[CAPACITY][];
+    private volatile int end;
+    private int size;
+    private volatile int cursor;
+
+    Window(int positionMs) { advance(positionMs); }
+    void advance(int positionMs) { cursor = Math.max(0, positionMs / STEP); }
+    boolean full() { return end >= cursor + AHEAD; } // decoder thread only
+    synchronized void start(long timestampUs) {
+      end = (int)Math.max(0, timestampUs / (STEP * 1000L));
+      size = 0;
+    }
+    synchronized void append(float[] row) {
+      rows[end++ % CAPACITY] = row;
+      if (size < CAPACITY) size++;
+    }
+    synchronized float[] get(int positionMs) {
+      int frame = positionMs / STEP;
+      return frame < end - size || frame >= end ? null : rows[frame % CAPACITY];
+    }
+  }
   final float[] left = new float[N], right = new float[N];
   final double[] re = new double[N], im = new double[N];
   // All decoders use the same window, bit reversal and twiddle factors.

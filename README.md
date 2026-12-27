@@ -20,9 +20,9 @@ Review the stable release when prompted. You need internet access and a Pandora 
 
 Release and update tracks are separate:
 
-- **macOS (Apple silicon, macOS 26 or 27)** uses the [1.4.68 desktop release](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.68). Select **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
+- **macOS (Apple silicon, macOS 26 or 27)** uses the [1.4.69 desktop release](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.69). Select **Micro-Pandora-macOS-arm64.zip** and **SHA256SUMS-macOS**. Older self-signed builds require the [one-time manual migration](portable/README.md#open-the-player) to the Developer ID build.
 - **Windows x64, Linux x64 and Omarchy** use the [stable desktop release](https://github.com/micro23/Micro-Pandora/releases/latest). Open the Windows EXE directly. It manages its runtime in LocalAppData. The ZIP remains available for existing folder installations. See the [standalone player guide](portable/README.md) and [Omarchy installation guide](docs/install.md).
-- **Fire TV and Android TV (ARM)** use [TV 1.4.79](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.79) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
+- **Fire TV and Android TV (ARM)** use [TV 1.4.80](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.80) on the separate TV update channel. See the [TV guide](portable/tv/README.md) for APK selection and updates.
 
 The desktop apps share the stations, playback, lyrics, visualizers and settings of the Omarchy player.
 
@@ -42,9 +42,9 @@ Use **Check connection** to test the connection before entering your account det
 
 ## Live radio on desktop
 
-After signing in, open **Stations** and try **WPDH**, **WRRV**, **Poughkeepsie**, **101.5**, **NPR** or **KEXP**. The same search returns saved stations and U.S. broadcasts. Try **local** for the Hudson Valley or **national** for nationwide broadcasts. No location permission is needed. Pin a live result to save it without changing playback, or press Play to save it and listen. **Add station** can also find broadcasts. A logo appears on the cover when available. A radio tower fills in when it is missing.
+After signing in, open **Stations** and try **WPDH**, **WRRV**, **Poughkeepsie**, **101.5**, **NPR** or **KEXP**. The same search returns saved stations and U.S. broadcasts. Browse **Pinned**, **Recent**, **Local** (Hudson Valley) or **Nationwide**. Scroll to load more results in groups of 30. No location permission is needed. Pin a live result to save it without changing playback, or press Play to save it and listen. **Add station** can also find broadcasts. The cover shows the station logo when available. WPDH, WRRV and the other Hudson Valley logos ship with the app.
 
-**Pause** disconnects and **Play** rejoins the current broadcast. Pandora track controls and effects return when you switch back. Live saves, pins, renames and removals are local to the signed-in listener on this device. Individual broadcasts may contain ads or be unavailable in some locations. See [how the directory works](portable/README.md#live-radio-on-desktop).
+**Pause** disconnects and **Play** rejoins the current broadcast. Visualizers work during live playback. When a station identifies the song, the player shows its title and artist alongside the station. With lyrics enabled, matching words appear in a scrollable view. Broadcasts have no reliable song clock. Live saves, pins, renames and removals are local to the signed-in listener on this device. Individual broadcasts may contain ads or be unavailable in some locations. See [how the directory works](portable/README.md#live-radio-on-desktop).
 
 ## Controls
 

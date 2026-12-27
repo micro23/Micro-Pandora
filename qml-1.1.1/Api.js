@@ -30,6 +30,10 @@ function metadataIsDistinct(value, otherValues) {
   return true
 }
 
+function packagedRadioMark(source) {
+  return /^file:\/\/\/[^?#]+\/radio_marks\/[a-z0-9_-]+\.(?:jpg|webp|png)$/i.test(String(source || ""))
+}
+
 function broadcastBadge(row) {
   return row && String(row.callSign || row.frequency || "").trim() || ""
 }
@@ -76,7 +80,7 @@ function filterStations(stations, query) {
   if (!needle) return stations
   var terms = needle.split(/\s+/)
   return stations.filter(station => {
-    var name = key(station.name)
+    var name = key(station.live ? [station.name, station.callSign, station.frequency, station.location].join(" ") : station.name)
     return terms.every(term => name.includes(term))
   })
 }

@@ -12,6 +12,14 @@ public final class TvControlLayoutTest {
     check(TvControlLayout.scrollOffset(58, 3900) == 58);
     check(TvControlLayout.scrollOffset(58, 5700) == 58);
     check(TvControlLayout.scrollOffset(58, 5800) == 0);
+    check(TvControlLayout.scrollDelay(58, 0) == 1900);
+    check(TvControlLayout.scrollDelay(58, 1899) == 1);
+    check(TvControlLayout.scrollDelay(58, 2600) == 32);
+    check(TvControlLayout.scrollDelay(58, 3900) == 1900);
+    check(TvControlLayout.scrollDelay(58, 5790) == 10);
+    check(TvControlLayout.titleBreak("92.7 / 96.9 WRRV", 12) == 11);
+    check(TvControlLayout.titleBreak("WPDH", 6) == 0);
+    check(TvControlLayout.titleBreak("FM🎶LIVE", 3) == 2);
     HeaderControls button = HeaderControls.STATIONS;
     for (HeaderControls expected : new HeaderControls[]{HeaderControls.FULL_SCREEN, HeaderControls.VISUALIZER,
         HeaderControls.LYRICS, HeaderControls.SETTINGS, HeaderControls.HELP}) {

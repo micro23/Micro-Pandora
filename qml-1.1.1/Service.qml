@@ -35,8 +35,8 @@ Item {
   readonly property bool radioAvailable: connected && !personalActive
     && (typeof AppPlatform === "undefined" || (!AppPlatform.tv && !AppPlatform.mobile))
   signal radioMatches(string term, var rows)
-  function searchRadio(term) {
-    return radioAvailable && !!term && player.send("radio-search", term)
+  function searchRadio(term, limit) {
+    return radioAvailable && !!term && player.send("radio-search", {query: term, limit: limit || 30})
   }
   function rejectRadioLogo(source) {
     if (liveRadio && source && source === artUrl)
@@ -76,6 +76,7 @@ Item {
   // resume, track changes and status updates never close a reopened drawer.
   function finishStationPickIfPlaying() {
     if (!pendingStationPick || !playing || stationPath !== pendingStationPick) return
+    rememberStation(pendingStationPick)
     pendingStationPick = ""
     if (autoHideStations) stationPickPlaying()
   }
@@ -91,7 +92,10 @@ Item {
     readonly property alias playing: root.playing
     readonly property alias liveRadio: root.liveRadio
     readonly property alias radioCaption: root.radioCaption
+    readonly property alias radioError: root.radioError
+    readonly property alias radioSong: root.radioSong
     readonly property alias radioBadge: root.radioBadge
+    readonly property alias stationPath: root.stationPath
     readonly property alias startingRadio: root.startingRadio
     function rejectRadioLogo(source) { root.rejectRadioLogo(source) }
     readonly property alias reconnecting: root.reconnecting
@@ -178,6 +182,25 @@ Item {
     property string stationOrderJson: "[]"
   }
 
+  // Store only confirmed picks and opaque station IDs. Resolve the current
+  // name and artwork from this listener's library, never from history.
+  readonly property string libraryScope: radioAvailable ? String(status.libraryScope || "") : ""
+  property var recentPaths: []
+  onLibraryScopeChanged: {
+    recentPaths = []
+    if (!libraryScope) return
+    try {
+      const paths = JSON.parse(viewPreferences.value("recent/" + libraryScope, "[]"))
+      if (Array.isArray(paths)) recentPaths = paths.filter(Api.isNativeStationPath).slice(0, 30)
+    } catch (error) { /* A corrupt history must never block sign-in. */ }
+  }
+  onRadioAvailableChanged: if (!radioAvailable) recentPaths = []
+  function rememberStation(path) {
+    if (!radioAvailable || !Api.isNativeStationPath(path) || recentPaths[0] === path) return
+    recentPaths = [path].concat(recentPaths.filter(key => key !== path).slice(0, 29))
+    if (libraryScope) viewPreferences.setValue("recent/" + libraryScope, JSON.stringify(recentPaths))
+  }
+
   property string preferredScreenName: ""
   readonly property alias currentPins: nativePinFile
   readonly property string pinsError: currentPins && currentPins.state === "unreadable"
@@ -200,7 +223,7 @@ Item {
   // Read one snapshot so clearing the old title and starting the handoff
   // cannot briefly route any of the player surfaces to the launch grid.
   readonly property bool playerAvailable: !!status.connected
-    && (!!status.switchingStation || !!status.trackId || cleanTrackTitle(status.title) !== "")
+    && (!!status.switchingStation || !!status.trackId || !!status.radioError || cleanTrackTitle(status.title) !== "")
   readonly property bool canRate: connected && !!status.canRate
   readonly property bool canSnooze: connected && !!status.canSnooze
   readonly property bool thumbedDown: !!status.thumbedDown
@@ -220,8 +243,12 @@ Item {
   readonly property string stationPath: String(status.stationPath || "")
   readonly property bool liveRadio: stationPath.startsWith("FM:") && !personalActive
   readonly property string radioBadge: liveRadio ? Api.broadcastBadge(stations.find(row => row.path === stationPath)) : ""
-  readonly property bool startingRadio: liveRadio && !!status.trackId && status.status === "Stopped"
-  readonly property string radioCaption: !liveRadio ? "" : reconnecting ? "Reconnecting…"
+  readonly property string radioTitle: liveRadio ? String(status.radioTitle || "").trim() : ""
+  readonly property string radioArtist: liveRadio ? String(status.radioArtist || "").trim() : ""
+  readonly property string radioSong: [radioTitle, radioArtist].filter(Boolean).join(" — ")
+  readonly property string radioError: liveRadio ? String(status.radioError || "") : ""
+  readonly property bool startingRadio: liveRadio && !radioError && !!status.trackId && status.status === "Stopped"
+  readonly property string radioCaption: !liveRadio ? "" : radioError ? "Unavailable" : reconnecting ? "Reconnecting…"
     : startingRadio || status.switchingStation ? "Connecting…" : playing ? "LIVE" : "Paused"
   readonly property var stations: stationRows
   readonly property bool loved: !!status.loved
@@ -255,8 +282,10 @@ Item {
   property string lyricsFetchedKey: ""
   property bool lyricsPanelVisible: false
   readonly property string legacyLyricsKey: title !== "" ? artist + "\u0001" + title : ""
-  readonly property string lyricsKey: !liveRadio && !personalActive && title !== "" && !status.isAd
-    ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
+  readonly property string lyricsKey: personalActive || status.isAd ? ""
+    : liveRadio ? (radioArtist && radioTitle && !radioError
+      ? JSON.stringify(["radio", stationPath, radioArtist, radioTitle]) : "")
+    : title !== "" ? JSON.stringify([artist, title, album, Math.round(lengthSeconds)]) : ""
   // Offsets belong to the recording. A lookup belongs to one playback instance.
   readonly property string lyricsRequestKey: connected && lyricsKey
     ? JSON.stringify([status.trackId, lyricsKey]) : ""
@@ -264,7 +293,7 @@ Item {
   readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsRequestKey !== ""
   readonly property real lyricsOffsetSeconds: {
     var _ver = lyricsOffsetRevision
-    if (!lyricsKey) return 0
+    if (!lyricsKey || liveRadio) return 0
     var map = readLyricsOffsets()
     var v = Number(map[lyricsKey] === undefined ? map[legacyLyricsKey] : map[lyricsKey])
     return isFinite(v) ? Math.max(-5.0, Math.min(5.0, v)) : 0
@@ -281,7 +310,7 @@ Item {
   }
 
   function setLyricsOffset(seconds) {
-    if (!lyricsKey) return
+    if (!lyricsKey || liveRadio) return
     var clamped = Math.round(Math.max(-5.0, Math.min(5.0, Number(seconds) || 0)) * 20) / 20
     var map = readLyricsOffsets()
     if (Math.abs(clamped) < 0.01 && map[legacyLyricsKey] === undefined) delete map[lyricsKey]
@@ -462,7 +491,9 @@ Item {
       lyricsProc.cancelled = false
       lyricsProc.trackKey = root.lyricsRequestKey
       var len = root.lengthSeconds > 0 && root.lengthSeconds < 36000 ? Math.round(root.lengthSeconds) : 0
-      lyricsProc.command = ["timeout", "15", root.lyricsHelper, root.artist, root.title, root.album, String(len)]
+      lyricsProc.command = root.liveRadio
+        ? ["timeout", "15", root.lyricsHelper, root.radioArtist, root.radioTitle, "", "radio"]
+        : ["timeout", "15", root.lyricsHelper, root.artist, root.title, root.album, String(len)]
       lyricsProc.running = true
     }
   }
@@ -587,7 +618,7 @@ Item {
     // Pause can arrive before the first live packet. A canceled connection
     // must not leave its card marked Starting or block the next selection.
     if (!connected || (liveRadio && pendingStationPick === stationPath
-        && parsed.status === "Paused" && !reconnecting)) pendingStationPick = ""
+        && (radioError || (parsed.status === "Paused" && !reconnecting)))) pendingStationPick = ""
     else finishStationPickIfPlaying()
   }
 
@@ -597,7 +628,8 @@ Item {
 
   function play() {
     if (!canPlay) return
-    if (connected && (hasMedia || stationPath)) player.resume()
+    if (radioError) activateStation(stationPath)
+    else if (connected && (hasMedia || stationPath)) player.resume()
     else openFullPlayer("", connected ? "stations" : "setup")
   }
 
@@ -652,7 +684,7 @@ Item {
   }
 
   function startNativeSearch() {
-    if (!connected || nativeSearchInFlight || musicSearchQuery === "") return
+    if (!connected || nativeSearchInFlight === nativeSearchRevision || musicSearchQuery === "") return
     if (player.search(nativeSearchRevision, musicSearchQuery.slice(0, 128))) {
       nativeSearchInFlight = nativeSearchRevision
     } else {
@@ -924,7 +956,13 @@ Item {
       }
       root.lyricFailures = 0
       root.lyricsFetchedKey = completedKey
-      var out = root.parseLyricsLrc(lyricsOut.text)
+      // Radio carries no playhead. Render plain lines in a manual scroller,
+      // never against stream uptime or Pandora's lyric synchronization.
+      var out = root.liveRadio
+        ? (lyricsOut.text.startsWith("#plain\n")
+            ? lyricsOut.text.slice(7, root.maxLyricsTextChars).trim().split(/\r?\n/, root.maxLyricsLines)
+                .filter(line => line.trim()).map(line => ({text: line.slice(0, root.maxLyricsLineChars)})) : [])
+        : root.parseLyricsLrc(lyricsOut.text)
       root.lyricLines = out
       root.lyricState = out.length ? "ready" : "none"
     }
@@ -955,7 +993,7 @@ Item {
         root.removingRadioPin = ""
         if (!root.editError) root.stationEdited()
       } else if (message.type === "search" && message.request === root.nativeSearchInFlight) {
-        root.nativeSearchInFlight = 0
+        if (!message.partial) root.nativeSearchInFlight = 0
         if (message.request !== root.nativeSearchRevision) {
           root.startNativeSearch()
           return

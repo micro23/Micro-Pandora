@@ -20,7 +20,7 @@ FocusScope {
     { title: "Player", rows: [
       ["Space", "Play or pause"], ["Media Stop", "Stop playback"], [primaryModifier + " + →", "Skip to the next song"],
       [primaryModifier + " + ↑ / ↓", "Adjust player volume"], ["M", "Mute or restore volume"],
-      ["V  /  Alt + V", "Cycle visualizers or open the chooser"], ["L", "Toggle synced lyrics"],
+      ["V  /  Alt + V", "Cycle visualizers or open the chooser"], ["L", "Toggle lyrics"], ["PgUp / PgDn", "Scroll live radio lyrics"],
       ["[  /  ]", "Shift lyric timing by 50 ms"], ["\\", "Reset lyric timing"],
       [primaryModifier + " + F", "Toggle full screen"],
       [Qt.platform.os === "osx" ? "⌘ + H  /  ⌘ + W" : Qt.platform.os === "linux" ? "Super + H  /  Ctrl + W" : "Ctrl + W",
@@ -31,6 +31,7 @@ FocusScope {
     { title: "Stations", rows: [
       ["F  or  /", "Find stations"], ["P", "Open preferences"],
       [primaryModifier + " + P", "Pin or unpin a station without switching playback"],
+      ["Alt + 1 – 5", "All, Pinned, Recent, Local or Nationwide"],
       ["S", "Show or hide the station sidebar"],
       ["Tab  /  F6", "Cycle through My list, stations, and the player"],
       ["↑  /  ↓", "Move within the current section"],

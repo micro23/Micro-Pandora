@@ -66,6 +66,30 @@ class OmarchyRadioTests(unittest.TestCase):
             finally:
                 track.stop()
 
+    def test_icy_metadata_uses_the_existing_decoder_and_coalesces_at_progress(self):
+        from unittest.mock import MagicMock
+        player = MagicMock()
+        player.stdout = [
+            b"[https @ 0x123] Metadata update for StreamUrl: https://example.invalid/",
+            b"[https @ 0x123] Metadata update for StreamTitle: First - Before startup",
+            b"[https @ 0x123] Metadata update for StreamTitle: Test Artist - Test Song",
+            b"out_time_us=250000", b"out_time_us=500000",
+            b"[https @ 0x123] Metadata update for StreamTitle: " + b"x" * 2048,
+            b"out_time_us=750000",
+            b"[https @ 0x123] Metadata update for StreamTitle: Another - Fixture",
+            b"out_time_us=1000000",
+        ]
+        track = RadioControl()
+        tags, ticks = [], []
+        with patch("radio_audio.subprocess.Popen") as decoder:
+            decoder.return_value.__enter__.return_value = player
+            with self.assertRaises(ConnectionUnavailable):
+                render_live("https://fixture.invalid/channel", ticks.append, control=track,
+                            metadata=lambda control, pair: tags.append((control, pair)) or True)
+            decoder.assert_called_once()
+        self.assertEqual(ticks, [250, 500, 750, 1000])
+        self.assertEqual(tags, [(track, ("Test Artist - Test Song", "")), (track, ("Another - Fixture", ""))])
+
     def test_cancel_while_paused_and_reject_non_catalog_protocols(self):
         track = RadioControl()
         for url in ("file:///tmp/test", "http://fixture.invalid/stream"):

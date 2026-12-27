@@ -28,10 +28,11 @@ def assemble(*, build_mac_media=True, destination=STAGE):
         shutil.copy(ROOT / name, assets)
     shutil.copy(HERE / "Omarchy-LICENSE", assets)
     shutil.copy(ROOT / "helpers" / "radio_stations.json", assets)
+    shutil.copytree(ROOT / "helpers/radio_marks", assets / "radio_marks")
     shutil.copy(certifi.where(), assets / "cacert.pem")
     for name in ("native_pandora", "native_pandora_bridge", "native_pandora_rest",
                  "native_pandora_session", "native_pandora_rest_session",
-                 "live_radio", "radio_logos", "radio_bridge",
+                 "live_radio", "radio_logos", "radio_bridge", "radio_metadata", "radio_session",
                  "native_pandora_pulse", "native_pandora_art", "cover_art", "pins_store", "station_art_cache", "station_library"):
         shutil.copy(ROOT / "helpers" / (name + ".py"), destination)
     for name in ("lyrics", "release-update", "spectrum-feed"):

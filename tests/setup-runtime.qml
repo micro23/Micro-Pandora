@@ -308,6 +308,11 @@ ShellRoot {
           root.click("playerPlayButton")
         } else if (root.phase === 25) {
           if (!root.service.playing || root.service.title !== "Fixture song") return
+          // Resuming after Media Stop restores the drawer with a width
+          // animation. Wait until the button is inside the clipped viewport.
+          const addButton = root.playerControl("addStationSidebarButton")
+          const drawer = root.playerControl("stationSidebar")
+          if (addButton.mapToItem(drawer, addButton.width, 0).x > drawer.width) return
           root.click("addStationSidebarButton")
         } else if (root.phase === 26) {
           root.check(root.panel.pandoraStationHelpOpen && root.panel.currentTab === "nowplaying",
@@ -329,10 +334,19 @@ ShellRoot {
         } else if (root.phase === 28) {
           root.check(!root.service.musicSearchError, root.service.musicSearchError)
           if (!root.addSubmitted) {
-            if (!root.service.musicSearchResults.length || !root.playerControl("pandoraStationResult0")) return
+            // Live matches can arrive before the simulated Pandora catalog.
+            // Only the exact fixture result is safe to create and play.
+            const index = root.service.musicSearchResults.findIndex(row => row.musicId === "SF:mcG123")
+            if (index < 0) return
+            const results = root.playerControl("pandoraStationResults")
+            results.positionViewAtIndex(index, ListView.Contain)
+            const result = root.playerControl("pandoraStationResult" + index)
+            if (!result || !result.visible) return
             root.check(root.service.title === "Fixture song" && root.service.playing,
                        "Catalog search does not change playback")
-            root.click("pandoraStationResult0")
+            root.click("pandoraStationResult" + index)
+            root.check(root.service.musicSearchResults[results.currentIndex]?.musicId === "SF:mcG123",
+                       "Create exactly the fixture Pandora station")
             root.click("pandoraStationCreate")
             root.addSubmitted = true
             return

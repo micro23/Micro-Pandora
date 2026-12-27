@@ -39,15 +39,21 @@ public final class VisualizerFrameStateTest {
     check(current.needsRedraw(prior), "clear stale GLES scene when turned off");
     prior.mode = 7;
     check(!current.needsRedraw(prior), "unchanged Off stays idle");
-    check(!VisualizerFrameState.needsClock(true, false), "no animation clock on the station grid");
-    check(!VisualizerFrameState.needsClock(false, true), "no hidden live radio clock");
-    check(VisualizerFrameState.needsClock(false, false), "music resumes its progress clock");
+    check(!VisualizerFrameState.needsClock(true, false, true, 2), "no animation clock on the station grid");
+    check(!VisualizerFrameState.needsClock(false, true, true, 7), "no radio clock with Off");
+    check(VisualizerFrameState.needsClock(false, false, true, 7), "music retains progress with Off");
+    float[] a = new float[56], b = new float[56];
+    VisualizerFrameState.ambient(a, 0);
+    VisualizerFrameState.ambient(b, 500);
+    for (int i = 0; i < 56; i++) check(a[i] >= 0 && a[i] <= 1 && b[i] != a[i], "ambient wave");
     for (int mode = 0; mode < 8; mode++) {
-      check(VisualizerFrameState.displayMode(mode, false, false) == 7, "no track yet");
-      current.mode = VisualizerFrameState.displayMode(mode, true, true);
-      current.playing = true;
-      check(current.mode == 7 && !current.needsRedraw(prior), "static live station for saved mode " + mode);
-      check(VisualizerFrameState.displayMode(mode, true, false) == mode, "restore selected effect " + mode);
+      check(VisualizerFrameState.displayMode(mode, false) == 7, "no track yet");
+      for (boolean live : new boolean[]{true, false}) {
+        check(!VisualizerFrameState.needsClock(false, live, false, mode), "pause");
+        check(!VisualizerFrameState.needsClock(true, live, true, mode), "covered");
+        check(VisualizerFrameState.needsClock(false, live, true, mode) == (!live || mode != 7), "visibility");
+      }
+      check(VisualizerFrameState.displayMode(mode, true) == mode, "restore selected effect " + mode);
       current.mode = mode;
       check(!current.redrawDeck(false, mode, 9000, true), "paused deck redraw " + mode);
       check(current.redrawDeck(false, (mode + 1) % 8, 0, false), "paused mode switch " + mode);

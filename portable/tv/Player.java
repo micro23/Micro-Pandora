@@ -35,9 +35,16 @@ public class Player extends Activity {
       CARD = 0xff352d43;
   static final ExecutorService api = Executors.newSingleThreadExecutor();
   final ExecutorService io = Executors.newFixedThreadPool(3);
+  private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
   // A listener's explicit station choice must not wait for outstanding covers,
   // lyrics, library refreshes or an abandoned song download.
   private final ExecutorService liveOpen = Executors.newSingleThreadExecutor();
+  private final ExecutorService liveInfo = Executors.newSingleThreadExecutor();
+  final PlaybackControls.Broadcast broadcast = new PlaybackControls.Broadcast();
+  private AlertDialog lyricSheet;
+  private Runnable nextSongInfo;
+  private boolean trackingSong;
+  private long timedSongUntil;
   final Handler timer = new Handler(Looper.getMainLooper());
   PyObject engine;
   LinearLayout root, body;
@@ -46,6 +53,7 @@ public class Player extends Activity {
   Deck deck;
   Updates updates;
   Bands bands;
+  private ParcelFileDescriptor analysisFile;
   boolean retry;
   FrameLayout stack;
   MediaPlayer player;
@@ -56,6 +64,7 @@ public class Player extends Activity {
   String station = "", stationId = "", radioScope = "";
   private volatile int liveGeneration;
   private int reconnects;
+  boolean liveBuffering, liveUnavailable;
   private Runnable liveTimeout;
   JSONArray rows = new JSONArray(), lrc = new JSONArray();
   JSONObject track;
@@ -558,8 +567,8 @@ public class Player extends Activity {
       deck.requestFocus();
     }
     mode = 4;
-    deck.filter = "";
-    deck.rows(data, results);
+    if (results) deck.rows(data, true);
+    else deck.library();
     deck.say("");
   }
 
@@ -1057,21 +1066,49 @@ public class Player extends Activity {
           if(player==x && personalActive && !changing) nextPersonal();
         });
         try {m.prepareAsync();} catch(IllegalStateException e) {failed(id);return;}
-        Bands reader=new Bands();
-        bands=reader;
-        io.execute(()->{
-          MediaExtractor ex=new MediaExtractor();
-          try {
-            File copy=personal.importedFile(song.uri);
-            if(song.remote()) ex.setDataSource(song.uri,HTTPS_MEDIA_HEADERS);
-            else if(copy!=null) {
-              try(FileInputStream in=new FileInputStream(copy)) {ex.setDataSource(in.getFD());}
-            } else ex.setDataSource(this,uri,null);
-          } catch(Exception e) {ex.release();return;}
-          reader.decode(ex);
-        });
       });
       if(!song.remote()) loadPersonalMetadata(id,uri);
+    });
+  }
+
+  void stopAnalysis() {
+    if (bands != null) bands.cancel();
+    bands = null;
+  }
+
+  // Only a playing song with a visible effect needs the second decoder.
+  // Keep the retained file local to this track, including when starting in Off.
+  void updateAnalysis() {
+    if (deck == null || deck.viz == 7 || liveRadio() || track == null || closed) {
+      stopAnalysis();
+      return;
+    }
+    if (bands != null || !ready || !foreground || !player.isPlaying()) return;
+    final PersonalMusic.Song song = personalActive ? personalSong : null;
+    if (song == null && analysisFile == null) return;
+    final ParcelFileDescriptor copy;
+    try {
+      copy = song == null ? analysisFile.dup() : null;
+    } catch (IOException ignored) { return; }
+    Bands reader = new Bands(player.getCurrentPosition());
+    bands = reader;
+    analyzer.execute(() -> {
+      MediaExtractor ex = null;
+      try (ParcelFileDescriptor fd = copy) {
+        if (reader.stop) return;
+        ex = new MediaExtractor();
+        if (fd != null) ex.setDataSource(fd.getFileDescriptor());
+        else if (song.remote()) ex.setDataSource(song.uri, HTTPS_MEDIA_HEADERS);
+        else {
+          File local = personal.importedFile(song.uri);
+          if (local == null) ex.setDataSource(this, Uri.parse(song.uri), null);
+          else try (FileInputStream in = new FileInputStream(local)) { ex.setDataSource(in.getFD()); }
+        }
+      } catch (Exception ignored) {
+        if (ex != null) ex.release();
+        return;
+      }
+      reader.decode(ex);
     });
   }
 
@@ -1211,8 +1248,8 @@ public class Player extends Activity {
                         p -> {
                           if (player != p) return;
                           ready = true;
-                          if (foreground) play();
                           status("");
+                          if (foreground) play();
                           fetchLyrics();
                         });
                     m.setOnErrorListener(
@@ -1228,15 +1265,10 @@ public class Player extends Activity {
                           }
                         });
                     m.setDataSource(f.getFD());
-                    MediaExtractor ex = new MediaExtractor();
-                    try {
-                      ex.setDataSource(f.getFD());
-                      Bands next = new Bands();
-                      bands = next;
-                      io.execute(() -> next.decode(ex));
-                    } catch (Exception ignore) {
-                      ex.release();
-                    }
+                    // The private cache file is unlinked below. A descriptor
+                    // lets a later effect reuse it without downloading again.
+                    try { analysisFile = ParcelFileDescriptor.dup(f.getFD()); }
+                    catch (IOException ignored) {}
                     m.prepareAsync();
                   } catch (Exception ex) {
                     failed(id);
@@ -1282,8 +1314,95 @@ public class Player extends Activity {
     return !personalActive && track != null && "live".equals(track.optString("kind"));
   }
 
+  String liveStatus() {
+    return PlaybackControls.liveStatus(liveUnavailable, retry, ready, liveBuffering, reconnects);
+  }
+
   private boolean currentLive(int attempt) {
     return !closed && liveRadio() && attempt == liveGeneration;
+  }
+
+  private void songChanged(String title, String artist) {
+    if (!broadcast.update(title, artist)) return;
+    closeLyrics();
+    if (deck != null) deck.invalidate();
+  }
+
+  // Some devices pass through an ID3 tag from an HLS segment or an ICY
+  // StreamTitle block. Prefer that exact song while it is still fresh.
+  private void timedSong(MediaPlayer source, int attempt, TimedMetaData data) {
+    if (data == null || !currentLive(attempt) || player != source || !foreground) return;
+    PlaybackControls.TimedSong song = PlaybackControls.TimedSong.read(data.getMetaData(), station);
+    if (song == null) return;
+    timedSongUntil = SystemClock.elapsedRealtime() + 8 * 60_000L;
+    songChanged(song.title, song.artist);
+  }
+
+  private void nextPoll(int attempt, int id, long delay) {
+    nextSongInfo = () -> pollSong(attempt, id);
+    timer.postDelayed(nextSongInfo, delay);
+  }
+
+  // Poll only the station's public track feed. Never open another audio stream.
+  private void pollSong(int attempt, int id) {
+    if (!currentLive(attempt) || !ready || !foreground || index != id) return;
+    long remaining = timedSongUntil - SystemClock.elapsedRealtime();
+    if (remaining > 0) {
+      nextPoll(attempt, id, remaining);
+      return;
+    }
+    if (timedSongUntil != 0) {
+      timedSongUntil = 0;
+      songChanged("", "");
+    }
+    liveInfo.execute(() -> {
+      if (attempt != liveGeneration) return;
+      JSONObject song = null;
+      try { song = new JSONObject(engine.callAttr("radio_now_playing", id).toString()); }
+      catch (Exception ignored) {}
+      final JSONObject result = song;
+      ui(() -> {
+        if (!currentLive(attempt) || !ready || !foreground || index != id) return;
+        if (timedSongUntil == 0)
+          songChanged(result == null ? "" : result.optString("title", ""),
+                      result == null ? "" : result.optString("artist", ""));
+        nextPoll(attempt, id, 25000);
+      });
+    });
+  }
+
+  private void closeLyrics() {
+    if (lyricSheet != null) lyricSheet.dismiss();
+    lyricSheet = null;
+  }
+
+  void broadcastLyrics() {
+    if (deck == null || !liveRadio() || !foreground) return;
+    if (!deck.lyrics) { status("Enable lyrics in Settings first."); return; }
+    if (!ready || liveBuffering) { status("Lyrics need a playing station."); return; }
+    if (!broadcast.hasSong()) { status("No song information from this station yet."); return; }
+    final int id = index, attempt = liveGeneration, revision = broadcast.revision;
+    final String title = broadcast.title, artist = broadcast.artist;
+    closeLyrics();
+    lyricSheet = new AlertDialog.Builder(this).setTitle("Lyrics")
+        .setMessage(broadcast.lyrics != null ? broadcast.lyrics : "Looking for lyrics…")
+        .setNegativeButton("Close", null).show();
+    if (!broadcast.requestLyrics()) return;
+    liveInfo.execute(() -> {
+      if (attempt != liveGeneration || revision != broadcast.revision) return;
+      StringBuilder text = new StringBuilder();
+      try {
+        JSONArray lines = new JSONArray(engine.callAttr("radio_lines", id, title, artist).toString());
+        for (int i = 0; i < lines.length(); i++) text.append(lines.optString(i, "")).append('\n');
+      } catch (Exception ignored) {}
+      final String body = text.toString().trim();
+      ui(() -> {
+        if (!currentLive(attempt) || revision != broadcast.revision || id != index || !foreground) return;
+        broadcast.lyrics = title + "  ·  " + artist + "\n\n" +
+            (body.isEmpty() ? "No lyrics found for this song." : body);
+        if (lyricSheet != null && lyricSheet.isShowing()) lyricSheet.setMessage(broadcast.lyrics);
+      });
+    });
   }
 
   private void watchLive(int attempt, boolean buffering) {
@@ -1300,7 +1419,9 @@ public class Player extends Activity {
       return;
     }
     final int id = index, attempt = ++liveGeneration;
-    status(reconnects == 0 ? "Connecting to live radio…" : "Reconnecting to live radio…");
+    liveUnavailable = false;
+    liveBuffering = false;
+    status("");
     syncTransport();
     watchLive(attempt, true);
     liveOpen.execute(() -> {
@@ -1325,6 +1446,7 @@ public class Player extends Activity {
           return;
         }
         player = m;
+        m.setOnTimedMetaDataAvailableListener((source, data) -> ui(() -> timedSong(source, attempt, data)));
         m.setOnPreparedListener(p -> {
           if (!currentLive(attempt)) return;
           watchLive(attempt, false);
@@ -1335,8 +1457,11 @@ public class Player extends Activity {
         });
         m.setOnInfoListener((p, what, extra) -> {
           if (!currentLive(attempt) || !ready) return false;
-          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) watchLive(attempt, true);
-          else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) watchLive(attempt, false);
+          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+            liveBuffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
+            watchLive(attempt, liveBuffering);
+            syncTransport();
+          }
           return false;
         });
         m.setOnErrorListener((p, what, extra) -> {
@@ -1359,13 +1484,12 @@ public class Player extends Activity {
     final int waiting = liveGeneration;
     if (foreground && reconnects < 3) {
       long delay = 1000L << reconnects++;
-      status("Reconnecting to live radio…");
       timer.postDelayed(() -> {
         if (currentLive(waiting)) openLive();
       }, delay);
     } else {
       retry = true;
-      status("This station is unavailable. Press Play to reconnect or choose another station.");
+      liveUnavailable = true;
     }
     syncTransport();
   }
@@ -1384,7 +1508,8 @@ public class Player extends Activity {
   }
 
   void play() {
-    if (liveRadio() && !ready) {
+    if (liveBuffering) return;
+    if (track != null && !ready) {
       if (retry && foreground && !closed && !changing) load();
       return;
     }
@@ -1407,6 +1532,12 @@ public class Player extends Activity {
       timer.postDelayed(() -> { if (currentLive(attempt)) reconnects = 0; }, 30000);
     }
     finishStationPick();
+    if (liveRadio() && !trackingSong) {
+      trackingSong = true;
+      pollSong(liveGeneration, index);
+    }
+    updateAnalysis();
+    if (deck != null) deck.recordListen(stationId);
     syncTransport();
     getWindow().addFlags(128);
     if(!personalActive && !liveRadio()) request("started", "" + index, "", player.getCurrentPosition(), j -> {});
@@ -1431,6 +1562,7 @@ public class Player extends Activity {
 
   void toggle() {
     if (changing || track == null) return;
+    if (liveBuffering) { pause(); return; }
     if (!ready) {
       if (player == null && retry) load();
       else if (liveRadio()) pause();
@@ -1442,10 +1574,19 @@ public class Player extends Activity {
 
   void release() {
     liveGeneration++;
+    if (nextSongInfo != null) timer.removeCallbacks(nextSongInfo);
+    nextSongInfo = null;
+    trackingSong = false;
+    timedSongUntil = 0;
+    broadcast.update("", "");
+    closeLyrics();
     watchLive(liveGeneration, false);
-    if (bands != null) {
-      bands.stop = true;
-      bands = null;
+    liveBuffering = false;
+    liveUnavailable = false;
+    stopAnalysis();
+    if (analysisFile != null) {
+      try { analysisFile.close(); } catch (IOException ignored) {}
+      analysisFile = null;
     }
     ready = false;
     transport.setActive(false);
@@ -1489,7 +1630,7 @@ public class Player extends Activity {
     // Do not advertise a previous-song control to Android's Now Playing host.
     if (controlEnabled(PlaybackControls.SKIP))
       actions |= PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_FAST_FORWARD;
-    int mode = live && !ready && !retry ? PlaybackState.STATE_BUFFERING :
+    int mode = live && ((!ready && !retry) || liveBuffering) ? PlaybackState.STATE_BUFFERING :
         playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
     PlaybackState.Builder state = new PlaybackState.Builder().setActions(actions)
         .setState(mode, live ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : player.getCurrentPosition(), playing ? 1f : 0f);
@@ -1605,6 +1746,9 @@ public class Player extends Activity {
     transport.release();
     if (deck != null) deck.stationArt.close();
     liveOpen.shutdownNow();
+    liveInfo.shutdownNow();
+    // Canceled jobs still close their own duplicate descriptor.
+    analyzer.shutdown();
     io.shutdownNow();
     super.onDestroy();
   }

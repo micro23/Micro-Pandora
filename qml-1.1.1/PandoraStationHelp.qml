@@ -44,6 +44,7 @@ Popup {
     if (!canSearch) return
     Qt.inputMethod.hide()
     submitted = ""
+    results.chosenId = ""
     service.searchPandoraMusic(query.text)
   }
 
@@ -217,11 +218,26 @@ Popup {
       boundsBehavior: Flickable.StopAtBounds
       ScrollBar.vertical: ScrollBar {}
       model: root.currentSearch ? root.service.musicSearchResults : []
-      onCountChanged: currentIndex = count ? 0 : -1
-      Keys.onUpPressed: function(event) {
-        if (currentIndex === 0) query.forceActiveFocus()
-        else event.accepted = false
+      // Pandora results can arrive after live matches. Preserve the exact
+      // selected station when they do, including after focus moves to Add.
+      property string chosenId: ""
+      function choose(index) {
+        if (index < 0 || index >= count) return
+        currentIndex = index
+        chosenId = model[index].musicId
+        positionViewAtIndex(index, ListView.Contain)
       }
+      onModelChanged: {
+        if (!model.length) return
+        const index = chosenId ? model.findIndex(row => row.musicId === chosenId) : 0
+        currentIndex = Math.max(0, index)
+        if (index > 0) positionViewAtIndex(index, ListView.Contain)
+      }
+      Keys.onUpPressed: {
+        if (currentIndex <= 0) query.forceActiveFocus()
+        else choose(currentIndex - 1)
+      }
+      Keys.onDownPressed: choose(currentIndex + 1)
       Keys.onReturnPressed: saveButton.forceActiveFocus()
       Keys.onEnterPressed: saveButton.forceActiveFocus()
       delegate: ItemDelegate {
@@ -239,7 +255,7 @@ Popup {
         Accessible.selected: selected
         focusPolicy: Qt.NoFocus
         onClicked: {
-          results.currentIndex = index
+          results.choose(index)
           results.forceActiveFocus()
           Qt.inputMethod.hide()
         }

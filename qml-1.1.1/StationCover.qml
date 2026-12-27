@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Api.js" as Api
 
 Rectangle {
   id: root
@@ -19,7 +20,8 @@ Rectangle {
   property bool openedOnce: false
   Component.onCompleted: if (visible) openedOnce = true
   onVisibleChanged: if (visible) openedOnce = true
-  readonly property bool local: !cachedFailed && /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(cachedThumbnail)
+  readonly property bool local: !cachedFailed && (broadcast && Api.packagedRadioMark(cachedThumbnail)
+    || /^file:\/\/.*\/[a-f0-9]{64}\.station-image$/i.test(cachedThumbnail))
   Binding {
     // Library refreshes can change the signed URL and its local mapping in
     // the same turn. Resolve them together so an unchanged local image never
@@ -60,6 +62,7 @@ Rectangle {
     id: broadcastArt
     RadioCover {
       badge: root.broadcastBadge
+      stationKey: root.stationKey
       baseColor: root.directPhoto ? root.cardSurface : Commons.Color.background
       foreground: Commons.Color.foreground
       accent: root.tone

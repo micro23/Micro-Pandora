@@ -59,7 +59,13 @@ def check(app, port):
     app.processEvents()
     assert not worker.is_alive() and engine.player is None
     print("Output prepared during the first download, cancelled playback stayed idle")
+    bands = []
+    engine.spectrum.connect(bands.append)
+    engine.capture = True
     for name in ("radio.m3u8", "radio.mp3"):
+        bands.clear()
+        tags = []
+        engine.radio_tags = lambda owner, info: tags.append(info) if owner is track else None
         url = "https://fixture.invalid/" + name
         routed = QUrl(f"http://127.0.0.1:{port}/{name}")
         track = audio.Track(engine)
@@ -80,6 +86,9 @@ def check(app, port):
                 worker.start()
                 until(lambda: len(ticks) >= 2 or errors)
                 assert ticks and not errors, errors
+                until(lambda: bands and any(int(n) for row in bands for n in row.split(";") if n))
+                if name.endswith("mp3"):
+                    assert ("Station fixture", "Fixture artist") in tags, tags
                 track.set_paused(True)
                 until(lambda: engine.player.source().isEmpty())
                 count = len(ticks)
@@ -105,7 +114,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",
                         "-i", "sine=frequency=220:duration=10", "-c:a", "aac", "-hls_time", "1",
-                        "-hls_list_size", "0", "radio.m3u8", "radio.mp3"], check=True, cwd=temp)
+                        "-hls_list_size", "0", "radio.m3u8",
+                        "-metadata", "title=Station fixture", "-metadata", "artist=Fixture artist",
+                        "radio.mp3"], check=True, cwd=temp)
         # Qt can wait for its demuxer while holding the Python GIL during a
         # pause. Keep the local HTTP server independent, like a broadcaster.
         serve = """

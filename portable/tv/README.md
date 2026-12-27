@@ -16,13 +16,13 @@ When signed in, launch into a centered grid of up to 16 station covers. After th
 
 Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to search stations, add a station or open Settings.
 
-**Live radio** appears in **Filter** and **Add Station**. Try WPDH, WRRV, Poughkeepsie, 101.5, NPR or KEXP. Search for `local` for Hudson Valley stations or `national` for nationwide broadcasts. Naming a city can also identify local results. The app uses no device location.
+**Live radio** appears in **Filter** and **Add Station**. Try WPDH, WRRV, Poughkeepsie, 101.5, NPR or KEXP. Search for `local` for Hudson Valley stations or `national` for nationwide broadcasts. Use **Pinned**, **Recent**, **Local** or **Nationwide** to browse, or type a city. Keep moving through the results to load more in groups of 30. The app uses no device location.
 
 Press Select on a live result to play and save it. Press Menu on a grid card or Left on a drawer row to pin it without changing playback. Back from the player returns to your place in the search. Press Back again to clear it. Live saves, pins, renames and removals are local to this listener on this TV.
 
-Unsaved live results reuse cached logos without downloading new ones. The selected station's logo becomes the cover. If artwork is unavailable, a broadcast tower shows the call sign or frequency when known.
+The 13 Hudson Valley logos, including WPDH and WRRV, are included in the app and appear even before you save the station. Other unsaved results reuse cached logos without downloading new ones. The selected station's logo becomes the cover. If artwork is unavailable, a broadcast tower shows the call sign or frequency when known.
 
-Press Select on Play or the remote’s Play/Pause button to pause or rejoin the current broadcast. Live full screen shows the station logo and status. Song feedback, skip, lyrics and effects return with Pandora. See the [shared directory notes](../README.md#live-radio-on-desktop).
+Press Select on Play or the remote’s Play/Pause button to pause or rejoin the current broadcast. The player keeps the station logo, shows connection status and adds song and artist when the station supplies them. In full screen press Left for scrollable lyrics when a match is available or Right for ambient visuals. The live effects use gentle motion independent of the music. Song feedback and skip return with Pandora. See the [shared directory notes](../README.md#live-radio-on-desktop).
 
 On a fresh install, the visualizer starts in **Random**, synced lyrics are **On**, and the current **Album cover** fills the player behind every effect. Full screen and Off use the same artwork. If a track has no picture, the player uses a neutral background until the next cover arrives.
 

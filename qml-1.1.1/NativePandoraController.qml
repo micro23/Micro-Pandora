@@ -31,7 +31,7 @@ Item {
   Process {
     id: legacyPalette
     readonly property string wanted: root.cover.artUrl && !root.cover.artUrl.endsWith(".station-image")
-      && !root.cover.artPalette.swatches
+      && !Api.packagedRadioMark(root.cover.artUrl) && !root.cover.artPalette.swatches
       ? root.cover.artUrl : ""
     property string pending: ""
     function sample() {

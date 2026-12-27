@@ -10,7 +10,7 @@ GridView {
   property bool touchLayout: false
   property bool compactCards: false
   readonly property bool desktopCards: !touchLayout && !panel.tv
-  readonly property bool filtering: desktopCards && !!panel.stationFilter.trim() && panel.radioAvailable === true
+  readonly property bool filtering: desktopCards && panel.radioAvailable === true && panel.filteringLibrary
   readonly property var service: panel.service
   function pinStation(row) {
     if (desktopCards) panel.pinResult(row)
@@ -42,12 +42,13 @@ GridView {
     compactCards && filtering ? Style.space(156) : 0, Math.round(cellHeight * 1.05)))
   readonly property real topInset: Math.max(0, (height - Math.ceil(count / columns) * cellHeight) / 2)
   readonly property bool reorderable: !!service && !panel.stationFilter.trim()
-    && !service.creatingStation && typeof service.setStationOrder === "function" && count > 1
+    && (!desktopCards || !panel.filteringLibrary) && !service.creatingStation && typeof service.setStationOrder === "function" && count > 1
   property int moving: -1
   property int destination: -1
   property point pointer
-  // Keep adjacent rows warm without allocating artwork for the whole library.
-  cacheBuffer: Math.ceil(height / 2)
+  // Keep adjacent library rows warm. A search can replace the entire
+  // model on the next keystroke, so only decode its visible results.
+  cacheBuffer: desktopCards && panel.prefetchLibrary === false ? 0 : Math.ceil(height / 2)
   // Setting a GridView's currentIndex can scroll to the delegate as the mouse
   // first crosses its drag threshold. Keep the desktop viewport independent.
   currentIndex: desktopCards ? -1 : moving
@@ -389,8 +390,9 @@ GridView {
           stationPath: slot.station.path
           objectName: "launchPlay_" + slot.index
           // Keep the call sign and the center of the station logo clear.
-          anchors.horizontalCenter: slot.station.live ? undefined : parent.horizontalCenter
-          anchors.left: slot.station.live ? parent.left : undefined
+          // Recycled delegates can switch between Pandora and radio.
+          // A single binding avoids conflicting anchors during that switch.
+          x: slot.station.live ? 0 : (parent.width - width) / 2
           anchors.bottom: parent.bottom
           anchors.bottomMargin: Style.space(slot.station.live ? 0 : 3)
           visible: grid.desktopCards
@@ -414,6 +416,7 @@ GridView {
         y: slot.station.live ? art.y : art.y + art.height - height - 5
         visible: active
         active: slot.visible && (slot.currentStation || slot.starting)
+          && !(slot.station.live && grid.desktopCards && art.height < Style.space(62))
         sourceComponent: Rectangle {
           width: 28
           height: 22

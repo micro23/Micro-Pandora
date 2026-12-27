@@ -99,8 +99,9 @@ class Fixture(DirectPandora):
         return "ST:3", "Twilight Radio"
 
     def select(self, station, create=False):
+        duration = 120_000 if "--cards" in sys.argv and "--phone" not in sys.argv else 30_000
         return Item("ST:3" if create else station, 0, "fixture", "After the Rain", "Track",
-                    "fixture", "Violet Skies", 30000, True, True, "", "Nightfall",
+                    "fixture", "Violet Skies", duration, True, True, "", "Nightfall",
                     "https://fixture.p-cdn.com/cover.png", 128, True)
 
     def remember_transport_action(self, action, value=None):
@@ -179,7 +180,11 @@ def tone():
                 return int(16000 * math.sin(math.tau * frequency * t) * math.sin(math.tau * t) ** 2)
             return int(8000 * math.sin(math.tau * 440 * t))
         second = b"".join(struct.pack("<hh", v, v) for v in map(tone_sample, range(32000)))
-        file.writeframes(second * (60 if "--rotation-test" in sys.argv or "--visualizers" in sys.argv else 30))
+        # Fullscreen, edits, shortcut help and Back all use the same song.
+        # A slow renderer must not run out of fixture audio midway through.
+        duration = (120 if "--cards" in sys.argv and "--phone" not in sys.argv else
+                    60 if "--rotation-test" in sys.argv or "--visualizers" in sys.argv else 30)
+        file.writeframes(second * duration)
     return raw.getvalue()
 
 
@@ -476,8 +481,24 @@ def verify(app, phone, store=None, unlock=None):
             logo_url = host.bridge.radio.logo("FM:wpdh")
             assert logo_url and host.bridge.radio.logo("FM:wrrv") != logo_url
 
+            # Validate first-launch resources from the actual staged app,
+            # before simulating a cache hit (WPDH) and missing art (WRRV).
+            from radio_logos import RadioLogos
+            bundled = RadioLogos(host.directory / "empty-radio-cache", bundled=True)
+            with patch("radio_logos._download", side_effect=AssertionError("Unexpected network request")):
+                for key in ("wpdh", "wrrv"):
+                    row = host.bridge.radio.search_tiles(key + " radio", bundled)[0]
+                    mark = STAGE / "assets/radio_marks" / (key + ".jpg")
+                    assert row["cachedThumbnail"] == mark.as_uri() and QImage(str(mark)).width() == 512
+
+            missing = host.bridge.radio.logo("FM:wrrv")
+
             def cached(url):
-                return logo if url == logo_url else None
+                if url == logo_url:
+                    return logo
+                if url == missing:
+                    return None
+                return bundled.local(url)
 
             def live_fixture(url, progress, *, control):
                 streams.append(url)
@@ -490,15 +511,66 @@ def verify(app, phone, store=None, unlock=None):
                 for name in ("ThumbDown", "Snooze", "Next", "ThumbUp"):
                     assert not locate(prefix + name + "Button", row), name
 
-            host.bridge.logos = SimpleNamespace(local=cached, fetch=cached)
+            host.bridge.logos = bundled
             host.bridge.render_live = live_fixture
-            js('panel.focusSearch(); panel.stationFilter = "KEXP"; panel.stationFilter = "wPdH"')
+            js('panel.focusSearch()')
+            wait()
+            click("stationFilterLocal")
+            expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:wrrv")')
+            assert js('panel.filteredStations.every(s => s.live && s.scope === "local")')
+            # Assert the async decoder actually painted both images. A local
+            # path alone can still leave a tower on a cold launch.
+            def painted(key):
+                index = js('panel.filteredStations.findIndex(s => s.path === "FM:' + key + '")')
+                tile = locate(f"launchArt_{int(index)}", window.contentItem())
+                return tile and any(isinstance(source := child.property("source"), QUrl)
+                                    and source.toLocalFile().endswith("/radio_marks/" + key + ".jpg")
+                                    and child.isVisible() and child.property("paintedWidth") > 0
+                                    for child in tile.childItems())
+
+            for _ in range(160):
+                if painted("wpdh") and painted("wrrv"):
+                    break
+                wait(100)
+            else:
+                raise AssertionError("Cold Local grid did not render both WPDH and WRRV logos")
+            host.bridge.logos = SimpleNamespace(local=cached, fetch=cached)
+            js('panel.stationFilter = "wrnq"')
+            expect('!panel.waitingForRadio && panel.filteredStations[0]?.path === "FM:wrnq"')
+            wait()
+            mark = locate("launchArt_0", window.contentItem())
+            assert mark.property("local") and not mark.property("cachedFailed")
+            js('panel.stationFilter = ""')
+            click("stationFilterNationwide")
+            expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:npr")')
+            click("stationFilterAll")
+            js('panel.stationFilter = "rock"')
+            expect('!panel.waitingForRadio && panel.filteredStations.length === 30')
+            deck = locate("launchDeck", window.contentItem())
+            wait()
+            js("panel.selectResult(20)")
+            selected = js("panel.filteredChoice")
+            deck.setProperty("contentY", deck.property("originY") + deck.property("contentHeight") - deck.height())
+            expect('!panel.waitingForRadio && panel.filteredStations.length === 60')
+            assert js("panel.filteredStations[panel.stationCursor].path") == selected
+            assert deck.property("contentY") > deck.property("originY")
+            js('panel.selectResult(39); panel.chooseTab("setup"); panel.leavePreferences()')
+            expect('panel.filteredStations.length === 60 && panel.stationCursor === 39')
+            js('panel.stationFilter = "KEXP"; panel.stationFilter = "wPdH"')
             expect('!panel.waitingForRadio && panel.filteredStations[0]?.path === "FM:wpdh"')
             expect('panel.filteredStations[0]?.scope === "local" && panel.filteredStations[0]?.callSign === "WPDH"')
             expect('panel.filteredStations[0]?.cachedThumbnail?.endsWith(".station-image")')
             js("panel.pinCursorStation()")
             expect('service.isPinned("FM:wpdh") && service.stations.length === 3 && !service.playing')
             expect('service.savedStationCover("FM:wpdh").endsWith(".station-image")')
+            js('panel.stationFilter = ""')
+            click("stationFilterPinned")
+            expect('panel.filteredStations.length === 1 && panel.filteredStations[0].path === "FM:wpdh"')
+            assert not deck.property("reorderable")
+            click("stationFilterRecent")
+            assert js("panel.filteredStations.length === 0"), "Pinning should not count as playback"
+            QTest.keyClick(window, Qt.Key_Escape)
+            expect('panel.libraryFilter === "All" && panel.currentTab === "stations"')
             js('panel.stationFilter = "nationwide"')
             expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:npr" && s.scope === "national")')
             js('panel.stationFilter = "local"')
@@ -509,12 +581,32 @@ def verify(app, phone, store=None, unlock=None):
             js('panel.stationFilter = "wrrv"; panel.acceptStationSearch()')
             expect('service.liveRadio && service.playing && service.stationPath === "FM:wrrv"')
             assert js('!service.canRate && !service.canGoNext && !service.canSnooze && !service.lyricsKey')
-            expect('panel.currentTab === "nowplaying" && !panel.showEffects && service.radioCaption === "LIVE"')
+            expect('panel.currentTab === "nowplaying" && panel.showEffects && service.radioCaption === "LIVE"')
+            expect('service.recentPaths[0] === "FM:wrrv" && !!service.libraryScope')
+            js("service.visualizerMode = 0")
             wait()
+            view = locate("playerVisualizer", window.contentItem())
+            assert view and view.property("shouldCapture")
             radio_buttons(window, "player")
             assert locate("heroArtRadioCover", window.contentItem())
+            with patch("lyrics.radio_text", return_value="\n".join(f"Fixture line {i}" for i in range(40))) as lookup:
+                host.bridge.dispatch("radio-metadata", host.bridge.generation, ("Fixture Title", "Fixture Artist"))
+                expect('service.radioTitle === "Fixture Title" && service.radioArtist === "Fixture Artist"')
+                expect('service.lyricState === "ready" && service.lyricLines.length === 40')
+                lookup.assert_called_once_with("Fixture Artist", "Fixture Title")
+                assert js('service.lyricLines.every(line => line.time === undefined)')
+                assert "Fixture Title" in locate("radioNowPlaying", window.contentItem()).property("text")
+                lines = locate("radioLyricLines", window.contentItem())
+                wait()
+                QTest.keyClick(window, Qt.Key_PageDown)
+                assert lines.property("contentY") > lines.property("originY")
+                js("service.lyricsOn = false")
+                expect("!service.shouldFetchLyrics")
+                assert not locate("radioLyricLines", window.contentItem())
             click("playerPlayButton")
-            expect('service.radioCaption === "Paused"')
+            expect('service.radioCaption === "Paused" && !service.radioSong && !service.lyricsKey')
+            assert not view.property("shouldCapture")
+            js("service.lyricsOn = true")
             click("playerPlayButton")
             expect("service.playing")
             js('service.searchPandoraMusic("wpdh")')
@@ -549,6 +641,7 @@ def verify(app, phone, store=None, unlock=None):
             assert js('!service.isPinned("FM:wpdh") && service.stationPath === "ST:1"')
             js("service.nativeBackend.signOut()")
             expect("!service.connected && !service.stations.length && !panel.filteredStations.length")
+            assert js("!service.recentPaths.length && !service.libraryScope")
             print("Radio search, pins, Add, full and mini, logo, fallback, Pandora handoff, edits and sign-out passed")
             return
         if "--mac-update-channel" in sys.argv:
@@ -666,9 +759,19 @@ def verify(app, phone, store=None, unlock=None):
             wait(300)
             assert not view.property("animateLevels"), "Off must leave spectrum capture idle"
             if not phone:
+                expect("panel.artworkStage")
+                # Contrast cannot depend on waiting for nested palette tweens.
+                for mode, ink, surface in (("dark", "#c0caf5", "#1a1b26"), ("light", "#20212a", "#f4f5f8")):
+                    js(f'service.themeMode = "{mode}"')
+                    backdrop = locate("windowAlbumBackdrop", window.contentItem())
+                    for _ in range(3):
+                        wait(60)
+                        assert js("panel.foreground.toString()") == ink
+                        assert backdrop.property("baseColor").name() == surface
+                js('service.themeMode = "album"')
+                expect("panel.artworkStage")
                 wallpaper = locate("fullWindowCoverArt", window.contentItem())
                 assert wallpaper
-                expect("panel.artworkStage")
                 # The softened image arrives asynchronously. Wait for it and
                 # the subsequent 250 ms transition, even on busy hosts.
                 for _ in range(80):
@@ -879,7 +982,24 @@ def verify(app, phone, store=None, unlock=None):
                                            (1120, 760, False), (560, 400, True)):
                 window.resize(width, height)
                 check_cards(compact)
+            # A mouse pin must not intercept Enter after the keyboard cursor moves.
+            click("launchPin_0")
+            expect('service.isPinned("ST:1")')
+            QTest.keyClick(window, Qt.Key_Right)
+            expect("panel.stationCursor === 1")
+            QTest.keyClick(window, Qt.Key_Return)
+            expect('service.stationPath === "ST:2" && service.playing && panel.currentTab === "nowplaying"')
+            assert js('service.isPinned("ST:1")')
+            js('service.togglePin(service.stations[0]); panel.focusSearch()')
+            expect('panel.currentTab === "stations" && !service.isPinned("ST:1")')
+            wait()
             click("launchPlay_0")
+            expect('service.stationPath === "ST:1" && service.playing && panel.currentTab === "nowplaying"')
+            # Even at minimum size, Media Stop must leave a way to resume
+            # the current station without searching for it again.
+            js("service.stopPlayback()")
+            expect('panel.launchStations && !service.playing && service.stationPath === "ST:1"')
+            click("playerPlayButton")
             expect('service.stationPath === "ST:1" && service.playing && panel.currentTab === "nowplaying"')
             js("service.stationSidebarCollapsed = false; panel.closedAfterStationPick = false")
             js("service.togglePin(service.stations[1]); service.togglePin(service.stations[2])")
@@ -2223,11 +2343,16 @@ def verify(app, phone, store=None, unlock=None):
             host.trayAction.emit("full")
             expect("panel.opened")
             assert full.isVisible()
+            js('panel.chooseTab("nowplaying"); service.visualizerMode = 0')
+            view = full.findChild(QQuickItem, "playerVisualizer")
+            expect("panel.playerPresented && service.lyricsPanelVisible")
+            assert view.property("shouldCapture")
             full.showMinimized()
-            wait()
+            expect("!panel.presented && !service.lyricsPanelVisible && service.playing")
+            assert not view.property("shouldCapture") and not view.property("motionAllowed")
             host.trayAction.emit("full")
-            wait()
-            assert full.windowState() != Qt.WindowMinimized
+            expect("panel.playerPresented && service.lyricsPanelVisible && service.playing")
+            assert view.property("shouldCapture") and full.windowState() != Qt.WindowMinimized
             if "--desktop-quit" in sys.argv:
                 full.requestActivate()
                 wait(100)

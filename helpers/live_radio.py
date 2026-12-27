@@ -267,6 +267,12 @@ class LiveRadio:
             phrase = " ".join(words)
         else:
             scope = None
+        # Broadcaster suffixes are optional in a call-sign search. Keep
+        # "National Public Radio" and branded names intact for ranking.
+        if len(words) > 1 and words[-1] in ("radio", "station", "fm", "am"):
+            if re.fullmatch(r"[wk][a-z]{2,4}|[0-9]{2,4}", words[0]):
+                words = [w for w in words if w not in ("radio", "station", "fm", "am")]
+                phrase = " ".join(words)
         first, *others = sorted(words or [""], key=len, reverse=True)
         exact = f" {phrase} "
 
@@ -301,9 +307,9 @@ class LiveRadio:
             result.append(row)
         return result
 
-    def search_tiles(self, query, logos=None):
+    def search_tiles(self, query, logos=None, *, limit=30):
         """Typing may reuse a cached station mark. Never fetch artwork here."""
-        rows = self.search(query)
+        rows = self.search(query, limit=limit)
         for row in rows:
             logo = row.pop("logo", None)
             if logo and logos:

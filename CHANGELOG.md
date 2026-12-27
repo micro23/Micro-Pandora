@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.69 (desktop)
+
+- Browse Pinned, Recent, Local and Nationwide stations. Scroll for another 30 matches, or try a phrase like “WPDH radio.” Play and Pause stay responsive while Add station waits for Pandora.
+- WPDH, WRRV and 11 more Hudson Valley stations now come with their logos. The full and mini players keep the station cover when song information changes.
+- Watch visualizers during live radio. When the broadcaster identifies a song, see its title and artist and scroll matching lyrics with Page Up and Page Down. A live stream has no reliable song clock.
+- Compact controls, keyboard focus, long labels and settings are easier to use. The player stops unnecessary visualizer work when hidden and shows connection and retry status for broadcasts.
+- Live stations still use Play and Pause. Press Play after a pause to rejoin the current broadcast.
+
+## 1.4.80 (TV)
+
+- The TV app now includes WPDH, WRRV and 11 other Hudson Valley station logos. Search results, saved cards and the player can show them on first launch without an artwork download.
+- Browse Pinned, Recent, Local and Nationwide stations. Keep moving through the results to load more. Playback stays responsive during a catalog search.
+- Live stations show a song title and artist when available. In full screen use Left for matching lyrics and Right for ambient visuals. Play and Pause rejoin or disconnect from the broadcast.
+- Remote focus, long titles and connection status are easier to follow. Visualizers on long tracks use a rolling analysis window and Off reduces background work.
+
 ## 1.4.68 (desktop)
 
 - Find U.S. live radio alongside your saved Pandora stations on macOS, Windows, Linux and Omarchy. Search by call sign, frequency or city, or type **local** for the Hudson Valley and **national** for nationwide broadcasts.

@@ -211,6 +211,7 @@ class Platform(QObject):
             audio_control = self.audio.new_track
         else:
             self.audio = AudioEngine()
+            self.audio.radio_tags = self.audio_session
             audio_control = lambda: Track(self.audio)
         self.backend = None
         self.stopping = Event()
@@ -229,8 +230,8 @@ class Platform(QObject):
                      station_art_cache=station_cache)
         self.bridge = (PlaybackBridge(self.client,self.emit_message,**options) if mobile or tv else
                        MusicPlaybackBridge(self.client,self.emit_message,
-                           directory=state, render_live=self.audio.render_live,
-                           logos=RadioLogos(cache / "radio-logos" / "station-art") if client is None else None,
+                           directory=state, render_live=self.audio.render_live, metadata=client is None,
+                           logos=RadioLogos(cache / "radio-logos" / "station-art", bundled=True) if client is None else None,
                            personal=PersonalLibrary(state/"personal-music.json"),
                            embedded_art=lambda image:self._embedded_art(cache/"personal-art",image),
                            **options))
@@ -746,8 +747,12 @@ class PortableTask(QObject):
             try:
                 if action == "lyrics":
                     import lyrics
-                    record = lyrics.lookup(*options)
-                    result = record["syncedLyrics"] if record else ""
+                    if len(options) == 4 and options[3] == "radio":
+                        text = lyrics.radio_text(*options[:2])
+                        result = "#plain\n" + text if text else ""
+                    else:
+                        record = lyrics.lookup(*options)
+                        result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":
                     result = self.update(options)
                 elif action == "pins_store.py":
