@@ -481,7 +481,8 @@ ShellRoot {
         headerSettings.clicked()
         root.check(panel.currentTab === "setup" && sidebarSettings.active, "the header opens Settings")
         sidebarSettings.clicked()
-        root.check(panel.currentTab === "nowplaying", "the sidebar toggles the same Settings page")
+        root.check(panel.currentTab === "stations", "closing Settings returns to the station list that opened it")
+        panel.chooseTab("nowplaying")
         sidebarToggle.clicked()
         root.check(panel.sidebarCollapsed && service.stationSidebarCollapsed && sidebar.width === 0,
                    "the header control hides the sidebar and frees its complete width")
@@ -498,6 +499,7 @@ ShellRoot {
         sidebarSettings.clicked()
         root.check(panel.currentTab === "setup", "the sidebar opens Settings")
         headerSettings.clicked()
+        root.check(panel.currentTab === "nowplaying", "closing Settings returns to the player that opened it")
         panel.selectVisualizer(2)
         root.check(service.visualizerMode === 2, "the picker records the chosen visualizer")
         var picker = root.findVisualChild(content, "visualizerPicker")

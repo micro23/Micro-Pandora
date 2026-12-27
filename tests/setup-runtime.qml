@@ -230,6 +230,7 @@ ShellRoot {
           if (root.service.volume !== 0.5) return
           root.key(Qt.Key_Space)
         } else if (root.phase === 14) {
+          root.check(root.service.volume === 0.5, "Space must not mute the stream after clicking Mute")
           if (root.service.playing) return
           root.check(root.service.connected && root.service.positionSeconds === 1.25 &&
                      root.playerControl("playerPlayButton").tooltipText === "Play", "Pause preserves playback position")

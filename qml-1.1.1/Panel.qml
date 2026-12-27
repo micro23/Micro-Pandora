@@ -1488,7 +1488,10 @@ Item {
                 Accessible.name: "Stations"
                 Accessible.checkable: !root.singlePaneMac
                 Accessible.checked: !root.sidebarCollapsed
-                onClicked: root.toggleSidebar()
+                onClicked: {
+                  root.toggleSidebar()
+                  focus = false
+                }
 
                 Row {
                   id: stationToggleContent
@@ -2202,8 +2205,10 @@ Item {
                               accent: root.accentAlt
                               tooltipText: root.service && root.service.isPinned(root.service.stationPath)
                                 ? "Unpin from My list" : "Pin to My list"
-                              onClicked: if (root.service)
-                                root.service.togglePin(root.stationWithId(root.service.stationPath, root.service.stationName))
+                              onClicked: {
+                                if (root.service) root.service.togglePin(root.stationWithId(root.service.stationPath, root.service.stationName))
+                                focus = false
+                              }
                             }
                           }
                         }
@@ -3066,7 +3071,11 @@ Item {
                 accent: root.volumeAccent
                 tooltipText: volumeSlider.value <= 0.001 ? "Unmute" : "Mute"
                 enabled: root.connected && !!(root.service && root.service.volumeSupported)
-                onClicked: root.toggleMute()
+                onClicked: {
+                  root.toggleMute()
+                  // A focused shell button consumes the next Space as another click.
+                  focus = false
+                }
               }
 
               PlaybackSlider {

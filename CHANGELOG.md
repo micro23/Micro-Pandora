@@ -1,11 +1,13 @@
 # Changelog
 
-## 1.4.67 (desktop)
+## 1.4.68 (desktop)
 
 - Find U.S. live radio alongside your saved Pandora stations on macOS, Windows, Linux and Omarchy. Search by call sign, frequency or city, or type **local** for the Hudson Valley and **national** for nationwide broadcasts.
 - Pin a result without interrupting playback with **Command+P** on Mac or **Ctrl+P** elsewhere. Live radio saves, pins and edits stay on this device for the signed-in listener.
 - The full and mini players show the station’s logo or a radio tower with its call sign or frequency when available. **Pause** disconnects from the broadcast and **Play** rejoins it live.
 - Compact windows give the pin and volume controls more room. Returning from Preferences restores your filtered selection, and listening settings now appear above app updates.
+- Space keeps controlling playback after using Mute, the station pin or the sidebar button. Closing Preferences returns to the screen you came from.
+- The desktop release includes all changes from the unpublished 1.4.67 candidate.
 
 ## 1.4.79 (TV)
 
