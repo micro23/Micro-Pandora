@@ -34,6 +34,50 @@ class VisualizerQualityTest(unittest.TestCase):
         self.addCleanup(item.deleteLater)
         return item
 
+    def test_effect_releases_on_hide_or_interrupted_fade(self):
+        from PySide6.QtQuick import QQuickWindow
+        from PySide6.QtTest import QTest
+
+        window = QQuickWindow()
+        self.addCleanup(window.close)
+        window.resize(100, 100)
+        window.show()
+        loader = self.fixture(b"""EffectLoader {
+            selected: true
+            fadeMs: 0
+            sourceComponent: Item {}
+        }""")
+        loader.setParentItem(window.contentItem())
+        self.assertTrue(loader.property("active"))
+        loader.setProperty("visible", False)
+        self.assertFalse(loader.property("active"))
+        loader.setProperty("visible", True)
+        loader.setProperty("fadeMs", 300)
+        QTest.qWait(25)  # Complete deferred Behavior initialization.
+        self.assertTrue(loader.property("active"))
+        self.assertEqual(loader.property("opacity"), 1)
+        loader.setProperty("selected", False)
+        self.assertTrue(loader.property("active"))
+        loader.setProperty("fadeMs", 0)
+        self.assertFalse(loader.property("active"))
+        loader.setProperty("selected", True)
+        loader.setProperty("selected", False)
+        QTest.qWait(20)
+        self.assertFalse(loader.property("active"))
+
+    def test_software_render_budget(self):
+        probe = self.fixture(b"""QtObject {
+            function scale(software: bool, w: int, h: int): real {
+                return Api.visualizerCanvasScale(software, w, h)
+            }
+        }""")
+        for width, height in [(0, 0), (320, 568), (1920, 1080), (2160, 3840), (7680, 4320)]:
+            self.assertEqual(probe.scale(False, width, height), 1)
+            scale = probe.scale(True, width, height)
+            self.assertGreaterEqual(scale, 1)
+            area = width * height
+            self.assertAlmostEqual(area / scale ** 2, min(area, 1920 * 1080))
+
     def test_blur_matches_edge_clamped_triangle(self):
         fixture = self.fixture(b"""
             QtObject {

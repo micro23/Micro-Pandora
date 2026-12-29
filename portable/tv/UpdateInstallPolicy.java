@@ -15,6 +15,10 @@ final class UpdateInstallPolicy {
     return changing || (selected && !ready && !retry);
   }
 
+  static boolean canProceed(boolean idle, boolean automatic, boolean autoAllowed) {
+    return idle && (!automatic || autoAllowed);
+  }
+
   static boolean mayAutomaticallyCommit(int sdk, boolean checks, boolean agreed,
       boolean foreground, boolean idle, boolean permission) {
     return sdk >= 31 && checks && agreed && foreground && idle && permission;

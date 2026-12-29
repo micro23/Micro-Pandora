@@ -60,6 +60,13 @@ public final class UpdateInstallPolicyTest {
         || UpdateInstallPolicy.trustedRelease(app, app + ".debug", pin, pin)
         || UpdateInstallPolicy.trustedRelease("other", "other", pin, pin))
       throw new AssertionError("Unexpected package or current signer accepted");
+    for (boolean automatic : new boolean[]{false, true}) {
+      if (UpdateInstallPolicy.canProceed(false, automatic, true)
+          || UpdateInstallPolicy.canProceed(false, automatic, false)
+          || !UpdateInstallPolicy.canProceed(true, automatic, true)
+          || UpdateInstallPolicy.canProceed(true, automatic, false) == automatic)
+        throw new AssertionError("Playback or opt-out ignored during installer handoff");
+    }
     if (!UpdateInstallPolicy.loadingTrack(true, false, false, false)
         || !UpdateInstallPolicy.loadingTrack(false, true, false, false)
         || UpdateInstallPolicy.loadingTrack(false, true, true, false)

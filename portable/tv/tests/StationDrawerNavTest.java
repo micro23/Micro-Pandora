@@ -5,6 +5,15 @@ import static org.micro23.micropandora.tv32.StationDrawerNav.*;
 public final class StationDrawerNavTest {
   static void check(boolean ok) {if(!ok) throw new AssertionError("Stations drawer focus regression");}
   public static void main(String[] args) {
+    int[] changes = {0};
+    Runnable toggle = () -> changes[0]++;
+    check(!bookmark(false,true,0,toggle));
+    check(!bookmark(true,false,0,toggle));
+    check(changes[0] == 0);
+    for (int repeat=0; repeat<40; repeat++) check(bookmark(true,true,repeat,toggle));
+    check(changes[0] == 1);
+    check(bookmark(true,true,0,toggle) && changes[0] == 2);
+    System.out.println("Bookmark consumed a held press once and accepted the next press.");
     check(showLaunchGrid(false,false,""));             // first launch
     check(showLaunchGrid(false,true,""));              // initial station is loading
     check(!showLaunchGrid(false,true,"Next station")); // changing stations

@@ -94,7 +94,7 @@ Item {
         property: "travel"
         from: 0
         to: 1
-        duration: 350 - 10 * ray.index
+        duration: 335 - 8 * ray.index
         easing.type: Easing.Linear
       }
       Connections {
@@ -275,7 +275,8 @@ Item {
           ctx.globalAlpha = 1
           const foot = root.baseY, depth = Math.min(root.size*.25,height-root.fanClearance-foot)
           const reflection = ctx.createLinearGradient(0,foot,0,foot+depth)
-          reflection.addColorStop(0,Qt.rgba(.4,.82,1,.38))
+          reflection.addColorStop(0,Qt.rgba(.58,.87,1,.43))
+          reflection.addColorStop(.28,Qt.rgba(.34,.71,1,.19))
           reflection.addColorStop(1,Qt.rgba(.18,.53,1,0))
           ctx.beginPath()
           ctx.moveTo(root.baseLeft,foot)

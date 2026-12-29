@@ -112,6 +112,9 @@ class MediaKeyTests(unittest.TestCase):
         self.assertEqual(self.properties()["PlaybackStatus"], "Playing")
 
     def test_desktop_receives_status_changes_without_polling(self):
+        # Draining the GLib idle queue does not drain the D-Bus worker. Wait
+        # for a reply on the same connection before observing the next change.
+        self.assertEqual(self.properties()["PlaybackStatus"], "Playing")
         changes = Queue()
 
         def watch(connection, message, incoming, data):

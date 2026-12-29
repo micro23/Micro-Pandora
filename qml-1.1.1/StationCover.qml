@@ -13,6 +13,7 @@ Rectangle {
   // per image. On iPhone a masked layer could stay blank even at Image.Ready.
   property color cardSurface: "transparent"
   readonly property bool directPhoto: cardSurface.a === 1
+  property var repairService: null
   property bool cachedFailed: false
   onCachedThumbnailChanged: cachedFailed = false
   // Keep an already displayed local texture warm even while the drawer is
@@ -42,7 +43,10 @@ Rectangle {
   color: Util.alpha(tone, 0.15)
 
   OpticalGlyph {
-    visible: !root.stationKey && photo.status !== Image.Ready
+    // Reuse one inexpensive glyph while the local cache or decoder is busy.
+    // The station-specific sleeve takes over only for a genuine miss.
+    visible: photo.status !== Image.Ready && (!root.stationKey
+      || (!root.broadcast && (root.cachedThumbnail === "pending" || photo.status === Image.Loading)))
     anchors.centerIn: parent
     width: parent.width * 0.56
     height: width
@@ -93,8 +97,12 @@ Rectangle {
     fillMode: root.broadcast ? Image.PreserveAspectFit : Image.PreserveAspectCrop
     clip: true
     cache: true
-    onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail)
+    onStatusChanged: if (status === Image.Error && String(source) === root.cachedThumbnail) {
       root.cachedFailed = true
+      if (!root.broadcast && root.repairService?.nativeBackend && root.thumbnail && root.cachedThumbnail)
+        root.repairService.nativeBackend.send("repair-station-art",
+          {url: root.thumbnail, path: root.cachedThumbnail})
+    }
   }
   // Only the inside edge of this border overlaps the photo. Its center is
   // clear, so the original Image draws directly into the scrolling grid.

@@ -11,7 +11,7 @@ Item {
   required property AudioEnvelope quietEnvelope
   readonly property bool showingMirror: mirror.visible
   readonly property bool trackPeaks: spectrum.visible
-  readonly property bool echoActive: !!echoLoader.item && echoLoader.item.history.length > 0
+  readonly property bool echoActive: echoLoader.selected && !!echoLoader.item && echoLoader.item.history.length > 0
   readonly property real sceneHeight: scene.anchors.bottomMargin + scene.height
     + (controller.displayMode === 5 ? scene.echoSkyPad : 0)
   readonly property real fanClearance: prism.fanClearance
@@ -21,7 +21,7 @@ Item {
   }
 
   function advanceFlock(dt) {
-    if (flockLoader.item) flockLoader.item.advance(dt)
+    if (flockLoader.selected && flockLoader.item) flockLoader.item.advance(dt)
   }
 
   // Light the pigment before diffusion. A black background can occupy
@@ -117,6 +117,7 @@ Item {
 
   Item {
     id: renderLayer
+    readonly property int fadeMs: stage.controller.motionAllowed ? Commons.Style.duration(300) : 0
 
     clip: true
 
@@ -125,7 +126,7 @@ Item {
     height: stage.controller.height / stage.controller.canvasScale
     scale: stage.controller.canvasScale
     transformOrigin: Item.TopLeft
-    visible: stage.controller.visualizing
+    visible: stage.controller.visualizing && stage.controller.active
 
     readonly property real centerHeight: stage.controller.centerHeight / stage.controller.canvasScale
     readonly property real protectedCenterX: stage.controller.protectedCenterX / stage.controller.canvasScale
@@ -167,7 +168,7 @@ Item {
       visible: stage.controller.displayMode === 0 || opacity > 0.01
 
       Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: renderLayer.fadeMs; easing.type: Easing.OutCubic }
       }
     }
 
@@ -206,7 +207,7 @@ Item {
       playing: stage.controller.playing
 
       Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: renderLayer.fadeMs; easing.type: Easing.OutCubic }
       }
     }
 
@@ -232,7 +233,7 @@ Item {
       envelope: visible ? runningEnvelope : quietEnvelope
 
       Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(220); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: renderLayer.fadeMs; easing.type: Easing.OutCubic }
       }
     }
 
@@ -266,7 +267,7 @@ Item {
       visible: stage.controller.displayMode === 6 || opacity > 0.01
 
       Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: renderLayer.fadeMs; easing.type: Easing.OutCubic }
       }
     }
 
@@ -288,7 +289,7 @@ Item {
       visible: stage.controller.displayMode === 7 || opacity > 0.01
 
       Behavior on opacity {
-        NumberAnimation { duration: Commons.Style.duration(240); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: renderLayer.fadeMs; easing.type: Easing.OutCubic }
       }
     }
   }
@@ -305,12 +306,13 @@ Item {
     height: stage.controller.immersive ? stage.controller.height : Math.min(stage.controller.height, stage.controller.centerHeight, width * 0.34)
     anchors.bottom: parent.bottom
     anchors.bottomMargin: stage.controller.immersive ? 0 : stage.controller.lyricsBelow ? Commons.Style.space(8) : Commons.Style.space(18)
-    visible: renderLayer.visible && (stage.controller.displayMode === 4 || stage.controller.displayMode === 5)
+    visible: renderLayer.visible
 
-    Loader {
+    EffectLoader {
       id: flockLoader
-      anchors.fill: parent
-      active: scene.visible && stage.controller.displayMode === 4
+      objectName: "flockLoader"
+      selected: stage.controller.displayMode === 4
+      fadeMs: renderLayer.fadeMs
       sourceComponent: StarlingVisualizer {
         panoramic: stage.controller.immersive
         backdropColor: stage.controller.backdropColor
@@ -320,10 +322,11 @@ Item {
       }
     }
 
-    Loader {
+    EffectLoader {
       id: echoLoader
-      anchors.fill: parent
-      active: scene.visible && stage.controller.displayMode === 5
+      objectName: "echoLoader"
+      selected: stage.controller.displayMode === 5
+      fadeMs: renderLayer.fadeMs
       sourceComponent: EchoVisualizer {
         id: echo
         skyPad: scene.echoSkyPad
@@ -344,7 +347,7 @@ Item {
 
         Connections {
           target: stage.controller
-          enabled: echo.running
+          enabled: echoLoader.selected && echo.running
           function onDisplayFrame(bands, elapsed) { echo.sample(bands, elapsed) }
         }
       }

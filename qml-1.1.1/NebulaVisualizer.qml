@@ -176,13 +176,15 @@ Item {
         const coil = noise(x * 71 + time * 0.09)
         const near = height - span * (lift - 0.10 * roll - 0.043 * rag - 0.012 * coil)
         const plume = Math.pow(0.52 + 0.48 * Math.sin(25 * x + time * 0.46 + roll * 2), 3.2)
-        const far = immersive ? height - span * (.52 - x*.52 + .14*Math.sin(x*11 + time*.37)
+        // Slow the distant current independently of the near crest. Reuse
+        // the existing roll field so the extra depth costs no new noise pass.
+        const far = immersive ? height - span * (.52 - x*.52 + .14*Math.sin(x*11 + time*.26 + .19*roll)
                     + .06*mid - .08*rag + .064*plume - .055*note)
                     : near - span * (0.092 + 0.129 * plume + 0.115 * mid + 0.065 * note + 0.056 * roll)
         const power = unit(0.80 * note + 0.55 * kick + 0.20 * low)
         points.push({x: px, near, span, power,
           center: Math.exp(-x * x / 0.0324), curl: near - span * (0.047 + 0.024 * rag),
-          far, veil: 0.42 + 0.58 * plume,
+          far, veil: 0.36 + 0.54 * plume + 0.10 * power,
           branch: far - span * (0.058 + 0.041 * rag + (immersive ? .074*Math.sin(18*x-time*.7) : 0)),
           below: near + span * (0.073 + 0.031 * coil + (immersive ? .085*Math.cos(13*x+time*.4) : 0))})
       }

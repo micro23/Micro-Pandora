@@ -90,6 +90,36 @@ class RadioBridgeTests(unittest.TestCase):
         self.assertFalse(player.factories)
         self.assertFalse(self.messages[-1][1]["results"])
 
+    def test_sleep_expiry_is_serialized_and_cancelable(self):
+        player = self.bridge
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 200)
+        player.command("sleep-timer", 15)
+        old = player._sleep_timer
+        player.command("sleep-timer", 30)
+        player.dispatch("sleep", 0, old)
+        self.assertFalse(player.paused)
+        self.assertGreater(self.messages[-1][1]["sleepUntil"], 0)
+        player.dispatch("sleep", 0, player._sleep_timer)
+        self.assertTrue(player.paused)
+        self.assertEqual(self.messages[-1][1]["sleepUntil"], 0)
+        player.command("sleep-timer", 15)
+        player.command("sleep-timer", 0)
+        self.assertIsNone(player._sleep_timer)
+        player.command("sleep-timer", 10)
+        player.command("sign-out", None)
+        self.assertIsNone(player._sleep_timer)
+
+    def test_resume_requires_new_live_audio(self):
+        player = self.bridge
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 200)
+        player.command("pause", None)
+        player.command("resume", None)
+        self.assertNotEqual(self.messages[-1][1]["status"], "Playing")
+        player.dispatch("progress", player.generation, 300)
+        self.assertEqual(self.messages[-1][1]["status"], "Playing")
+
     def test_broadcast_text_never_changes_art_identity_or_survives_a_station_change(self):
         player = self.bridge
         player.command("play", "FM:wpdh")

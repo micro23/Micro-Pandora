@@ -2,13 +2,14 @@
 import sys
 from http.client import HTTPException
 from ssl import SSLCertVerificationError
-from threading import Event
+from threading import Event, Condition
 from pathlib import Path
+from time import monotonic
 from contextlib import suppress
 from urllib.error import HTTPError
 from urllib.request import build_opener
 
-from PySide6.QtCore import QObject, QBuffer, QIODevice, QTimer, Signal, Slot, Qt, QUrl
+from PySide6.QtCore import QObject, QFile, QBuffer, QIODevice, QTimer, Signal, Slot, Qt, QUrl
 
 from native_pandora import (AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects,
                             PandoraError, allowed_host, media_url)
@@ -28,12 +29,64 @@ ARTWORK_BYTES = 4 * RATE // (WINDOW // 2) * BAR_COUNT
 _LEVEL_TEXT = tuple(map(str, range(256)))
 
 
+class TrackBuffer:
+    """One validated HTTP response. Only the decoder can wait for bytes."""
+
+    def __init__(self, size):
+        self.size = size
+        self.content = bytearray()
+        self.changed = Condition()
+        self.closed = False
+
+    def append(self, data):
+        with self.changed:
+            if self.closed:
+                return
+            if len(self.content) + len(data) > self.size:
+                raise OSError("Invalid track length")
+            self.content.extend(data)
+            self.changed.notify_all()
+
+    def abort(self):
+        with self.changed:
+            self.closed = True
+            self.changed.notify_all()
+
+    def read(self, offset, count):
+        with self.changed:
+            end = min(self.size, offset + count)
+            if offset >= end:
+                return b""
+            self.changed.wait_for(lambda: self.closed or len(self.content) > offset)
+            if self.closed:
+                return b""
+            return bytes(memoryview(self.content)[offset:end])
+
+
+class TrackDevice(QIODevice):
+    """FFmpeg can seek within the in-memory response, including during probing."""
+
+    def __init__(self, buffer, parent):
+        super().__init__(parent)
+        self.buffer = buffer
+        self.open(QIODevice.ReadOnly | QIODevice.Unbuffered)
+
+    def size(self):
+        return self.buffer.size
+
+    def readData(self, count):
+        return self.buffer.read(self.pos(), count)
+
+
 class Track(AudioControl):
     def __init__(self, engine):
         super().__init__()
         self.engine = engine
         self.done = Event()
         self.failed = False
+        self.feed = None
+        self.start_feed = None
+        self.resume_ms = 0
         self.live_url = ""
         self.live_us = self.live_reported = 0
 
@@ -50,11 +103,35 @@ class Track(AudioControl):
 
     def stop(self):
         self.cancelled = True
+        if self.feed:
+            self.feed.abort()
         self.done.set()
         self.engine.changed.emit(self)
 
 
+class DownloadProgress:
+    """Per-attempt network measurements. Never retain a URL or an audio buffer."""
+    def __init__(self):
+        self.started = monotonic()
+        self.first_ms = None
+        self.received = 0
+        self.expected = 0
+
+    def record(self, count):
+        if self.first_ms is None:
+            self.first_ms = round((monotonic() - self.started) * 1000)
+        self.received += count
+
+    def describe(self):
+        if self.first_ms is None:
+            return "Waiting for first audio bytes"
+        size = (f"{min(100, self.received * 100 // self.expected)}%" if self.expected
+                else f"{self.received // 1024} KiB")
+        return f"First audio bytes · {self.first_ms} ms\nDownloaded · {size}"
+
+
 def _download(url, control):
+    control.download_progress = progress = DownloadProgress()
     # Keep validated CDN URLs out of the decoder, logs and persistent storage.
     try:
         response = build_opener(MediaRedirects()).open(media_url(url), timeout=12)
@@ -66,15 +143,40 @@ def _download(url, control):
                 raise ConnectionUnavailable("Pandora’s audio server is unavailable.") from None
         raise PandoraError("Pandora could not open the audio stream.") from None
     with response:
+        progress.expected = getattr(response, "length", None) or 0
+        expected = response.length
+        control.feed = None
+        limit = 64 * 1024 * 1024
+        if expected and expected > limit:
+            raise PandoraError("The audio track exceeds the player’s memory limit.")
+        # Stream only large finite tracks. Live radio, personal files, small
+        # tracks and servers without a known length keep their existing paths.
+        feed = None
+        if getattr(control, "start_feed", None) and expected and expected >= 512 * 1024:
+            feed = TrackBuffer(expected)
+            control.feed = feed
         content = bytearray()
+        # Return after a single buffered read so a station change need not
+        # wait for a full 64 KiB block on a slow connection.
+        read = getattr(response, "read1", response.read)
         while not control.cancelled:
-            chunk = response.read(65536)
+            chunk = read(65536)
+            if control.cancelled or (feed and feed.closed):
+                break
             if not chunk:
-                if response.length:
+                if response.length or (feed and len(feed.content) != expected):
                     raise OSError("Incomplete track")
-                return bytes(content)
+                return feed or bytes(content)
+            progress.record(len(chunk))
+            if feed:
+                first = len(feed.content) < 192 * 1024
+                feed.append(chunk)
+                if first and len(feed.content) >= 192 * 1024:
+                    control.source_bytes = expected
+                    control.start_feed(feed)
+                continue
             content.extend(chunk)
-            if len(content) > 64 * 1024 * 1024:
+            if len(content) > limit:
                 raise PandoraError("The audio track exceeds the player’s memory limit.")
     return b""
 
@@ -113,6 +215,7 @@ class AudioEngine(QObject):
     prepareOutput = Signal(object)
     begin = Signal(object, object, object)
     changed = Signal(object)
+    interrupted = Signal(object)
     level = Signal(str, float)
     spectrum = Signal(str)
     transport = Signal(object, bool)
@@ -122,6 +225,8 @@ class AudioEngine(QObject):
         super().__init__()
         self.track = None
         self.player = None
+        self.source = None
+        self.pending_seek = 0
         self.volume = 1.0
         self._output = None
         self.capture = False
@@ -143,6 +248,7 @@ class AudioEngine(QObject):
         self.prepareOutput.connect(self.prepare_output, Qt.QueuedConnection)
         self.begin.connect(self.start, Qt.QueuedConnection)
         self.changed.connect(self.update, Qt.QueuedConnection)
+        self.interrupted.connect(self.abort_feed, Qt.QueuedConnection)
         self.level.connect(self.set_level, Qt.QueuedConnection)
 
     @property
@@ -180,11 +286,37 @@ class AudioEngine(QObject):
                 if not local_audio(data):
                     raise PandoraError("Personal audio is no longer available at this location.")
         else:
-            data = download(url, control)
+            control.start_feed = lambda feed: self.begin.emit(control, feed, progress)
+            try:
+                data = download(url, control)
+            except Exception:
+                feed = control.feed
+                if feed:
+                    feed.abort()
+                    self.interrupted.emit(feed)
+                raise
+            finally:
+                control.start_feed = None
         if control.cancelled:
             return
-        control.source_bytes = data.stat().st_size if isinstance(data,Path) else len(data)
-        self.begin.emit(control, data, progress)
+        if control.failed:
+            raise PandoraError("The audio decoder could not play this song.")
+        if not isinstance(data, TrackBuffer):
+            if isinstance(data, Path):
+                # Open on the worker. Hand Qt a seekable device so FFmpeg's
+                # input dump never sees the listener's directory or filename.
+                source = QFile(str(data))
+                if not source.open(QIODevice.ReadOnly):
+                    raise PandoraError("Personal audio is no longer readable.")
+                control.source_bytes = source.size()
+                if control.cancelled:
+                    source.close()
+                    return
+                source.moveToThread(self.thread())
+                data = source
+            else:
+                control.source_bytes = len(data)
+            self.begin.emit(control, data, progress)
         del data
         control.done.wait()
         if control.failed:
@@ -211,6 +343,29 @@ class AudioEngine(QObject):
             self.volume = target
             self.output.setVolume(target)
 
+    @Slot(object)
+    def abort_feed(self, feed):
+        if self.player and isinstance(self.source, TrackDevice) and self.source.buffer is feed:
+            self.release()
+
+    def stream_details(self):
+        """Read Qt's own media ranges on demand. Never infer time from byte counts."""
+        player = self.player
+        if not player:
+            return []
+        details = []
+        from PySide6.QtMultimedia import QMediaMetaData
+        # stringValue avoids a missing PySide converter for QMediaFormat::AudioCodec.
+        name = player.metaData().stringValue(QMediaMetaData.AudioCodec)
+        if name and name != "Unspecified":
+            details.append("Audio codec · " + name)
+        at = player.position()
+        for interval in player.bufferedTimeRange().intervals():
+            if interval.start() <= at <= interval.end():
+                details.append(f"Buffered ahead · {(interval.end() - at) / 1000:.1f} s")
+                break
+        return details
+
     def release(self):
         self.live_timeout.stop()
         if self.video:
@@ -218,10 +373,13 @@ class AudioEngine(QObject):
             self.video.stopCarVideo()
         if self.player:
             player = self.player
+            if isinstance(self.source, TrackDevice):
+                self.source.buffer.abort()
             self.track = self.player = None
             player.stop()
             player.setAudioOutput(None)
             player.deleteLater()
+            self.source = None
         self.reset_analysis()
 
     def reset_analysis(self):
@@ -232,7 +390,7 @@ class AudioEngine(QObject):
 
     @Slot(object, object, object)
     def start(self, track, data, progress):
-        if track.cancelled:
+        if track.cancelled or (isinstance(data, TrackBuffer) and data.closed):
             return
         self.release()
         self.track = track
@@ -240,7 +398,12 @@ class AudioEngine(QObject):
         from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QMediaPlayer
         self.player = player = QMediaPlayer(self)
         self.source = None
-        if not track.live_url and not isinstance(data,Path):
+        if isinstance(data, TrackBuffer):
+            self.source = TrackDevice(data, player)
+        elif isinstance(data, QFile):
+            self.source = data
+            data.setParent(player)
+        elif not track.live_url:
             self.source = QBuffer(player)
             self.source.setData(data)
             self.source.open(QIODevice.ReadOnly)
@@ -253,9 +416,26 @@ class AudioEngine(QObject):
         self.tap.audioBufferReceived.connect(self.on_buffer)
         player.setAudioBufferOutput(self.tap)
         if not track.live_url:
-            player.positionChanged.connect(lambda ms: progress(ms) if ms and self.track is track
-                                           and not self.video_timer.isActive() else None)
-        player.mediaStatusChanged.connect(lambda status: self.status(track, status) if self.player is player else None)
+            def advanced(ms):
+                if ms and self.player is player and not self.video_timer.isActive():
+                    track.resume_ms = ms
+                    progress(ms)
+            player.positionChanged.connect(advanced)
+        # A seek issued before LoadedMedia is silently ignored by some
+        # backends. Keep playback stopped until the retry can actually seek.
+        self.pending_seek = track.resume_ms if not track.live_url else 0
+
+        def media_changed(status):
+            if self.player is not player:
+                return
+            if self.pending_seek and status == QMediaPlayer.LoadedMedia:
+                position, self.pending_seek = self.pending_seek, 0
+                player.setPosition(position)
+                self.update(track)
+            else:
+                self.status(track, status)
+
+        player.mediaStatusChanged.connect(media_changed)
         player.errorOccurred.connect(lambda *_: self.finish(track, True) if self.player is player else None)
         if getattr(track,"personal",False):
             track.reported_tags = {}
@@ -267,10 +447,7 @@ class AudioEngine(QObject):
             player.metaDataChanged.connect(lambda: self.live_metadata(track, player))
             self.update(track)
             return
-        if isinstance(data,Path):
-            player.setSource(QUrl.fromLocalFile(str(data)))
-        else:
-            player.setSourceDevice(self.source)
+        player.setSourceDevice(self.source)
         self.update(track)
 
     def live_metadata(self, track, player):
@@ -326,6 +503,8 @@ class AudioEngine(QObject):
 
     def finish(self, track, failed):
         if self.track is track and not track.done.is_set():
+            if isinstance(self.source, TrackDevice) and self.source.buffer.closed:
+                return
             track.failed = failed
             if track.live_url:
                 self.release()
@@ -348,6 +527,8 @@ class AudioEngine(QObject):
     @Slot(object, bool)
     def apply_transport(self, track, paused):
         if track is not self.track or track.done.is_set() or track.cancelled:
+            return
+        if self.pending_seek:
             return
         if self.video_timer.isActive():
             self.update_video(paused=paused)

@@ -99,6 +99,7 @@ static NSPanel *notchPanel(id target) {
     meter.action = @selector(clicked:);
     for (MPIslandButton *button in @[cover, meter]) {
         button.bordered = NO;
+        button.toolTip = button.accessibilityLabel;
         button.title = @"";
         button.target = target;
         [view addSubview:button];
@@ -132,7 +133,9 @@ static NSPanel *notchPanel(id target) {
             MPNotchView *view = (MPNotchView *)self.panel.contentView;
             view.art = self.art;
             view.needsDisplay = YES;
-            [self.panel setFrame:NSUnionRect(cover, meter) display:YES];
+            NSRect frame = NSUnionRect(cover, meter);
+            if (!NSEqualRects(self.panel.frame, frame))
+                [self.panel setFrame:frame display:YES];
             view.subviews.firstObject.frame = [self.panel convertRectFromScreen:cover];
             view.subviews.lastObject.frame = [self.panel convertRectFromScreen:meter];
             if (!self.panel.visible) [self.panel orderFrontRegardless];

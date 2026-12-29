@@ -80,7 +80,8 @@ final class Updates {
 
   boolean idle() {
     // A selected track can still be downloading before MediaPlayer exists.
-    if (UpdateInstallPolicy.loadingTrack(p.changing, p.track != null, p.ready, p.retry)) return false;
+    if (UpdateInstallPolicy.loadingTrack(p.changing, p.track != null, p.ready, p.retry)
+        || p.liveBuffering) return false;
     try { return p.player == null || (p.ready && !p.player.isPlaying()); }
     catch (IllegalStateException e) { return false; }
   }
@@ -361,6 +362,10 @@ final class Updates {
     }
     if (!p.foreground || p.closed || (!manual && !enabled())) return;
     if (manual) {
+      if (!idle()) {
+        notice("Update downloaded. Pause playback and choose Install update when ready.");
+        return;
+      }
       offer(version, code);
       return;
     }
@@ -396,7 +401,7 @@ final class Updates {
     askedCode = offeredCode;
     AlertDialog d = new AlertDialog.Builder(p)
         .setTitle("Micro-Pandora " + version)
-        .setMessage("A verified update is ready. Installing will stop playback and keep your settings.")
+        .setMessage("A verified update is ready. Installation keeps your settings. Playback must stay paused.")
         .setNegativeButton("Later", null)
         .setPositiveButton("Install", (x, w) -> p.timer.post(() -> install(offeredCode, false)))
         .create();
@@ -406,6 +411,10 @@ final class Updates {
 
   void install(int offeredCode, boolean automatic) {
     if (busy || !ready || p.closed || !p.foreground || (automatic && !mayAutoCommit())) return;
+    if (!idle()) {
+      notice("Pause playback before installing.");
+      return;
+    }
     if (!canInstall()) {
       if (automatic) return;
       try {
@@ -469,7 +478,10 @@ final class Updates {
   }
 
   private void commit(PackageInstaller installer, int id, int code, boolean automatic) {
-    if (p.closed || !p.foreground || !canInstall() || (automatic && !mayAutoCommit())
+    // Session preparation runs off-thread. A song may have started while
+    // the APK was copied, including after an explicit confirmation.
+    if (p.closed || !p.foreground || !canInstall()
+        || !UpdateInstallPolicy.canProceed(idle(), automatic, !automatic || mayAutoCommit())
         || prefs.getInt("install-session", -1) != id || prefs.getInt("install-build", -1) != code) {
       jobs.execute(() -> abandon(installer, id));
       UpdateInstallResult.clearSession(prefs, id, PackageInstaller.STATUS_FAILURE);
@@ -502,7 +514,8 @@ final class Updates {
   boolean approve(Intent request, boolean automatic) {
     status = "Approve in Android";
     // Never bring an installer over another app. Manual retry keeps the verified download.
-    if (!onScreen() || (automatic && (!autoInstall() || !enabled() || !idle()))) return false;
+    if (!onScreen() || !UpdateInstallPolicy.canProceed(idle(), automatic, autoInstall() && enabled()))
+      return false;
     try {
       if (!UpdateInstallResult.systemApproval(p, request)) return false;
       p.startActivity(request);

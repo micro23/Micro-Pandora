@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.71 (desktop)
+
+- Open Listening tools in Preferences to set a sleep timer, return to recent stations and songs, or read lyrics in a dedicated view.
+- Organize stations into collections, clear search and filters together, and keep browsing saved stations during a connection loss.
+- Choose favorite effects for Random, adjust visualizer intensity and enjoy smoother transitions between effects.
+- Get clearer sign-in, playback and recovery feedback, with more descriptive controls and improved handling of long titles.
+- Browse All local files in the personal music queue. Search available titles, artists and albums before playing a track.
+- Begin supported desktop streams during download, recover from interrupted transfers, and keep playback controls responsive while scanning folders.
+- Improve window recovery and update rollback handling.
+
 ## 1.4.70 (desktop)
 
 - Fix Micro-Pandora failing to load on Omarchy 4.6.0+, where `BorderSurface` and `Button` no longer inherit from Qt `Rectangle`. `DeckSurface` and `TransportButton` now draw their gradients on nested native `Rectangle` items inset by the border width.

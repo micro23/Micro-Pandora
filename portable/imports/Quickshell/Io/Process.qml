@@ -45,6 +45,7 @@ QtObject {
     running = true
   }
   function write(data) { task.write(data) }
+  function sendCommand(request) { return task.sendCommand(request) }
   onRunningChanged: {
     if (!initialized) return
     if (running) scheduleStart()

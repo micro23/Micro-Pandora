@@ -89,6 +89,11 @@ static const CGFloat MPTransportStatusWidth = 88;
     self.transport.hidden = !active;
     self.playButton.enabled = active;
     self.skipButton.enabled = active && self.canSkip;
+    NSString *skip = self.canSkip ? @"Skip forward" : @"Skip unavailable for this stream";
+    if (![self.skipButton.toolTip isEqualToString:skip]) {
+        self.skipButton.toolTip = skip;
+        [self.skipButton setAccessibilityLabel:skip];
+    }
     NSString *label = self.notch.playing ? @"Pause" : @"Play";
     if (![self.playButton.toolTip isEqualToString:label]) {
         self.playButton.toolTip = label;
@@ -210,12 +215,16 @@ void placeMiniPlayer(void *view) {
             break;
         }
     }
+    if (!screen) return;
     CGFloat inset = screen.safeAreaInsets.top;
     if (inset <= 0) inset = MAX(NSStatusBar.systemStatusBar.thickness,
                                 NSMaxY(screen.frame) - NSMaxY(screen.visibleFrame));
     // Let AppKit align the fractional camera inset to the usable screen edge.
     NSPoint topLeft = NSMakePoint(NSMidX(screen.frame) - NSWidth(window.frame) / 2,
                                   NSMaxY(screen.frame) - inset);
+    NSRect area = screen.visibleFrame;
+    topLeft.x = MAX(NSMinX(area), MIN(topLeft.x, NSMaxX(area) - NSWidth(window.frame)));
+    topLeft.y = MIN(topLeft.y, NSMaxY(area));
     [window setFrameTopLeftPoint:topLeft];
 }
 

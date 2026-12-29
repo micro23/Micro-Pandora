@@ -60,6 +60,7 @@ public class Player extends Activity {
   AudioManager sound;
   MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
+  PlaybackControls.PlaybackIntent intent = new PlaybackControls.PlaybackIntent();
   int mode = 0, index = -1, pendingStationIndex = -1;
   String station = "", stationId = "", radioScope = "";
   private volatile int liveGeneration;
@@ -281,7 +282,7 @@ public class Player extends Activity {
       engine = runtime(this).getModule("engine");
       ui(() -> {if(!personalActive) bootPandora();});
     } catch (Throwable e) {
-      android.util.Log.e("MicroTV", "Runtime startup", e);
+      android.util.Log.e("MicroTV", "Runtime startup" + " (" + e.getClass().getSimpleName() + ")");
       ui(() -> {
         if(!personalActive) {
           login();
@@ -365,7 +366,8 @@ public class Player extends Activity {
                     status("Unable to show this response.");
                   }
                 });
-            if (result.optBoolean("cached")) refreshStations(epoch);
+            if (result.optBoolean("cached") || result.optBoolean("paged"))
+              refreshStations(epoch, result.optBoolean("paged"));
           } catch (Throwable e) {
             ui(
                 () -> {
@@ -384,9 +386,9 @@ public class Player extends Activity {
 
   // Capture a read-only session on the API worker. The HTTPS pages can
   // take seconds, so keep that worker free for a station pick or sign-out.
-  private void refreshStations(int epoch) {
+  private void refreshStations(int epoch, boolean paged) {
     try {
-      PyObject job = engine.get("client").callAttr("station_refresh");
+      PyObject job = engine.get("client").callAttr("launch_refresh", paged);
       if (job == null) return;
       io.execute(() -> {
         try {
@@ -601,6 +603,7 @@ public class Player extends Activity {
     if (id.equals(stationId) && track != null) {
       now();
       pendingStationIndex = index;
+      if (!ready) intent.autoplay = true;
       if (retry) load();
       else if (ready && player.isPlaying()) finishStationPick();
       else if (ready) play();
@@ -1055,7 +1058,7 @@ public class Player extends Activity {
           if(player!=x) return;
           ready=true;
           status("");
-          if(foreground) play();
+          if(foreground && intent.autoplay) play();
           if(deck!=null) deck.invalidate();
         });
         m.setOnErrorListener((x,w,e)->{
@@ -1071,7 +1074,10 @@ public class Player extends Activity {
     });
   }
 
+  private boolean analysisRetried;
+
   void stopAnalysis() {
+    analysisRetried = false;
     if (bands != null) bands.cancel();
     bands = null;
   }
@@ -1106,9 +1112,23 @@ public class Player extends Activity {
         }
       } catch (Exception ignored) {
         if (ex != null) ex.release();
+        analysisFailed(reader);
         return;
       }
-      reader.decode(ex);
+      if (!reader.decode(ex)) analysisFailed(reader);
+    });
+  }
+
+  void analysisFailed(Bands reader) {
+    ui(() -> {
+      if (closed || bands != reader || reader.stop) return;
+      bands = null;
+      if (analysisRetried) return;
+      analysisRetried = true;
+      final PlaybackControls.PlaybackIntent current = intent;
+      timer.postDelayed(() -> {
+        if (current == intent && analysisRetried && !closed) updateAnalysis();
+      }, 1000);
     });
   }
 
@@ -1201,6 +1221,23 @@ public class Player extends Activity {
       }
       return;
     }
+    if (cmd.equals("rate")) {
+      changing = true;
+      final int id = index;
+      PlaybackControls.PlaybackIntent pick = intent;
+      pick.rating = true;
+      request(cmd, "" + id, opt, player.getCurrentPosition(), result -> {
+        if (pick != intent || index != id) return;
+        accept(result);
+        finishRating(pick);
+      }, error -> {
+        if (pick != intent || index != id) return;
+        changing = false;
+        status(error);
+        finishRating(pick);
+      });
+      return;
+    }
     changing = true;
     int id = index;
     request(
@@ -1212,6 +1249,12 @@ public class Player extends Activity {
           if (id == index) accept(j);
           else changing = false;
         });
+  }
+
+  void finishRating(PlaybackControls.PlaybackIntent pick) {
+    if (intent != pick) return;
+    pick.rating = false;
+    if (pick.takeCompletion()) act("ended", "");
   }
 
   void load() {
@@ -1249,7 +1292,7 @@ public class Player extends Activity {
                           if (player != p) return;
                           ready = true;
                           status("");
-                          if (foreground) play();
+                          if (foreground && intent.autoplay) play();
                           fetchLyrics();
                         });
                     m.setOnErrorListener(
@@ -1259,9 +1302,10 @@ public class Player extends Activity {
                         });
                     m.setOnCompletionListener(
                         p -> {
-                          if (p == player && !changing) {
+                          if (p == player && (!changing || intent.rating)) {
                             getWindow().clearFlags(128);
-                            act("ended", "");
+                            intent.completed = true;
+                            if (intent.takeCompletion()) act("ended", "");
                           }
                         });
                     m.setDataSource(f.getFD());
@@ -1510,6 +1554,7 @@ public class Player extends Activity {
   void play() {
     if (liveBuffering) return;
     if (track != null && !ready) {
+      intent.autoplay = true;
       if (retry && foreground && !closed && !changing) load();
       return;
     }
@@ -1553,6 +1598,7 @@ public class Player extends Activity {
       }
       return;
     }
+    if (!ready && track != null) intent.autoplay = false;
     if (!ready || !player.isPlaying()) return;
     player.pause();
     syncTransport();
@@ -1566,6 +1612,10 @@ public class Player extends Activity {
     if (!ready) {
       if (player == null && retry) load();
       else if (liveRadio()) pause();
+      else {
+        intent.autoplay = !intent.autoplay;
+        status(intent.autoplay ? "Buffering audio…" : "Paused");
+      }
       return;
     }
     if (player.isPlaying()) pause();
@@ -1573,6 +1623,7 @@ public class Player extends Activity {
   }
 
   void release() {
+    intent = new PlaybackControls.PlaybackIntent();
     liveGeneration++;
     if (nextSongInfo != null) timer.removeCallbacks(nextSongInfo);
     nextSongInfo = null;

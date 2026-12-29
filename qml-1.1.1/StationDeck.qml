@@ -65,6 +65,7 @@ GridView {
     border.color: grid.panel.selectionAccent
     border.width: 2
     StationCover {
+      repairService: grid.service
       id: draggedArt
       stationKey: parent.visible ? grid.panel.filteredStations[grid.moving].path : ""
       anchors.left: parent.left
@@ -367,6 +368,7 @@ GridView {
       }
 
       StationCover {
+        repairService: grid.service
         id: art
         cardSurface: card.color
         anchors.horizontalCenter: parent.horizontalCenter

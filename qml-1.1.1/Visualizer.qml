@@ -82,6 +82,21 @@ Item {
   readonly property var modeLabels: ["Spectrum", "Mirror", "Orbit", "Off", "Starling", "Echo", "Nebula", "Prism", "Random"]
   readonly property int randomId: 8
   readonly property var effects: [0, 1, 2, 4, 5, 6, 7]
+  property string favoriteEffects: ""
+  property var diagnostics: null
+  property real intensity: 1
+  readonly property real responseGain: Math.min(2, Math.max(0.5, intensity))
+  readonly property var randomPool: {
+    const keys = favoriteEffects.split(",")
+    const included = effects.filter(id => keys.includes(String(id)))
+    return included.length ? included : effects
+  }
+  onRandomPoolChanged: {
+    if (!initialized) return
+    rotation.remaining = []
+    if (!randomPool.includes(rotation.current)) advanceRandom()
+  }
+  onIntensityChanged: previousLine = ""
   readonly property var modeOrder: effects.concat([randomId, 3])
   readonly property var modeNames: modeOrder.map(id => modeLabels[id])
   readonly property int modeSlot: modeOrder.indexOf(modeIndex)
@@ -93,7 +108,7 @@ Item {
   property bool rotationVisible: active
   function advanceRandom() {
     if (modeIndex !== randomId) return
-    const remaining = rotation.remaining.length ? rotation.remaining.slice() : effects.slice()
+    const remaining = rotation.remaining.length ? rotation.remaining.slice() : randomPool.slice()
     let index = Math.floor(Math.random() * remaining.length)
     if (remaining[index] === rotation.current && remaining.length > 1)
       index = (index + 1 + Math.floor(Math.random() * (remaining.length - 1))) % remaining.length
@@ -112,7 +127,7 @@ Item {
     id: rotation
     property int current: 0
     property var remaining: []
-    running: root.modeIndex === root.randomId
+    running: root.modeIndex === root.randomId && root.randomPool.length > 1
     paused: running && !(root.rotationVisible && root.playing)
     loops: Animation.Infinite
     PauseAnimation { duration: 30000 }
@@ -134,16 +149,21 @@ Item {
   // Only the capture and smoothing loops read these private maxima.
   // Keep their storage between ticks, unlike the published arrays.
   property var heldLevels: []
+  readonly property real attackTime: [0.070, 0.085, 0.086, 0.075, 0.075, 0.058, 0.105, 0.14][displayMode] || 0.075
+  readonly property real releaseTime: [0.23, 0.285, 0.275, 0.23, 0.23, 0.20, 0.345, 0.38][displayMode] || 0.23
   property string previousLine: ""
   property bool settling: false
   // The selected visualizer runs at full motion during active playback.
   // Audio-route startup affects reactive bars, not Orbit's mechanical roll.
+  property string visualizerMotion: "full"
   readonly property bool motionAllowed: active && playing && visualizing
+    && (visualizerMotion === "full" || (visualizerMotion === "system" && !Commons.Style.reduceMotion
+      && Application.styleHints?.accessibility?.motionPreference !== 1))
   readonly property bool animateLevels: shouldCapture && motionAllowed
   readonly property bool trackPeaks: stage.item ? stage.item.trackPeaks : displayMode === 0
   signal displayFrame(var bands, real elapsed)
   readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-  readonly property real canvasScale: 1
+  readonly property real canvasScale: Api.visualizerCanvasScale(software, width, height)
   readonly property real stageEnergy: animateLevels ? audioEnv.energy : 0
 
   readonly property string runner: Api.helperPath(Qt.resolvedUrl("../helpers/audio-monitor"))
@@ -253,7 +273,7 @@ Item {
         const raw = +parts[i]
         // showfreqs already compresses amplitude with a cube root. Keep
         // dynamics while making quieter upper harmonics legible.
-        const tilt = 1.25 + 0.45 * i / last
+        const tilt = (1.25 + 0.45 * i / last) * responseGain
         const unit = raw > 2 && raw < Infinity ? Math.min(1, (raw - 2) / 98) : 0
         const value = unit * tilt / (1 + (tilt - 1) * unit)
         next[i] = value
@@ -280,9 +300,10 @@ Item {
 
   function settleLevels(seconds) {
     const dt = Math.min(0.064, Math.max(0, seconds))
-    const pitchHalo = displayMode === 2 || displayMode === 6
-    const attack = 1 - Math.exp(-dt / (pitchHalo ? 0.086 : displayMode === 7 ? 0.16 : 0.075))
-    const release = 1 - Math.exp(-dt / (pitchHalo ? 0.275 : displayMode === 7 ? 0.36 : 0.23))
+    // Short attacks preserve Echo's transient ridges. Mirror joins nearby
+    // phrases and the slower light effects let the previous note dissipate.
+    const attack = 1 - Math.exp(-dt / attackTime)
+    const release = 1 - Math.exp(-dt / releaseTime)
     const holdDecay = Math.exp(-dt / 0.070)
     const count = Math.max(0, barCount)
     const source = levels, held = heldLevels, previousLevels = displayLevels
@@ -303,7 +324,7 @@ Item {
       moving = moving || value !== input || held[i] > input
       if (oldPeaks) {
         const old = oldPeaks[i] || 0
-        const peak = Math.max(value, target > old ? old + (target - old) * peakAttack : old - dt * 0.78)
+        const peak = Math.max(value, target > old ? old + (target - old) * peakAttack : old - dt * (0.54 + 0.44 * old))
         peaks[i] = peak
         moving = moving || Math.abs(peak - value) > 0.001
       }
@@ -337,6 +358,7 @@ Item {
     running: root.animateLevels && (root.settling || audioEnv.moving
       || (stage.item && stage.item.echoActive))
     onTriggered: {
+      if (root.diagnostics) root.diagnostics.frame(frameTime)
       const dt = Math.min(0.064, frameTime)
       const changed = root.settling
       if (changed) root.settleLevels(dt)

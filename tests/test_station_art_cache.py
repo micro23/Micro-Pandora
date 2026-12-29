@@ -33,6 +33,28 @@ class StationArtTests(unittest.TestCase):
             cache.set_library([SAVED])
             self.assertFalse(target.exists())
 
+    def test_statistics_are_nonblocking_and_scoped_to_the_last_library(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED, REMOVED])
+            self.assertEqual(cache.paths(), {})
+            self.assertEqual(cache.statistics(), (0, 0, 0, 2))
+            cache.get(SAVED, download=lambda url: PHOTO)
+            self.assertEqual(cache.statistics(), (1, len(PHOTO), 0, 2))
+            cache.paths()
+            with cache.lock:
+                self.assertIsNone(cache.statistics())
+            with patch.object(Path, "lstat", side_effect=AssertionError("disk access")):
+                self.assertEqual(cache.statistics(), (1, len(PHOTO), 1, 2))
+            cache.path(SAVED).unlink()
+            cache.paths()
+            self.assertEqual(cache.statistics(), (0, 0, 0, 2))
+            cache.get(SAVED, download=lambda url: PHOTO)
+            cache.set_library([REMOVED], partial=True)
+            self.assertEqual(cache.statistics(), (0, 0, 0, 0))
+            cache.set_library([])
+            self.assertEqual(cache.statistics(), (0, 0, 0, 0))
+
     def test_restart_loads_image_without_a_network_request(self):
         with TemporaryDirectory() as tmp:
             first = StationArtCache(Path(tmp) / "covers")
@@ -263,6 +285,21 @@ class StationArtTests(unittest.TestCase):
             cache.set_library(())
             self.assertFalse(list(cache.directory.iterdir()))
 
+    def test_truncated_image_with_valid_signature_is_repaired_once(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            cache.set_library([SAVED])
+            self.assertFalse(cache.get(SAVED, download=lambda _: PHOTO[:-12]))
+            cache.get(SAVED, download=lambda _: PHOTO)
+            cache.path(SAVED).write_bytes(PHOTO[:-12])
+            warm = StationArtCache(cache.directory)
+            warm.set_library([SAVED])
+            self.assertFalse(warm.paths())
+            download = Mock(return_value=PHOTO)
+            for _ in range(2):
+                self.assertEqual(warm.get(SAVED, download=download), PHOTO)
+            download.assert_called_once_with(SAVED)
+
     def test_invalid_existing_file_is_refetched(self):
         with TemporaryDirectory() as tmp:
             cache = StationArtCache(Path(tmp) / "covers")
@@ -296,6 +333,45 @@ class StationArtTests(unittest.TestCase):
             bridge.command("refresh-stations", None)
             self.assertTrue(bridge.station_art_requests.empty())
             self.assertEqual(set(bridge.station_art_paths), {SAVED, REMOVED})
+
+    def test_decoder_repair_is_bounded_and_scoped_to_current_file(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            client = SimpleNamespace(session="active", station_images={"ST:1": SAVED})
+            events = []
+            bridge = PlaybackBridge(client, lambda _, payload: events.append(payload), station_art_cache=cache)
+            self.addCleanup(bridge.shutdown)
+            cache.set_library([SAVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            path = cache.path(SAVED).as_uri()
+            bridge.stations = {"ST:1": "Saved"}
+            bridge.stations_loaded = True
+            bridge.snapshot()
+            with patch.object(bridge, "_queue_station_art") as queue:
+                bridge.command("repair-station-art", {"url": SAVED, "path": "foreign"})
+                self.assertTrue(cache.path(SAVED))
+                bridge.command("repair-station-art", {"url": SAVED, "path": path})
+                self.assertFalse(cache.path(SAVED))
+                self.assertIsNone(events[-1]["stationCoverFiles"][SAVED])
+                bridge.dispatch("station-art", bridge.station_art_generation, {SAVED: path})
+                bridge.command("repair-station-art", {"url": SAVED, "path": path})
+                queue.assert_called_once_with([SAVED])
+
+    def test_user_can_clear_station_cache_without_signing_out(self):
+        with TemporaryDirectory() as tmp:
+            cache = StationArtCache(Path(tmp) / "covers")
+            client = SimpleNamespace(session="active", station_images={"ST:1": SAVED})
+            bridge = PlaybackBridge(client, lambda *_: None, station_art_cache=cache)
+            self.addCleanup(bridge.shutdown)
+            revision = cache.set_library([SAVED])
+            cache.get(SAVED, download=lambda _: PHOTO)
+            self.assertTrue(cache.path(SAVED))
+            bridge.library_changed = False
+            bridge.command("clear-station-cache", None)
+            bridge.dispatch("station-art", revision, {SAVED: "stale"})
+            self.assertFalse(bridge.station_art_paths)
+            self.assertFalse(list(cache.directory.iterdir()))
+            self.assertEqual(client.session, "active")
 
     def test_signout_drops_queued_download(self):
         with TemporaryDirectory() as tmp:

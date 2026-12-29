@@ -87,7 +87,46 @@ class WindowPlacement(QObject):
                        window.heightChanged, window.screenChanged):
             signal.connect(self.schedule)
         window.visibleChanged.connect(self.visibility_changed)
-        QGuiApplication.instance().aboutToQuit.connect(self.finish)
+        # Qt can move a window several times during a single display change.
+        # Let the window manager settle before checking the usable desktop.
+        self.recovery = QTimer(self, interval=250, singleShot=True)
+        self.recovery.timeout.connect(self.recover)
+        self.recovered_frame = None
+        app = QGuiApplication.instance()
+        for screen in app.screens():
+            self.watch_screen(screen)
+        app.screenAdded.connect(self.watch_screen)
+        app.screenRemoved.connect(self.schedule_recovery)
+        app.aboutToQuit.connect(self.finish)
+
+    def watch_screen(self, screen):
+        screen.availableGeometryChanged.connect(self.schedule_recovery)
+        screen.geometryChanged.connect(self.schedule_recovery)
+
+    def schedule_recovery(self, *_):
+        self.settle.stop()
+        self.recovery.start()
+
+    def recover(self):
+        w = self.window
+        if (w.property("displayFullscreen") or w.visibility() != QWindow.Windowed
+                or w.windowStates() != Qt.WindowNoState):
+            return
+        screens = QGuiApplication.screens()
+        if not screens:
+            return
+        screen = w.screen() if w.screen() in screens else QGuiApplication.primaryScreen()
+        if not screen or screen.availableGeometry().isEmpty():
+            return
+        rect = w.geometry()
+        if not any(s.availableGeometry().contains(w.frameGeometry()) for s in screens):
+            offset = rect.topLeft() - screen.geometry().topLeft()
+            saved = dict(x=offset.x(), y=offset.y(), width=rect.width(), height=rect.height())
+            rect = placement(screen, w.minimumSize(), w.frameMargins(), saved, True)
+            w.setGeometry(rect)
+        # Preserve the saved display until the user moves or resizes the player.
+        self.recovered_frame = QRect(w.geometry())
+        self.normal_geometry = QRect(self.recovered_frame)
 
     def schedule(self, *_):
         if self.window.isVisible():
@@ -108,12 +147,15 @@ class WindowPlacement(QObject):
 
     def capture(self):
         w = self.window
+        if self.recovery.isActive() or self.recovered_frame == w.geometry():
+            return
         if (w.property("displayFullscreen") or w.visibility() not in (QWindow.Windowed, QWindow.Hidden)
                 or w.windowStates() != Qt.WindowNoState):
             return
         screen = w.screen()
         if not screen or not screen.geometry().intersects(w.geometry()):
             return
+        self.recovered_frame = None
         self.normal_geometry = QRect(w.geometry())
         pos = self.normal_geometry.topLeft() - screen.geometry().topLeft()
         self.pending = dict(**screen_identity(screen), x=pos.x(), y=pos.y(), width=w.width(), height=w.height())

@@ -38,7 +38,7 @@ final class Bands {
     return frames.get(ms);
   }
 
-  void decode(MediaExtractor ex) {
+  boolean decode(MediaExtractor ex) {
     MediaCodec codec = null;
     try {
       android.os.Process.setThreadPriority(8);
@@ -51,7 +51,7 @@ final class Bands {
           break;
         }
       }
-      if (fmt == null || stop) return;
+      if (fmt == null || stop) return false;
       // Starting an effect in the middle of a song should neither restart
       // playback nor require analysis from the beginning of the file.
       if (startMs > 0) ex.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
@@ -115,8 +115,10 @@ final class Bands {
         if ((info.flags & 4) != 0) break;
       }
       if (!stop) android.util.Log.i("MicroBands", "Analyzed frames " + count);
+      return count > 0 && idle < 400;
     } catch (Exception e) {
       android.util.Log.w("MicroBands", "Decoder " + e.getClass().getSimpleName());
+      return false;
     } finally {
       ex.release();
       if (codec != null) codec.release();

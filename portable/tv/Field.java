@@ -100,7 +100,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             updateDirect(true, frame, directRevision);
             candidate.watchdog();
           } catch (RuntimeException | OutOfMemoryError e) {
-            Log.w("MicroField", "Direct secure SurfaceView could not start", e);
+            Log.w("MicroField", "Direct secure SurfaceView could not start" + " (" + e.getClass().getSimpleName() + ")");
             directBlocked = true;
             if (directSurface != null) directSurface.stop();
           }
@@ -334,7 +334,8 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
     void fail(String detail, Throwable error) {
       if (stopped || !failed.compareAndSet(false, true)) return;
-      Log.w("MicroField", "Direct secure SurfaceView fallback: " + detail, error);
+      Log.w("MicroField", "Direct secure SurfaceView fallback: " + detail
+          + (error == null ? "" : " (" + error.getClass().getSimpleName() + ")"));
       Field.this.post(() -> {
         if (directSurface != this) return;
         directBlocked = true;
@@ -596,7 +597,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         } catch (RuntimeException | IOException e) {
           saturnBad = true;
           program = 0;
-          Log.e("MicroField", "Saturn renderer failed; using legacy Orbit", e);
+          Log.e("MicroField", "Saturn renderer failed; using legacy Orbit" + " (" + e.getClass().getSimpleName() + ")");
         }
       }
       if (Contours.handles(m)) m = 0;
@@ -606,7 +607,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           prismMesh = new PrismRenderer(assetBitmap("prism-plate.png"), rays);
           programs[m] = prismMesh.light;
         } catch (Exception | OutOfMemoryError e) {
-          Log.w("MicroField", "Prism mesh unavailable, using single pass", e);
+          Log.w("MicroField", "Prism mesh unavailable, using single pass" + " (" + e.getClass().getSimpleName() + ")");
         } finally {
           program = 0; // Prism initialization selects its own program.
         }
@@ -616,7 +617,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           programs[m] =
               make(new String[] {"contours", "", "orbit", "", "", "nebula", "prism-beam"}[m]);
         } catch (Exception e) {
-          Log.e("MicroField", "Mode " + m, e);
+          Log.e("MicroField", "Mode " + m + " (" + e.getClass().getSimpleName() + ")");
           programs[m] = -1;
         }
       }
@@ -766,7 +767,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         program = 0;
         if (nebulaColumns.render(a, width)) return true;
       } catch (Exception e) {
-        Log.w("MicroField", "Nebula fullscreen prepass unavailable", e);
+        Log.w("MicroField", "Nebula fullscreen prepass unavailable" + " (" + e.getClass().getSimpleName() + ")");
       }
       // A failed shader or framebuffer must never blank the existing view.
       nebulaFastUnavailable = true;
@@ -991,7 +992,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           }
         }
       } catch (Exception e) {
-        Log.e("MicroField", "Graphics", e);
+        Log.e("MicroField", "Graphics" + " (" + e.getClass().getSimpleName() + ")");
       } finally {
         gles3 = false;
         eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

@@ -1,6 +1,7 @@
 """Personal desktop library; the live backend never sends its contents to Pandora."""
 from dataclasses import replace
 from contextlib import suppress
+from io import BufferedReader, FileIO
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ import tempfile
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, url2pathname
 from uuid import uuid4
+
+from tinytag import TinyTag, TinyTagException
 
 from native_pandora import Item, PandoraError
 
@@ -20,6 +23,35 @@ LISTS = frozenset((".m3u", ".m3u8"))
 MAX_TRACKS = 10000
 MAX_INPUTS = 1024
 MAX_BYTES = 128 * 1024 * 1024
+
+
+class _TagReader(BufferedReader):
+    """Allow seeks past media and cover art, but bound work on malformed headers."""
+    remaining = 1024 * 1024
+    reads = 4096
+
+    def read(self, size=-1):
+        if size < 0 or size > self.remaining or not self.reads:
+            raise OSError("Tag scan limit reached")
+        self.reads -= 1
+        data = super().read(size)
+        self.remaining -= len(data)
+        return data
+
+
+def local_credits(path):
+    """Read text only, on the catalog worker. Unsupported files keep their filename."""
+    try:
+        with _TagReader(FileIO(path, "r")) as stream:
+            tags = TinyTag.get(filename=path, file_obj=stream, duration=False, image=False)
+    except (OSError, ValueError, TinyTagException):
+        return ""
+    credits = []
+    for field in (tags.title, tags.artist, tags.albumartist, tags.album):
+        text = " ".join((field or "").split())[:160]
+        if text and text not in credits and "://" not in text and not os.path.isabs(text):
+            credits.append(text)
+    return " · ".join(credits)
 
 
 def validated_https(address):
@@ -127,7 +159,7 @@ def local_audio(path):
     return path.suffix.lower() in AUDIO and path.is_file()
 
 
-def folder_music(folder):
+def folder_music(folder, *, current=lambda: True):
     root = Path(folder)
     if not root.is_dir():
         raise PandoraError("This music folder is missing. Reconnect the drive or add it again.")
@@ -137,6 +169,8 @@ def folder_music(folder):
         if walked == 0:
             raise PandoraError("This music folder cannot be read.") from None
     for directory, folders, files in os.walk(root, onerror=scan_error, followlinks=False):
+        if not current():
+            return []
         walked += 1
         here = Path(directory)
         if len(here.relative_to(root).parts) >= 16:
@@ -278,6 +312,10 @@ class PersonalLibrary:
         return {key: name for key, name in self.stations().items() if q in name.casefold()}
 
     def select(self, station, create=False):
+        return self.begin(station, self.resolve(station))
+
+    def resolve(self, station):
+        """Read sources without modifying the active queue or cursor."""
         if station == LOOSE or station == FAVORITES:
             key = "picked" if station == LOOSE else "favorites"
             tracks = [u for u in self.data[key] if isinstance(u,str)
@@ -289,6 +327,57 @@ class PersonalLibrary:
             tracks = folder_music(group["source"]) if group["kind"] == "folder" else network_playlist(group["source"])
         if not tracks:
             raise PandoraError("This source has no reachable audio tracks.")
+        return tracks
+
+    def local_index(self, known, current):
+        """Index only user-selected local sources, with no network or decoder activity."""
+        locations, rows, seen = [], [], set()
+        skipped = 0
+        for station, source in self.stations().items():
+            if not current():
+                return [], [], 0
+            group = self.data["groups"].get(station, {})
+            try:
+                if station in (LOOSE, FAVORITES):
+                    tracks = [track for track in self.resolve(station) if not track.startswith("https://")]
+                elif group.get("kind") == "folder":
+                    tracks = folder_music(group["source"], current=current)
+                else:
+                    continue
+            except (OSError, PandoraError, ValueError, KeyError):
+                skipped += 1
+                continue
+            for path, row in zip(tracks, self.describe(station, tracks)):
+                if not current():
+                    return [], [], 0
+                if path in seen:
+                    continue
+                seen.add(path)
+                credits = local_credits(path) or known.get(path, "")
+                label = row["label"]
+                if credits and credits != label:
+                    label = credits + "\n" + label
+                rows.append({"index": len(rows), "label": label + "\n" + source})
+                locations.append((station, path))
+                if len(rows) == MAX_TRACKS:
+                    return locations, rows, skipped
+        return locations, rows, skipped
+
+    def describe(self, station, tracks):
+        group = self.data["groups"].get(station, {})
+        base = Path(group["source"]) if group.get("kind") == "folder" else None
+        rows = []
+        for index, location in enumerate(tracks):
+            path = Path(urlsplit(location).path if location.startswith("https://") else location)
+            # Never send absolute paths, hosts, queries or credentials into QML.
+            folder = str(path.parent.relative_to(base)) if base else ""
+            label = path.stem or "Audio"
+            if folder and folder != ".":
+                label += "\n" + folder
+            rows.append({"index": index, "label": label})
+        return rows
+
+    def begin(self, station, tracks):
         self.queue = tracks
         self.cursor = 0
         return self.track(station)

@@ -37,6 +37,18 @@ enum PlaybackControls {
     return buffering ? "Buffering…" : "";
   }
 
+  // Each prepared player owns one instance. A late callback cannot advance its successor.
+  static final class PlaybackIntent {
+    boolean autoplay = true;
+    boolean rating, completed, delivered;
+
+    boolean takeCompletion() {
+      if (!completed || rating || delivered) return false;
+      delivered = true;
+      return true;
+    }
+  }
+
   static final class Broadcast {
     String title = "", artist = "", lyrics;
     volatile int revision;

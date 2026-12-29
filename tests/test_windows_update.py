@@ -36,6 +36,40 @@ class WindowsUpdateTests(unittest.TestCase):
                 z.writestr(extra, "bad")
         return data.getvalue()
 
+    @staticmethod
+    def player_ready(*args, **kwargs):
+        Path(kwargs["env"]["MICRO_PANDORA_UPDATE_READY"]).touch()
+        process = Mock()
+        process.poll.return_value = None
+        return process
+
+    def test_ready_marker_does_not_override_a_crashed_process(self):
+        for detached, result in [(False, 0), (False, 1), (True, 1)]:
+            def crashed(*args, **kwargs):
+                child = self.player_ready(*args, **kwargs)
+                child.poll.return_value = result
+                return child
+            with self.subTest(detached=detached, result=result), self.assertRaises(OSError):
+                updater.launch_checked(crashed, ["fixture"], self.root, self.root, detached=detached)
+
+    def test_stale_marker_and_unresponsive_direct_child(self):
+        marker = self.root / "player-ready"
+        marker.touch()
+        child = Mock()
+        child.poll.return_value = None
+        with patch.object(updater.time, "sleep"), self.assertRaises(OSError):
+            updater.launch_checked(lambda *args, **kw: child, ["fixture"], self.root, self.root)
+        self.assertFalse(marker.exists())
+        child.terminate.assert_called_once()
+        child.wait.assert_called_once()
+
+    def test_detached_launcher_success_without_a_player_is_not_ready(self):
+        with patch.object(updater.time, "sleep"):
+            launcher = Mock()
+            launcher.return_value.poll.return_value = 0
+            with self.assertRaisesRegex(OSError, "finish starting"):
+                updater.launch_checked(launcher, ["fixture"], self.root, self.root, detached=True)
+
     def test_single_executable_updates_and_rolls_back(self):
         target = self.root / "My player.exe"
         target.write_bytes(b"old")
@@ -50,11 +84,33 @@ class WindowsUpdateTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 updater.replace_single(data, "1.1.0", "test", target)
             self.assertEqual(target.read_bytes(), b"old")
-            launch.side_effect = None
+            launch.side_effect = self.player_ready
             updater.replace_single(data, "1.1.0", "test", target)
             self.assertEqual(target.read_bytes(), data.getvalue())
             with self.assertRaises(ValueError):
                 updater.replace_single(data, "1.1.0", "test", target)
+
+    def test_failed_restore_retains_the_previous_executable(self):
+        target = self.root / "player.exe"
+        target.write_bytes(b"old")
+        current = self.root / hashlib.sha256(b"old").hexdigest()[:24]
+        data = io.BytesIO(b"MZ")
+        with ZipFile(data, "a") as archive:
+            archive.writestr("app/assets/manifest.json", '{"id":"test","version":"1.1.0"}')
+            archive.writestr("app/main.py", "fixture")
+            archive.writestr("runtime/pythonw.exe", "fixture")
+        original = Path.replace
+
+        def locked(path, destination):
+            if path.name == "old.exe":
+                raise PermissionError("locked")
+            return original(path, destination)
+
+        with patch.object(updater, "ROOT", current), patch.object(Path, "replace", locked), \
+                patch.object(updater, "launch_checked", side_effect=OSError("failed")):
+            with self.assertRaisesRegex(OSError, "restore the previous"):
+                updater.replace_single(data, "1.1.0", "test", target)
+        self.assertEqual([p.read_bytes() for p in self.root.glob(".mp-update-*/old.exe")], [b"old"])
 
     def test_cached_launcher_checks_payload_before_update(self):
         target = self.root / "player.exe"
@@ -75,9 +131,15 @@ class WindowsUpdateTests(unittest.TestCase):
         with self.assertRaises(OSError):
             updater.swap(self.root, self.work, Mock(side_effect=OSError()))
         self.assertEqual(json.loads(self.info.read_text())["version"], "1.0.0")
-        launch = Mock()
+        crashed = Mock()
+        crashed.return_value.poll.return_value = 1
+        with self.assertRaisesRegex(OSError, "finish starting"):
+            updater.swap(self.root, self.work, crashed)
+        self.assertEqual(json.loads(self.info.read_text())["version"], "1.0.0")
+        launch = Mock(side_effect=self.player_ready)
         updater.swap(self.root, self.work, launch)
-        launch.assert_called_once_with([self.root / updater.EXE], cwd=self.root)
+        self.assertEqual(launch.call_args.args[0], [self.root / "runtime/pythonw.exe", "-B",
+                                                   self.root / "app/main.py"])
         self.assertEqual(json.loads(self.info.read_text())["version"], "1.1.0")
         self.assertEqual(personal.read_text(), "keep")
 

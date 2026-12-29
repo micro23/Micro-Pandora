@@ -10,31 +10,31 @@ Item {
   required property var panel
   readonly property bool compact: width < Style.space(500)
   readonly property var service: panel.service
-  property var target: null
-  property bool removing: false
-  property var checkedRows: []
-  property var pending: []
+  StationEditState {
+    id: edits
+    owner: manager.service?.listening?.scope || ""
+    onOwnerChanged: if (draft) draft.clear()
+  }
+  readonly property alias target: edits.target
+  readonly property alias removing: edits.removing
+  property alias checkedRows: edits.checkedRows
+  readonly property alias pending: edits.pending
   readonly property bool hasRadio: pending.some(row => !!row.live)
   readonly property bool mixed: hasRadio && pending.some(row => !row.live)
-  function toggle(station) {
-    checkedRows = checkedRows.some(s => s.path === station.path)
-      ? checkedRows.filter(s => s.path !== station.path) : checkedRows.concat([station])
-  }
+  function toggle(station) { edits.toggle(station) }
   readonly property bool busy: !!service && service.editBusy
   readonly property color warning: panel.foreground.hslLightness > 0.5 ? "#ff969e" : "#aa2533"
 
   function cancel() {
     if (busy) return
-    pending = []
-    target = null
+    edits.cancel()
+    draft.clear()
     if (service) service.editError = ""
   }
   function begin(station, remove, batch) {
     if (busy) return
     service.editError = ""
-    pending = batch ? checkedRows.slice() : [station]
-    removing = remove
-    target = station
+    edits.begin(station, remove, batch)
     draft.text = station.name
     if (!remove) {
       draft.forceActiveFocus()
@@ -52,17 +52,14 @@ Item {
   Connections {
     target: manager.service
     function onStationEdited() {
-      if (!manager.target) return
-      manager.checkedRows = manager.checkedRows.filter(s => s.path !== manager.target.path)
-      manager.pending = manager.pending.slice(1)
-      manager.target = manager.pending[0] || null
-      if (manager.target) manager.service.editStation(manager.target, "remove", "")
+      const next = edits.acknowledge()
+      if (next) manager.service.editStation(next, "remove", "")
+      else draft.clear()
     }
     function onConnectedChanged() {
       if (!manager.service.connected) {
-        manager.pending = []
-        manager.checkedRows = []
-        manager.target = null
+        edits.clear()
+        draft.clear()
       }
     }
   }
@@ -126,6 +123,7 @@ Item {
           onClicked: manager.toggle(row.modelData)
         }
         StationCover {
+          repairService: manager.service
           tone: manager.panel.accentAlt
           stationKey: row.modelData.path || ""
           broadcastBadge: Api.broadcastBadge(row.modelData)
@@ -150,6 +148,8 @@ Item {
           Layout.row: manager.compact ? 1 : 0
           objectName: "rename-" + row.modelData.path
           text: row.modelData.locked ? "Locked" : "Rename"
+          Accessible.name: "Rename " + row.modelData.name
+          Accessible.description: row.modelData.locked ? "This station is locked" : ""
           enabled: !row.modelData.locked
           onClicked: manager.begin(row.modelData, false)
         }
@@ -158,6 +158,9 @@ Item {
           Layout.column: manager.compact ? 2 : 4
           objectName: "remove-" + row.modelData.path
           text: row.inUse ? "In use" : "Remove"
+          Accessible.name: "Remove " + row.modelData.name
+          Accessible.description: row.inUse ? "Switch stations before removing this one"
+            : row.modelData.locked ? "This station is locked" : "Opens a confirmation"
           enabled: !row.modelData.locked && !row.inUse
           destructive: true
           onClicked: manager.begin(row.modelData, true)
@@ -188,6 +191,8 @@ Item {
     Action {
       objectName: "removeSelectedStations"
       text: "Remove selected"
+      Accessible.name: "Remove selected stations"
+      Accessible.description: manager.checkedRows.length + " selected"
       enabled: manager.checkedRows.length > 0
       destructive: true
       onClicked: manager.begin(manager.checkedRows[0], true, true)
@@ -200,6 +205,7 @@ Item {
     visible: !!manager.target
     spacing: Style.space(14)
     StationCover {
+      repairService: manager.service
       visible: manager.pending.length < 2
       Layout.alignment: Qt.AlignHCenter
       Layout.preferredWidth: Math.max(0, Math.min(Style.space(124), manager.height - Style.space(215)))

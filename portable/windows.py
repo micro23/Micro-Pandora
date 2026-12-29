@@ -6,12 +6,20 @@ import struct
 import subprocess
 import sys
 from urllib.request import urlretrieve
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from PIL import Image
 
 from compact import windows_runtime
 from stage import ROOT, HERE, assemble
+
+
+def package_compression(path):
+    # Large player textures are compressed already. Let the Windows launcher
+    # copy them directly instead of inflating another layer on first launch.
+    if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} and path.stat().st_size >= 96 * 1024:
+        return ZIP_STORED
+    return ZIP_DEFLATED
 
 
 def icon_resource(image, resource):
@@ -76,14 +84,14 @@ def build():
                     str(resource), "-target", "x86_64-windows-gnu", "-O", "ReleaseFast",
                     "-fstrip", "--subsystem", "windows", "-luser32", "-femit-bin=" + str(single)],
                    cwd=folder.parent, check=True)
-    from zipfile import ZIP_DEFLATED
     with ZipFile(single, "a", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         # Reserve a fixed-size ZIP comment for the launcher's package key.
         archive.comment = b"0" * 64
         for directory in (folder / "app", runtime):
             for path in sorted(directory.rglob("*")):
                 if path.is_file():
-                    archive.write(path, path.relative_to(folder).as_posix())
+                    archive.write(path, path.relative_to(folder).as_posix(),
+                                  compress_type=package_compression(path))
 
     with single.open("r+b") as stream:
         payload = stream.read()[:-64]

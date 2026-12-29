@@ -62,11 +62,22 @@ class StationRedirects(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, newurl)
 
 
+def _complete_image(header, tail, size):
+    # Reject interrupted transfers without decoding up to 500 images at launch.
+    if not 12 <= size <= MAX_IMAGE:
+        return False
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return size >= 45 and b"IEND\xaeB\x60\x82" in tail
+    if header.startswith(b"\xff\xd8\xff"):
+        return b"\xff\xd9" in tail
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return tail.rstrip(b"\x00\r\n ").endswith(b";")
+    return (header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+            and 20 <= int.from_bytes(header[4:8], "little") + 8 <= size)
+
+
 def is_image(data):
-    return 12 <= len(data) <= MAX_IMAGE and (
-        data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
-        or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")
-    )
+    return _complete_image(data[:12], data[-64:], len(data))
 
 
 def fetch_image(url, *, opener=None):
@@ -93,6 +104,7 @@ class StationArtCache:
         self.inflight = {}
         self.sizes = {}
         self.probed = {}
+        self.last_lookup = (0, 0)
 
     @staticmethod
     def _verify_directory(directory):
@@ -177,6 +189,7 @@ class StationArtCache:
                     self.needs_prune = True
                 self.generation += 1
                 self.allowed = allowed
+                self.last_lookup = (0, 0)
             # A preview may omit later pages. Keep those covers until the
             # authoritative list arrives, even if it matches this preview.
             if partial:
@@ -210,12 +223,16 @@ class StationArtCache:
                 version = self._file_version(info)
                 if self.probed.get(name) != version:
                     with target.open("rb") as source:
-                        if not is_image(source.read(12)):
+                        header = source.read(12)
+                        source.seek(max(0, info.st_size - 64))
+                        if not _complete_image(header, source.read(64), info.st_size):
+                            self.probed.pop(name, None)
                             return None
                     self.probed[name] = version
                 return target
         except OSError:
             pass
+        self.probed.pop(name, None)
         return None
 
     def paths(self):
@@ -223,10 +240,24 @@ class StationArtCache:
         with self.lock:
             try:
                 self._directory()
-                return {url: path.as_uri() for url, name in self.allowed.items()
-                        if (path := self._path(name)) is not None}
+                paths = {url: path.as_uri() for url, name in self.allowed.items()
+                         if (path := self._path(name)) is not None}
             except OSError:
-                return {}
+                paths = {}
+            self.last_lookup = (len(paths), len(self.allowed))
+            return paths
+
+    def statistics(self):
+        """Return active file counts, validated bytes and the last lookup, without disk I/O."""
+        # This can run on the UI thread. A cache sweep should never delay it.
+        if not self.lock.acquire(blocking=False):
+            return None
+        try:
+            names = set(self.allowed.values()).intersection(self.probed)
+            total = sum(self.probed[name][2] for name in names)
+            return len(names), total, *self.last_lookup
+        finally:
+            self.lock.release()
 
     def path(self, url):
         with self.lock:

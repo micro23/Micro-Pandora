@@ -65,6 +65,31 @@ def prepare(cache, release, *, install=False):
     return "Restarting Micro-Pandora…" if install else version
 
 
+def launch_checked(launch, command, cwd, work, *, detached=False):
+    # The single-file launcher hands off to pythonw and exits successfully
+    # before the player exists. Wait for the actual Qt event loop.
+    marker = work / "player-ready"
+    marker.unlink(missing_ok=True)
+    process = launch(command, cwd=cwd, close_fds=True,
+                     env={**os.environ, "MICRO_PANDORA_UPDATE_READY": str(marker)})
+    for attempt in range(301):
+        ready = marker.is_file()
+        code = process.poll()
+        # A crash can leave a fresh marker behind. Only the one-file
+        # bootstrapper may exit cleanly before the player is ready.
+        if code is not None and (not detached or code != 0):
+            break
+        if ready:
+            return
+        if attempt < 300:
+            time.sleep(.1)
+    if not detached and process.poll() is None:
+        # Only the child started directly by this updater may hold the new DLLs.
+        process.terminate()
+        process.wait()
+    raise OSError("The new player did not finish starting.")
+
+
 def replace_single(stream, version, identity, target):
     # The native launcher exits as soon as the independent Python process starts.
     # Only replace the executable whose digest identifies our running package.
@@ -83,18 +108,30 @@ def replace_single(stream, version, identity, target):
                 or "runtime/pythonw.exe" not in archive.namelist() or "app/main.py" not in archive.namelist()):
             raise ValueError("Windows executable does not match this release.")
     stream.seek(0)
-    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
-        new = Path(folder) / "new.exe"
-        old = Path(folder) / "old.exe"
+    work = Path(tempfile.mkdtemp(prefix=".mp-update-", dir=target.parent))
+    keep_backup = False
+    try:
+        new = work / "new.exe"
+        old = work / "old.exe"
         with new.open("wb") as output:
             shutil.copyfileobj(stream, output)
         shutil.copyfile(target, old)
         new.replace(target)
         try:
-            subprocess.Popen([target], cwd=target.parent, close_fds=True)
+            launch_checked(subprocess.Popen, [target], target.parent, work, detached=True)
         except OSError:
-            old.replace(target)
+            # A scanner or a still-running launcher can lock the new file.
+            # Never clean up the only good executable if rollback also fails.
+            keep_backup = True
+            try:
+                old.replace(target)
+            except OSError as error:
+                raise OSError(f"Close the player to restore the previous version from {old}") from error
+            keep_backup = False
             raise
+    finally:
+        if not keep_backup:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def unpack(archive, folder, version, identity):
@@ -152,7 +189,8 @@ def swap(root, work, launch):
         for name in PARTS:
             (work / "Micro-Pandora" / name).rename(root / name)
             installed.append(name)
-        launch([root / EXE], cwd=root)
+        # Match launcher.c and retain a handle to the real process for rollback.
+        launch_checked(launch, [root / "runtime/pythonw.exe", "-B", root / "app/main.py"], root, work)
     except OSError:
         for name in reversed(installed):
             (root / name).rename(work / "Micro-Pandora" / name)

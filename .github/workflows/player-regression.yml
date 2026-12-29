@@ -1,0 +1,57 @@
+name: Player regression
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim-trixie
+    timeout-minutes: 15
+    steps:
+      - name: Install fixture tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git ffmpeg imagemagick openssl coreutils python3-gi gir1.2-glib-2.0
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Playback, library, artwork and updater tests
+        run: python -m unittest discover -s tests
+      - name: Check Linux transport, desktop keys and rollback with system GIO
+        # Debian's GI bindings match /usr/bin/python3, not the container interpreter.
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import sys
+          import unittest
+          sys.path.insert(0, "tests")
+          cases = unittest.defaultTestLoader.loadTestsFromNames([
+              "test_playback_session",
+              "test_media_keys",
+              "test_feed_verifier.FeedVerificationTests.test_embedded_linux_verifier_uses_real_evp_without_a_cli",
+              "test_release_update.ReleaseUpdateTests.test_linux_restart_keeps_previous_bundle_when_the_new_app_cannot_start",
+          ])
+          result = unittest.TextTestRunner(verbosity=2).run(cases)
+          if not result.wasSuccessful() or result.skipped:
+              raise SystemExit("Linux integration tests failed or skipped")
+          PY
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: TV remote, playback, layout and rendering tests
+        working-directory: portable/tv
+        run: |
+          mkdir -p build/tests
+          javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
+          for test in tests/*Test.java; do
+            java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
+          done

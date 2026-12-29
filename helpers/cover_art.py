@@ -62,7 +62,10 @@ def ffmpeg_image(data, decoder, *, sample=False, blur=False):
         sigma = 4.0
         if codec == "png" and len(data) >= 24:
             width, height = struct.unpack_from(">II", data, 16)
-            sigma = max(1, min(width, height, size) * 0.008)
+            # Match the short side *after* fitting inside the 960px box.
+            # Clamping axes separately over-blurs wide and tall source art.
+            scale = min(1, size / max(1, width, height))
+            sigma = max(1, min(width, height) * scale * 0.008)
         filters += f",gblur=sigma={sigma}:steps=3"
     # Never autodetect playlists or permit the demuxer to open other URLs.
     result = subprocess.run([
@@ -427,7 +430,7 @@ def cover_backdrop_url(url):
         if cache is None:
             return ""
         # Key the derivative by file identity so it follows replaced covers.
-        backdrop_key = hashlib.sha256(f"{key}:gaussian-v2".encode("ascii")).hexdigest()
+        backdrop_key = hashlib.sha256(f"{key}:gaussian-v3".encode("ascii")).hexdigest()
         use_magick = shutil.which("magick")
         suffix = ".backdrop.png"
         target = cache / (backdrop_key + suffix)
@@ -438,7 +441,9 @@ def cover_backdrop_url(url):
             # AlbumBackdrop already uses the original image in this case.
             return ""
         data, decoder = cover_input(source)
-        if not use_magick:
+        # Portable ImageMagick can miss the artwork deadline on a loaded
+        # Mac. Use the existing bounded, single-frame PNG decoder there.
+        if not use_magick or (sys.platform == "darwin" and decoder == "PNG:-[0]" and shutil.which("ffmpeg")):
             cache_image(ffmpeg_image(data, decoder, blur=True), target)
             prune_cache(cache, suffix, 23, exclude=target)
             return target.as_uri()

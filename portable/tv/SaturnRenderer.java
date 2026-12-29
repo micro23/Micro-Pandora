@@ -49,7 +49,7 @@ final class SaturnRenderer {
           array = vao();
         } catch (RuntimeException ex) {
           stars = -1;
-          android.util.Log.w("MicroField", "Star field unavailable", ex);
+          android.util.Log.w("MicroField", "Star field unavailable" + " (" + ex.getClass().getSimpleName() + ")");
         }
       }
       if (stars < 0) return;
@@ -154,7 +154,7 @@ final class SaturnRenderer {
     } catch (Exception ex) {
       if (variant == OrbitComparison.CLIPPED) { clipped = null; clippedFailed = true; }
       else { indexed = null; indexedFailed = true; }
-      android.util.Log.w("MicroField", "Orbit experiment unavailable: " + OrbitComparison.label(variant),ex);
+      android.util.Log.w("MicroField", "Orbit experiment unavailable: " + OrbitComparison.label(variant) + " (" + ex.getClass().getSimpleName() + ")");
     }
     return (variant == OrbitComparison.CLIPPED && clipped == null)
         || (variant == OrbitComparison.INDEXED && indexed == null) ? OrbitComparison.CONTROL : variant;

@@ -160,7 +160,8 @@ Item {
       brush.addColorStop(0, Commons.Util.alpha(colors[0], 0))
       for (let i = 0; i < colors.length; ++i) {
         const u = (i + 0.5) / colors.length
-        const fade = Math.min(1, u * 15, (1 - u) * 15)
+        const edge = Math.min(1, u * 15, (1 - u) * 15)
+        const fade = edge * edge * (3 - 2 * edge)
         const glint = highlights[i] || colors[i]
         const tint = Qt.tint(rims[i] || colors[i], Commons.Util.alpha(glint, 0.34 + 0.26 * Math.sin(u * Math.PI)))
         brush.addColorStop(u, Commons.Util.alpha(colors[i], fade))

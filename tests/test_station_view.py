@@ -123,6 +123,32 @@ class StationViewTests(unittest.TestCase):
         self.assertFalse(expr.hasError(), expr.error().toString())
         return result
 
+    def test_thousand_row_recycling_and_immediate_selection(self):
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+
+        self.js("deck.touchLayout = true; list.visible = false")
+        self.window.publish(1000, "first", False)
+        self.wait(50)
+        for index in (999, 503, 9, 872):
+            self.js(f"deck.positionViewAtIndex({index}, GridView.Center); deck.forceLayout()")
+            self.wait(60)
+            card = self.js(f"deck.itemAtIndex({index}).cardItem")
+            self.assertIsNotNone(card)
+            self.assertEqual(self.js(f"deck.itemAtIndex({index}).station.path"), f"ST:{index}")
+            point = card.mapToScene(QPointF(card.width() / 2, card.height() / 2)).toPoint()
+            self.assertTrue(self.window.contentItem().contains(point))
+            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.wait(30)
+            self.assertEqual(self.window.property("picked"), f"ST:{index}")
+        self.window.publish(1000, "refresh", True)
+        self.wait(50)
+        self.assertEqual(self.js("deck.itemAtIndex(872).name"), "New 872")
+        self.window.publish(0, "", False)
+        self.wait(30)
+        self.assertEqual(self.js("deck.count + list.count"), 0)
+        self.assertFalse(self.net.requests)
+
     def test_rename_next_page_and_clear(self):
         self.window.publish(50, "first", False)
         self.wait(50)

@@ -186,6 +186,30 @@ def create(app, mobile, client=None):
     return engine, host
 
 
+def update_marker():
+    """Only acknowledge a fresh staging directory belonging to this launch."""
+    ready = os.environ.pop("MICRO_PANDORA_UPDATE_READY", "")
+    base = Path(sys.executable).resolve().parent.parent
+    prefix, name = ".micro-pandora-update-", "ready"
+    if sys.platform == "darwin":
+        import tempfile
+        ready = next((arg.partition("=")[2] for arg in sys.argv if arg.startswith("--update-ready=")), "")
+        base, prefix = Path(tempfile.gettempdir()).resolve(), "micro-pandora-update-"
+    elif sys.platform == "win32":
+        launcher = os.environ.get("MICRO_PANDORA_LAUNCHER")
+        if launcher:
+            base = Path(launcher).resolve().parent
+        prefix, name = ".mp-update-", "player-ready"
+    elif sys.platform != "linux":
+        return None
+    marker = Path(ready)
+    if (marker.is_absolute() and marker.name == name and marker.parent.name.startswith(prefix)
+            and not marker.parent.is_symlink() and marker.parent.resolve().parent == base
+            and marker.parent.is_dir() and not marker.exists()):
+        return marker
+    return None
+
+
 def main():
     if "--check-connection" in sys.argv:
         from native_pandora_rest import DirectPandora
@@ -214,12 +238,9 @@ def main():
             visible = any(w.isVisible() and w.width() > 250 for w in app.allWindows())
             app.exit(0 if visible and host.worker.is_alive() else 1)
         QTimer.singleShot(1300, verify)
-    if sys.platform == "linux" and not (mobile or tv):
-        ready = os.environ.pop("MICRO_PANDORA_UPDATE_READY", "")
-        marker = Path(ready)
-        if (marker.is_absolute() and marker.name == "ready" and not marker.parent.is_symlink()
-                and marker.parent.name.startswith(".micro-pandora-update-")
-                and marker.parent.parent == Path(sys.executable).resolve().parent.parent):
+    if not (mobile or tv):
+        marker = update_marker()
+        if marker is not None:
             def acknowledge_update():
                 if engine.rootObjects() and any(w.isVisible() for w in app.allWindows()) and host.worker.is_alive():
                     try:

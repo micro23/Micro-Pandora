@@ -343,6 +343,31 @@ def validate_macos_bundle(replacement, release):
                     "-R=" + MAC_HELPER_REQUIREMENT, str(helper)], check=True)
 
 
+MAC_INSTALL_SCRIPT = """#!/bin/sh
+pid=$1; app=$2; replacement=$3; backup=$4; temp=$5
+while /bin/kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.5; done
+if [ -e "$backup" ] || ! /bin/mv "$app" "$backup"; then exit 1; fi
+if ! /bin/mv "$replacement" "$app"; then /bin/mv "$backup" "$app"; exit 1; fi
+# LaunchServices accepting an open request does not guarantee a working player.
+# -W keeps the observer alive until this specific instance exits.
+/usr/bin/open -n -W "$app" --args "--update-ready=$temp/ready" &
+observer=$!
+n=0
+while [ ! -f "$temp/ready" ] && /bin/kill -0 "$observer" 2>/dev/null; do
+  # An unresponsive but running app may still have files open. Retain both
+  # versions and never roll back hours later on a normal quit.
+  [ "$n" -lt 120 ] || exit 1
+  /bin/sleep 0.5
+  n=$((n + 1))
+done
+if [ ! -f "$temp/ready" ]; then
+  /bin/mv "$app" "$replacement" && /bin/mv "$backup" "$app" && /usr/bin/open "$app"
+  exit 1
+fi
+/bin/rm -rf "$backup" "$temp"
+"""
+
+
 def install_macos(release):
     if platform.machine() != "arm64":
         raise ValueError("Automatic Mac updates are available for Apple silicon only.")
@@ -372,16 +397,7 @@ def install_macos(release):
         validate_macos_bundle(replacement, release)
         script = root / "install.sh"
         backup = app.with_name(app.name + f".previous-{os.getpid()}")
-        script.write_text("#!/bin/sh\n"
-            "pid=$1; app=$2; replacement=$3; backup=$4; temp=$5\n"
-            "while /bin/kill -0 \"$pid\" 2>/dev/null; do /bin/sleep 0.5; done\n"
-            "if [ -e \"$backup\" ] || ! /bin/mv \"$app\" \"$backup\"; then exit 1; fi\n"
-            "if ! /bin/mv \"$replacement\" \"$app\"; then /bin/mv \"$backup\" \"$app\"; exit 1; fi\n"
-            "if ! /usr/bin/open \"$app\"; then\n"
-            "  /bin/mv \"$app\" \"$replacement\" && /bin/mv \"$backup\" \"$app\" && /usr/bin/open \"$app\"\n"
-            "  exit 1\n"
-            "fi\n"
-            "/bin/rm -rf \"$backup\" \"$temp\"\n")
+        script.write_text(MAC_INSTALL_SCRIPT)
         script.chmod(0o700)
         subprocess.Popen(["/bin/sh", str(script), str(os.getpid()), str(app),
                           str(replacement), str(backup), str(root)],

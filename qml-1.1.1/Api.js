@@ -45,7 +45,9 @@ function stationScope(row) {
 
 function stationDetail(row, filtering) {
   if (!filtering) return row.live ? ["Live radio", row.location].filter(Boolean).join(" · ") : ""
-  return [stationScope(row), row.location].filter(Boolean).join(" · ")
+  const kind = row.saved === false ? stationScope(row) + " · Play or pin"
+    : row.live ? "Saved · Live radio" : row.path?.startsWith("ST:personal:") ? "Personal" : "Saved · Pandora"
+  return [kind, row.location].filter(Boolean).join(" · ")
 }
 
 // Reuse the existing viewport when saved stations receive live data,
@@ -72,17 +74,36 @@ function updateStationView(entries, rows) {
   }
 }
 
-function filterStations(stations, query) {
-  function key(value) {
-    return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  }
-  var needle = key(query).trim()
+function searchKey(value) {
+  return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+}
+
+// The library view owns its search keys. Other callers get a temporary
+// array. Verify mutable fields again on edits and before reusing a slot.
+function filterStations(stations, query, keys = []) {
+  const needle = searchKey(query).trim()
   if (!needle) return stations
-  var terms = needle.split(/\s+/)
-  return stations.filter(station => {
-    var name = key(station.live ? [station.name, station.callSign, station.frequency, station.location].join(" ") : station.name)
-    return terms.every(term => name.includes(term))
-  })
+  const terms = needle.split(/\s+/)
+  const matches = []
+  keys.length = stations.length
+  for (let row = 0; row < stations.length; ++row) {
+    const station = stations[row]
+    const stored = keys[row]
+    let key
+    if (stored && stored.name === station.name && stored.live === station.live
+        && (!station.live || (stored.call === station.callSign && stored.dial === station.frequency
+          && stored.place === station.location))) {
+      key = stored.key
+    } else {
+      key = searchKey(station.live ? [station.name, station.callSign, station.frequency, station.location].join(" ") : station.name)
+      keys[row] = {key: key, name: station.name, live: station.live, call: station.callSign,
+        dial: station.frequency, place: station.location}
+    }
+    let i = 0
+    while (i < terms.length && key.includes(terms[i])) ++i
+    if (i === terms.length) matches.push(station)
+  }
+  return matches
 }
 
 function clampUnit(value) {
@@ -237,6 +258,12 @@ function themeSwatches(text, fallback) {
     weights.set(color, Math.max(weights.get(color) || 0, i === 0 ? 4 : 1))
   })
   return Array.from(weights, ([color, weight]) => ({color, weight}))
+}
+
+// Limit software backing surfaces to the area of one 1080p frame.
+function visualizerCanvasScale(software, width, height) {
+  if (!software || width <= 0 || height <= 0) return 1
+  return Math.max(1, Math.sqrt(width * height / (1920 * 1080)))
 }
 
 function luma(color) {

@@ -108,6 +108,50 @@ class StationLibraryTests(unittest.TestCase):
         self.assertEqual(len(client.cached_stations()), len(images))
         self.assertEqual(client.station_images, {"ST:1": COVER, "ST:2": "", "ST:3": "", "ST:4": COVER})
 
+    def test_expired_catalog_cannot_modify_the_playback_client(self):
+        self.client.queue.append("next")
+        reader = self.client.catalog_reader()
+        with patch.object(reader, "_post", side_effect=SessionExpired("expired")):
+            with self.assertRaises(SessionExpired):
+                reader.search_factories("artist")
+        self.assertEqual(self.client.station_ids["ST:0:42"], "42")
+        self.assertEqual(self.client.station_images["ST:0:42"], COVER)
+        self.assertIn("ST:7", self.client.locked_stations)
+        self.assertEqual(list(self.client.queue), ["next"])
+        self.assertEqual(self.client.session, TOKEN)
+
+    def test_first_page_can_play_before_the_remaining_pages(self):
+        from threading import Event
+        from native_pandora_bridge import PlaybackBridge
+        gate, entered = Event(), Event()
+        bridge = PlaybackBridge(self.client, lambda *args: None)
+        self.addCleanup(bridge.shutdown)
+        first = [dict(stationId=str(i), name=str(i)) for i in range(1, 51)]
+
+        def respond(endpoint, payload):
+            if payload["startIndex"] == 0:
+                return dict(stations=first, totalStations=51)
+            entered.set()
+            if not gate.wait(5):
+                raise OSError("blocked page")
+            return dict(stations=[dict(stationId="51", name="last")])
+
+        with patch.object(DirectPandora, "request", side_effect=respond):
+            try:
+                bridge._first_library()
+                self.assertTrue(entered.wait(2))
+                self.assertFalse(bridge.stations_loaded)
+                self.assertEqual(len(bridge.stations), 50)
+                with patch.object(bridge, "_select_item", return_value=None) as select:
+                    bridge.command("play", "ST:5")
+                    select.assert_called_once_with("ST:5")
+                self.assertEqual(self.restored().cached_stations(), ROWS)
+            finally:
+                gate.set()
+            bridge.dispatch(*bridge.inbox.get(timeout=3))
+        self.assertTrue(bridge.stations_loaded)
+        self.assertEqual(len(self.restored().cached_stations()), 51)
+
     def test_empty_library_removes_old_preview(self):
         self.assertEqual(self.fetch(self.client), [])
         self.assertFalse(self.path.exists())

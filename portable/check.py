@@ -183,7 +183,7 @@ def tone():
         # Fullscreen, edits, shortcut help and Back all use the same song.
         # A slow renderer must not run out of fixture audio midway through.
         duration = (120 if "--cards" in sys.argv and "--phone" not in sys.argv else
-                    60 if "--rotation-test" in sys.argv or "--visualizers" in sys.argv else 30)
+                    240 if "--visualizers" in sys.argv else 60 if "--rotation-test" in sys.argv else 30)
         file.writeframes(second * duration)
     return raw.getvalue()
 
@@ -471,6 +471,32 @@ def verify(app, phone, store=None, unlock=None):
         if "--live-radio" in sys.argv:
             assert not phone
             expect("service.connected && service.stations.length === 2")
+            assert not js("service.playing")
+            host.media("network-lost")
+            wait()
+            assert locate("offlineStations", window.contentItem()) and js("service.stations.length === 2")
+            host.media("network-ready")
+            wait()
+            assert not locate("offlineStations", window.contentItem())
+            js('panel.libraryFilter = "Pinned"; panel.stationFilter = "none"')
+            wait()
+            click("resetLibrary")
+            expect("!panel.filteringLibrary")
+            print("Offline browsing, reconnection and clearing search with filters passed")
+            from PySide6.QtGui import QAccessible
+            buttons = ("yourStationsTab", "phoneAddStationButton") if phone else ("resetLibrary", "addStationTabButton")
+            for key, title in zip((*buttons, "manageStations"), ("All stations", "Add station", "Manage stations")):
+                button = locate(key, window.contentItem())
+                accessible = QAccessible.queryAccessibleInterface(button)
+                assert accessible and accessible.text(QAccessible.Text.Name) == title, key
+                assert accessible.state().checkable == (key == buttons[0]), key
+                if key in buttons and button.property("iconText"):
+                    glyph = locate("secondaryGlyph", button)
+                    assert glyph and glyph.width() >= 14
+                    for axis, extent in [("X", glyph.width()), ("Y", glyph.height())]:
+                        assert abs(glyph.property("paintedCenter" + axis) - extent / 2) < .5, key
+                    assert max(glyph.property("paintedWidth"), glyph.property("paintedHeight")) <= glyph.width()
+            print("Station action names, selection roles and glyph alignment passed")
             streams = []
             # No audio or images leave the fixture. A saved logo exercises
             # the same image path as the bounded broadcaster cache.
@@ -502,8 +528,12 @@ def verify(app, phone, store=None, unlock=None):
 
             def live_fixture(url, progress, *, control):
                 streams.append(url)
-                progress(500)
-                control.done.wait()
+                # Each live resume is confirmed by fresh decoded audio.
+                elapsed = 0
+                while not control.done.wait(.05):
+                    if not control.paused:
+                        elapsed += 50
+                        progress(elapsed)
 
             def radio_buttons(surface, prefix):
                 row = locate(prefix + "TransportRow", surface.contentItem())
@@ -593,7 +623,9 @@ def verify(app, phone, store=None, unlock=None):
                 host.bridge.dispatch("radio-metadata", host.bridge.generation, ("Fixture Title", "Fixture Artist"))
                 expect('service.radioTitle === "Fixture Title" && service.radioArtist === "Fixture Artist"')
                 expect('service.lyricState === "ready" && service.lyricLines.length === 40')
-                lookup.assert_called_once_with("Fixture Artist", "Fixture Title")
+                lookup.assert_called_once()
+                assert lookup.call_args.args == ("Fixture Artist", "Fixture Title")
+                assert callable(lookup.call_args.kwargs["request"])
                 assert js('service.lyricLines.every(line => line.time === undefined)')
                 assert "Fixture Title" in locate("radioNowPlaying", window.contentItem()).property("text")
                 lines = locate("radioLyricLines", window.contentItem())
@@ -783,9 +815,19 @@ def verify(app, phone, store=None, unlock=None):
             modes = {0: "Spectrum", 1: "Mirror", 2: "Orbit", 4: "Starling",
                      5: "Echo", 6: "Nebula", 7: "Prism"}
             for ident, name in modes.items():
+                outgoing = {5: "flockLoader", 6: "echoLoader"}.get(ident)
+                loader = locate(outgoing, view) if outgoing else None
+                if outgoing:
+                    assert loader and loader.property("active")
                 js(f"service.visualizerMode = {ident}")
+                if outgoing and loader.property("fadeMs") > 0:
+                    assert loader.property("active"), "Outgoing scene dropped before fade"
+                    assert not loader.property("selected")
                 wait(700)
-                assert view.property("animateLevels"), name
+                if outgoing:
+                    assert not loader.property("active"), "Hidden scene still loaded"
+                assert view.property("animateLevels"), (name, "playing", js("service.playing"),
+                                                       "capture", view.property("shouldCapture"))
                 if not phone:
                     assert not js("panel.artworkStage"), name
                     assert abs(wallpaper.property("artworkOpacity") - (.035 if ident == 2 else .34)) < .001, name
@@ -806,6 +848,23 @@ def verify(app, phone, store=None, unlock=None):
                     assert flock.property("elapsed") > before, "Flock clock did not advance"
                 ink = max(difference(off, picture) for picture in pictures)
                 motion = max(difference(pictures[0], picture) for picture in pictures[1:])
+                if (ident in (1, 4) and motion <= 100 and
+                        window.rendererInterface().graphicsApi() == QSGRendererInterface.GraphicsApi.Software):
+                    # A busy threaded Canvas can present one texture for all
+                    # six grabs. Require a fresh paint and the same pixel delta.
+                    from PySide6.QtTest import QSignalSpy
+                    if ident == 4:
+                        canvas = locate("starlingCanvas", flock)
+                    else:
+                        ribbon = view.findChild(QQuickItem, "mirrorShader").parentItem()
+                        canvas = next(item for item in ribbon.childItems() if hasattr(item, "painted"))
+                    painted = QSignalSpy(canvas.painted)
+                    for _ in range(60):
+                        wait(60)
+                        if painted.count():
+                            motion = max(motion, difference(pictures[0], snapshot()))
+                            if motion > 100:
+                                break
                 assert peak > 0.12 and ink > 100 and motion > 100, (name, peak, ink, motion)
                 print(f"{name}: audio {peak:.2f}, drawn {ink} pixels, changing {motion} pixels", flush=True)
             js("service.visualizerMode = 8")
@@ -814,6 +873,16 @@ def verify(app, phone, store=None, unlock=None):
                 seen.append(view.property("displayMode"))
                 view.advanceRandom()
             assert set(seen) == set(modes), seen
+            js('service.listening.preferences.favoriteEffects = "1,7"')
+            seen = []
+            for _ in range(6):
+                view.advanceRandom()
+                seen.append(view.property("displayMode"))
+            assert set(seen) == {1, 7} and all(a != b for a, b in zip(seen, seen[1:])), seen
+            js('service.listening.preferences.favoriteEffects = "4"')
+            view.advanceRandom()
+            assert view.property("displayMode") == 4
+            js('service.listening.preferences.favoriteEffects = ""')
             js("service.visualizerMode = 2")
             wait(100)
             assert view.property("motionAllowed")
@@ -1258,6 +1327,76 @@ def verify(app, phone, store=None, unlock=None):
             finally:
                 QDesktopServices.unsetUrlHandler("https")
             return
+        if "--listening" in sys.argv:
+            expect("service.connected && service.stations.length === 21")
+            field, library = ("query.text", "library") if phone else ("panel.stationFilter", "panel")
+            for number in (21, 19, 21):
+                js(f'{field} = "{number} library"')
+                expect(f'{library}.filteredStations[0]?.path === "ST:{number}"')
+            js(f'{field} = ""')
+            js('openPage("setup")' if phone else 'panel.chooseTab("setup")')
+            wait()
+            click("listeningToolsButton")
+            click("sleep15")
+            expect("service.status.sleepUntil > 0")
+            assert "15 min" in locate("timerStatus", window.contentItem()).property("text")
+            js("service.listening.sleep(0)")
+            expect("!service.status.sleepUntil")
+            click("openVisualizers")
+            click("favoritePrism")
+            expect('service.listening.preferences.favoriteEffects === "7"')
+            click("toolsClose")
+            js('service.listening.requested("Stations")')
+            wait()
+            assert js('service.listening.createCollection("Road trip")')
+            assert not js('service.listening.createCollection("road trip")')
+            js('service.listening.toggleMember("Road trip", "ST:3")')
+            expect('service.listening.collections[0].paths[0] === "ST:3"')
+            first = js('service.orderedStations[1].path')
+            js('service.listening.move(service.orderedStations[1].path, 1)')
+            assert js('service.orderedStations[2].path') == first
+            js('service.listening.requested("Preferences & diagnostics")')
+            wait()
+            diagnostics = locate("playbackDiagnostics", window.contentItem()).property("text")
+            assert "Renderer" in diagnostics and "://" not in diagnostics, "Missing or unsafe diagnostics"
+            locate("radioRegion", window.contentItem()).setProperty("text", "Chicago")
+            click("saveRegion")
+            expect('service.listening.localQuery === "Chicago"')
+            js('service.listening.schedule(true)')
+            expect('["dark", "light"].includes(service.themeMode)')
+            js('service.listening.schedule(false)')
+            click("toolsClose")
+            js('openPage("stations")' if phone else 'panel.chooseTab("stations")')
+            js('service.finishStationCreation({id:"3", path:"ST:3", name:"Library 3 Radio"}, "", true, "Failed")')
+            expect('service.savedPlaybackRetry === "ST:3"')
+            expect('service.listening.failures[0] === "Station start failed"')
+            wait()
+            click("phoneRadioRetry" if phone else "retryBroadcast")
+            expect('!service.savedPlaybackRetry')
+            expect('service.playing && service.listening.recent.length === 1')
+            js('service.listening.requested("Stations")')
+            wait()
+            station_list = locate("organizedStationList", window.contentItem())
+            station_list.positionViewAtEnd()
+            click("showCurrentStation")
+            current = station_list.property("currentIndex")
+            assert current >= 0 and js(f"service.orderedStations[{current}].path") == "ST:3"
+            expect('service.playing && service.stationPath === "ST:3" && !service.pendingStationPick')
+            click("toolsClose")
+            for page in ("Recently played", "Lyrics", "Minimal player"):
+                js('service.listening.requested("' + page + '")')
+                wait()
+                if page == "Minimal player":
+                    click("toolsPlayPause")
+                    expect("!service.playing")
+                    click("toolsPlayPause")
+                    expect("service.playing && service.listening.recent.length === 1")
+                click("toolsClose")
+            js('service.nativeBackend.signOut()')
+            expect('!service.connected && !service.listening.recent.length && !service.listening.collections.length')
+            expect('!service.listening.failures.length && !service.listening.lastFrameRate')
+            print("Listening controls, collections, preferences, playback and sign-out passed")
+            return
         if "--cards" in sys.argv and phone:
             expect('showCards && service.stations.length === 21')
             # Qt keeps the original source URL when the interceptor resolves it
@@ -1479,9 +1618,14 @@ def verify(app, phone, store=None, unlock=None):
             # Exercise both kinds of drawer rows after the first launch pick.
             js("service.togglePin(service.stations[0]); panel.toggleSidebar()")
             expect("service.pinnedStations.length === 1 && !panel.sidebarCollapsed")
-            wait(350)
+            # A busy renderer can deliver the first animation frame after the
+            # timer. Wait for the drawer and its delegates, not an arbitrary delay.
             sidebar = window.findChild(QQuickItem, "stationSidebar")
-            pin = locate("drawerPin_0", window.contentItem())
+            for _ in range(40):
+                pin = locate("drawerPin_0", window.contentItem())
+                if sidebar.width() >= 210 and pin is not None:
+                    break
+                wait(60)
             assert 210 <= sidebar.width() <= 350 and pin is not None, sidebar.width()
             title = locate("centeredStationName", pin)
             assert title.property("text") == pin.property("centeredTitle")
@@ -1575,11 +1719,18 @@ def verify(app, phone, store=None, unlock=None):
             wait()
             click("manageStations")
             expect('panel.stationMode === "manage"')
+            from PySide6.QtGui import QAccessible
+            for action in ("rename", "remove"):
+                target = locate(action + "-ST:2", window.contentItem())
+                info = QAccessible.queryAccessibleInterface(target)
+                label = info.text(QAccessible.Text.Name)
+                assert label.startswith(action.capitalize() + " ") and label.split(maxsplit=1)[1]
+            print("Rename and remove expose the station name")
             click("rename-ST:2")
             field = window.findChild(QQuickItem, "stationNameInput")
             field.setProperty("text", "Night Drive")
             click("confirmStationEdit")
-            expect('service.stations.some(s => s.name === "Night Drive")')
+            expect('!service.editBusy && service.stations.some(s => s.name === "Night Drive")')
             click("remove-ST:2")
             click("cancelStationEdit")
             expect("service.stations.length === 21")
@@ -1690,6 +1841,33 @@ def verify(app, phone, store=None, unlock=None):
         wait()
         email = window.findChild(QQuickItem, "nativeEmailField")
         assert email and email.isVisible() and email.isEnabled()
+        if "--first-sign-in" in sys.argv:
+            password = window.findChild(QQuickItem, "nativePasswordField")
+            remember = window.findChild(QQuickItem, "nativeKeepSignedIn")
+            submit = window.findChild(QQuickItem, "nativeSignInButton")
+            assert remember.isVisible() and remember.property("checked")
+            email.setProperty("text", "  ")
+            password.accepted.emit()
+            assert not submit.isEnabled() and email.hasActiveFocus()
+            email.setProperty("text", "  player@example.invalid  ")
+            password.accepted.emit()
+            assert password.hasActiveFocus() and not submit.isEnabled()
+            remember.setProperty("checked", False)
+            password.setProperty("text", "  fixture  ")
+            assert submit.isEnabled()
+            with patch.object(client, "login", side_effect=PandoraError("Fixture unavailable")) as attempt:
+                submit.clicked.emit()
+                assert not password.property("text")
+                expect("service.nativeBackend.canSignIn && !!service.nativeBackend.error")
+                attempt.assert_called_once_with("player@example.invalid", "  fixture  ", False)
+            assert not remember.property("checked")
+            password.setProperty("text", "fixture")
+            submit.clicked.emit()
+            # Desktop unloads setup as soon as the library opens.
+            assert not password.property("text")
+            expect("service.connected && service.stations.length === 2")
+            print("First sign-in focus, whitespace, opt-out, failure, clearing and retry passed")
+            return
         launcher = window.findChild(QQuickItem, "registerLauncherButton")
         assert launcher and launcher.isVisible() == (not phone and sys.platform != "darwin")
         notice = window.findChild(QQuickItem, "updateNotice")

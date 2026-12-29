@@ -37,11 +37,45 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def fetch(url):
+def bounded_request(current, *, seconds=8, clock=None, transport=None):
+    """Share a network budget across exact, alternate and word-timing lookups."""
+    from time import monotonic
+    now = clock or monotonic
+    deadline = now() + seconds
+
+    def request(url):
+        remaining = deadline - now()
+        if not current() or remaining <= 0:
+            raise TimeoutError("Lyrics lookup expired")
+        if transport:
+            result = transport(url, timeout=min(4, remaining))
+        else:
+            result = fetch(url, timeout=min(4, remaining),
+                           current=lambda: current() and now() < deadline)
+        if not current() or now() >= deadline:
+            raise TimeoutError("Lyrics lookup expired")
+        return result
+    return request
+
+
+def read_response(response, current):
+    """Discard a superseded lookup between socket reads, even on a slow stream."""
+    data = bytearray()
+    while len(data) <= MAX_RESPONSE:
+        if not current():
+            raise TimeoutError("Lyrics lookup expired")
+        chunk = response.read1(min(16384, MAX_RESPONSE + 1 - len(data)))
+        if not chunk:
+            break
+        data.extend(chunk)
+    return data
+
+
+def fetch(url, *, timeout=4, current=lambda: True):
     request = Request(url, headers={"User-Agent": "Micro-Pandora (Omarchy plugin)"})
     try:
-        with build_opener(NoRedirect()).open(request, timeout=4) as response:
-            data = response.read(MAX_RESPONSE + 1)
+        with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+            data = read_response(response, current)
     except HTTPError as error:
         if error.code == 404:
             return None
@@ -171,6 +205,19 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
                    "", clean, flags=re.I).strip() or title
     primary = re.split(r"[,/&]|\b(?:feat|ft|featuring|with|x)\b", artist, flags=re.I)[0].strip()
     failed = False
+    # Match recording descriptors on word boundaries. For example, a title
+    # containing "Alive" does not identify a live performance.
+    def editions(name):
+        tokens = " " + normalize(name.replace("(", " ").replace("[", " ")) + " "
+        return {variant for variant in VARIANTS if " " + variant + " " in tokens}
+
+    def master_year(name):
+        match = re.search(r"\b(\d{4})\s+remaster(?:ed)?\b|\bremaster(?:ed)?\s+(\d{4})\b", name, re.I)
+        return (match[1] or match[2]) if match else ""
+
+    requested_master = master_year(title) or master_year(album)
+    requested = editions(title)
+    requested_artist = normalize(artist)
 
     def query(endpoint, **params):
         nonlocal failed
@@ -192,7 +239,8 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
             if not usable(rec):
                 continue
             performer = rec.get("artistName") or ""
-            if hint.casefold() not in performer.casefold():
+            # Do not let a short artist name match an unrelated longer one.
+            if hint and " " + normalize(hint) + " " not in " " + normalize(performer) + " ":
                 continue
             diff = abs(rec.get("duration", 0) - seconds)
             if seconds and diff > 8:
@@ -207,16 +255,30 @@ def lookup(artist, title, album="", duration="", *, request=fetch):
                              or abs(rec.get("duration", 0) - exact_record.get("duration", 0)) > 2):
                 continue
             anchors, enhanced = timing_profile(lrc, seconds) if WORDS.search(lrc) else ({}, False)
-            penalty = sum(v in name.casefold() and v not in title.casefold() for v in VARIANTS)
+            candidate = editions(name)
+            if candidate - requested:
+                continue
+            # A requested live recording must not silently become a studio take.
+            if "live" in requested and "live" not in candidate:
+                continue
+            year = master_year(name) or master_year(rec.get("albumName") or "")
             if expected and (not enhanced or not follows_recording(anchors, reference)):
                 continue
             score = 220 if track == target else 90 if track and target and (
                 track in target or target in track) else -120
+            if requested_master and year:
+                score += 175 if year == requested_master else -175
+            if candidate == requested:
+                score += 145
+            if requested_artist and normalize(performer) == requested_artist:
+                score += 80
+            if name.casefold() == title.casefold():
+                score += 70
             if source and release and (source in release or release in source):
                 score += 120
             if seconds:
                 score += 160 if diff <= 2 else 110 - diff * 10 if diff <= 5 else 55 - diff * 3
-            score += min(len(TIMED.findall(lrc)), 80) + 60 * enhanced - 500 * penalty
+            score += min(len(TIMED.findall(lrc)), 80) + 60 * enhanced
             if score > high:
                 best, high = rec, score
         return best

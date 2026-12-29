@@ -47,7 +47,7 @@ Item {
   }
 
   function sample(levels, elapsed) {
-    if (!running || !levels.length) return
+    if (!running || !levels.length || !(elapsed > 0) || !isFinite(elapsed)) return
     rearLevels = Api.downsampleBands(levels, rearBands, 0.85)
     const live = Api.downsampleBands(levels, bands, 1)
     for (let i = 0; i < bands; ++i)
@@ -57,7 +57,14 @@ Item {
       progress = next
       return
     }
-    progress = next - 1
+    // A stalled display must not replay an old attack for several frames.
+    const missed = Math.min(depth, Math.floor(next) - 1)
+    progress = next % 1
+    if (missed) {
+      const gap = Array(missed).fill(null)
+      history = gap.concat(history).slice(0, depth)
+      contours = gap.concat(contours).slice(0, depth)
+    }
     const slice = slicePeaks.map((peak, i) => peak * 0.72 + live[i] * 0.28)
     slicePeaks = []
     const audible = slice.some(value => value > 0.015)

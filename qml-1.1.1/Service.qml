@@ -19,7 +19,7 @@ Item {
   property var status: ({})
   property string commandError: ""
   readonly property string lastError: commandError || player.error || pinsError
-  readonly property bool reconnecting: !!status.reconnecting
+  readonly property alias reconnecting: transport.reconnecting
   property var playerSurfaces: []
   property var stationRows: []
   property string stationSnapshot: "[]"
@@ -71,6 +71,19 @@ Item {
   signal stationCreated(string stationPath, string stationName)
   signal stationPickPlaying()
   property string pendingStationPick: ""
+  property string savedPlaybackRetry: ""
+  readonly property string savedPlaybackMessage: savedPlaybackRetry
+    ? "Station saved. Playback couldn’t start." : ""
+  function retrySavedPlayback() {
+    const path = savedPlaybackRetry
+    if (!path || !connected || pendingStationPick) return
+    if (!stations.some(s => s.path === path)) {
+      savedPlaybackRetry = ""
+      return
+    }
+    commandError = ""
+    activateStation(path)
+  }
 
   // Only an explicit selection can dismiss the list. Consume it once, so
   // resume, track changes and status updates never close a reopened drawer.
@@ -163,6 +176,17 @@ Item {
   }
 
   property alias stationSidebarCollapsed: viewPreferences.sidebarCollapsed
+  readonly property alias listening: listeningState
+  ListeningState {
+    id: listeningState
+    service: root
+    preferences: viewPreferences
+    onClearStationHistory: {
+      root.recentPaths = []
+      if (root.libraryScope) viewPreferences.setValue("recent/" + root.libraryScope, "[]")
+    }
+  }
+  property alias motionChoice: viewPreferences.motionChoice
   property alias visualizerMode: viewPreferences.visualizerMode
   property alias lyricsOn: viewPreferences.lyricsOn
   property alias useOmarchyTheme: viewPreferences.useOmarchyTheme
@@ -174,6 +198,13 @@ Item {
     category: "Player"
     property bool sidebarCollapsed: false
     // Settings use this only when no mode is saved; 0 remains Spectrum.
+    property string motionChoice: "full"
+    property string favoriteEffects: ""
+    property real visualIntensity: 1
+    property string localRegion: ""
+    property bool scheduledTheme: false
+    property string manualTheme: "album"
+    property string stationCollections: "{}"
     property int visualizerMode: 8 // Random, matching Visualizer.randomId
     property bool lyricsOn: true
     property bool autoHideStations: true
@@ -218,14 +249,14 @@ Item {
   }
   readonly property bool sessionPending: !connected && player.resumeAllowed && !player.shuttingDown
     && !player.error && (player.initialRestorePending || !player.ready || player.restoring || player.snapshot.connected === undefined)
-  readonly property bool playing: status.status === "Playing"
+  readonly property alias playing: transport.playing
   readonly property bool hasMedia: connected && (title !== "" || artist !== "")
   // Read one snapshot so clearing the old title and starting the handoff
   // cannot briefly route any of the player surfaces to the launch grid.
   readonly property bool playerAvailable: !!status.connected
     && (!!status.switchingStation || !!status.trackId || !!status.radioError || cleanTrackTitle(status.title) !== "")
-  readonly property bool canRate: connected && !!status.canRate
-  readonly property bool canSnooze: connected && !!status.canSnooze
+  readonly property alias canRate: transport.canRate
+  readonly property alias canSnooze: transport.canSnooze
   readonly property bool thumbedDown: !!status.thumbedDown
   readonly property string nativeAudioStream: String(status.audioStream || "")
 
@@ -290,7 +321,7 @@ Item {
   readonly property string lyricsRequestKey: connected && lyricsKey
     ? JSON.stringify([status.trackId, lyricsKey]) : ""
   property int lyricFailures: 0
-  readonly property bool shouldFetchLyrics: lyricsPanelVisible && lyricsOn && lyricsRequestKey !== ""
+  readonly property bool shouldFetchLyrics: (lyricsPanelVisible || listeningState.readingLyrics) && lyricsOn && lyricsRequestKey !== ""
   readonly property real lyricsOffsetSeconds: {
     var _ver = lyricsOffsetRevision
     if (!lyricsKey || liveRadio) return 0
@@ -498,11 +529,22 @@ Item {
     }
   }
 
-  readonly property bool canGoNext: connected && !!status.canGoNext
-  readonly property bool canPlay: !playing && !reconnecting && !startingRadio
-  readonly property bool canPause: reconnecting || startingRadio || (playing && hasMedia)
-  readonly property bool canTogglePlayback: canPause || canPlay
-  readonly property bool canStop: connected && (!!status.trackId || reconnecting)
+  TransportController {
+    id: transport
+    player: root.nativeBackend
+    status: root.status
+    hasMedia: root.hasMedia
+    startingRadio: root.startingRadio
+    radioError: root.radioError
+    stationPath: root.stationPath
+    onRetryStation: path => root.activateStation(path)
+    onBrowse: page => root.openFullPlayer("", page)
+  }
+  readonly property alias canGoNext: transport.canGoNext
+  readonly property alias canPlay: transport.canPlay
+  readonly property alias canPause: transport.canPause
+  readonly property alias canTogglePlayback: transport.canTogglePlayback
+  readonly property alias canStop: transport.canStop
   readonly property bool showTrackTitle: Api.settingOn(setting("showTrackTitle", "On"), "On")
   readonly property bool showArtistName: Api.settingOn(setting("showArtistName", "Off"), "Off")
   readonly property bool showPausedTrack: Api.settingOn(setting("showPausedTrack", "On"), "On")
@@ -582,6 +624,9 @@ Item {
   function applyStatus(parsed) {
     const nextStations = parsed.connected === false ? [] : parsed.stations
     const sourceChanged = (status.musicSource || "pandora") !== (parsed.musicSource || "pandora")
+    if (sourceChanged || !parsed.connected || parsed.libraryScope !== status.libraryScope
+        || (Array.isArray(nextStations) && !nextStations.some(s => s.path === savedPlaybackRetry)))
+      savedPlaybackRetry = ""
     if (sourceChanged) pendingStationPick = ""
     if (sourceChanged || (connected && parsed.connected === false)) {
       clearMusicSearch()
@@ -612,13 +657,16 @@ Item {
     }
     if (parsed.backdropUrl === undefined && parsed.artUrl === status.artUrl)
       parsed.backdropUrl = status.backdropUrl || ""
+    // Apply list changes after scope bindings have cleared the previous library.
+    const previous = status
     status = parsed
+    listeningState.applyMusicChanges(parsed, previous)
     if (radioAvailable && parsed.radioQuery && Array.isArray(parsed.radioMatches))
       radioMatches(parsed.radioQuery, parsed.radioMatches)
     // Pause can arrive before the first live packet. A canceled connection
     // must not leave its card marked Starting or block the next selection.
-    if (!connected || (liveRadio && pendingStationPick === stationPath
-        && (radioError || (parsed.status === "Paused" && !reconnecting)))) pendingStationPick = ""
+    if (!connected || (pendingStationPick === stationPath && !reconnecting && !parsed.switchingStation
+        && (radioError || parsed.status === "Paused" || !parsed.trackId))) pendingStationPick = ""
     else finishStationPickIfPlaying()
   }
 
@@ -626,24 +674,15 @@ Item {
     if (connected) player.refreshStations()
   }
 
-  function play() {
-    if (!canPlay) return
-    if (radioError) activateStation(stationPath)
-    else if (connected && (hasMedia || stationPath)) player.resume()
-    else openFullPlayer("", connected ? "stations" : "setup")
-  }
-
-  function pause() { if (canPause) player.pause() }
-  function stopPlayback() { if (canStop) player.stop() }
-  function togglePlayback() { playing || reconnecting || startingRadio ? pause() : play() }
-  function next() { if (canGoNext) player.next() }
-  function snooze() { if (canSnooze) player.snooze() }
-
-  function rate(rating) {
-    if (status.trackId && canRate) player.rate(String(status.trackId), rating)
-  }
-  function toggleLove() { rate(loved ? "" : "UP") }
-  function ban() { rate(thumbedDown ? "" : "DOWN") }
+  function play() { transport.play() }
+  function pause() { transport.pause() }
+  function stopPlayback() { transport.stopPlayback() }
+  function togglePlayback() { transport.togglePlayback() }
+  function next() { transport.next() }
+  function snooze() { transport.snooze() }
+  function rate(rating) { transport.rate(rating) }
+  function toggleLove() { transport.toggleLove() }
+  function ban() { transport.ban() }
 
   function setVolume(value) {
     if (volumeSupported) player.setVolume(Api.clampUnit(value))
@@ -652,6 +691,10 @@ Item {
 
   function activateStation(path) {
     if (!connected || !Api.isNativeStationPath(path) || (path.startsWith("FM:") && !radioAvailable)) return
+    if (savedPlaybackRetry) {
+      savedPlaybackRetry = ""
+      commandError = ""
+    }
     pendingStationPick = player.play(String(path)) ? String(path) : ""
     finishStationPickIfPlaying()
   }
@@ -726,6 +769,7 @@ Item {
     if (pin === path && !isPinned(path)) togglePin(station, true)
     musicSearchMessage = "Added \"" + (name || "station") + "\" to your stations."
     stationCreated(path, name)
+    savedPlaybackRetry = playbackError && connected ? path : ""
     if (playbackError) {
       commandError = playbackError
       errorTimeout.restart()
@@ -946,7 +990,7 @@ Item {
       if (code !== 0) {
         root.lyricLines = []
         root.lyricState = "unavailable"
-        console.warn("Micro-Pandora lyrics lookup failed:", lyricsErr.text.trim() || ("exit " + code))
+        console.warn("Micro-Pandora lyrics lookup failed:", "exit " + code)
         root.lyricFailures++
         if (root.lyricFailures <= 3) {
           lyricsDebounce.interval = 1500 * Math.pow(2, root.lyricFailures - 1)

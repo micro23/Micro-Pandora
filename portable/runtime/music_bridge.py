@@ -1,5 +1,7 @@
 """Switch between the desktop's original Pandora bridge and an explicitly picked library."""
 from contextlib import suppress
+from copy import copy
+from http.client import HTTPException
 from dataclasses import replace
 from queue import Full
 from threading import Thread
@@ -17,6 +19,17 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         self.original_emit = emit
         self.in_personal = personal.active
         self.pandora_online = None
+        self._selection = None
+        self._scanning = False
+        self._index_job = self._indexed_catalog = self._index_rows = None
+        self._index_id = 0
+        self._locations = []
+        self._known_labels = {}
+        self._index_skipped = 0
+        self._queue_id = 0
+        self._rows = []
+        self._publish_queue = False
+        self._updated_row = None
         super().__init__(personal if self.in_personal else pandora, self.source_emit, **kwargs)
         if self.in_personal:
             self.stations = personal.stations()
@@ -27,6 +40,22 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
             payload["musicSource"] = "personal" if self.in_personal else "pandora"
             if self.in_personal:
                 payload["stationCoverFiles"] = {}
+                if self._indexed_catalog is not None and self._indexed_catalog is not self.personal.data:
+                    self._clear_index()
+                payload["indexBusy"] = self._index_job is not None
+                payload["localIndexId"] = self._index_id
+                payload["indexSkipped"] = self._index_skipped
+                if self._index_rows is not None:
+                    payload["localMusic"] = self._index_rows
+                    self._index_rows = None
+                payload["musicIndex"] = self.personal.cursor
+                payload["queueId"] = self._queue_id
+                if self._publish_queue:
+                    self._publish_queue = False
+                    payload["musicQueue"] = self._rows
+                elif self._updated_row is not None:
+                    payload["musicRow"] = self._updated_row
+                self._updated_row = None
                 payload["skipReason"] = "" if payload["canGoNext"] else "No more songs in this source."
                 # Personal audio must not reuse an account quality or artwork scope.
                 payload["highQualityAvailable"] = True
@@ -47,6 +76,14 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         if personal == self.in_personal:
             return
         self.personal.set_active(personal)
+        self._clear_index()
+        self._known_labels.clear()
+        self._selection = None
+        self._rows = []
+        self._queue_id += 1
+        self._updated_row = None
+        self._publish_queue = False
+        self._cancel_sleep()
         self.close()
         self.in_personal = personal
         self.client = self.personal if personal else self.pandora
@@ -63,7 +100,121 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
             elif restore:
                 self._restore()
 
+    def _clear_index(self):
+        self._index_job = self._indexed_catalog = None
+        self._locations = []
+        self._index_rows = []
+        self._index_skipped = 0
+        self._index_id += 1
+
+    def _browse(self):
+        if self._index_job is not None:
+            return
+        self._clear_index()
+        job = self._index_job = copy(self.personal)
+        known = dict(self._known_labels)
+        self.snapshot()
+
+        def read():
+            def current():
+                return self._index_job is job and not self.artwork_stopped.is_set()
+            try:
+                result = job.local_index(known, current)
+            except (OSError, ValueError, KeyError, TypeError):
+                result = [], [], 1
+            self._publish_result(("index-ready", job, result), current)
+        Thread(target=read, daemon=True, name="local-music-index").start()
+
+    def _play_station(self, station, location=None):
+        if not self.in_personal or (location is None and self.item and self.item.source == station):
+            return super()._play_station(station)
+        self.close(stopped_station=station)
+        # PersonalLibrary replaces its catalog on edits. A shallow copy reads
+        # a consistent catalog and cannot mutate the playing queue.
+        self._selection = (station, copy(self.personal), location)
+        self.snapshot(switching_station=True)
+        self._scan()
+
+    def _scan(self):
+        if self._scanning or self._selection is None:
+            return
+        self._scanning = True
+        job = self._selection
+        station, library, location = job
+
+        def resolve():
+            try:
+                tracks = library.resolve(station)
+                if location is not None and location not in tracks:
+                    raise PandoraError("This file is no longer available. Refresh local music.")
+                result = tracks, library.describe(station, tracks)
+            except PandoraError as error:
+                result = error
+            except (OSError, ValueError, HTTPException):
+                result = PandoraError("Could not read this music source. Check the drive or connection.")
+            self._publish_result(("music-ready", job, result), lambda: True)
+
+        Thread(target=resolve, daemon=True, name="music-source").start()
+
+    def dispatch(self, kind, generation, value):
+        if kind == "index-ready":
+            if generation is self._index_job and self.in_personal:
+                self._index_job = None
+                if generation.data is self.personal.data:
+                    self._indexed_catalog = generation.data
+                    self._locations, self._index_rows, self._index_skipped = value
+                else:
+                    self._clear_index()
+                self.snapshot()
+            return
+        if kind != "music-ready":
+            return super().dispatch(kind, generation, value)
+        self._scanning = False
+        if generation is not self._selection:
+            self._scan()
+            return
+        station, library, location = self._selection
+        self._selection = None
+        if station not in self.stations or library.data is not self.personal.data:
+            self.snapshot()
+            return
+        if isinstance(value, PandoraError):
+            self.snapshot()
+            self.emit("error", {"message": str(value)})
+            return
+        tracks, self._rows = value
+        self._queue_id += 1
+        self._publish_queue = True
+        self.personal.queue = tracks
+        self.personal.cursor = tracks.index(location) if location is not None else 0
+        self._start(self.personal.track(station))
+
     def command(self, name, value):
+        if self._selection and name in ("stop", "pause", "interrupt", "toggle"):
+            self._selection = None
+            self.snapshot()
+            return
+        if name == "music-browse":
+            if self.in_personal:
+                self._browse()
+            return
+        if name == "music-local":
+            if (self.in_personal and self._indexed_catalog is self.personal.data
+                    and isinstance(value, dict) and value.get("catalog") == self._index_id
+                    and type(value.get("index")) is int and 0 <= value["index"] < len(self._locations)):
+                station, location = self._locations[value["index"]]
+                if self._selection is None and (not self.item or self.item.url != location):
+                    self._play_station(station, location)
+            return
+        if name == "music-index":
+            if not self.in_personal or not self.item or not isinstance(value, dict):
+                return
+            index = value.get("index")
+            if (type(index) is int and 0 <= index < len(self._rows)
+                    and value.get("queue") == self._queue_id):
+                self.personal.cursor = index
+                self._start(self.personal.track(self.item.source))
+            return
         if name == "music-source":
             if not isinstance(value, dict) or value.get("source") not in ("personal", "pandora"):
                 raise PandoraError("Choose Personal Library or Pandora.")
@@ -137,6 +288,19 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
                               length_ms=tags.get("duration") or current.length_ms,
                               bitrate_kbps=tags.get("bitrate") or current.bitrate_kbps)
                 if new != current:
+                    if self._rows:
+                        index = self.personal.cursor
+                        row = self._rows[index]
+                        label = " · ".join(filter(None, [new.name, new.artist, new.album]))
+                        if "\n" in row["label"]:
+                            label += "\n" + row["label"].split("\n", 1)[1]
+                        if label and not current.url.startswith("https://"):
+                            self._known_labels[current.url] = label
+                            if len(self._known_labels) > 10000:
+                                self._known_labels.pop(next(iter(self._known_labels)))
+                        if label and label != row["label"]:
+                            self._rows[index] = {"index": index, "label": label}
+                            self._updated_row = self._rows[index]
                     self.item = new
                     self.snapshot()
                 if cover is not None:

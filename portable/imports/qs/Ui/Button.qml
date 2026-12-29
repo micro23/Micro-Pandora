@@ -23,6 +23,7 @@ BorderSurface {
 
   property string text: ""
   property string iconText: ""
+  property bool opticalIcon: true
   property string tooltipText: ""
 
   // State flags (see comment above for paint priority).
@@ -108,7 +109,7 @@ BorderSurface {
   readonly property real _reservedContentLeftInset: _reservedBorderLeft + leftPadding
   // Keyed on the text, not the Texts' visible: a hidden button (a width probe)
   // reports its children invisible too, which would collapse it to padding.
-  readonly property real _iconRoom: root.iconText !== "" ? iconGlyph.implicitWidth + (root.text !== "" ? row.spacing : 0) : 0
+  readonly property real _iconRoom: root.iconText !== "" ? (root.opticalIcon ? root.iconSize : iconGlyph.implicitWidth) + (root.text !== "" ? row.spacing : 0) : 0
   readonly property real _contentNaturalWidth: _iconRoom + (root.text !== "" ? label.implicitWidth : 0)
   // A translated label can outgrow a button laid out at a fixed width (a
   // grid of equal pills): it first spends half the padding, then shrinks to
@@ -142,7 +143,7 @@ BorderSurface {
   scale: mouseArea.pressed ? 0.97 : 1
   Behavior on scale {
     NumberAnimation {
-      duration: Style.duration(mouseArea.pressed ? 45 : 130)
+      duration: Style.duration(mouseArea.pressed ? 85 : 115)
       easing.type: Easing.Bezier
       easing.bezierCurve: Style.easeOut
     }
@@ -179,10 +180,35 @@ BorderSurface {
     anchors.horizontalCenter: root.leftAlign ? undefined : parent.horizontalCenter
     spacing: Style.spacing.controlGap
 
+    Loader {
+      id: optical
+      active: root.opticalIcon && root.iconText !== ""
+      visible: active
+      width: root.iconSize
+      height: width
+      anchors.verticalCenter: parent.verticalCenter
+      rotation: root.iconSpinning ? 0 : root.iconRotation
+      RotationAnimation on rotation {
+        from: 0
+        to: 360
+        duration: Style.duration(900)
+        loops: Animation.Infinite
+        running: optical.active && root.iconSpinning && !Style.reduceMotion
+      }
+      sourceComponent: OpticalGlyph {
+        objectName: "secondaryGlyph"
+        text: root.iconText
+        fontSize: root.iconSize
+        paintedSize: root.iconSize * 0.88
+        color: root.selected ? root._selectedColor : root.foreground
+        Accessible.ignored: true
+      }
+    }
+
     Text {
       id: iconGlyph
       textFormat: Text.PlainText
-      visible: root.iconText !== ""
+      visible: !root.opticalIcon && root.iconText !== ""
       text: root.iconText
       color: root.selected ? root._selectedColor : root.foreground
       font.family: Style.font.family
@@ -196,7 +222,7 @@ BorderSurface {
         to: 360
         duration: Style.duration(900)
         loops: Animation.Infinite
-        running: root.iconSpinning && !Style.reduceMotion
+        running: iconGlyph.visible && root.iconSpinning && !Style.reduceMotion
       }
     }
 

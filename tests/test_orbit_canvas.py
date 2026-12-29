@@ -8,11 +8,11 @@ import unittest
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires the portable Qt runtime")
 class OrbitCanvasTest(unittest.TestCase):
     def test_paused_scene_redraws_when_fullscreen_or_palette_changes(self):
-        from PySide6.QtCore import QUrl
+        from PySide6.QtCore import QElapsedTimer, QUrl
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtQml import QQmlComponent, QQmlEngine
         from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
-        from PySide6.QtTest import QSignalSpy, QTest
+        from PySide6.QtTest import QTest
 
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QGuiApplication.instance() or QGuiApplication([])
@@ -74,11 +74,14 @@ class OrbitCanvasTest(unittest.TestCase):
             # The untextured globe paints before the atlas has decoded.
             # Wait for the texture before comparing rolling landmarks.
             canvas = window.findChild(QQuickItem, "orbitCanvas")
-            loaded = QSignalSpy(canvas.imageLoaded)
+            # A cached or early decode can finish before a signal spy starts
+            # waiting. Pump events and assert the actual texture state instead.
             atlas = canvas.property("atlasUrl")
-            if not canvas.isImageLoaded(atlas):
-                self.assertTrue(loaded.wait(10000), "Orbit atlas did not finish loading")
-            self.assertTrue(canvas.isImageLoaded(atlas), "Orbit atlas failed to decode")
+            deadline = QElapsedTimer()
+            deadline.start()
+            while not canvas.isImageLoaded(atlas) and deadline.elapsed() < 10000:
+                QTest.qWait(25)
+            self.assertTrue(canvas.isImageLoaded(atlas), "Orbit atlas did not load in 10 seconds")
             normal = capture()
             self.assertNotEqual(normal[2], blank[2], "paint Orbit with its palette")
             planet = window.findChild(QQuickItem, "fixtureOrbit")

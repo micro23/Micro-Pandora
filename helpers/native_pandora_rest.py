@@ -251,7 +251,12 @@ def _receipt(url):
 class StationRefresh:
     """A read-only refresh. Only the owner thread may commit it or renew login."""
 
-    def __init__(self, client):
+    def __init__(self, client, page=None):
+        self.page = None
+        if page:
+            keys = [key for key, _ in page]
+            self.page = (dict(page), {k: client.station_ids[k] for k in keys},
+                         client.station_images.copy(), client.locked_stations.copy())
         self.identity = (client._device, client.session, client._library_version)
         self.reader = DirectPandora(session_store=None, connection=client.connection)
         self.reader.session = client.session
@@ -262,7 +267,7 @@ class StationRefresh:
         # No keyring, cache writes, playback queue or shared HTTP connection
         # on this thread. A stale worker cannot sign the active listener out.
         try:
-            self.rows = self.reader.stations()
+            self.rows = self.reader.stations(resume=self.page) if self.page else self.reader.stations()
         except (PandoraError, OSError, ValueError, HTTPException) as error:
             self.error = error
 
@@ -288,6 +293,9 @@ class DirectPandora(RestSession):
         super().__init__(**kwargs)
         self.receipt = receipt
         self.station_cache = station_cache
+        self._reset_state()
+
+    def _reset_state(self):
         self._library_version = 0
         self._library_names = None
         self._confirming_edit = None
@@ -341,8 +349,8 @@ class DirectPandora(RestSession):
         self.station_images, self.locked_stations = images, locked
         return rows
 
-    def station_refresh(self):
-        return StationRefresh(self)
+    def station_refresh(self, page=None):
+        return StationRefresh(self, page)
 
     def _accept_library(self, rows, ids, images, locked):
         names = dict(rows)
@@ -364,10 +372,11 @@ class DirectPandora(RestSession):
             station_library.save(self.station_cache, self._device, list(self._library_names.items()),
                                  self.station_ids, self.station_images, self.locked_stations)
 
-    def stations(self, *, first_page=None):
-        ids, names, images = {}, {}, {}
-        locked = set()
-        for offset in range(0, 500, 50):
+    def stations(self, *, first_page=None, resume=None):
+        # The first page is a transient preview. Only a complete, owner-validated
+        # collection can replace the last good snapshot.
+        names, ids, images, locked = resume or ({}, {}, {}, set())
+        for offset in range(50 if resume else 0, 500, 50):
             result = self.request("/v1/station/getStations", {"pageSize": 50, "startIndex": offset})
             rows = result.get("stations")
             if not isinstance(rows, list):
@@ -394,7 +403,8 @@ class DirectPandora(RestSession):
                 self.station_ids.update(ids)
                 self.station_images = images.copy()
                 self.locked_stations = locked.copy()
-                first_page(list(names.items()))
+                if first_page(list(names.items())) is True:
+                    return None
         return self._accept_library(list(names.items()), ids, images, locked)
 
     def edit_station(self, key, action, name):
@@ -439,7 +449,9 @@ class DirectPandora(RestSession):
         reader = copy(self)
         reader.session_store = reader.station_cache = None
         reader.saved_session = reader.keep_signed_in = False
-        reader.seeds, reader.search_details, reader.search_images = {}, {}, {}
+        # _forget() can run inside request() before the owner sees the result.
+        # Isolate every mutable playback collection, including the track queue.
+        reader._reset_state()
         return reader
 
     def adopt_catalog(self, reader):

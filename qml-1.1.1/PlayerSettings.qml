@@ -71,7 +71,9 @@ Flickable {
 
   function submitDirect() {
     if (!directSignIn || !nativeBackend.canSignIn) return
-    if (nativeBackend.login(directEmail.text, directPassword.text, keepSignedIn.checked)) {
+    if (!directEmail.text.trim()) { directEmail.forceActiveFocus(); return }
+    if (!directPassword.length) { directPassword.forceActiveFocus(); return }
+    if (nativeBackend.login(directEmail.text.trim(), directPassword.text, keepSignedIn.checked)) {
       directPassword.clear()
       nativeSignInStarted()
     }
@@ -302,11 +304,65 @@ Flickable {
               Accessible.checkable: true
               Accessible.checked: selected
               onClicked: {
-                if (root.hasThemeModePreference) root.service.themeMode = selectedMode
+                if (root.hasThemeModePreference) {
+                  if (root.service.listening) root.service.listening.preferences.scheduledTheme = false
+                  root.service.themeMode = selectedMode
+                }
                 else if (root.hasThemePreference) root.service.useOmarchyTheme = index === 1
               }
             }
           }
+        }
+
+        CardHeading {
+          visible: !!root.service && root.service.motionChoice !== undefined
+          Layout.fillWidth: true
+          title: "Visualizer motion"
+          symbol: "󰝚"
+          tone: root.accent
+        }
+        RowLayout {
+          visible: !!root.service && root.service.motionChoice !== undefined
+          Layout.fillWidth: root.phoneAppearance
+          spacing: Style.space(4)
+          Repeater {
+            model: ["Full", "System", "Reduced"]
+            PlayerButton {
+              required property string modelData
+              readonly property string preference: modelData.toLowerCase()
+              objectName: "motionOption" + preference
+              Layout.fillWidth: root.phoneAppearance
+              Layout.minimumWidth: root.phoneAppearance ? 0 : implicitWidth
+              Layout.minimumHeight: root.phoneAppearance ? 44 : 0
+              text: modelData
+              fontFamily: root.displayFamily
+              fontSize: root.readingSize
+              verticalPadding: Style.space(7)
+              radius: Style.space(8)
+              accent: root.accent
+              foreground: root.foreground
+              color: Util.alpha(root.accent, selected ? .37 : hot ? .18 : .045)
+              bordered: true
+              focusable: true
+              selected: !!root.service && root.service.motionChoice === preference
+              Accessible.name: "Visualizer motion, " + modelData
+              Accessible.description: preference === "system" ? "Follow the system motion preference"
+                : preference === "reduced" ? "Keep audio levels without continuous movement" : "Animate all effects"
+              Accessible.checkable: true
+              Accessible.checked: selected
+              onClicked: root.service.motionChoice = preference
+            }
+          }
+        }
+
+        SettingsAction {
+          objectName: "listeningToolsButton"
+          visible: !!root.service?.listening
+          Layout.columnSpan: appearance.columns
+          Layout.fillWidth: true
+          text: "Listening tools"
+          accent: root.accent
+          onClicked: root.service.listening.requested("Listening tools")
         }
 
         RowLayout {
@@ -542,7 +598,8 @@ Flickable {
           visible: keepSignedIn.visible
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: "Save my email and password in this device’s secure storage for automatic sign-in when the session expires."
+          text: !keepSignedIn.checked ? "When this session expires, sign in again with your Pandora password."
+            : "Save my email and password in this device’s secure storage for automatic sign-in when the session expires."
           color: root.muted
           font.family: root.displayFamily
           font.pixelSize: root.readingSize

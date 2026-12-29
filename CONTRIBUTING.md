@@ -48,6 +48,8 @@ python3 -m unittest discover -s tests -p 'test_*radio*.py'
 python3 portable/check.py --live-radio
 python3 portable/check.py --artwork-shutdown
 python3 portable/check_radio_audio.py
+python3 portable/check_progressive_audio.py
+python3 portable/check_window.py
 python3 portable/check_music_sources.py
 ```
 
@@ -74,3 +76,29 @@ done
 ```
 
 Commit the corresponding source and baked bundles together. Run `./scripts/check-shaders.sh` at the repository root to compare every pair byte for byte, including Orbit vertex shaders and Prism. The compiler is a development tool only. The **Verify bundled visualizers** workflow records the tested commit and tool version.
+
+## Check listening tools
+
+After staging, run `python3 portable/check.py --cards --listening` with the offline fixtures. Open Preferences and choose Listening tools. Verify the timer immediately shows the requested duration and that replacing or canceling a timer prevents a late expiry from pausing another track. Confirm that switching listeners closes the panel and clears the in-memory list of recent songs. A history entry opens its station. It cannot request an on-demand replay.
+
+The station organizer resolves saved IDs against the active library. Keep missing IDs during a partial refresh. Up and down controls must stay within the same pinned or unpinned group. A typed region filters the bundled directory and must never request device location. The optional local schedule uses light mode from 07:00 to 19:00. Choosing a manual theme overrides the schedule.
+
+Run `python3 portable/check.py --visualizers` separately. Exercise the whole shuffle, two favorites and a single favorite. Changing intensity must preserve silence. Keep inactive renderers idle and test each motion setting. The software renderer can check changing pixels. Use a device trace for frame pacing and battery measurements.
+
+Install the pinned desktop dependencies from `portable/requirements.txt`, including TinyTag. Run `python3 portable/check_music_sources.py` with Qt Multimedia available. From Music queue, open All local files and search by artist or album before playing the track. Tag scanning runs on demand and limits each file to 1 MiB of requested tag data. Unreadable or unsupported tags fall back to filenames. A blocked scan must allow Pause. Late scan results and stale queue IDs must never start another source. The desktop queue lists song names, relative folders and available tags. Keep absolute paths and playlist URLs out of QML queue rows. On leaving Personal Library, verify that the prior queue is gone.
+
+In **Listening tools → Stations**, scroll away from the station you are playing and choose **Show current station**. Confirm the row comes into view, gets keyboard focus and keeps the same track. Try this inside a collection that omits the current station. The organizer should return to All stations without changing membership.
+
+Open **Preferences & diagnostics** during a delayed response. Check first-byte time and downloaded bytes against the fixture. A known response length shows a percentage. An unknown length shows KiB. The cache readout reports validated files and hits during the last station library lookup. A busy cache must never delay the interface. Sign out and check that the previous listener’s activity is cleared.
+
+The Linux integration job uses the system Python interpreter with GIO, FFmpeg, GNU coreutils and OpenSSL. It runs the detached player, media keys and update rollback cases separately and fails on a skip. Keep the normal Python discovery run for the remaining tests.
+
+### Check listening views without a device
+
+After staging, run `python3 portable/check.py --first-sign-in` with the offline fixture. Check empty-field focus, whitespace in credentials, opting out of saved login and retry after a failed attempt. Run `python3 portable/check.py --live-radio` for offline browsing, reset, station actions and live pause and resume. These tests use synthetic credentials and media.
+
+During a visualizer switch, Starling and Echo must stop sampling as soon as they lose selection. Their final frame can fade for 300 ms. Hidden scenes must unload immediately. Run `python3 -m unittest discover -s tests -p 'test_visualizer_quality.py'` with the portable Qt environment for interrupted transitions and the software render budget.
+
+Run `python3 portable/check_readability.py` with the portable Qt environment. It opens the real lyrics and minimal player views against synthetic data, switches between light and dark themes and replaces the title with a long unbroken name. It checks control placement from 320 × 568 to 1280 × 800. Pass an optional output directory to capture the narrow layouts. Repeat with `QT_FONT_DPI=132` for high-density rendering. Check system text scaling and screen readers separately on the target OS.
+
+Run `python3 -m unittest discover -s tests -p 'test_station_view.py'` to check selection after scrolling a 1,000-row grid and clearing it on sign-out. The rotating-cover case uses the local artwork fixture described above.

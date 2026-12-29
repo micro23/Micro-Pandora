@@ -58,7 +58,15 @@ def check_window():
                 break
             tracker.finish()
             assert read_layout(path)["origin"] == screen_identity(win.screen())["origin"]
-            expected = win.geometry().adjusted(40, 30, -50, -60)
+            original = win.geometry()
+            previous = read_layout(path)
+            tracker.schedule_recovery()
+            win.setGeometry(original.translated(-2 * original.width(), 0))
+            QTest.qWait(350)
+            tracker.finish()
+            assert win.screen().availableGeometry().contains(win.geometry()), win.geometry()
+            assert read_layout(path) == previous
+            expected = original.adjusted(40, 30, -50, -60)
             win.setGeometry(expected)
             QTest.qWait(100)
             win.showMaximized()

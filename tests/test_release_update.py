@@ -178,6 +178,27 @@ class MirrorTests(unittest.TestCase):
 
 
 class ReleaseUpdateTests(unittest.TestCase):
+    def test_mac_install_requires_a_live_player_before_retiring_backup(self):
+        for healthy in (False, True):
+            with self.subTest(healthy=healthy), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                app, backup, work = (root / name for name in ("My Player.app", "previous", "stage"))
+                work.mkdir()
+                replacement = work / "replacement"
+                app.write_text("old")
+                replacement.write_text("new")
+                # Exercise the real shell moves with a local LaunchServices stand-in.
+                fake = root / "open"
+                fake.write_text("#!/bin/sh\n" + ('[ "$1" = -n ] && touch "$5"\n' if healthy else "exit 0\n"))
+                fake.chmod(0o700)
+                script = updater.MAC_INSTALL_SCRIPT.replace("/usr/bin/open", f'"{fake}"').replace(
+                    "--update-ready=$temp/ready", "$temp/ready")
+                result = subprocess.run(["/bin/sh", "-c", script, "fixture", "99999999", app, replacement,
+                                         backup, work], timeout=8)
+                self.assertEqual(result.returncode, 0 if healthy else 1)
+                self.assertEqual(app.read_text(), "new" if healthy else "old")
+                self.assertFalse(backup.exists())
+
     def setUp(self):
         # Exercise the GitHub and offline installer paths without contacting a live mirror.
         self.enterContext(patch.object(updater, "mirror_release", side_effect=OSError("Offline mirror")))

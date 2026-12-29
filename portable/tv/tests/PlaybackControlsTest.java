@@ -54,6 +54,16 @@ public final class PlaybackControlsTest {
   }
 
   public static void main(String[] args) {
+    PlaybackControls.PlaybackIntent original = new PlaybackControls.PlaybackIntent();
+    original.rating = true;
+    original.completed = true;
+    check(!original.takeCompletion());
+    original.rating = false;
+    check(original.takeCompletion());
+    check(!original.takeCompletion());
+    original.autoplay = false;
+    PlaybackControls.PlaybackIntent replacement = new PlaybackControls.PlaybackIntent();
+    check(replacement.autoplay && !replacement.takeCompletion());
     timedMetadata();
     PlaybackControls button = PlaybackControls.move(2, -1);
     check(button == PlaybackControls.TIRED && button.command.equals("snooze"));

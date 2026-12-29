@@ -15,7 +15,10 @@ Item {
   property real nativeTick: 0
   property real previousNativeTick: -1
   property bool calmAudio: false
-  readonly property real riseScale: calmAudio ? .23 : appleSurface ? (fullscreen ? .78 : .62) : .76
+  // Keep the silhouette and ring separation visible in compact windows.
+  readonly property real compactness: Math.max(0, Math.min(1, (220 - height) / 120))
+  readonly property real riseScale: calmAudio ? .23
+    : (appleSurface ? (fullscreen ? .78 : .62) : .76) * (1 - .16 * compactness)
   property bool fullscreen: false
   property real originX: width / 2
   // Some RHI drivers can paint the globe's simple quad while rejecting
@@ -31,12 +34,12 @@ Item {
     return Math.max(0, Math.min(originX - pad, width - originX - pad,
       height * (appleSurface ? (fullscreen ? 1.27 : 1.82) : 1.6)))
   }
-  readonly property real ringHeight: Math.min(ringWidth * .60, height * (appleSurface ? (fullscreen ? .465 : .57) : .49))
+  readonly property real ringHeight: Math.min(ringWidth * (.60 + .035 * compactness), height * (appleSurface ? (fullscreen ? .465 : .57) : .49))
   readonly property real planetRadius: Math.min(ringWidth * (appleSurface ? (fullscreen ? .487 : .503) : .49),
     height * (appleSurface ? (fullscreen ? .455 : .402) : .438))
   readonly property real centerY: Math.min(height - planetRadius - 3,
     height * .53 + (fullscreen ? Math.min(16, height * .047) : 0))
-  readonly property real tilt: .261 * Math.cos(2 * Math.PI * seconds / 27)
+  readonly property real tilt: Math.min(.261, .17 + ringWidth / 2600) * Math.cos(2 * Math.PI * seconds / 27)
   readonly property real beat: moving ? Math.min(1, .60 * envelope.flash + .61 * envelope.pulseStrength * (1 - envelope.pulseAge)) : 0
   readonly property bool drawable: visible && ringWidth > 12 && planetRadius > 6
   // The planet rolls like a ball around its own tilted axis. Keep a common

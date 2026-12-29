@@ -8,6 +8,14 @@ final class StationDrawerNav {
     return !hasTrack && !(changing && !destination.isEmpty());
   }
 
+  // Consume repeats after the first press. Pinning reorders the drawer,
+  // so a second action could otherwise affect a different station.
+  static boolean bookmark(boolean drawer, boolean pinnable, int repeat, Runnable toggle) {
+    if (!drawer || !pinnable) return false;
+    if (repeat == 0) toggle.run();
+    return true;
+  }
+
   static int horizontal(int selected, boolean right, boolean playing) {
     // Reach Add station or Add music even when Right from a row closes the drawer.
     if(right && selected==SEARCH) return ADD;

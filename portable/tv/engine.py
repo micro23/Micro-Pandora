@@ -126,9 +126,20 @@ class TVPandora(DirectPandora):
             nonlocal paged
             preview.accept(json.dumps(dict(rows=self.art_rows(rows, partial=True), radioScope=self.radio_scope)))
             paged = True
+            self.next_page = self.station_refresh(rows)
+            return True
 
+        self.next_page = None
         rows = self.stations(first_page=show_page) if preview is not None else self.stations()
-        return dict(rows=self.art_rows(rows), paged=paged)
+        if paged:
+            return dict(rows=self.merged_rows(self.saved_radio()), paged=True)
+        return dict(rows=self.art_rows(rows), paged=False)
+
+    def launch_refresh(self, paged):
+        if not paged:
+            return self.station_refresh()
+        job, self.next_page = self.next_page, None
+        return job
 
     def search_factories(self, text):
         rows = super().search_factories(text)

@@ -13,6 +13,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.text.*;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.util.*;
@@ -464,7 +468,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void outline(float x, float y, float w, float h, float r, boolean focus) {
     brush.setStyle(Paint.Style.STROKE);
-    brush.setStrokeWidth(focus ? 1.6f : .65f);
+    // Keep the focus ring readable across both light and dark cover art.
+    if (focus) {
+      brush.setStrokeWidth(4.5f);
+      round(x, y, w, h, r, Color.luminance(ink) > .45f ? 0xb0000000 : 0xb0ffffff);
+    }
+    brush.setStrokeWidth(focus ? 2.5f : .65f);
     round(x, y, w, h, r, focus ? ink : alpha(ink, 48));
     brush.setStyle(Paint.Style.FILL);
   }
@@ -715,6 +724,39 @@ final class Deck extends View implements Choreographer.FrameCallback {
     areas[n] = area;
     items[n] = item;
   }
+  // Touch, D-pad alternatives and accessibility use the same selection rules.
+  void activateTarget(int area, int item, boolean held) {
+    if (popup==5) {
+      editIndex=item;
+      removeAction=area==6;
+      manageKey(KEYCODE_ENTER,0);
+    } else if (popup!=0) {
+      choice=item;
+      select();
+    } else if (area==7) {
+      zone=2;
+      sel=item;
+      if (canPinSelection()) pin(entries.get(sel)[0]);
+    } else if (area==11) {
+      if (results) rows(p.rows, false);
+      else library();
+    } else if (area==12) {
+      if (launchGrid()) chooseSection(item);
+      else sectionPicker();
+    } else if (area==8 && !full) {
+      expand();
+    } else if (area==9 && full) {
+      if (p.liveRadio()) p.toggle();
+      else toggleLyrics();
+    } else {
+      zone=area;
+      if (zone==2) sel=item; else col=item;
+      if (zone==2 && canPinSelection()
+          && held) pin(entries.get(sel)[0]);
+      else select();
+    }
+  }
+
   int hit(float x,float y) {
     for (int n=targetCount-1;n>=0;n--)
       if (targets[n].contains(x,y)) return n;
@@ -752,35 +794,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         } else if (n<0) {
           if (pressedArea==-1 && (popup!=0 || full)) key(KEYCODE_BACK,0);
         } else if (areas[n]==pressedArea && items[n]==pressedItem) {
-          if (popup==5) {
-            editIndex=pressedItem;
-            removeAction=pressedArea==6;
-            manageKey(KEYCODE_ENTER,0);
-          } else if (popup!=0) {
-            choice=pressedItem;
-            select();
-          } else if (pressedArea==7) {
-            zone=2;
-            sel=pressedItem;
-            if (canPinSelection()) pin(entries.get(sel)[0]);
-          } else if (pressedArea==11) {
-            if (results) rows(p.rows, false);
-            else library();
-          } else if (pressedArea==12) {
-            if (launchGrid()) chooseSection(pressedItem);
-            else sectionPicker();
-          } else if (pressedArea==8 && !full) {
-            expand();
-          } else if (pressedArea==9 && full) {
-            if (p.liveRadio()) p.toggle();
-            else toggleLyrics();
-          } else {
-            zone=pressedArea;
-            if (zone==2) sel=pressedItem; else col=pressedItem;
-            if (zone==2 && canPinSelection()
-                && e.getEventTime()-e.getDownTime()>=550) pin(entries.get(sel)[0]);
-            else select();
-          }
+          activateTarget(pressedArea, pressedItem, e.getEventTime()-e.getDownTime()>=550);
         }
         nextResults();
         invalidate();
@@ -1848,12 +1862,239 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (full && popup == 0) description += p.liveRadio()
         ? ". Full screen. Tap the artwork or press Back to return."
         : ". Full screen. Tap the visualizer or press Back to return.";
+    if (!full && popup == 0 && (zone == 0 || zone == 1))
+      description += ". " + focusedControl();
     if (!description.equals(getContentDescription())) setContentDescription(description);
+    if (nodes != null) nodes.refresh();
     publish();
     schedule();
   }
 
-  String stationDescription() {
+  // Expose the same controls as the remote, including when the TV has no
+  // touch screen. Let the existing handler enforce popup and playback rules.
+  static final int NAV_ACTION = 0x7f0a0100;
+  static final int[] NAV_KEYS = {KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT,
+      KEYCODE_DPAD_UP, KEYCODE_DPAD_DOWN, KEYCODE_BACK, KEYCODE_MENU};
+  static final String[] NAV_LABELS = {"Left", "Right", "Up", "Down", "Back", "Menu"};
+
+  String focusedControl() {
+    if (full && popup == 0) return "Play or pause";
+    if (popup == 1) return "Choose " + vizOptions[choice];
+    if (popup != 0) return "Select";
+    if (zone == 2) return stationDescription();
+    if (zone == 1 && col >= 0 && col < HeaderControls.values().length) {
+      switch (HeaderControls.values()[col]) {
+        case STATIONS: return "Stations";
+        case VISUALIZER: return "Visualizer";
+        case LYRICS: return "Lyrics";
+        default: return HeaderControls.values()[col].hint;
+      }
+    }
+    if (zone == 0 && p.track != null && col >= 0 && col < PlaybackControls.values().length) {
+      PlaybackControls action = PlaybackControls.values()[col];
+      return action == PlaybackControls.PLAY ? "Play or pause" : action.label;
+    }
+    return "Select";
+  }
+
+  // A Canvas has no native button children. Expose only the targets from
+  // the last completed draw. Never interpret an old node as a different row.
+  private ControlNodes nodes;
+  @Override public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+    if (nodes == null) nodes = new ControlNodes();
+    return nodes;
+  }
+
+  private String targetName(int area, int item) {
+    switch (area) {
+      case 0:
+        PlaybackControls button = PlaybackControls.values()[item];
+        return button == PlaybackControls.PLAY ? "Play or pause" : button.label;
+      case 1:
+        HeaderControls header = HeaderControls.values()[item];
+        switch (header) {
+          case STATIONS: return "Stations";
+          case VISUALIZER: return "Visualizer";
+          case LYRICS: return "Lyrics";
+          default: return header.hint;
+        }
+      case 2: return stationDescription(item);
+      case 3: return (pinned(p.stationId) ? "Unpin " : "Pin ") + p.station;
+      case 4:
+        String[] labels = options();
+        return item < labels.length ? labels[item] : "";
+      case 5:
+      case 6:
+        JSONArray row = p.rows.optJSONArray(item);
+        return row == null ? "" : (area == 5 ? "Rename " : "Remove ") + row.optString(1);
+      case 7:
+        if (item >= entries.size()) return "";
+        String[] entry = entries.get(item);
+        return (pinned(entry[0]) ? "Unpin " : "Pin ") + entry[1];
+      case 8: return full ? "Exit full screen" : "Full screen";
+      case 9: return p.liveRadio() ? "Play or pause" : "Toggle lyrics";
+      case 11: return "Clear search";
+      case 12: return launchGrid() ? SECTIONS[item].title : "Choose list";
+      default: return "";
+    }
+  }
+
+  private String targetKey(int area, int item) {
+    if ((area == 2 || area == 7) && item >= 0 && item < entries.size()) return entries.get(item)[0];
+    if (area == 5 || area == 6) {
+      JSONArray row = p.rows.optJSONArray(item);
+      return row == null ? "" : row.optString(0);
+    }
+    if (area == 3) return p.stationId;
+    return "";
+  }
+
+  private final class ControlNodes extends AccessibilityNodeProvider {
+    final AccessibilityManager manager =
+        (AccessibilityManager)getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+    final int[] ids = new int[targets.length];
+    final String[] labels = new String[targets.length], keys = new String[targets.length];
+    final int[] zones = new int[targets.length], indices = new int[targets.length];
+    int shownPopup = -1, count, focused = -1, serial;
+    boolean shownFull;
+
+    void refresh() {
+      if (!manager.isEnabled()) return;
+      boolean page = shownPopup != popup || shownFull != full;
+      boolean changed = page || count != targetCount;
+      for (int i = 0; i < targetCount; i++) {
+        String label = targetName(areas[i], items[i]);
+        String key = targetKey(areas[i], items[i]);
+        if (page || i >= count || !Objects.equals(keys[i], key) || !label.equals(labels[i])
+            || zones[i] != areas[i] || indices[i] != items[i]) {
+          ids[i] = ++serial;
+          zones[i] = areas[i];
+          indices[i] = items[i];
+          labels[i] = label;
+          keys[i] = key;
+          changed = true;
+        }
+      }
+      shownPopup = popup;
+      shownFull = full;
+      count = targetCount;
+      if (changed) {
+        if (slot(focused) < 0) focused = -1;
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+      }
+    }
+
+    int slot(int id) {
+      if (id < 0 || shownPopup != popup || shownFull != full) return -1;
+      for (int i = 0; i < min(count, targetCount); i++) {
+        if (ids[i] == id && !labels[i].isEmpty() && zones[i] == areas[i] && indices[i] == items[i]
+            && Objects.equals(keys[i], targetKey(areas[i], items[i]))
+            && labels[i].equals(targetName(areas[i], items[i]))) return i;
+      }
+      return -1;
+    }
+
+    @Override public AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
+      if (id == View.NO_ID) {
+        AccessibilityNodeInfo host = AccessibilityNodeInfo.obtain(Deck.this);
+        Deck.this.onInitializeAccessibilityNodeInfo(host);
+        refresh();
+        for (int i = 0; i < count; i++) if (!labels[i].isEmpty()) host.addChild(Deck.this, ids[i]);
+        return host;
+      }
+      int n = slot(id);
+      if (n < 0) return null;
+      AccessibilityNodeInfo node = AccessibilityNodeInfo.obtain(Deck.this, id);
+      node.setParent(Deck.this);
+      node.setPackageName(getContext().getPackageName());
+      node.setClassName(Button.class.getName());
+      node.setContentDescription(labels[n]);
+      node.setVisibleToUser(isShown());
+      node.setEnabled(isEnabled() && !p.closed);
+      node.setClickable(true);
+      node.setFocusable(true);
+      node.setAccessibilityFocused(focused == id);
+      node.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+      node.addAction(focused == id ? AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+                                   : AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+      RectF box = targets[n];
+      float sx = getWidth()/960f, sy = getHeight()/540f;
+      Rect bounds = new Rect(Math.round(box.left*sx), Math.round(box.top*sy),
+                             Math.round(box.right*sx), Math.round(box.bottom*sy));
+      node.setBoundsInParent(bounds);
+      int[] origin = new int[2];
+      getLocationOnScreen(origin);
+      bounds.offset(origin[0], origin[1]);
+      node.setBoundsInScreen(bounds);
+      return node;
+    }
+
+    @Override public AccessibilityNodeInfo findFocus(int type) {
+      return type == AccessibilityNodeInfo.FOCUS_ACCESSIBILITY && focused >= 0
+          ? createAccessibilityNodeInfo(focused) : null;
+    }
+
+    void announce(int id, int type) {
+      if (getParent() == null || id < 0) return;
+      AccessibilityEvent event = AccessibilityEvent.obtain(type);
+      event.setPackageName(getContext().getPackageName());
+      event.setClassName(Button.class.getName());
+      event.setSource(Deck.this, id);
+      getParent().requestSendAccessibilityEvent(Deck.this, event);
+    }
+
+    @Override public boolean performAction(int id, int action, Bundle args) {
+      if (id == View.NO_ID) return Deck.this.performAccessibilityAction(action, args);
+      int n = slot(id);
+      if (n < 0 || !isEnabled() || !isShown() || !hasWindowFocus() || p.closed || !p.foreground) return false;
+      if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+        activateTarget(areas[n], items[n], false);
+        nextResults();
+        invalidate();
+        return true;
+      }
+      if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS && id != focused) {
+        announce(focused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
+        focused = id;
+        announce(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
+        return true;
+      }
+      if (action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS && id == focused) {
+        focused = -1;
+        announce(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
+        return true;
+      }
+      return false;
+    }
+  }
+
+  @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+    super.onInitializeAccessibilityNodeInfo(info);
+    if (!isEnabled() || p.closed) return;
+    info.setClickable(true);
+    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+        AccessibilityNodeInfo.ACTION_CLICK, focusedControl()));
+    for (int i = 0; i < NAV_KEYS.length; ++i) {
+      String label = NAV_LABELS[i];
+      if (full && popup == 0 && i < 4)
+        label = i == 0 ? "Toggle lyrics" : i == 1 ? "Next visualizer" : "Exit full screen";
+      info.addAction(new AccessibilityNodeInfo.AccessibilityAction(NAV_ACTION + i, label));
+    }
+  }
+
+  @Override public boolean performAccessibilityAction(int action, Bundle args) {
+    if (isEnabled() && isShown() && hasWindowFocus() && !p.closed && p.foreground) {
+      if (action == AccessibilityNodeInfo.ACTION_CLICK) return key(KEYCODE_DPAD_CENTER, 0);
+      if (action >= NAV_ACTION && action < NAV_ACTION + NAV_KEYS.length)
+        return key(NAV_KEYS[action - NAV_ACTION], 0);
+    }
+    return super.performAccessibilityAction(action, args);
+  }
+
+  String stationDescription() { return stationDescription(sel); }
+
+  String stationDescription(int sel) {
+    if (sel < -2) return "Stations";
     if (sel == -2) return results ? "Search Pandora and live radio" : "Filter stations";
     if (sel == -1) return results ? "My stations" : p.personalActive ? "Add music" : "Add station";
     if (sel >= entries.size()) return "Settings";
@@ -2380,6 +2621,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   boolean key(int key, int repeat) {
     if (popup == 5) return manageKey(key, repeat);
+    if (key == KEYCODE_BOOKMARK && StationDrawerNav.bookmark(
+        popup == 0 && !full && zone == 2, canPinSelection(), repeat, () -> pin(entries.get(sel)[0]))) {
+      invalidate();
+      return true;
+    }
     if (key == KEYCODE_DPAD_LEFT && popup == 0 && full) {
       if (repeat == 0) toggleLyrics();
       return true;

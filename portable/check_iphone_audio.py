@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from stage import HERE, STAGE
 
@@ -49,6 +49,8 @@ class Station:
 class LockedPhone:
     """Real command path with no QML window or Qt event loop."""
     is_mobile = True
+    _route_offline = False
+    routeOfflineChanged = Mock()
     enqueue = Platform.enqueue
     media = Platform.media
     widget_action = Platform.widget_action
@@ -128,6 +130,7 @@ def verify(api):
             track = engine.track
             try:
                 phone.media("network-lost")
+                assert phone._route_offline and phone.routeOfflineChanged.emit.called
                 assert phone.widget_action("pause", "stale-track")
                 cf.CFRunLoopRunInMode(mode, 0.05, False)
                 if trigger == "widget":

@@ -140,6 +140,18 @@ class AlbumPaletteTests(unittest.TestCase):
                 self.assertEqual(cover_art.extract_art_palette(cover.as_uri()), {})
                 self.assertEqual(cover_art.cover_backdrop_url(cover.as_uri()), "")
 
+    def test_blur_tracks_the_scaled_short_side(self):
+        import struct
+        from subprocess import CompletedProcess
+        header = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+        for width, height, expected in ((1500, 1000, 5.12), (1000, 1500, 5.12), (500, 500, 4.0)):
+            body = header + struct.pack(">II", width, height)
+            output = header + struct.pack(">II", 640, 640)
+            with patch("cover_art.subprocess.run", return_value=CompletedProcess([], 0, output)) as run:
+                cover_art.ffmpeg_image(body, "PNG:-[0]", blur=True)
+                arguments = run.call_args.args[0]
+                self.assertIn(f"gblur=sigma={expected}:", arguments[arguments.index("-vf") + 1])
+
     def test_backdrop_preserves_detail_in_the_source_at_display_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "album with spaces.png"
@@ -282,6 +294,24 @@ class VisualizerRouteTests(unittest.TestCase):
 
 
 class LyricsHelperTests(unittest.TestCase):
+    def test_superseded_queries_and_expired_budgets_do_not_start_new_requests(self):
+        loader = importlib.machinery.SourceFileLoader("lyrics", str(ROOT / "helpers/lyrics"))
+        lyrics = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(lyrics)
+        now, current, calls = 0, True, []
+        request = lyrics.bounded_request(lambda: current, clock=lambda: now,
+                                         transport=lambda url, timeout: calls.append(timeout))
+        request("first")
+        now = 7.5
+        request("last")
+        current = False
+        with self.assertRaises(TimeoutError):
+            request("superseded")
+        current, now = True, 8
+        with self.assertRaises(TimeoutError):
+            request("expired")
+        self.assertEqual(calls, [4, .5])
+
     def _run_lyrics(self, args, responses):
         loader = importlib.machinery.SourceFileLoader("lyrics", str(ROOT / "helpers/lyrics"))
         lyrics = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
@@ -302,6 +332,38 @@ class LyricsHelperTests(unittest.TestCase):
             if code:
                 raise subprocess.CalledProcessError(code, ["lyrics", *args])
             return output.getvalue(), urls
+
+    def test_lyrics_prefers_requested_recording_and_collaboration(self):
+        def candidate(title, artist, label):
+            return {"artistName": artist, "trackName": title, "duration": 180,
+                    "syncedLyrics": "\n".join(f"[00:0{i}.00]{label}" for i in range(1, 8))}
+        rows = [candidate("Alive", "A & B", "studio"),
+                candidate("Alive (Live)", "A", "solo"),
+                candidate("Alive (Live)", "A & B", "duet")]
+        out, _ = self._run_lyrics(["A & B", "Alive (Live)", "", "180"], {"/api/search?": rows})
+        self.assertIn("duet", out)
+        self.assertNotIn("studio", out)
+
+    def test_recording_year_and_incompatible_takes(self):
+        def row(name, tag):
+            return {"artistName": "Singer", "trackName": name, "duration": 201,
+                    "syncedLyrics": ("[00:01.00]" + tag + "\n") * 6}
+        def find(title, *rows):
+            return self._run_lyrics(["Singer", title, "", "201"], {"/api/search?": list(rows)})[0]
+        self.assertIn("correct", find("Signal (2021 Remaster)", row("Signal (1999 Remaster)", "old"),
+                                      row("Signal (Remastered 2021)", "correct")))
+        self.assertEqual(find("Signal", row("Signal (Karaoke)", "wrong")), "")
+        self.assertEqual(find("Signal (Live)", row("Signal", "studio")), "")
+        self.assertIn("normal", find("Alive", row("Alive", "normal")))
+
+    def test_lyrics_cancel_during_response(self):
+        loader = importlib.machinery.SourceFileLoader("lyrics", str(ROOT / "helpers/lyrics"))
+        lyrics = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(lyrics)
+        stream = io.BytesIO(b"x" * 50000)
+        with self.assertRaises(TimeoutError):
+            lyrics.read_response(stream, lambda: stream.tell() == 0)
+        self.assertEqual(stream.tell(), 16384)
 
     def test_network_failure_is_not_reported_as_missing_lyrics(self):
         with self.assertRaises(subprocess.CalledProcessError) as err:

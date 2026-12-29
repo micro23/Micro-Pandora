@@ -41,6 +41,15 @@ def call(action, x="", y="", ms=0):
     return json.loads(engine.dispatch(action, x, y, ms))
 
 
+class DiagnosticPrivacy(unittest.TestCase):
+    def test_runtime_logs_exclude_raw_throwables(self):
+        # Exception messages and stack traces may include a private path or URL.
+        for source in Path(__file__).parent.glob("*.java"):
+            code = source.read_text(encoding="utf-8")
+            self.assertNotIn(".printStackTrace(", code, source.name)
+            self.assertNotRegex(code, r"Log\.[ew]\([^;]*,\s*(e|ex|error|throwable)\s*\)", source.name)
+
+
 class FullscreenTouchRouting(unittest.TestCase):
     def test_fullscreen_has_no_exit_pill_or_special_hit_target(self):
         base = Path(__file__).resolve().parent
@@ -49,10 +58,13 @@ class FullscreenTouchRouting(unittest.TestCase):
         self.assertNotIn('d.target(10,', full)
         self.assertNotIn('"Exit"', full)
         self.assertNotIn('pressedArea==10', deck)
+        self.assertNotIn('area==10', deck)
         # The visible note keeps its touch action; unoccupied visualizer taps
         # dispatch through the normal Back key, as do physical remote keys.
         self.assertIn('d.target(9,', full)
-        self.assertIn('pressedArea==9 && full', deck)
+        self.assertIn('activateTarget(pressedArea, pressedItem,', deck)
+        self.assertIn('activateTarget(areas[n], items[n], false)', deck)
+        self.assertIn('area==9 && full', deck)
         self.assertIn('pressedArea==-1 && (popup!=0 || full)) key(KEYCODE_BACK,0)', deck)
         self.assertIn('key == KEYCODE_BACK || key == KEYCODE_DPAD_UP || key == KEYCODE_DPAD_DOWN', deck)
         self.assertIn('Tap the visualizer or press Back to return', deck)
@@ -426,7 +438,11 @@ class Port(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(engine.DirectPandora, "request", side_effect=serve):
                 response = self.launch(directory, preview)
-            self.assertTrue(response["paged"])
+                self.assertTrue(response["paged"])
+                self.assertEqual(len(response["rows"]), 50)
+                job = engine.client.launch_refresh(True)
+                job.fetch()
+                response["rows"] = call("refresh", job)["rows"]
             self.assertEqual(pages[0]["radioScope"], response["radioScope"])
             self.assertEqual(len(response["rows"]), 51)
             preview.accept.assert_called_once()

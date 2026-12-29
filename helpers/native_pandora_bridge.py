@@ -9,7 +9,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 import signal
 from threading import Event, Thread, Timer
-from time import monotonic
+from time import monotonic, time
 
 from native_pandora import AudioControl, AudioUrlExpired, ConnectionUnavailable, PandoraError, render_audio
 from native_pandora_art import load_artwork
@@ -42,6 +42,7 @@ class PlaybackBridge:
         self.station_art_generation = 0
         self.station_art_paths = {}
         self.station_art_pending = set()
+        self.station_art_repaired = set()
         self.station_art_changed = False
         self.cover = {}
         self.cover_changed = True
@@ -63,6 +64,8 @@ class PlaybackBridge:
         self.offline = False
         self.retry = ""
         self.retry_timer = None
+        self._sleep_timer = None
+        self._sleep_until = 0
         self.retry_delay = 1
         self.retrying_download = False
         self.refresh_collection = False
@@ -93,9 +96,13 @@ class PlaybackBridge:
         self.station_art_scope = urls
         self.station_art_generation = cache.set_library(urls, partial=bool(rows and not self.stations_loaded))
         self.station_art_paths = cache.paths()
+        self.station_art_repaired.intersection_update(urls)
         self.station_art_changed = True
         missing = [url for url in urls if url not in self.station_art_paths]
         self.station_art_pending = set(missing)
+        self._queue_station_art(missing)
+
+    def _queue_station_art(self, missing):
         with suppress(Empty):
             self.station_art_requests.get_nowait()
         if missing:
@@ -103,6 +110,31 @@ class PlaybackBridge:
             if self.station_art_worker is None:
                 self.station_art_worker = Thread(target=self._load_station_art, daemon=True)
                 self.station_art_worker.start()
+
+    def _repair_station_art(self, value):
+        # A decoder may reject pixels even with a valid signature and trailer.
+        # Treat the path as an identity check only. Invalidate by library URL.
+        if not isinstance(value, dict) or self.station_art_cache is None:
+            return
+        url = value.get("url")
+        if (not isinstance(url, str) or not self.client.session
+                or not self.station_art_paths.get(url)
+                or self.station_art_paths[url] != value.get("path")
+                or url in self.station_art_repaired):
+            return
+        self.station_art_repaired.add(url)
+        self.station_art_cache.invalidate(url)
+        del self.station_art_paths[url]
+        self.station_art_pending.add(url)
+        self.station_art_changed = True
+        self.snapshot()
+        # Preserve any queued batch and keep the normal concurrency limit.
+        pending = [url]
+        with suppress(Empty):
+            generation, queued = self.station_art_requests.get_nowait()
+            if generation == self.station_art_generation:
+                pending.extend(other for other in queued if other != url)
+        self._queue_station_art(pending)
 
     def _station_cover_files(self):
         return {**dict.fromkeys(self.station_art_pending), **self.station_art_paths}
@@ -184,6 +216,7 @@ class PlaybackBridge:
     def shutdown(self):
         """Retire this bridge rather than just close the current track."""
         self.artwork_stopped.set()
+        self._cancel_sleep()
         self.close()
         for requests in (self.cover_requests, self.station_art_requests):
             with suppress(Empty):
@@ -216,7 +249,11 @@ class PlaybackBridge:
             if 8 <= average <= 999:
                 bitrate, estimated = average, True
         holding = bool(self.retry or self.retrying_download or (self.offline and item))
+        if self.client.session is None:
+            self._cancel_sleep()
         snapshot = {
+            "hasStationCache": self.station_art_cache is not None,
+            "sleepUntil": self._sleep_until,
             "connected": self.client.session is not None,
             "sessionNotice": getattr(self.client, "session_notice", ""),
             "keychainLocked": getattr(getattr(self.client, "session_store", None), "needs_authorization", False) is True,
@@ -382,8 +419,8 @@ class PlaybackBridge:
             if operation == "started":
                 self._confirm_started()
             if operation == "download":
-                # The portable renderer buffers the full song before decoding.
-                # No samples have played yet. Reuse this item's signed URL.
+                # Reuse this item's URL and transport. Progressive renderers
+                # retain the last played position across a network interruption.
                 self.retrying_download = True
                 self._start_renderer()
         except ConnectionUnavailable:
@@ -481,21 +518,29 @@ class PlaybackBridge:
         self.library_changed = True
         self.snapshot()
 
+    def _continue_library(self, rows):
+        self._refresh_preview(rows)
+        self._preview(rows)
+        return True
+
     @property
     def _has_station_cache(self):
         return isinstance(getattr(self.client, "station_cache", None), (str, Path))
 
     def _first_library(self):
         if self._has_station_cache:
-            rows = self.client.stations(first_page=self._preview)
+            rows = self.client.stations(first_page=self._continue_library)
+            if rows is None:
+                return
         else:
             rows = self.client.stations()
         self.stations = dict(rows)
         self.stations_loaded = True
         self.library_changed = True
 
-    def _refresh_preview(self):
-        job = self.station_refresh = self.client.station_refresh()
+    def _refresh_preview(self, page=None):
+        job = self.station_refresh = (self.client.station_refresh(page) if page
+                                      else self.client.station_refresh())
 
         def fetch():
             job.fetch()
@@ -548,6 +593,7 @@ class PlaybackBridge:
             self.emit("authFinished", {"action": "restore"})
 
     def _sign_out(self):
+        self._cancel_sleep()
         self.station_refresh = None
         self.close()
         self.stations.clear()
@@ -639,6 +685,7 @@ class PlaybackBridge:
                 else:
                     self._start_selected_station(key, refresh_collection=True)
             except (PandoraError, OSError, ValueError, HTTPException):
+                self.snapshot()  # Terminate a failed handoff without retrying creation.
                 result["playbackError"] = "Station saved. Choose it in Stations to retry playback."
         return result
 
@@ -697,6 +744,9 @@ class PlaybackBridge:
         paused = not self.paused if action == "toggle" else action == "pause"
         if self.paused == paused:
             return
+        if not paused and self.item.kind == "live":
+            # A broadcast opens a new connection. Confirm on its first audio tick.
+            self.started = False
         self.audio.set_paused(paused)
         self.paused = paused
         self.snapshot()
@@ -768,7 +818,46 @@ class PlaybackBridge:
         if following:
             self._start(following)
 
+    def _cancel_sleep(self):
+        timer, self._sleep_timer = self._sleep_timer, None
+        self._sleep_until = 0
+        if timer is not None:
+            timer.cancel()
+
+    def _set_sleep(self, minutes):
+        if type(minutes) is not int or not 0 <= minutes <= 180:
+            raise PandoraError("Choose a sleep timer of up to three hours.")
+        self._cancel_sleep()
+        if minutes and self.client.session is not None:
+            # Never call the renderer on a timer thread. The queue verifies
+            # the identity again in case cancellation raced with delivery.
+            def expire():
+                self._publish_result(("sleep", 0, timer), lambda: self._sleep_timer is timer)
+
+            timer = Timer(minutes * 60, expire)
+            timer.daemon = True
+            self._sleep_until = int((time() + minutes * 60) * 1000)
+            self._sleep_timer = timer
+            timer.start()
+        self.snapshot()
+
     def command(self, name, value):
+        if name == "repair-station-art":
+            self._repair_station_art(value)
+            return
+        if name == "clear-station-cache":
+            if self.station_art_cache is not None:
+                self.station_art_generation = self.station_art_cache.set_library(())
+                self.station_art_scope = ()
+                self.station_art_paths.clear()
+                self.station_art_repaired.clear()
+                self.station_art_pending.clear()
+                self.station_art_changed = True
+                self.snapshot()
+            return
+        if name == "sleep-timer":
+            self._set_sleep(value)
+            return
         # Keep interruptions on the playback queue. A route loss, a manual
         # pause or a new track cancels the system's permission to resume.
         if name == "interrupt":
@@ -915,7 +1004,12 @@ class PlaybackBridge:
 
     def dispatch(self, kind, generation, value):
         try:
-            if kind == "library":
+            if kind == "sleep":
+                if value is not None and value is self._sleep_timer:
+                    self._cancel_sleep()
+                    self.command("pause", None)
+                    self.snapshot()
+            elif kind == "library":
                 self._finish_refresh(value)
             elif kind == "station-art":
                 if generation != self.station_art_generation:
@@ -941,7 +1035,7 @@ class PlaybackBridge:
                 if generation == self.generation and value is self.retry_timer and value is not None:
                     self._recover()
             elif kind == "input":
-                request = json.loads(value)
+                request = value if isinstance(value, dict) else json.loads(value)
                 if not isinstance(request, dict):
                     raise PandoraError("Malformed native player command.")
                 self.command(request.get("action"), request.get("value"))

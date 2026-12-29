@@ -29,19 +29,21 @@ Item {
   property real pending: 0
 
   function advance(dt) {
-    pending += dt
+    if (!(dt > 0) || !isFinite(dt)) return
+    pending += Math.min(dt, 0.1)
     // A detached or software canvas stays at 30 Hz. The mesh can follow
     // the display clock without repainting or uploading a full-screen bitmap.
     const accelerated = Window.window && gpu.visible && gpu.status === ShaderEffect.Compiled
-    // Small display-clock jitter should not turn two 16 ms frames into
-    // one 33 ms jump. Retain the fixed 30 Hz software cadence.
-    if (pending < (accelerated ? .015 : 1 / 30)) return
+    // The GPU updates uniforms only. A 15 ms cutoff skipped alternate
+    // frames on 90 Hz panels, making the flock lag behind the other effects.
+    if (pending <= 0 || (!accelerated && pending < 1 / 30)) return
     const actual = accelerated ? pending : Math.floor(pending * 30) / 30
     pending -= actual
-    const follow = 1 - Math.exp(-actual / 0.20)
+    const follow = 1 - Math.exp(-actual / (envelope.bass > bass ? 0.14 : 0.28))
     bass += (envelope.bass - bass) * follow
-    turn += (envelope.mid - turn) * follow
-    air += (envelope.high - air) * follow
+    // Bank as a group while the wings react to shorter treble accents.
+    turn += (envelope.mid - turn) * (1 - Math.exp(-actual / 0.29))
+    air += (envelope.high - air) * (1 - Math.exp(-actual / (envelope.high > air ? 0.095 : 0.18)))
     waveAge = envelope.pulseAge
     waveStrength = envelope.pulseStrength
     oldWaveAge = envelope.oldPulseAge

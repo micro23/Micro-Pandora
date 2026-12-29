@@ -10,6 +10,7 @@ Button {
   ListView.onPooled: visible = false
   ListView.onReused: visible = true
 
+  property alias repairService: cover.repairService
   property alias stationKey: cover.stationKey
   property alias broadcastBadge: cover.broadcastBadge
   property string thumbnail: ""
@@ -29,7 +30,8 @@ Button {
   Accessible.role: Accessible.Button
   Accessible.selected: active
   Accessible.name: root.centeredTitle || root.rowTitle || root.text
-  Accessible.description: (root.currentStation ? "Current station. " : "") + root.rowDetail
+  Accessible.description: [root.playingStation ? "Now playing" : root.currentStation ? "Current station" : "",
+    root.pinnedInDrawer ? "Pinned" : "", root.rowDetail].filter(Boolean).join(". ")
   Accessible.onPressAction: if (root.enabled) root.clicked()
 
   leftAlign: true
@@ -46,7 +48,7 @@ Button {
   background: currentStation ? Util.alpha(accent, centeredRow ? 0.12 : 0.30)
     : active ? Util.alpha(accent, 0.16) : "transparent"
   color: hot ? Util.alpha(accent, 0.20) : background
-  borderSpec: Border.flat(Util.alpha(accent, centeredRow
+  borderSpec: activeFocus ? Border.flat(foreground, 2) : Border.flat(Util.alpha(accent, centeredRow
     ? active || activeFocus ? 0.85 : hot ? 0.36 : 0
     : currentStation || active ? 0.55 : bordered ? 0.27 : 0), 1)
   rightPadding: playingStation ? Style.space(26) : Style.space(8)

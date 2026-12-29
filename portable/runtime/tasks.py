@@ -142,6 +142,11 @@ def embedded_artwork(cache, image):
 
 class Platform(QObject):
     quitRequested = Signal()
+    routeOfflineChanged = Signal()
+
+    @Property(bool, notify=routeOfflineChanged)
+    def routeOffline(self):
+        return self._route_offline
 
     notifyRequested = Signal(str, str)
     layoutRequested = Signal(bool)
@@ -203,6 +208,7 @@ class Platform(QObject):
         self.last_metadata = None
         self.art_url = ""
         self.media_track = ""
+        self._route_offline = False
         self.network_online = None
         self._theme_mode = "album"
         if sys.platform == "ios":
@@ -297,7 +303,7 @@ class Platform(QObject):
 
     def queue_music_source(self, action, value):
         if self.backend and not self.stopping.is_set():
-            self.backend.write(json.dumps({"action":action,"value":value},ensure_ascii=False))
+            self.backend.sendCommand({"action": action, "value": value})
 
     def show_music_sources(self, restore_pandora):
         from PySide6.QtWidgets import (QApplication,QDialog,QDialogButtonBox,QFileDialog,
@@ -364,6 +370,33 @@ class Platform(QObject):
             self._theme_mode = mode
             self.themeModeChanged.emit()
 
+    @Slot(QObject, result=str)
+    def playbackDetails(self, window):
+        # Query on demand. Avoid device names, track strings and stream URLs.
+        details = []
+        if window is not None and hasattr(window, "rendererInterface"):
+            details.append("Renderer · " + window.rendererInterface().graphicsApi().name)
+        if hasattr(self.audio, "output_description"):
+            description = self.audio.output_description()
+            if description:
+                details.append("Output · " + description)
+        elif getattr(self.audio, "player", None):
+            details.extend(self.audio.stream_details())
+            fmt = self.audio.output.device().preferredFormat()
+            if fmt.isValid():
+                details.append(f"Device preference · {fmt.sampleRate()/1000:g} kHz · {fmt.channelCount()} channels")
+        progress = getattr(self.bridge.audio, "download_progress", None)
+        if progress is not None:
+            details.append(progress.describe())
+        cache = self.bridge.station_art_cache
+        stats = cache.statistics() if cache else None
+        if stats is not None:
+            files, size, hits, requests = stats
+            details.append(f"Station artwork · {files} files · {(size + 1023) // 1024:,} KiB")
+            if requests:
+                details.append(f"Last library lookup · {hits} of {requests} covers cached")
+        return "\n".join(details)
+
     @Slot(str)
     def setThemeMode(self, mode):
         self.themeMode = mode
@@ -407,7 +440,7 @@ class Platform(QObject):
             return
         if kind == "input":
             try:
-                request = json.loads(payload)
+                request = payload if isinstance(payload, dict) else json.loads(payload)
             except (ValueError, RecursionError):
                 return  # The serialized handler reports malformed input.
             action = request.get("action") if isinstance(request, dict) else None
@@ -427,6 +460,10 @@ class Platform(QObject):
     def media(self, command, value=None):
         try:
             if command in ("network-lost", "network-ready"):
+                offline = command == "network-lost"
+                if self._route_offline != offline:
+                    self._route_offline = offline
+                    self.routeOfflineChanged.emit()
                 # NWPathMonitor reports route changes during sleep and wake.
                 # A fully buffered song needs no network. Actual failed requests
                 # enter the normal retry path, which a ready hint can expedite.
@@ -747,11 +784,13 @@ class PortableTask(QObject):
             try:
                 if action == "lyrics":
                     import lyrics
+                    request = lyrics.bounded_request(
+                        lambda: self.action == action and serial == self.serial and not self.platform.stopping.is_set())
                     if len(options) == 4 and options[3] == "radio":
-                        text = lyrics.radio_text(*options[:2])
+                        text = lyrics.radio_text(*options[:2], request=request)
                         result = "#plain\n" + text if text else ""
                     else:
-                        record = lyrics.lookup(*options)
+                        record = lyrics.lookup(*options, request=request)
                         result = record["syncedLyrics"] if record else ""
                 elif action == "release-update":
                     result = self.update(options)
@@ -772,13 +811,21 @@ class PortableTask(QObject):
 
         Thread(target=run, daemon=True).start()
 
+    @Slot("QVariantMap", result=bool)
+    def sendCommand(self, request):
+        if self.action != "native_pandora_link.py":
+            return False
+        try:
+            self.platform.enqueue("input", request)
+        except Full:
+            self.line.emit(json.dumps({"type": "error", "message": "Player busy. Try again."}))
+            return False
+        return True
+
     @Slot(str)
     def write(self, line):
         if self.action == "native_pandora_link.py":
-            try:
-                self.platform.enqueue("input", line)
-            except Full:
-                self.line.emit(json.dumps({"type": "error", "message": "Player busy. Try again."}))
+            self.sendCommand(line)
         elif self.action == "pins_store.py":
             self.background([line])
 

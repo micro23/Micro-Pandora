@@ -11,7 +11,6 @@ import "DesktopTransportPolicy.js" as DesktopTransport
 
 Item {
   id: root
-
   property var shell: null
   property var manifest: null
   property var service: null
@@ -29,7 +28,7 @@ Item {
   function selectResult(index) {
     stationCursor = index
     if (currentTab !== "stations") return
-    if (filteringLibrary) filteredChoice = filteredStations[index]?.path || ""
+    filteredChoice = filteredStations[index]?.path || ""
     // A delegate's Play/Pin action can retain focus after a mouse click.
     // Once the cursor moves, Enter must target the newly highlighted row.
     if (!stationSearch.activeFocus) stationsDeck.forceActiveFocus()
@@ -39,11 +38,11 @@ Item {
     if (!row || !service) return
     acceptAfterSearch = false
     if (!stationSearch.activeFocus) stationsDeck.forceActiveFocus()
-    if (filteringLibrary) filteredChoice = row.path
+    filteredChoice = row.path
     service.togglePin(row)
     const next = stationIndex(filteredStations, row.path)
     if (next >= 0) stationCursor = next
-    if (filteringLibrary) restoreFilteredChoice()
+    restoreFilteredChoice()
   }
   function restoreFilteredChoice() {
     if (!filteredChoice || currentTab !== "stations" || stationMode !== "library") return
@@ -209,11 +208,11 @@ Item {
 
   // Keep ink and surfaces on the same frame during light/dark changes.
   // Artwork crossfades separately. Only decorative colors interpolate.
-  Behavior on accent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on volumeAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on artAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on detailAccent { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
-  Behavior on accentAlt { ColorAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+  Behavior on accent { ColorAnimation { duration: Style.duration(440); easing.type: Easing.OutCubic } }
+  Behavior on volumeAccent { ColorAnimation { duration: Style.duration(440); easing.type: Easing.OutCubic } }
+  Behavior on artAccent { ColorAnimation { duration: Style.duration(440); easing.type: Easing.OutCubic } }
+  Behavior on detailAccent { ColorAnimation { duration: Style.duration(440); easing.type: Easing.OutCubic } }
+  Behavior on accentAlt { ColorAnimation { duration: Style.duration(440); easing.type: Easing.OutCubic } }
   readonly property string fontFamily: Style.font.family
   readonly property string displayFamily: "Adwaita Sans"
   readonly property bool sessionPending: !!(service && service.sessionPending)
@@ -227,9 +226,9 @@ Item {
   readonly property var account: service && service.account ? service.account : null
   readonly property var updater: service ? service.updater : null
   readonly property bool failedRadio: liveRadio && !!service.radioError
-  readonly property string playbackError: failedRadio ? service.radioError : service && service.reconnecting
+  readonly property string playbackError: service?.savedPlaybackMessage || (failedRadio ? service.radioError : service && service.reconnecting
     ? (liveRadio ? "Reconnecting to the broadcast…" : "Waiting for service… Playback will resume automatically.")
-    : service ? service.lastError || "" : ""
+    : service ? service.lastError || "" : "")
   // Fold only the local filter. Pandora gets the original spelling for catalog searches.
   readonly property bool desktopStationControls: !tv && !!service
   readonly property bool radioAvailable: !!service && service.radioAvailable === true && !tv
@@ -258,7 +257,7 @@ Item {
     const term = stationFilter.trim()
     if (libraryFilter === "All") return term
     if (!directoryFilter) return ""
-    return ((libraryFilter === "Local" ? "local " : "national ") + term).trim()
+    return ((libraryFilter === "Local" ? (root.service?.listening?.localQuery || "local") + " " : "national ") + term).trim()
   }
   property var radioResults: []
   property int radioLimit: 30
@@ -341,6 +340,7 @@ Item {
     else if (!filteredStations.length && stationFilter.trim() && libraryFilter === "All") focusAddStation()
     else activateCursorStation()
   }
+  readonly property var searchKeys: new Array(service?.orderedStations?.length || 0)
   readonly property var filteredStations: {
     const all = service ? service.orderedStations || service.stations || [] : []
     if (libraryFilter === "Pinned") return Api.filterStations(service?.pinnedStations || [], stationFilter)
@@ -348,7 +348,7 @@ Item {
       const byPath = new Map(all.map(row => [row.path, row]))
       return Api.filterStations((service?.recentPaths || []).map(path => byPath.get(path)).filter(Boolean), stationFilter)
     }
-    const matches = Api.filterStations(directoryFilter ? [] : all, stationFilter)
+    const matches = directoryFilter ? [] : Api.filterStations(all, stationFilter, searchKeys)
     if (!radioTerm) return matches
     const saved = matches.map(row => Object.assign({}, row, {saved: true}))
     if (!radioResults.length) return saved
@@ -407,6 +407,7 @@ Item {
     var list = keyboardStations
     var playingAt = service ? stationIndex(list, service.stationPath) : -1
     stationCursor = playingAt >= 0 ? playingAt : 0
+    filteredChoice = playingAt >= 0 ? filteredStations[playingAt]?.path || "" : ""
     Qt.callLater(function() {
       if (!root.opened) return
       root.applyPreferredScreen()
@@ -682,7 +683,11 @@ Item {
     currentTab = "stations"
     stationMode = "library"
     stationCursor = 0
-    restoreFilteredChoice()
+    if (!filteringLibrary) {
+      filteredChoice = ""
+      launchGrid.positionViewAtBeginning()
+      searchFlick.positionViewAtBeginning()
+    } else restoreFilteredChoice()
     Qt.callLater(focusStationField)
   }
 
@@ -806,6 +811,7 @@ Item {
   }
   onConnectedChanged: {
     if (!connected) {
+      filteredChoice = ""
       stationFilter = ""
       Qt.callLater(maybeOpenSetup)
     }
@@ -844,6 +850,13 @@ Item {
 
   FloatingWindow {
     id: window
+    ListeningTools { id: listeningTools; playerService: root.service }
+    Shortcut {
+      sequence: "Ctrl+Shift+L"
+      enabled: root.presented && !!root.service?.listening
+      onActivated: root.service.listening.requested("Listening tools")
+    }
+
     visible: root.opened
     title: "Micro-Pandora"
     color: root.surface
@@ -1287,6 +1300,7 @@ Item {
                   spacing: Style.space(6)
 
                   StationTile {
+                    repairService: root.service
                     id: drawerSearch
                     objectName: "searchStationSidebarButton"
                     Layout.fillWidth: true
@@ -1521,6 +1535,7 @@ Item {
                 }
 
                 StationTile {
+                  repairService: root.service
                   objectName: "sidebarPreferencesButton"
                   visible: !root.compactMac // Preferences stays in the top toolbar.
                   Layout.fillWidth: true
@@ -2424,6 +2439,10 @@ Item {
 
                 Visualizer {
                   id: visualizer
+                  diagnostics: root.service?.listening ?? null
+                  favoriteEffects: root.service?.listening?.preferences.favoriteEffects || ""
+                  intensity: root.service?.listening?.preferences.visualIntensity || 1
+                  visualizerMotion: root.service?.motionChoice || "full"
                   orbitSwatches: root.service?.artPalette?.swatches || []
                   objectName: "playerVisualizer"
                   visible: root.effectsAvailable
@@ -2454,7 +2473,7 @@ Item {
                     : Math.max(nowPlayingHero.coverSize + Style.space(56),
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
-                  active: root.effectsAvailable && root.playerPresented
+                  active: root.effectsAvailable && root.playerPresented && !listeningTools.visible
                   lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
                   lyricSinging: lyricsStage.visible && lyricsStage.singingNow
                   backdropColor: windowBackdrop.silhouetteReady && !root.useOmarchyTheme
@@ -2498,9 +2517,8 @@ Item {
                     BorderSurface {
                       Layout.preferredWidth: stationsModeRow.implicitWidth + Style.space(8)
                       Layout.preferredHeight: Style.space(44)
-                      radius: Style.space(10)
-                      color: Util.alpha(root.controlSurface, 0.52)
-                      borderSpec: Border.flat(Util.alpha(root.foreground, 0.14), 1)
+                      color: "transparent"
+                      borderSpec: Border.none()
 
                       Row {
                         id: stationsModeRow
@@ -2508,9 +2526,15 @@ Item {
                         spacing: Style.space(4)
 
                         PlayerButton {
-                          text: stationsDeck.narrowDeck ? "Library" : "Your stations"
+                          objectName: "resetLibrary"
+                          text: root.filteringLibrary ? (stationsDeck.narrowDeck ? "Reset" : "Clear filters")
+                            : stationsDeck.narrowDeck ? "Library" : "All stations"
+                          Accessible.name: root.filteringLibrary ? "Clear search and show all stations" : "All stations"
+                          Accessible.checkable: true
+                          Accessible.checked: active
+                          iconSize: Style.space(16)
                           iconText: "󰐹"
-                          active: root.stationMode === "library"
+                          active: root.stationMode === "library" && !root.filteringLibrary
                           height: Style.space(36)
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
@@ -2523,6 +2547,7 @@ Item {
                             : (hot ? Util.alpha(root.accentAlt, 0.10) : "transparent")
                           borderSpec: active ? Border.flat(Util.alpha(root.accentAlt, 0.38), 1) : Border.none()
                           onClicked: {
+                            root.stationFilter = ""
                             root.libraryFilter = "All"
                             root.focusSearch()
                           }
@@ -2530,6 +2555,8 @@ Item {
 
                         PlayerButton {
                           objectName: "addStationTabButton"
+                          iconSize: Style.space(16)
+                          Accessible.description: root.personalStations ? "Choose files, folders or playlists" : "Open station search and Pandora options"
                           text: root.personalStations ? "Add music" : "Add station"
                           iconText: "󰐕"
                           height: Style.space(36)
@@ -2548,6 +2575,8 @@ Item {
 
                         PlayerButton {
                           objectName: "manageStations"
+                          Accessible.name: active ? "Finish managing stations" : "Manage stations"
+                          Accessible.description: active ? "Return to the library" : "Select stations to organize your library"
                           text: active ? "Done" : "Manage"
                           active: root.stationMode === "manage"
                           height: Style.space(36)
@@ -2612,6 +2641,18 @@ Item {
                     }
                   }
 
+                  Text {
+                    objectName: "offlineStations"
+                    visible: typeof AppPlatform !== "undefined" && AppPlatform.routeOffline === true
+                      && !root.personalStations && root.stationMode === "library"
+                    Layout.fillWidth: true
+                    text: "Offline · Saved stations are still available to browse."
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    wrapMode: Text.Wrap
+                  }
+
                   Row {
                     objectName: "stationQuickFilters"
                     visible: root.radioAvailable && root.stationMode === "library"
@@ -2626,6 +2667,8 @@ Item {
                         text: modelData
                         tooltipText: modelData + " · Alt+" + (index + 1)
                         Accessible.role: Accessible.RadioButton
+                        Accessible.name: modelData + " stations"
+                        Accessible.description: "Filter library, Alt+" + (index + 1)
                         Accessible.checkable: true
                         Accessible.checked: active
                         height: Style.space(stationsDeck.shortDeck ? 30 : 34)
@@ -2740,6 +2783,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: searchResult.height
                             StationTile {
+                              repairService: root.service
                               anchors.fill: parent
                               objectName: "stationResult_" + searchResult.index
                               rowTitle: searchResult.station.name || "Station"
@@ -2880,6 +2924,7 @@ Item {
                       textFormat: Text.PlainText
                       text: root.waitingForRadio ? "Searching live radio…" : root.loadingStations ? "Loading stations…"
                         : !root.connected ? "Sign in through Preferences to load your stations."
+                        : root.service?.reconnecting ? "Waiting for a connection. Saved stations will stay here."
                         : root.radioFailed ? "Radio search unavailable. Please retry."
                         : root.stationFilter.trim() ? "No stations match your search."
                         : root.libraryFilter === "Pinned" ? "Pin stations to keep them here."
@@ -2933,7 +2978,7 @@ Item {
           emphasized: true
           objectName: "playbackErrorBanner"
           visible: root.playbackError !== "" && root.currentTab !== "setup"
-            && (!root.failedRadio || root.currentTab === "nowplaying")
+            && (!!root.service?.savedPlaybackRetry || !root.failedRadio || root.currentTab === "nowplaying")
           z: 2
 
           Text {
@@ -2953,7 +2998,7 @@ Item {
           PlayerButton {
             id: retryStation
             objectName: "retryBroadcast"
-            visible: root.failedRadio
+            visible: root.failedRadio || !!root.service?.savedPlaybackRetry
             anchors.verticalCenter: parent.verticalCenter
             anchors.right: parent.right
             anchors.rightMargin: Style.space(10)
@@ -2964,7 +3009,8 @@ Item {
             accent: root.accent
             onClicked: {
               keyRoot.forceActiveFocus()
-              root.service.play()
+              if (root.service.savedPlaybackRetry) root.service.retrySavedPlayback()
+              else root.service.play()
             }
           }
         }

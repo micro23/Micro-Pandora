@@ -77,7 +77,10 @@ Item {
       error = ""
       connectionChecked = false
     }
-    backend.write(JSON.stringify({ action: action, value: value }) + "\n")
+    const request = { action: action, value: value }
+    // Portable desktop runs in-process. External helpers still use line-delimited JSON.
+    if (typeof backend.sendCommand === "function") return backend.sendCommand(request)
+    backend.write(JSON.stringify(request) + "\n")
     return true
   }
 
