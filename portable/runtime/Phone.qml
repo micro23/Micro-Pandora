@@ -1002,6 +1002,9 @@ Window {
           playing: player.playing
           streamName: player.nativeAudioStream
           modeIndex: player.visualizerMode
+          favoriteEffects: player.listening?.preferences.favoriteEffects || ""
+          intensity: player.listening?.preferences.visualIntensity || 1
+          visualizerMotion: player.motionChoice || "full"
           swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
           backdropColor: phone.base
           lyricsBelow: words.visible
