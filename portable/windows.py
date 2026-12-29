@@ -54,7 +54,7 @@ def build():
         urlretrieve("https://www.python.org/ftp/python/3.13.9/" + python.name, python)
     subprocess.run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform",
                     "win_amd64", "--python-version", "3.13", "--dest", str(wheels),
-                    "PySide6_Addons==6.12.1"], check=True)
+                    "PySide6_Addons==6.12.1", "tinytag==2.3.4"], check=True)
     folder = ROOT / "build" / "windows" / "Micro-Pandora"
     if folder.exists():
         shutil.rmtree(folder)
@@ -66,6 +66,8 @@ def build():
         wheel, = wheels.glob(f"{package}-6.12.1-*-win_amd64.whl")
         with ZipFile(wheel) as archive:
             archive.extractall(runtime)
+    with ZipFile(wheels / "tinytag-2.3.4-py3-none-any.whl") as archive:
+        archive.extractall(runtime)
     (runtime / "python313._pth").write_text("python313.zip\n.\n../app\nimport site\n")
     windows_runtime(runtime)
     resource = folder.parent / "player.res"
