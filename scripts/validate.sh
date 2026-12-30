@@ -60,4 +60,17 @@ for path in sorted(panel.parent.glob("*.qml")):
 if drift:
     sys.exit("Portable-only qs.Ui properties used in plugin QML: " + ", ".join(drift))
 print("no portable-only qs.Ui properties used")
+
+# Match omacom/omarchy-plugin-marketplace field limits so refresh never fails.
+manifest = json.loads((root / "manifest.json").read_text())
+limits = {"id": 128, "name": 120, "version": 64, "author": 120, "description": 500, "license": 120}
+for field, limit in limits.items():
+    value = manifest.get(field)
+    if field == "license" and value is None:
+        continue
+    if not isinstance(value, str) or not value.strip():
+        sys.exit(f"manifest field {field!r} is missing or empty")
+    if len(value.strip()) > limit:
+        sys.exit(f"manifest field {field!r} is {len(value.strip())} chars (marketplace limit is {limit})")
+print("manifest fits marketplace field limits")
 PY

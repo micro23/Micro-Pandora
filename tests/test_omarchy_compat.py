@@ -30,6 +30,34 @@ def declared_properties(qml_path):
 
 
 class OmarchyCompatTests(unittest.TestCase):
+    def test_manifest_meets_marketplace_limits(self):
+        manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("schemaVersion"), 1)
+        limits = {
+            "id": 128,
+            "name": 120,
+            "version": 64,
+            "author": 120,
+            "description": 500,
+            "license": 120,
+        }
+        for field, limit in limits.items():
+            value = manifest.get(field)
+            if field == "license" and value is None:
+                continue
+            self.assertIsInstance(value, str, f"manifest field {field!r} must be a string")
+            normalized = value.strip()
+            self.assertTrue(normalized, f"manifest field {field!r} must not be empty")
+            self.assertIsNone(re.search(r"[\u0000-\u001f\u007f-\u009f]", normalized), f"{field!r} contains control chars")
+            self.assertLessEqual(len(normalized), limit, f"manifest {field!r} is {len(normalized)} chars (limit {limit})")
+        self.assertEqual(manifest["id"], manifest["id"].lower())
+        self.assertFalse(manifest["id"].startswith("omarchy."))
+        section = manifest.get("barWidget", {}).get("defaultSection")
+        if section is not None:
+            self.assertIn(section, {"left", "centerBegin", "center", "centerEnd", "tray", "right"})
+        for entry in manifest.get("entryPoints", {}).values():
+            self.assertTrue((ROOT / entry).is_file(), f"missing entry point: {entry}")
+
     def test_no_portable_only_ui_properties_in_plugin_qml(self):
         qml_dir = active_qml_dir()
         bad = []
