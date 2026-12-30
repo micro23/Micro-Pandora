@@ -4,9 +4,9 @@ Micro-Pandora is a Quickshell plugin with three entry points declared in [manife
 
 | Kind | File | Role |
 | --- | --- | --- |
-| Service | `Service.qml` | Pandora session, audio controls, lyrics, and saved preferences |
+| Service | `Service.qml` | Pandora & live radio session, audio controls, lyrics, collections, and saved preferences |
 | Bar widget | `BarWidget.qml` | Music-note icon and mini player on the Omarchy bar |
-| Panel | `Panel.qml` | Full player, station browser, and settings |
+| Panel | `Panel.qml` | Full player, station browser, Listening tools, and Preferences |
 
 ## Bar
 
@@ -18,39 +18,44 @@ Micro-Pandora is a Quickshell plugin with three entry points declared in [manife
 
 Hyprland can float and center a window titled `Micro-Pandora`.
 
-The header holds the sidebar toggle, visualizer picker, lyrics switch, mini player button, and shortcuts.
+The header holds the sidebar toggle, visualizer picker, lyrics switch, Preferences, shortcuts, full screen, mini player button, and close.
 
-### Stations and settings
+### Stations, live radio, and settings
 
-Search, create, and switch stations or leave feedback directly in Micro-Pandora. [Sign-in and account details](native-sign-in.md)
+Search, create, organize, and switch stations directly in Micro-Pandora. [Sign-in and account details](native-sign-in.md)
 
-- **Search stations** combines saved stations with live broadcasts. Use **Add station** to search the Pandora catalog and live radio. Browse **Pinned**, **Recent**, **Local** or **Nationwide** and scroll for more matches. Pinning a live result saves it locally. A live player keeps the station logo and adds the song and artist when available.
-- **My list** — pinned stations (Tab group 1)
-- **Your stations** — remaining stations (Tab group 2)
-- **Preferences** includes the player theme, account, launcher, lyrics, and updates.
+- **Search stations** combines saved Pandora stations with **4,750+ U.S. live radio broadcasts**. Use **Add station** to search the Pandora catalog and live radio.
+- **Filter chips:** **All**, **Pinned**, **Recent**, **Local**, and **Nationwide**. Scroll to load more matches in batches of 30. Pinning a live result saves it locally without changing playback.
+- **Click-anywhere station cards (v1.4.73):** Click the artwork, title, or padding on any card to play. Drag unfiltered cards or rows to reorder within their pinned or unpinned group (saved per library).
+- **My list** — pinned stations (Tab group 1).
+- **Your stations** — remaining stations (Tab group 2).
+- **Listening tools (`Ctrl+Shift+L`):** Sleep timer (15 / 30 / 60 / 90 min), Recently played (last 25 songs), dedicated Lyrics reader, Minimal player, Station collections, Visualizer intensity & favorite shuffle pool, Local radio region, Personal music queue (up to 10,000 local songs), and Playback diagnostics.
+- **Preferences** includes Lyrics, Auto-hide station list, Manage stations, Player theme, Visualizer motion, Listening tools, Pandora account, App launcher, and App updates.
 
-Press **S** or click the header’s sidebar icon to give the stage the full window width. Preferences stays in the top-right corner and at the bottom of the expanded stations menu. Search and Add station move into the header when the sidebar is hidden.
+Press **S** or click the header's sidebar icon to give the stage the full window width.
 
 ### Now Playing
 
-The stage centers the album cover, track details, and active station. Choose a visualizer in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, Random, and Off. **Random** switches to the next effect in a shuffled sequence every 30 seconds of playback. The current lyric phrase sits above the play button, with the next phrase just below it. At shorter window sizes the artist and track move beside the cover.
+The stage centers the album cover (or broadcast tower / logo for live radio), track details, and active station. Choose a visualizer in the header or press **V** to cycle through Spectrum, Mirror, Orbit, Starling, Echo, Nebula, Prism, Random, and Off. **Random** shuffles all seven effects — or your selected favorites — every 30 seconds of playback. Whole-phrase synced lyrics sit above the footer with a smaller next-phrase preview. Live radio stations show scrollable lyrics (**Page Up / Page Down**) when a track match is found.
 
 ### Footer
 
-Both players center **Play/Pause** between the sleeping note and **Skip**, with the two thumbs on the outside. Choose **Tired of this song** to snooze a song on Pandora while keeping your thumb rating. Pause keeps your place. The **Media Stop** key releases the audio and clears the current track.
-
-Pandora determines whether you can skip or rate the current track. Unavailable controls dim.
+For Pandora tracks, both players center **Play/Pause** between the sleeping note (**Tired of this song**) and **Skip**, with thumbs on the outside. For live radio, only **Play/Pause** and volume appear alongside the **LIVE** badge and pin toggle. Pause disconnects live streams and Play rejoins live. The **Media Stop** key releases the audio stream.
 
 ## Theme
 
-**Preferences → Player theme** switches the full and mini players between **Album cover** and **Omarchy theme**. The choice persists across restarts.
+**Preferences → Player theme** switches between **Album cover** and **Omarchy theme** (standalone desktop and mobile also include **Light** and **Dark**, plus an optional scheduled 7 am–7 pm Light / overnight Dark toggle in Listening tools).
 
-- **Album cover** uses swatches from the current cover for the controls, stage, and visualizers. A softened copy of the artwork fills the full-player backdrop.
-- **Omarchy theme** uses the desktop’s live foreground, background, and accent colors for the player and visualizers. The track cover remains visible as artwork.
+- **Album cover** samples up to 16 mirrored swatches from the current cover for controls, stage, and visualizers. Selecting **Off** restores the full album cover backdrop.
+- **Omarchy theme** follows the desktop's live foreground, background, and accent colors while keeping the album artwork visible.
 
 ## Screenshots
 
-The gallery shows both player sizes, all visualizer modes, the station library, and account settings. Track and station examples use fictional data. [Screenshot gallery](https://micro23.github.io/Micro-Pandora/)
+All screenshots show fictional Pandora stations, demo artwork, nationwide/generic live radio stations, and simulated audio levels at full desktop resolution (`1440×886`). [Interactive gallery](https://micro23.github.io/Micro-Pandora/) · [30-second commercial (MP4)](screenshots/micro-pandora-commercial.mp4)
+
+### 30-second commercial
+
+[![Watch the 30-second Micro-Pandora commercial](screenshots/commercial-poster.webp)](screenshots/micro-pandora-commercial.mp4)
 
 ### Mini player
 
@@ -58,74 +63,46 @@ Left-click the music note in the Omarchy bar to see the current track, transport
 
 [![Mini player with demo artwork and compact playback controls](screenshots/mini-player.webp)](screenshots/mini-player.webp)
 
+### Mini player under the bar
+
+[![Mini player beneath the Omarchy bar](screenshots/mini-bar.webp)](screenshots/mini-bar.webp)
+
 ### Full player
 
-Right-click the music note or open Micro-Pandora from the app launcher. The full player adds station browsing and the visualizer picker.
+Right-click the music note or open Micro-Pandora from the app launcher.
 
-[![Full player with mountain artwork, a station sidebar, and transport controls](screenshots/full-player.webp)](screenshots/full-player.webp)
+[![Full player with Prism visualizer, station sidebar, and transport controls](screenshots/full-player.webp)](screenshots/full-player.webp)
 
 ### Synced lyrics
 
-The main phrase stays still as each word is sung. The next phrase appears below it in smaller type. The shading fits the widest visible line and shrinks as the words change, keeping the visualizer and playback controls in place.
+Whole-phrase display with a smaller preview of the next phrase below. Backing plates hug the widest visible line and clear when vocals end. Press **[** or **]** to adjust timing in 50 ms steps (`\` resets).
 
-The player groups rapid lines and splits longer verses at natural breaks. When the recording has word timing, the player uses it to turn the page. With line timing alone, it estimates the turn within that line. The lyrics clear at the end of the vocals and when you change tracks. Press **[** or **]** to adjust a recording in 50 ms steps.
+[![Whole-phrase synced lyrics with Echo visualizer](screenshots/lyrics.webp)](screenshots/lyrics.webp)
 
-The [older screenshot](screenshots/lyrics.webp) and [timing demo](screenshots/singalong.mp4) show the previous word highlighting.
+### Live radio & unified station browser
 
-### Spectrum
+| Station grid with filters | Nationwide radio cards | Live radio playback & lyrics |
+| --- | --- | --- |
+| [![Unified station grid with filter chips](screenshots/stations.webp)](screenshots/stations.webp) | [![Nationwide live radio filter](screenshots/stations-radio.webp)](screenshots/stations-radio.webp) | [![Live radio playback with scrollable lyrics](screenshots/live-radio.webp)](screenshots/live-radio.webp) |
 
-Read each frequency at the beveled top of its bar. A separate cap lingers at the last peak as the bar falls. Each side mirrors the other. From either edge, the colors run from most common to rarest, and each side gets half of every color’s share of the cover. In Omarchy theme mode the theme accent gets extra weight.
+### Visualizers
 
-[![Spectrum bars and peaks below the album artwork](screenshots/spectrum.webp)](screenshots/spectrum.webp)
-
-### Mirror
-
-A lit fold traces the shape of the spectrum. Watch the quieter reflection below it as peaks run across the ribbon.
-
-[![Mirror waveforms in the full player](screenshots/mirror.webp)](screenshots/mirror.webp)
-
-### Orbit
-
-A storm turns across the sunlit face of a ringed planet as a moon passes in front and behind it. Bass sends a wave through the dust rings, mids open the disc, and treble lights the outer rim.
-
-[![Orbit rings below the album artwork](screenshots/orbit.webp)](screenshots/orbit.webp)
-
-### Starling
-
-Hundreds of small European starlings bank together. A kick sends a wave through the flock, sustained mids deepen the turns, and treble quickens the wingbeats. Each bird picks up the album shade at its position.
-
-[![Banking starlings in the full player](screenshots/starling.webp)](screenshots/starling.webp)
-
-### Echo
-
-The 32 live bars run from bass on the left to treble on the right. Strong beats push them higher, and the player adjusts their range to leave room for lyrics and track details. Below them, each ridge records a moment in the song. Watch a peak pass from the bars into the landscape and travel toward you.
-
-[![Echo bars receding into a trail](screenshots/echo.webp)](screenshots/echo.webp)
-
-### Nebula
-
-Follow the illuminated edge of the cloud. Sustained bass spreads it sideways. Midrange phrases slowly lift its folds, and treble gently lengthens the stars. The stars hold their brightness through individual drum hits.
-
-[![Nebula aurora and fixed stars](screenshots/nebula.webp)](screenshots/nebula.webp)
-
-### Prism
-
-A white beam strikes the glass and spreads into a continuous spectrum. The music controls eight frequency bands within it. Low notes widen the red end, high notes widen the violet end, and each new attack sends a pulse through its own color. A faint reflection follows the light beneath the prism.
-
-[![A white beam enters the glass prism and spreads into a continuous spectrum](screenshots/prism.webp)](screenshots/prism.webp)
-
-### Off
-
-Turns off the visualizer and audio capture while Pandora keeps playing.
-
-[![Full player with the visualizer set to Off](screenshots/off.webp)](screenshots/off.webp)
-
-### Stations and menus
-
-| Station library | Add station |
+| [Spectrum](screenshots/spectrum.webp) | [Mirror](screenshots/mirror.webp) |
 | --- | --- |
-| [![Searchable station library with pin controls](screenshots/stations.webp)](screenshots/stations.webp) | [![Pandora catalog search results with Add station buttons](screenshots/add-station.webp)](screenshots/add-station.webp) |
-| **Preferences** | **Pandora sign-in** |
-| [![Preferences with Album cover selected and a signed-in Pandora session](screenshots/settings.webp)](screenshots/settings.webp) | [![Pandora account form and Check connection button](screenshots/sign-in.webp)](screenshots/sign-in.webp) |
+| [![Spectrum beveled bars](screenshots/spectrum.webp)](screenshots/spectrum.webp) | [![Mirror liquid waves](screenshots/mirror.webp)](screenshots/mirror.webp) |
+| **[Orbit](screenshots/orbit.webp)** | **[Starling](screenshots/starling.webp)** |
+| [![Orbit planet and rings](screenshots/orbit.webp)](screenshots/orbit.webp) | [![Starling murmuration](screenshots/starling.webp)](screenshots/starling.webp) |
+| **[Echo](screenshots/echo.webp)** | **[Nebula](screenshots/nebula.webp)** |
+| [![Echo bars and ridges](screenshots/echo.webp)](screenshots/echo.webp) | [![Nebula drifting aurora](screenshots/nebula.webp)](screenshots/nebula.webp) |
+| **[Prism](screenshots/prism.webp)** | **[Off (full album backdrop)](screenshots/off.webp)** |
+| [![Prism refracting rainbow](screenshots/prism.webp)](screenshots/prism.webp) | [![Off visualizer restoring album backdrop](screenshots/off.webp)](screenshots/off.webp) |
+
+### Listening tools, menus & settings
+
+| Listening tools & sleep timer | Add station |
+| --- | --- |
+| [![Listening tools popup with active sleep timer](screenshots/listening-tools.webp)](screenshots/listening-tools.webp) | [![Pandora catalog search results](screenshots/add-station.webp)](screenshots/add-station.webp) |
+| **Preferences (v1.4.73)** | **Direct Pandora sign-in** |
+| [![Preferences showing Listening tools and options](screenshots/settings.webp)](screenshots/settings.webp) | [![Pandora sign-in form and Check connection](screenshots/sign-in.webp)](screenshots/sign-in.webp) |
 | **Omarchy theme** | **Keyboard shortcuts** |
-| [![Full player following a blue Omarchy theme](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay in the full player](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |
+| [![Full player using Omarchy theme colors](screenshots/omarchy-theme.webp)](screenshots/omarchy-theme.webp) | [![Keyboard shortcuts overlay](screenshots/shortcuts.webp)](screenshots/shortcuts.webp) |
