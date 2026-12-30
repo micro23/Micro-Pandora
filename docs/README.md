@@ -1,10 +1,10 @@
 # Micro-Pandora guides
 
-[![Full player with Prism visualizer and station sidebar](screenshots/full-player.webp)](layout.md#screenshots)
+[![Full player with Prism visualizer and station sidebar](screenshots/v1.4.73/full-player.webp)](layout.md#screenshots)
 
 | I want to… | Guide |
 | --- | --- |
-| Watch the 30-second commercial | [Play commercial MP4](screenshots/micro-pandora-commercial.mp4) |
+| Watch the 30-second commercial | [Play commercial MP4](screenshots/v1.4.73/micro-pandora-commercial.mp4) |
 | Get started or move to the latest version | [Install and update](install.md) |
 | Listen to my first station | [First run](first-run.md) |
 | Understand sign-in, session storage, and network access | [Account and privacy](native-sign-in.md) |

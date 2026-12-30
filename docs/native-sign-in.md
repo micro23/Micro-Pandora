@@ -1,6 +1,6 @@
 # Pandora account and privacy
 
-[![Pandora sign-in and connection test in Micro-Pandora](screenshots/sign-in.webp)](screenshots/sign-in.webp)
+[![Pandora sign-in and connection test in Micro-Pandora](screenshots/v1.4.73/sign-in.webp)](screenshots/v1.4.73/sign-in.webp)
 
 ## Sign in
 

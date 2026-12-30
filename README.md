@@ -6,7 +6,7 @@ Sign in from the player, browse saved Pandora stations alongside **4,750+ live U
 
 [Watch the 30s commercial](#see-it-in-action) · [Platforms & versions](#platforms-and-versions) · [Install](#install) · [Live radio](#regular-and-local-live-radio) · [What's included](#features) · [Screenshots](#screenshots) · [Controls](#controls) · [Uninstall](#uninstall)
 
-[![Micro-Pandora v1.4.73 with the station sidebar open, album artwork, Prism visualizer, and playback controls](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp)
+[![Micro-Pandora v1.4.73 with the station sidebar open, album artwork, Prism visualizer, and playback controls](docs/screenshots/v1.4.73/full-player.webp)](docs/screenshots/v1.4.73/full-player.webp)
 
 ---
 
@@ -14,9 +14,9 @@ Sign in from the player, browse saved Pandora stations alongside **4,750+ live U
 
 Watch the **30-second commercial** highlighting the v1.4.73 desktop player, regular & local live radio, whole-phrase synced lyrics, all seven visualizers, Listening tools, and every supported operating system and version:
 
-[![Watch the 30-second Micro-Pandora commercial](docs/screenshots/commercial-poster.webp)](docs/screenshots/micro-pandora-commercial.mp4)
+[![Watch the 30-second Micro-Pandora commercial](docs/screenshots/v1.4.73/commercial-poster.webp)](docs/screenshots/v1.4.73/micro-pandora-commercial.mp4)
 
-**[▶ Play the 30-second commercial (MP4, with audio)](docs/screenshots/micro-pandora-commercial.mp4)** · **[Interactive gallery & visualizer demos](https://micro23.github.io/Micro-Pandora/#demos)** · **[Release notes](CHANGELOG.md)**
+**[▶ Play the 30-second commercial (MP4, with audio)](docs/screenshots/v1.4.73/micro-pandora-commercial.mp4)** · **[Interactive gallery & visualizer demos](https://micro23.github.io/Micro-Pandora/#demos)** · **[Release notes](CHANGELOG.md)**
 
 ---
 
@@ -69,7 +69,7 @@ Micro-Pandora includes a bundled directory of **4,750+ U.S. live radio stations*
 
 | Unified station grid & filters | Live radio playback & lyrics |
 | --- | --- |
-| [![Station grid with Pandora stations, nationwide streams, and local radio filter chips](docs/screenshots/stations.webp)](docs/screenshots/stations.webp) | [![Live radio playback showing station badge, LIVE indicator, Spectrum visualizer, and scrollable lyrics](docs/screenshots/live-radio.webp)](docs/screenshots/live-radio.webp) |
+| [![Station grid with Pandora stations, nationwide streams, and local radio filter chips](docs/screenshots/v1.4.73/stations.webp)](docs/screenshots/v1.4.73/stations.webp) | [![Live radio playback showing station badge, LIVE indicator, Spectrum visualizer, and scrollable lyrics](docs/screenshots/v1.4.73/live-radio.webp)](docs/screenshots/v1.4.73/live-radio.webp) |
 
 See [how the live radio directory works](portable/README.md#live-radio-on-desktop).
 
@@ -101,27 +101,27 @@ All screenshots are captured at full desktop resolution (`1440×886`) using fict
 
 | Full player (Prism + sidebar) | Mini player in Omarchy bar |
 | --- | --- |
-| [![Full player with Prism visualizer and station sidebar](docs/screenshots/full-player.webp)](docs/screenshots/full-player.webp) | [![Mini player below the Omarchy bar](docs/screenshots/mini-bar.webp)](docs/screenshots/mini-bar.webp) |
+| [![Full player with Prism visualizer and station sidebar](docs/screenshots/v1.4.73/full-player.webp)](docs/screenshots/v1.4.73/full-player.webp) | [![Mini player below the Omarchy bar](docs/screenshots/v1.4.73/mini-bar.webp)](docs/screenshots/v1.4.73/mini-bar.webp) |
 | **Whole-phrase synced lyrics** | **Listening tools & sleep timer** |
-| [![Whole-phrase synced lyrics with Echo visualizer and next-line preview](docs/screenshots/lyrics.webp)](docs/screenshots/lyrics.webp) | [![Listening tools popup with active 30-minute sleep timer](docs/screenshots/listening-tools.webp)](docs/screenshots/listening-tools.webp) |
+| [![Whole-phrase synced lyrics with Echo visualizer and next-line preview](docs/screenshots/v1.4.73/lyrics.webp)](docs/screenshots/v1.4.73/lyrics.webp) | [![Listening tools popup with active 30-minute sleep timer](docs/screenshots/v1.4.73/listening-tools.webp)](docs/screenshots/v1.4.73/listening-tools.webp) |
 | **Nationwide radio filter** | **Add station search** |
-| [![Nationwide live radio cards with broadcast tower badges](docs/screenshots/stations-radio.webp)](docs/screenshots/stations-radio.webp) | [![Pandora catalog search results with Add station buttons](docs/screenshots/add-station.webp)](docs/screenshots/add-station.webp) |
+| [![Nationwide live radio cards with broadcast tower badges](docs/screenshots/v1.4.73/stations-radio.webp)](docs/screenshots/v1.4.73/stations-radio.webp) | [![Pandora catalog search results with Add station buttons](docs/screenshots/v1.4.73/add-station.webp)](docs/screenshots/v1.4.73/add-station.webp) |
 | **Preferences (v1.4.73)** | **Omarchy theme mode** |
-| [![Preferences showing Listening, Lyrics, Player theme, Visualizer motion, and Listening tools](docs/screenshots/settings.webp)](docs/screenshots/settings.webp) | [![Full player matched to the active Omarchy theme](docs/screenshots/omarchy-theme.webp)](docs/screenshots/omarchy-theme.webp) |
+| [![Preferences showing Listening, Lyrics, Player theme, Visualizer motion, and Listening tools](docs/screenshots/v1.4.73/settings.webp)](docs/screenshots/v1.4.73/settings.webp) | [![Full player matched to the active Omarchy theme](docs/screenshots/v1.4.73/omarchy-theme.webp)](docs/screenshots/v1.4.73/omarchy-theme.webp) |
 | **Direct Pandora sign-in** | **Keyboard shortcuts** |
-| [![Sign-in form with Check connection button](docs/screenshots/sign-in.webp)](docs/screenshots/sign-in.webp) | [![Keyboard shortcuts overlay](docs/screenshots/shortcuts.webp)](docs/screenshots/shortcuts.webp) |
+| [![Sign-in form with Check connection button](docs/screenshots/v1.4.73/sign-in.webp)](docs/screenshots/v1.4.73/sign-in.webp) | [![Keyboard shortcuts overlay](docs/screenshots/v1.4.73/shortcuts.webp)](docs/screenshots/v1.4.73/shortcuts.webp) |
 
 ### All seven visualizers + Off
 
-| [Spectrum](docs/screenshots/spectrum.webp) | [Mirror](docs/screenshots/mirror.webp) |
+| [Spectrum](docs/screenshots/v1.4.73/spectrum.webp) | [Mirror](docs/screenshots/v1.4.73/mirror.webp) |
 | --- | --- |
-| ![Spectrum beveled harmonic bars and peak caps](docs/screenshots/spectrum.webp) | ![Mirror symmetric liquid waveforms](docs/screenshots/mirror.webp) |
-| **[Orbit](docs/screenshots/orbit.webp)** | **[Starling](docs/screenshots/starling.webp)** |
-| ![Orbit 3D planet and cover-lit rings](docs/screenshots/orbit.webp) | ![Starling murmuration of hundreds of banking birds](docs/screenshots/starling.webp) |
-| **[Echo](docs/screenshots/echo.webp)** | **[Nebula](docs/screenshots/nebula.webp)** |
-| ![Echo 32 bars receding into rolling ridges](docs/screenshots/echo.webp) | ![Nebula cover-lit drifting aurora](docs/screenshots/nebula.webp) |
-| **[Prism](docs/screenshots/prism.webp)** | **[Off (full album backdrop)](docs/screenshots/off.webp)** |
-| ![Prism glass refracting light into a continuous spectrum](docs/screenshots/prism.webp) | ![Full player with Off visualizer restoring the full album cover backdrop](docs/screenshots/off.webp) |
+| ![Spectrum beveled harmonic bars and peak caps](docs/screenshots/v1.4.73/spectrum.webp) | ![Mirror symmetric liquid waveforms](docs/screenshots/v1.4.73/mirror.webp) |
+| **[Orbit](docs/screenshots/v1.4.73/orbit.webp)** | **[Starling](docs/screenshots/v1.4.73/starling.webp)** |
+| ![Orbit 3D planet and cover-lit rings](docs/screenshots/v1.4.73/orbit.webp) | ![Starling murmuration of hundreds of banking birds](docs/screenshots/v1.4.73/starling.webp) |
+| **[Echo](docs/screenshots/v1.4.73/echo.webp)** | **[Nebula](docs/screenshots/v1.4.73/nebula.webp)** |
+| ![Echo 32 bars receding into rolling ridges](docs/screenshots/v1.4.73/echo.webp) | ![Nebula cover-lit drifting aurora](docs/screenshots/v1.4.73/nebula.webp) |
+| **[Prism](docs/screenshots/v1.4.73/prism.webp)** | **[Off (full album backdrop)](docs/screenshots/v1.4.73/off.webp)** |
+| ![Prism glass refracting light into a continuous spectrum](docs/screenshots/v1.4.73/prism.webp) | ![Full player with Off visualizer restoring the full album cover backdrop](docs/screenshots/v1.4.73/off.webp) |
 
 Explore every view in the [player & screenshot guide](docs/layout.md) or the [interactive gallery](https://micro23.github.io/Micro-Pandora/).
 
@@ -131,7 +131,7 @@ Explore every view in the [player & screenshot guide](docs/layout.md) or the [in
 
 For Pandora tracks, both players put **Play/Pause** in the center, **Tired of this song** (sleeping note — snoozes the song while keeping your thumb rating) on its left, **Skip** on its right, and **Thumbs Down / Up** on the outer ends.
 
-[![Mini player controls](docs/screenshots/mini-player.webp)](docs/screenshots/mini-player.webp)
+[![Mini player controls](docs/screenshots/v1.4.73/mini-player.webp)](docs/screenshots/v1.4.73/mini-player.webp)
 
 | To do this | Shortcut |
 | --- | --- |

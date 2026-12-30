@@ -6,7 +6,7 @@
 4. Pin a favorite to **My list** with its pin button. Pins are stored locally.
 5. Press **Esc** from Now Playing to hide the window and keep listening. Left-click the music note to use the mini player or middle-click to pause and resume.
 
-[![The mini player attached to the Omarchy bar](screenshots/mini-bar.webp)](screenshots/mini-bar.webp)
+[![The mini player attached to the Omarchy bar](screenshots/v1.4.73/mini-bar.webp)](screenshots/v1.4.73/mini-bar.webp)
 
 Choose **Preferences** at the top right or at the bottom of the stations sidebar, or press **P**. You can follow the album cover or your Omarchy colors, add a launcher shortcut, turn lyrics and release checks on or off, and sign out.
 
