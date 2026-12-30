@@ -98,7 +98,7 @@ GridView {
   Component.onCompleted: if (visible) openedOnce = true
   onVisibleChanged: {
     if (visible) openedOnce = true
-    // A retained Play button would otherwise consume Space on Now Playing.
+    // A focused card control would otherwise consume Space on Now Playing.
     else focus = false
   }
   // Use stable slots. Replacing an array model destroys even unchanged
@@ -282,7 +282,7 @@ GridView {
     readonly property bool pinned: !!grid.service && grid.service.isPinned(station.path)
     readonly property bool starting: !!station.path && !!grid.service && grid.service.pendingStationPick === station.path
     readonly property bool highlighted: grid.moving >= 0 ? grid.destination === index
-      : grid.panel.stationCursor === index || hover.hovered
+      : grid.panel.stationCursor === index || hover.hovered || card.activeFocus
     width: grid.cellWidth
     height: grid.cellHeight
     Rectangle {
@@ -300,14 +300,21 @@ GridView {
                                slot.highlighted ? 0.94 : 0.16)
       border.width: slot.highlighted ? 2 : 1
       opacity: grid.moving === slot.index ? 0.55 : 1
-      scale: (grid.desktopCards ? playButton.pressed : cardBody.pressed) ? 0.97
+      scale: cardBody.pressed && !cardBody.held ? 0.97
         : hover.hovered && grid.moving < 0 ? 1.025 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(120) } }
-      Accessible.role: grid.desktopCards ? Accessible.ListItem : Accessible.Button
-      Accessible.name: (grid.desktopCards ? slot.name : "Play " + slot.name)
+      Accessible.role: Accessible.Button
+      Accessible.name: "Play " + slot.name
         + (slot.detail ? ", " + slot.detail : "")
       Accessible.description: slot.starting ? "Starting station" : slot.currentStation ? (grid.service.playing ? "Now playing" : "Paused") : ""
-      Accessible.onPressAction: if (!grid.desktopCards) grid.panel.playStation(slot.station.path)
+      function play() {
+        if (!slot.starting && grid.moving < 0) grid.panel.playStation(slot.station.path)
+      }
+      activeFocusOnTab: grid.desktopCards
+      Keys.onReturnPressed: play()
+      Keys.onEnterPressed: play()
+      Keys.onSpacePressed: play()
+      Accessible.onPressAction: play()
       HoverHandler { id: hover }
       MouseArea {
         id: cardBody
@@ -322,8 +329,7 @@ GridView {
         // Wheel and scrollbar still scroll on desktop. Touch keeps native
         // flicking unless the original press-and-hold gesture starts a drag.
         preventStealing: (held && pressed) || (grid.desktopCards && grid.reorderable)
-        cursorShape: held && pressed ? Qt.ClosedHandCursor : grid.desktopCards
-          ? (grid.reorderable ? Qt.OpenHandCursor : Qt.ArrowCursor) : Qt.PointingHandCursor
+        cursorShape: held && pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
         function beginDrag(mouse) {
           if (pressedPath !== slot.station.path) return
           held = true
@@ -342,10 +348,13 @@ GridView {
             beginDrag(mouse)
         }
         onPositionChanged: mouse => {
-          if (!held && pressed && leftPressed && grid.desktopCards && grid.reorderable) {
+          if (!held && pressed && leftPressed && grid.desktopCards) {
             const point = mapToItem(null, mouse.x, mouse.y)
             const dx = point.x - pressPoint.x, dy = point.y - pressPoint.y
-            if (dx * dx + dy * dy >= cardBody.drag.threshold * cardBody.drag.threshold) beginDrag(mouse)
+            if (dx * dx + dy * dy >= cardBody.drag.threshold * cardBody.drag.threshold) {
+              if (grid.reorderable) beginDrag(mouse)
+              else pressedPath = ""
+            }
           }
           if (held && grid.moving >= 0) grid.targetAt(mapToItem(grid, mouse.x, mouse.y))
         }
@@ -362,8 +371,7 @@ GridView {
         onClicked: mouse => {
           if (held || !pressedPath || pressedPath !== slot.station.path) return
           if (mouse.button === Qt.RightButton) grid.pinStation(slot.station)
-          else if (grid.desktopCards) grid.panel.selectResult(slot.index)
-          else grid.panel.playStation(slot.station.path)
+          else card.play()
         }
       }
 
@@ -387,28 +395,6 @@ GridView {
         decodeSize: 500
         stationKey: slot.station.path || slot.name
         radius: Style.space(10)
-        CardAction {
-          id: playButton
-          stationPath: slot.station.path
-          objectName: "launchPlay_" + slot.index
-          // Keep the call sign and the center of the station logo clear.
-          // Recycled delegates can switch between Pandora and radio.
-          // A single binding avoids conflicting anchors during that switch.
-          x: slot.station.live ? 0 : (parent.width - width) / 2
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: Style.space(slot.station.live ? 0 : 3)
-          visible: grid.desktopCards
-          enabled: grid.moving < 0 && !slot.starting
-          width: Style.space(slot.station.live && grid.compactCards ? 36 : 44)
-          height: Math.min(width, parent.height)
-          diameter: Style.space(34)
-          glyphSize: Style.space(22)
-          glyph: "󰐊"
-          focusable: true
-          accented: slot.highlighted
-          tooltipText: "Play " + slot.name + (slot.detail ? " · " + slot.detail : "")
-          onClicked: grid.panel.playStation(slot.station.path)
-        }
       }
 
       Loader {

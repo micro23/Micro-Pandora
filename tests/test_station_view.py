@@ -123,6 +123,20 @@ class StationViewTests(unittest.TestCase):
         self.assertFalse(expr.hasError(), expr.error().toString())
         return result
 
+    def test_desktop_card_clicks(self):
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+
+        self.js("list.visible = false")
+        self.window.publish(8, "first", False)
+        self.wait(60)
+        card = self.js("deck.itemAtIndex(0).cardItem")
+        for x, y in ((0.5, 0.4), (0.5, 0.9), (0.04, 0.5)):
+            self.window.setProperty("picked", "")
+            point = card.mapToScene(QPointF(card.width() * x, card.height() * y)).toPoint()
+            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.assertEqual(self.window.property("picked"), "ST:0")
+
     def test_thousand_row_recycling_and_immediate_selection(self):
         from PySide6.QtCore import QPointF, Qt
         from PySide6.QtTest import QTest

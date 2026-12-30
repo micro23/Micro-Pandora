@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.73 (desktop)
+
+- Click the artwork, title or padding on a station card to play. Remove the separate play button and keep dragging and pinning independent of playback.
+
 ## 1.4.72 (desktop)
 
 - Keep custom station order separate for each library and retain positions when only part of the list has loaded. Existing unscoped custom orders need to be set again.

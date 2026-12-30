@@ -1069,7 +1069,7 @@ def verify(app, phone, store=None, unlock=None):
             js('service.togglePin(service.stations[0]); panel.focusSearch()')
             expect('panel.currentTab === "stations" && !service.isPinned("ST:1")')
             wait()
-            click("launchPlay_0")
+            click("launchCardBody_0")
             expect('service.stationPath === "ST:1" && service.playing && panel.currentTab === "nowplaying"')
             # Even at minimum size, Media Stop must leave a way to resume
             # the current station without searching for it again.
@@ -1564,7 +1564,6 @@ def verify(app, phone, store=None, unlock=None):
             assert first is not None
             start = first.mapToScene(QPoint(int(first.width()/2), int(first.height() - 25))).toPoint()
             QTest.mouseMove(window, start, 50)
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
             assert js("!service.playing && !service.pendingStationPick")
             assert deck.property("moving") == -1
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
@@ -1592,7 +1591,7 @@ def verify(app, phone, store=None, unlock=None):
             deck.setProperty("contentY", deck.property("contentHeight") - deck.height())
             wait()
             # The third of five cards on the short final row is centered.
-            play = locate("launchPlay_18", window.contentItem())
+            play = locate("launchCardBody_18", window.contentItem())
             assert play is not None
             assert abs(play.mapToScene(QPoint(round(play.width()/2), 0)).x()
                        - deck.mapToScene(QPoint(round(deck.width()/2), 0)).x()) < 4
@@ -1601,7 +1600,7 @@ def verify(app, phone, store=None, unlock=None):
             def record_width():
                 widths.append(sidebar.width())
             sidebar.widthChanged.connect(record_width)
-            click("launchPlay_18")
+            click("launchCardBody_18")
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
             wait(270)
             sidebar.widthChanged.disconnect(record_width)
@@ -1621,7 +1620,8 @@ def verify(app, phone, store=None, unlock=None):
             else:
                 start = row.mapToScene(QPoint(int(row.width()/2), int(row.height()/2))).toPoint()
                 end = next_row.mapToScene(QPoint(int(next_row.width()/2), int(next_row.height()/2))).toPoint()
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
+            if not mac_cards:
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, start)
             assert js('service.stationPath === "ST:19"')
             original_order = js("JSON.stringify(service.orderedStations.map(s => s.path))")
             QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
@@ -1631,7 +1631,10 @@ def verify(app, phone, store=None, unlock=None):
             assert locate("stationOptions_0", window.contentItem()) is None
             js("service.setStationOrder(" + original_order + ")")
             wait()
-            click("launchPlay_0" if mac_cards else "stationPlay_0")
+            if mac_cards:
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, card_point(0))
+            else:
+                click("stationPlay_0")
             expect('service.stationPath === "ST:2" && service.playing')
             js('panel.playStation("ST:19")')
             expect('service.stationPath === "ST:19" && service.playing && panel.sidebarCollapsed')
