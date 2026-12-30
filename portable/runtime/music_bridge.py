@@ -20,7 +20,10 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         self.in_personal = personal.active
         self.pandora_online = None
         self._selection = None
-        self._scanning = False
+        self._scanning = 0
+        self._active_scan = None
+        self._adding = None
+        self._pending_end = None
         self._index_job = self._indexed_catalog = self._index_rows = None
         self._index_id = 0
         self._locations = []
@@ -75,6 +78,7 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
     def switch_source(self, personal, restore=False):
         if personal == self.in_personal:
             return
+        self._adding = None
         self.personal.set_active(personal)
         self._clear_index()
         self._known_labels.clear()
@@ -136,27 +140,50 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         self._scan()
 
     def _scan(self):
-        if self._scanning or self._selection is None:
+        # Reserve a second slot for a new choice while an obsolete read unwinds.
+        if self._scanning >= 2 or self._selection is None or self._selection is self._active_scan:
             return
-        self._scanning = True
+        self._scanning += 1
+        self._active_scan = self._selection
         job = self._selection
         station, library, location = job
 
         def resolve():
             try:
+                library.scan_current = lambda: self._selection is job and not self.artwork_stopped.is_set()
                 tracks = library.resolve(station)
                 if location is not None and location not in tracks:
                     raise PandoraError("This file is no longer available. Refresh local music.")
                 result = tracks, library.describe(station, tracks)
             except PandoraError as error:
                 result = error
-            except (OSError, ValueError, HTTPException):
+            except Exception:  # Never strand the busy flag if a reader fails.
                 result = PandoraError("Could not read this music source. Check the drive or connection.")
             self._publish_result(("music-ready", job, result), lambda: True)
 
         Thread(target=resolve, daemon=True, name="music-source").start()
 
     def dispatch(self, kind, generation, value):
+        if kind == "add-ready":
+            if generation is not self._adding:
+                return
+            self._adding = None
+            try:
+                if generation.data is not self.personal.data:
+                    raise PandoraError("Music library changed. Add the source again.")
+                if isinstance(value, PandoraError):
+                    raise value
+                station, catalog = value
+                self.personal.transact(catalog)
+                self.switch_source(True)
+                self.stations = self.personal.stations()
+                self.library_changed = True
+                self.snapshot()
+                self.emit("musicAdded", {"station": self.station_row(station, self.stations[station])})
+            except (PandoraError, OSError, ValueError) as error:
+                message = str(error) if isinstance(error, PandoraError) else "Could not save this source."
+                self.emit("error", {"message": message})
+            return
         if kind == "index-ready":
             if generation is self._index_job and self.in_personal:
                 self._index_job = None
@@ -169,7 +196,9 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
             return
         if kind != "music-ready":
             return super().dispatch(kind, generation, value)
-        self._scanning = False
+        self._scanning -= 1
+        if generation is self._active_scan:
+            self._active_scan = None
         if generation is not self._selection:
             self._scan()
             return
@@ -218,16 +247,25 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         if name == "music-source":
             if not isinstance(value, dict) or value.get("source") not in ("personal", "pandora"):
                 raise PandoraError("Choose Personal Library or Pandora.")
+            self._adding = None
             self.switch_source(value["source"]=="personal", value.get("restore") is True)
             return
         if name == "music-add":
-            station = self.personal.add(value)
-            self.switch_source(True)
-            self.stations = self.personal.stations()
-            self.library_changed = True
-            self.snapshot()
-            self.emit("musicAdded", {"station": self.station_row(station, self.stations[station])})
+            if self._adding is not None:
+                raise PandoraError("Wait for the current music source to finish opening.")
+            job = self._adding = copy(self.personal)
+            def validate():
+                try:
+                    result = job.prepare_add(value)
+                except PandoraError as error:
+                    result = error
+                except Exception:
+                    result = PandoraError("Could not open this source. Check the drive or connection.")
+                self._publish_result(("add-ready", job, result), lambda: self._adding is job)
+            Thread(target=validate, daemon=True, name="music-add").start()
             return
+        if name in ("sign-out", "login"):
+            self._adding = None
         if self.in_personal and name in ("restore", "login", "sign-out", "check-connection"):
             if name != "login":
                 self.emit("authFinished", {"action": name})
@@ -254,6 +292,18 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
             self.library_changed = True
             self.snapshot()
 
+    def close(self, **kwargs):
+        self._pending_end = None
+        super().close(**kwargs)
+
+    def _transport(self, action):
+        if self.in_personal and self._pending_end == self.generation and self.paused and action in ("toggle", "resume"):
+            self._pending_end = None
+            self.paused = False
+            self.audio_event("finished", self.generation, 0)
+            return
+        super()._transport(action)
+
     def _start_renderer(self):
         if self.in_personal:
             self.audio.personal = True
@@ -267,6 +317,9 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
     def audio_event(self, event, generation, payload):
         if self.in_personal and generation == self.generation and self.item:
             if event == "finished":
+                if self.paused:
+                    self._pending_end = generation
+                    return
                 following = self.client.event("ended",self.item,self.position)
                 if following is not None:
                     self._start(following)

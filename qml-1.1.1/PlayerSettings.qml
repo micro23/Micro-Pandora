@@ -360,7 +360,7 @@ Flickable {
           visible: !!root.service?.listening
           Layout.columnSpan: appearance.columns
           Layout.fillWidth: true
-          text: "Listening tools"
+          text: root.service?.status?.sleepUntil ? "Listening tools · Timer on" : "Listening tools · Sleep timer and more"
           accent: root.accent
           onClicked: root.service.listening.requested("Listening tools")
         }

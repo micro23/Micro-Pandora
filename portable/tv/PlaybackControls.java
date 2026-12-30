@@ -43,7 +43,7 @@ enum PlaybackControls {
     boolean rating, completed, delivered;
 
     boolean takeCompletion() {
-      if (!completed || rating || delivered) return false;
+      if (!autoplay || !completed || rating || delivered) return false;
       delivered = true;
       return true;
     }

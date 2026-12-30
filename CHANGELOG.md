@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.72 (desktop)
+
+- Keep custom station order separate for each library and retain positions when only part of the list has loaded. Existing unscoped custom orders need to be set again.
+- Show when a sleep timer is active in Preferences.
+- Keep personal music paused at track boundaries and handle unavailable folders without blocking the next choice.
+- Validate new sources off the playback queue and reuse searchable music labels.
+
 ## 1.4.71 (desktop)
 
 - Open Listening tools in Preferences to set a sleep timer, return to recent stations and songs, or read lyrics in a dedicated view.

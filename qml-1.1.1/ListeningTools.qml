@@ -619,8 +619,10 @@ C.Popup {
         spacing: 6
         readonly property var terms: query.text.trim().toLowerCase().split(/\s+/)
         readonly property var rows: browser.allLocal ? tools.modelState.localMusic : tools.modelState.queue
-        model: !query.text.trim() ? rows : rows.filter(row => {
-          const label = row.label.toLowerCase()
+        // Normalize once per catalog change instead of once per keystroke.
+        readonly property var labels: rows.map(row => row.label.toLowerCase())
+        model: !query.text.trim() ? rows : rows.filter((row, index) => {
+          const label = labels[index]
           return terms.every(term => label.includes(term))
         })
         delegate: Action {

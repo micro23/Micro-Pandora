@@ -1066,7 +1066,10 @@ public class Player extends Activity {
           return true;
         });
         m.setOnCompletionListener(x->{
-          if(player==x && personalActive && !changing) nextPersonal();
+          if (player == x && personalActive && !changing) {
+            intent.completed = true;
+            if (intent.takeCompletion()) nextPersonal();
+          }
         });
         try {m.prepareAsync();} catch(IllegalStateException e) {failed(id);return;}
       });
@@ -1559,6 +1562,14 @@ public class Player extends Activity {
       return;
     }
     if (!ready || player.isPlaying()) return;
+    intent.autoplay = true;
+    if (intent.completed && !intent.delivered) {
+      if (intent.takeCompletion()) {
+        if (personalActive) nextPersonal();
+        else act("ended", "");
+      }
+      return;
+    }
     if (sound.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         != 1) {
       if (liveRadio()) pause();
@@ -1598,7 +1609,7 @@ public class Player extends Activity {
       }
       return;
     }
-    if (!ready && track != null) intent.autoplay = false;
+    if (track != null) intent.autoplay = false;
     if (!ready || !player.isPlaying()) return;
     player.pause();
     syncTransport();

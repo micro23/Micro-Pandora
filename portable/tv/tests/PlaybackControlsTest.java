@@ -64,6 +64,11 @@ public final class PlaybackControlsTest {
     original.autoplay = false;
     PlaybackControls.PlaybackIntent replacement = new PlaybackControls.PlaybackIntent();
     check(replacement.autoplay && !replacement.takeCompletion());
+    replacement.autoplay = false;
+    replacement.completed = true;
+    check(!replacement.takeCompletion());
+    replacement.autoplay = true;
+    check(replacement.takeCompletion() && !replacement.takeCompletion());
     timedMetadata();
     PlaybackControls button = PlaybackControls.move(2, -1);
     check(button == PlaybackControls.TIRED && button.command.equals("snooze"));

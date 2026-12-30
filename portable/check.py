@@ -824,6 +824,13 @@ def verify(app, phone, store=None, unlock=None):
                     assert loader.property("active"), "Outgoing scene dropped before fade"
                     assert not loader.property("selected")
                 wait(700)
+                # Slow first-time shader setup can postpone the first fade frame.
+                # Bound the extra wait and preserve the final state assertions.
+                for _ in range(16):
+                    settled = phone or abs(wallpaper.property("artworkOpacity") - (.035 if ident == 2 else .34)) < .001
+                    if settled and (not outgoing or not loader.property("active")):
+                        break
+                    wait(50)
                 if outgoing:
                     assert not loader.property("active"), "Hidden scene still loaded"
                 assert view.property("animateLevels"), (name, "playing", js("service.playing"),
@@ -1352,6 +1359,20 @@ def verify(app, phone, store=None, unlock=None):
             assert not js('service.listening.createCollection("road trip")')
             js('service.listening.toggleMember("Road trip", "ST:3")')
             expect('service.listening.collections[0].paths[0] === "ST:3"')
+            # Reorder a preview, then switch scopes with the same station IDs.
+            js('service.setStationOrder(service.orderedStations.map(s => s.path).reverse())')
+            original_rows = js('JSON.stringify(service.stationRows)')
+            js('service.stationRows = service.stationRows.slice(0, 5)')
+            js('service.listening.move(service.orderedStations[1].path, 1)')
+            assert js('service.stationRanks.size') == 21
+            assert js('service.stationRanks.get("ST:21")') == 0
+            owner = js('service.listening.scope')
+            js('service.status = Object.assign({}, service.status, {libraryScope:"other-test-user"})')
+            assert js('service.stationRanks.size') == 0
+            js('service.status = Object.assign({}, service.status, {libraryScope:' + json.dumps(owner) + '})')
+            assert js('service.stationRanks.size') == 21
+            js('service.listening.preferences.stationOrderJson = "{}"')
+            js('service.stationRows = ' + original_rows)
             first = js('service.orderedStations[1].path')
             js('service.listening.move(service.orderedStations[1].path, 1)')
             assert js('service.orderedStations[2].path') == first

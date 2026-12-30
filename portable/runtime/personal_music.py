@@ -177,6 +177,8 @@ def folder_music(folder, *, current=lambda: True):
             folders.clear()
         folders.sort(key=str.casefold)
         for file in sorted(files, key=str.casefold):
+            if not current():
+                return []
             path = here / file
             if path.suffix.lower() in AUDIO and not path.is_symlink() and path.is_file():
                 songs.append(str(path))
@@ -207,6 +209,14 @@ class PersonalLibrary:
                     and isinstance(saved.get("picked"), list) and isinstance(saved.get("favorites"), list)
                     and len(raw) <= 2 * 1024 * 1024):
                 self.data.update(saved)
+                # Isolate broken entries so one bad record cannot block healthy sources.
+                self.data["groups"] = {
+                    key: row for key, row in saved["groups"].items()
+                    if isinstance(row, dict) and row.get("kind") in ("folder", "https")
+                    and all(isinstance(row.get(k), str) and row[k] for k in ("source", "name"))
+                }
+                for field in ("picked", "favorites"):
+                    self.data[field] = [u for u in saved[field] if isinstance(u, str) and u]
             else:
                 raise ValueError
         except FileNotFoundError:
@@ -253,6 +263,12 @@ class PersonalLibrary:
         return rows
 
     def add(self, value):
+        station, catalog = self.prepare_add(value)
+        self.transact(catalog)
+        return station
+
+    def prepare_add(self, value):
+        """Validate a source on a worker, leaving the live catalog untouched."""
         if not isinstance(value, dict):
             raise PandoraError("Choose a music source.")
         kind, locations = value.get("kind"), value.get("locations")
@@ -264,8 +280,7 @@ class PersonalLibrary:
             if not songs:
                 raise PandoraError("No supported audio files were selected.")
             catalog["picked"] = list(dict.fromkeys(self.data["picked"] + songs))
-            self.transact(catalog)
-            return LOOSE
+            return LOOSE, catalog
         if len(locations) != 1:
             raise PandoraError("Choose one folder or playlist at a time.")
         if kind == "folder":
@@ -287,8 +302,7 @@ class PersonalLibrary:
         id = next((k for k, v in self.data["groups"].items() if v.get("source") == source
                    and v.get("kind") == kind), PREFIX + uuid4().hex)
         catalog["groups"] = {**self.data["groups"], id: {"kind": kind, "source": source, "name": name}}
-        self.transact(catalog)
-        return id
+        return id, catalog
 
     def edit_station(self, key, action, name):
         catalog = {**self.data, "groups": dict(self.data["groups"])}
@@ -324,7 +338,7 @@ class PersonalLibrary:
             group = self.data["groups"].get(station)
             if not group:
                 raise PandoraError("Choose a folder or playlist in your Personal Library.")
-            tracks = folder_music(group["source"]) if group["kind"] == "folder" else network_playlist(group["source"])
+            tracks = folder_music(group["source"], current=getattr(self, "scan_current", lambda: True)) if group["kind"] == "folder" else network_playlist(group["source"])
         if not tracks:
             raise PandoraError("This source has no reachable audio tracks.")
         return tracks

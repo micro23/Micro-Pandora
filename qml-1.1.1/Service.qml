@@ -210,7 +210,7 @@ Item {
     property bool autoHideStations: true
     property bool useOmarchyTheme: false
     property string lyricsOffsetsJson: "{}"
-    property string stationOrderJson: "[]"
+    property string stationOrderJson: "{}"
   }
 
   // Store only confirmed picks and opaque station IDs. Resolve the current
@@ -555,12 +555,19 @@ Item {
     if (value <= 0) return 0
     return Math.max(160, Math.min(560, value))
   }
-  readonly property var stationRanks: {
-    let order = []
+  // An old unscoped array has no provable owner. Leave it untouched until
+  // the first explicit move rather than applying it to another listener.
+  readonly property var libraryOrders: {
     try {
-      const saved = JSON.parse(viewPreferences.stationOrderJson || "[]")
-      if (Array.isArray(saved)) order = saved.map(String)
-    } catch (e) {}
+      const saved = JSON.parse(viewPreferences.stationOrderJson)
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved
+    } catch (_) {}
+    return ({})
+  }
+  readonly property var stationRanks: {
+    const scope = listeningState.scope
+    const saved = scope && libraryOrders[scope]
+    const order = Array.isArray(saved) ? saved.filter(path => typeof path === "string") : []
     return new Map(order.map((path, index) => [path, index]))
   }
   function sortStations(group) {
@@ -792,7 +799,15 @@ Item {
       if (key && remaining.delete(key)) next.push(key)
     }
     for (const key of remaining) next.push(key)
-    viewPreferences.stationOrderJson = JSON.stringify(next)
+    const scope = listeningState.scope
+    if (!scope) return
+    // A preview is only a subset. Permute its slots, leaving unloaded IDs in place.
+    const visible = new Set(next)
+    let cursor = 0
+    const merged = Array.from(stationRanks.keys(), key => visible.has(key) ? next[cursor++] : key)
+    const orders = Object.assign({}, libraryOrders)
+    orders[scope] = merged.concat(next.slice(cursor))
+    viewPreferences.stationOrderJson = JSON.stringify(orders)
   }
 
   function togglePin(station, justSaved) {
