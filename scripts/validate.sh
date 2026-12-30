@@ -43,4 +43,21 @@ for folder in (*root.glob("qml-*"), root / "mini", root / "portable/imports", ro
 if bad:
     sys.exit("Use Commons.Color instead of bare Color in " + ", ".join(bad))
 print("QML palette references are qualified")
+
+# Portable shims must not introduce properties that stock Omarchy's qs.Ui lacks.
+portable_only = [
+    (re.compile(r"\bcenterInk\s*:"), "OpticalGlyph.centerInk (missing in Omarchy qs.Ui)"),
+    (re.compile(r"\bopticalIcon\s*:"), "Button.opticalIcon (missing in Omarchy qs.Ui)"),
+    (re.compile(r"\b_borderSpec\s*:"), "Button._borderSpec (missing in Omarchy qs.Ui)"),
+]
+drift = []
+for path in sorted(panel.parent.glob("*.qml")):
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        code = line.split("//", 1)[0]
+        for pattern, label in portable_only:
+            if pattern.search(code):
+                drift.append(f"{path.name}:{n} uses {label}")
+if drift:
+    sys.exit("Portable-only qs.Ui properties used in plugin QML: " + ", ".join(drift))
+print("no portable-only qs.Ui properties used")
 PY

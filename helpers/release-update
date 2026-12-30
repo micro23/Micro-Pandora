@@ -585,9 +585,68 @@ def fetch_stable_plugin(git, version, release):
     return git("rev-parse", "--verify", object_id + "^{commit}").decode().strip()
 
 
+PORTABLE_ONLY_UI_PROPS = (
+    re.compile(r"\bcenterInk\s*:"),
+    re.compile(r"\bopticalIcon\s*:"),
+    re.compile(r"\b_borderSpec\s*:"),
+)
+SYSTEM_OMARCHY_UI = Path("/usr/share/omarchy/shell/Ui")
+QML_PROP_DECL = re.compile(r"^\s*(?:readonly\s+)?property\s+\w+\s+(\w+)\s*:", re.M)
+QML_PROP_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)(?:\.\w+)?\s*:")
+QML_BASE_PROPS = {
+    "id", "objectName", "anchors", "x", "y", "z", "width", "height",
+    "implicitWidth", "implicitHeight", "visible", "enabled", "opacity",
+    "scale", "rotation", "transformOrigin", "clip", "smooth", "antialiasing",
+    "Layout", "Accessible",
+}
+
+
+def check_omarchy_qml_compat(path):
+    """Reject plugin QML that assigns portable-only or missing Omarchy qs.Ui properties."""
+    manifest_path = Path(path) / "manifest.json"
+    if not manifest_path.is_file():
+        return True
+    try:
+        panel = Path(path) / json.loads(manifest_path.read_text(encoding="utf-8"))["entryPoints"]["panel"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    qml_dir = panel.parent
+    if not qml_dir.is_dir():
+        return True
+    system_glyph = SYSTEM_OMARCHY_UI / "OpticalGlyph.qml"
+    allowed_glyph = None
+    if system_glyph.is_file():
+        try:
+            allowed_glyph = set(QML_PROP_DECL.findall(system_glyph.read_text(encoding="utf-8"))) | QML_BASE_PROPS
+        except OSError:
+            allowed_glyph = None
+    for qml in sorted(qml_dir.glob("*.qml")):
+        try:
+            lines = qml.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return False
+        for i, raw in enumerate(lines):
+            code = raw.split("//", 1)[0]
+            if any(pattern.search(code) for pattern in PORTABLE_ONLY_UI_PROPS):
+                return False
+            if allowed_glyph is not None and re.match(r"^\s*OpticalGlyph\s*\{\s*$", code):
+                depth, j = 1, i + 1
+                while j < len(lines) and depth > 0:
+                    body = lines[j].split("//", 1)[0]
+                    if depth == 1:
+                        match = QML_PROP_ASSIGN.match(body)
+                        if match and match.group(1) not in allowed_glyph:
+                            return False
+                    depth += body.count("{") - body.count("}")
+                    j += 1
+    return True
+
+
 def validate_omarchy_plugin(path):
-    return subprocess.run(["omarchy", "plugin", "validate", str(path)],
-                          text=True, capture_output=True, timeout=45).returncode == 0
+    if subprocess.run(["omarchy", "plugin", "validate", str(path)],
+                      text=True, capture_output=True, timeout=45).returncode != 0:
+        return False
+    return check_omarchy_qml_compat(path)
 
 
 def confirm_omarchy(version, assume_yes):
@@ -608,10 +667,13 @@ def confirm_omarchy(version, assume_yes):
 def reopen_omarchy(version, changed=True):
     message = ("Updated to Micro-Pandora " if changed else "Already installed: Micro-Pandora ") + version + "."
     try:
-        # Detach so reloading cannot dispose of the QML process that invoked
-        # the in-app updater. The console installer uses the same reopen path.
+        # Detach so restarting cannot dispose of the QML process that invoked
+        # the in-app updater. A full shell restart clears Quickshell's QML type
+        # cache so the updated plugin loads cleanly right away instead of
+        # mixing cached old components with new files until the next reboot.
         subprocess.Popen(["/bin/sh", "-c",
-            'if omarchy shell shell reloadPlugins && omarchy shell shell summon "$1"; then :; '
+            'if omarchy restart shell && omarchy shell shell summon "$1"; then :; '
+            'elif omarchy shell shell reloadPlugins && omarchy shell shell summon "$1"; then :; '
             'else notify-send "Micro-Pandora" "Restart the Omarchy shell to load this version."; fi',
             "micro-pandora-reload", PLUGIN_ID],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

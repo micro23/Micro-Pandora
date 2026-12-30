@@ -2643,6 +2643,7 @@ Item {
 
                   Text {
                     objectName: "offlineStations"
+                    textFormat: Text.PlainText
                     visible: typeof AppPlatform !== "undefined" && AppPlatform.routeOffline === true
                       && !root.personalStations && root.stationMode === "library"
                     Layout.fillWidth: true

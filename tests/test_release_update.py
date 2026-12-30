@@ -461,9 +461,27 @@ class ReleaseUpdateTests(unittest.TestCase):
                 self.assertEqual(commands[-1], ["plugin", "validate", str(repo)])
                 relaunch = [call.args[0] for call in spawn.call_args_list if call.args[0][0] == "/bin/sh"]
                 self.assertEqual(len(relaunch), 1)
+                self.assertIn("omarchy restart shell", relaunch[0][2])
                 self.assertIn("omarchy shell shell reloadPlugins", relaunch[0][2])
                 self.assertIn('omarchy shell shell summon "$1"', relaunch[0][2])
                 self.assertEqual(relaunch[0][-1], updater.PLUGIN_ID)
+
+    def test_validate_omarchy_plugin_rejects_portable_only_ui_properties(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            qml_dir = root / "qml-1.1.1"
+            qml_dir.mkdir()
+            (root / "manifest.json").write_text(json.dumps({
+                "id": updater.PLUGIN_ID,
+                "version": "1.4.74",
+                "entryPoints": {"panel": "qml-1.1.1/Panel.qml"},
+            }))
+            (qml_dir / "Panel.qml").write_text("import QtQuick\nItem { }\n")
+            (qml_dir / "TransportButton.qml").write_text("import QtQuick\nOpticalGlyph {\n  centerInk: true\n}\n")
+            with patch.object(updater.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+                self.assertFalse(updater.validate_omarchy_plugin(root))
+                (qml_dir / "TransportButton.qml").write_text("import QtQuick\nOpticalGlyph {\n  text: \"x\"\n}\n")
+                self.assertTrue(updater.validate_omarchy_plugin(root))
 
     def test_console_installer_adds_updates_and_reopens_without_replacing_settings(self):
         with tempfile.TemporaryDirectory() as directory:

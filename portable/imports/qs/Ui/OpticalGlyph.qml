@@ -9,7 +9,6 @@ Item {
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.body
   property real paintedSize: 0
-  property bool centerInk: false
   property color color: Commons.Color.foreground
   property bool debugBounds: false
 
@@ -46,7 +45,7 @@ Item {
     textFormat: Text.PlainText
     // Bar icons fit their painted bounds. Text labels retain their line box.
     x: root.width / 2 - (root.ink.x + root.tightWidth / 2) * root.paintedScale
-    y: root.centerInk || root.paintedSize > 0
+    y: root.paintedSize > 0
       ? root.height / 2 - (baselineOffset + root.ink.y + root.tightHeight / 2) * root.paintedScale
       : Math.round((root.height - height) / 2)
     text: root.text

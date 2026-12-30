@@ -82,12 +82,31 @@ Button {
     }
   }
 
-  OpticalGlyph {
-    anchors.fill: parent
-    centerInk: true
+  readonly property int renderedGlyphSize: Math.max(1, Math.round(glyphSize))
+  readonly property int metricsScale: 100
+  readonly property rect glyphInk: Qt.rect(glyphMetrics.tightBoundingRect.x / metricsScale,
+    glyphMetrics.tightBoundingRect.y / metricsScale,
+    glyphMetrics.tightBoundingRect.width / metricsScale,
+    glyphMetrics.tightBoundingRect.height / metricsScale)
+  readonly property real tightGlyphWidth: Math.max(1, glyphInk.width)
+  readonly property real tightGlyphHeight: Math.max(1, glyphInk.height)
+
+  TextMetrics {
+    id: glyphMetrics
+    font.family: root.fontFamily
+    font.pixelSize: root.renderedGlyphSize * root.metricsScale
     text: root.glyphText
-    fontFamily: root.fontFamily
-    fontSize: root.glyphSize
+  }
+
+  Text {
+    id: glyph
+    textFormat: Text.PlainText
+    x: root.width / 2 - (root.glyphInk.x + root.tightGlyphWidth / 2)
+    y: root.height / 2 - (baselineOffset + root.glyphInk.y + root.tightGlyphHeight / 2)
+    text: root.glyphText
+    font.family: root.fontFamily
+    font.pixelSize: root.renderedGlyphSize
+    renderType: Text.NativeRendering
     color: root.primary && root.enabled ? root.primaryInk : root.foreground
   }
 }
