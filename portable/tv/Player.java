@@ -1099,6 +1099,7 @@ public class Player extends Activity {
         });
         m.setOnCompletionListener(x->{
           if (player == x && personalActive && !changing) {
+            stopAnalysis();
             intent.completed = true;
             advanceCompleted(false);
           }
@@ -1585,6 +1586,9 @@ public class Player extends Activity {
 
   void failed(int id) {
     if (index != id || closed) return;
+    // A decoder failure can preempt a pending skip or rating. Its callback
+    // will ignore the released player, so it cannot unlock the controls.
+    if (intent.actionPending) changing = false;
     release();
     retry = true;
     status("Could not play this track. Press Play to retry or choose another station.");
@@ -1823,8 +1827,12 @@ public class Player extends Activity {
     if (mode == 4 && deck != null) {
       if (key == KeyEvent.KEYCODE_NUMPAD_ENTER || key == KeyEvent.KEYCODE_BUTTON_A)
         key = KeyEvent.KEYCODE_DPAD_CENTER;
-      if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
-        key = KeyEvent.KEYCODE_BACK;
+      if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B) {
+        // Android only pairs a real Back down with a real Back up. Resolve
+        // both the panel and the launch-grid exit for aliases here.
+        if (event.getRepeatCount() == 0) onBackPressed();
+        return true;
+      }
       if (deck.key(key, event.getRepeatCount())) return true;
     }
     return super.onKeyDown(key, event);
