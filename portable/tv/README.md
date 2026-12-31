@@ -1,6 +1,23 @@
-# Micro-Pandora for Fire TV
+# Micro-Pandora for Fire TV and Android TV
 
-The app targets ARM Fire TV and Android TV devices with Android API 24 or later. Choose `armeabi-v7a` for a 32-bit OS or `arm64-v8a` for a 64-bit OS. Older updaters and users unsure of their OS can use the universal APK. It uses the repository's Pandora helpers through Chaquopy, with a native remote interface and OpenGL ES effects. Its package ID stays `org.micro23.micropandora.tv32` for in-place updates of the early TV builds.
+Use the **universal ARM APK** if you are unsure which version to install. A 64-bit chip or 4K panel can run a 32-bit Android system. Both ARM builds use the same package ID, `org.micro23.micropandora.tv32`, so existing installations keep their settings. The updater matches the running app's bitness against the device's supported ABIs.
+
+## TV compatibility
+
+In TV 1.4.83 or later, open **Settings** and highlight **App updates** or **Update preferences**. The right panel shows the model, platform, Android API level, update ABI, player resolution and graphics status. Highlighting a row does not start a check or installation. A TV may present a 1080p app surface on a 4K panel.
+
+| Platform | Android API | What to install |
+| --- | --- | --- |
+| Fire OS 6 | 25 | Universal ARM or the matching ARM build |
+| Fire OS 7 | 28 | Includes AFTDCT31 with a 32-bit system |
+| Fire OS 8 | 29–30 | Includes AFTHY7ABBA and AFTKRT with 32-bit systems |
+| Fire OS 14 and 16 | 31–34 and 35–36 | Match the running ARM architecture |
+| Android TV and Google TV, including TCL | 24 and later | `armeabi-v7a` for 32-bit, `arm64-v8a` for 64-bit |
+| ChromeOS with Android apps | 24 and later | Requires support for one of the two ARM ABIs, including through translation |
+
+These are compatibility targets. Specific firmware and remote behavior require hardware checks. Consult [Amazon's Fire OS table](https://developer.amazon.com/docs/fire-tv/fire-os-overview) and [device identification guide](https://developer.amazon.com/docs/device-specs/identify-fire-tv-devices). Fire OS 5 falls below the minimum. Vega OS, Roku OS, Tizen, webOS and tvOS require separate apps. On those TVs, an attached compatible Fire TV or Android TV device can run this APK.
+
+The player fits its 16:9 stage inside the available window. OpenGL ES 3 enables the full effect set. A missing context or unsupported shader uses an audio-responsive Canvas spectrum, with ambient motion for live radio. Starling and Off keep their normal behavior. The saved selection stays intact. The direct fullscreen surface remains limited to the qualified AFTKRT configuration.
 
 ## Sign-in
 
@@ -15,6 +32,8 @@ Tap a station to play. Tap its pin or hold the station to pin or unpin it. Swipe
 When signed in, launch into a centered grid of up to 16 station covers. After the first successful load, the TV restores a private copy of your stations with your saved sign-in and refreshes it while you browse or start playback. Signing out clears that copy. On a first load with more than 50 stations, you can browse the first page while the others arrive.
 
 Move with the D-pad and press Select to play or Menu to pin or unpin a card. Move up from the top row to search stations, add a station or open Settings.
+
+On the player and station grid, gamepad A and keypad Enter also select. Gamepad B and Escape go back. Back closes the current panel or search before leaving the launch grid. Android 13 and later also support the system Back callback.
 
 **Live radio** appears in **Filter** and **Add Station**. Try WPDH, WRRV, Poughkeepsie, 101.5, NPR or KEXP. Search for `local` for Hudson Valley stations or `national` for nationwide broadcasts. Use **Pinned**, **Recent**, **Local** or **Nationwide** to browse, or type a city. Keep moving through the results to load more in groups of 30. The app uses no device location.
 
@@ -71,15 +90,20 @@ For releases set TV_KEYSTORE and TV_PASSWORD_FILE to absolute paths to the origi
 
 ## Tests
 
+Use a disposable checkout. The unsigned build regenerates the three output folders, compiles the shared Java code once and checks the actual packaged native libraries, including embedded Python modules. It checks [16 KB page support](https://developer.android.com/guide/practices/page-sizes) on ARM64 and produces `align.apk` in each folder without accessing a signing key. Those files are for verification only. The bridge tests import the freshly packaged code.
+
 ```sh
 cd portable/tv
-python3 -m unittest test_port test_updates
+bash build.sh --unsigned
+python3 -m unittest test_port test_updates test_native
 mkdir -p build/tests
-javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
+javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java AudioRequests.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TvCompatibility.java TransportPalette.java tests/*.java
 for test in tests/*Test.java; do
   java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
 done
 ```
+
+The host tests exercise platform and installer rules across API 24–37. For a new model, confirm the app opens, sign-in and saved stations work, and the highlighted update row reports the expected version and architecture. Try D-pad, Select, Back, media keys, search, drawer, fullscreen, all seven effects, Random and Off. Check pause, resume, sleep, returning from Settings and an interrupted network. Verify audio and artwork on a test account before promoting a release.
 
 ### Contour geometry checks
 
@@ -117,7 +141,7 @@ From `portable/tv`, use the Android SDK and JDK above to prepare the probe.
 ```sh
 python3 pack.py tv
 mkdir -p build/probe
-javac --release 8 -encoding UTF-8 -cp "$sdk:deps/chaquopy_java.jar" -d build/probe *.java tests/render/PrismBench.java
+javac --release 8 -encoding UTF-8 -cp "$sdk:deps/chaquopy_java.jar" -d build/probe *.java tests/render/{PrismBench,CanvasBench}.java
 jar cf build/probe.jar -C build/probe .
 d8 --min-api 24 --lib "$sdk" --output build/probe-dex.jar build/probe.jar deps/chaquopy_java.jar
 ```
@@ -128,6 +152,11 @@ in a temporary shell directory. From that directory run
 `CLASSPATH="$PWD/probe-dex.jar" app_process /system/bin org.micro23.micropandora.tv32.PrismBench cover.png`.
 Remove the temporary copy after the comparison. The probe needs no account
 or installed APK.
+
+For the Canvas fallback check, use the same dex jar with
+`CLASSPATH="$PWD/probe-dex.jar" app_process /system/bin org.micro23.micropandora.tv32.CanvasBench`.
+It checks two themes, panel and fullscreen bounds, silence and increasing
+input levels. Both probes run offscreen. Use a read-only dex jar on newer Android versions.
 
 ### Nebula render performance
 

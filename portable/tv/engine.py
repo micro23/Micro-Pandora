@@ -368,6 +368,8 @@ def run(action, x="", y="", pos=0, preview=None):
         item = client.select(x)
     elif current is None or current.kind == "live" or current.index != int(x):
         return {}
+    elif action == "recover-end":
+        item = client.recover_end(current, pos)
     elif action == "rate":
         item = client.rate(current, "" if y == current.rating else y, pos)
         if item.index == current.index:

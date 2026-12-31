@@ -45,6 +45,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final String[] footer = {"󰔒", "󰎈", "󰐊", "󰒭", "󰔔"};
   final String[] vizOptions;
   final boolean orbitComparison, directPresentationDevice;
+  private final String platform, processAbi;
+  private Runnable unregisterBack;
   int theme, viz, orbitVariant;
   boolean immediateVisuals, directVisuals;
   long backdropRevision;
@@ -81,7 +83,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       p.updateAnalysis();
       env = new Envelope();
       levels = env.display;
-      field.setVisibility(viz == 7 || p.track == null ? GONE : VISIBLE);
+      updateSurface();
     }
     // A mode change can leave the current track and its decoded artwork intact.
     if (paletteCover != null && wasOff != (viz == 7)) setArt(p.art);
@@ -136,16 +138,21 @@ final class Deck extends View implements Choreographer.FrameCallback {
         "Nebula", "Prism", "Off", "Random", OrbitComparison.CLIPPED_LABEL, OrbitComparison.INDEXED_LABEL,
         "Orbit: Immediate Swap", "Nebula: Immediate Swap", "Orbit: Direct Surface", "Nebula: Direct Surface"}
         : standard;
+    platform = TvCompatibility.platform(p.fireTv(), p.chromeOs(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
+    String abi = Updates.nativeAbi();
+    processAbi = abi.isEmpty() ? "No matching ARM update" : abi;
     int reportedGles = 0;
-    if (!orbitComparison) {
+    try {
       ActivityManager activity = p.getSystemService(ActivityManager.class);
       android.content.pm.ConfigurationInfo configuration =
           activity == null ? null : activity.getDeviceConfigurationInfo();
       if (configuration != null) reportedGles = configuration.reqGlEsVersion;
-    }
+    } catch (RuntimeException ignored) {} // Unknown capability. Try the real context.
+    field.graphics.reportedVersion(reportedGles);
     directPresentationDevice = !orbitComparison && DirectPresentationPolicy.supportedFireTv(
         Build.MANUFACTURER, Build.MODEL, Build.DEVICE, reportedGles);
-    if (orbitComparison || directPresentationDevice) field.prepareDirect(p.stack, background);
+    if (orbitComparison || directPresentationDevice)
+      field.prepareDirect((FrameLayout) field.getParent(), background);
     prefs = p.getSharedPreferences("stage", 0);
     loadPins();
     // Read defaults only for unset keys; upgrades respect any saved selection.
@@ -1266,6 +1273,37 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   private static final float[] STAGE_SIZES={215,215,187,179,118,212,165,227};
 
+  private void updateSurface() {
+    if (p.track == null || viz == 7 || !field.graphics.canStart()) {
+      field.updateDirect(false, null, backdropRevision);
+      field.setVisibility(GONE);
+    } else field.setVisibility(VISIBLE);
+  }
+
+  @Override protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    if (!isHardwareAccelerated()) {
+      field.graphics.contextFailed();
+      updateSurface();
+    }
+  }
+
+  // Reuse the existing envelope, palette and lyric-safe area. No decoder,
+  // texture, bitmap or per-frame array is needed for the fallback itself.
+  static void canvasSpectrum(Canvas canvas, Paint paint, float[] levels, AlbumPalette palette,
+      int ink, float left, float top, float width, float height) {
+    if (width <= 0 || height <= 0) return;
+    float step = width / levels.length, bar = step * .72f;
+    float radius = min(4, bar * .5f);
+    for (int i = 0; i < levels.length; i++) {
+      float x = left + i * step + (step - bar) * .5f;
+      float h = min(height, 2 + height * max(0, levels[i]));
+      int color = palette.ribbon((i + .5f) / levels.length);
+      paint.setColor(mix(color, ink, .32f));
+      canvas.drawRoundRect(x, top + height - h, x + bar, top + height, radius, radius, paint);
+    }
+  }
+
   private String measuredStation;
   private float stationWidth;
 
@@ -1327,6 +1365,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
       a.space = a.bottom - a.top;
       a.safe = 0;
       if (mode == 3) flight.draw(c, birds, originalCover ? null : horizon, a.left, a.top, a.right-a.left, a.space, env, visualColors, theme == 2);
+      if (field.graphics.fallback(mode))
+        canvasSpectrum(c, brush, levels, visualColors, ink, 48, a.top + a.space * .18f, 864, a.space * .78f);
       immersive.draw(this, a, singing);
       if (!running && !live) {
         round(451, 24, 58, 35, 17, shell);
@@ -1337,6 +1377,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     // Main stage is edge-to-edge artwork; focus outlines belong to controls.
     if (mode == 3)
       flight.draw(c, birds, null, left + 12, sy + 13, width - 24, space, env, visualColors, theme == 2);
+    if (field.graphics.fallback(mode))
+      canvasSpectrum(c, brush, levels, visualColors, ink, left + 12, sy + 14, width - 24, bottom - sy - 14);
     if (theme != 2) brush.setShadowLayer(6, 0, 2, 0xdd000000);
     if (live) {
       radioImage(cover, cx - size / 2, 54, size);
@@ -1605,8 +1647,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
       label(line.substring(0, split), 625, y, 16, muted, 278);
       line = line.substring(split).trim();
     }
-    label("Select to choose   ·   Back to return", 625, 459, 14, muted, 278);
     settingDescription = names[choice] + ", " + captions[choice] + ". " + notes[choice];
+    if (choice == 7 || choice == 8) {
+      String[] device = {Build.MODEL, platform, processAbi + " · " + getWidth() + " × " + getHeight(),
+          field.graphics.description(viz, field.hasRendererGles3())};
+      text("THIS TV", 625, 290, 12, accent, 278, false, true, false);
+      for (int i = 0; i < device.length; i++) {
+        label(device[i], 625, 320 + i * 26, 14, ink, 278);
+        settingDescription += ". " + device[i];
+      }
+    }
+    label("Select to choose   ·   Back to return", 625, 459, 14, muted, 278);
   }
 
   void drawMenu() {
@@ -1662,6 +1713,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
   // Only the flock animates Canvas content at display cadence.
   void publish() {
     Field.Frame l = layoutFrame;
+    if (field.graphics.fallback(l.mode)) {
+      if (field.frame != null && field.frame.mode != 7) {
+        Field.Frame clear = new Field.Frame();
+        clear.mode = 7;
+        field.submit(clear);
+        field.updateDirect(false, clear, backdropRevision);
+      }
+      return;
+    }
     // Starling paints on Canvas and Off has no GL content. Publish each
     // transition once so the old GL frame and direct surface are cleared.
     Field.Frame last = field.frame;
@@ -1671,7 +1731,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.orbitVariant = a.mode == 2 ? orbitVariant : OrbitComparison.CONTROL;
     a.immediate = immediateVisuals && (a.mode == 2 || a.mode == 5);
     a.full = full;
-    a.playing = running && l.mode != 7 && !covered() && !p.liveBuffering;
+    a.playing = p.foreground && running && l.mode != 7 && !covered() && !p.liveBuffering;
     a.position = pos;
     a.left = l.left;
     a.right = l.right;
@@ -1741,6 +1801,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return popup == 5 || popup == 2 || launchGrid();
   }
 
+  boolean needsAnalysis() {
+    return viz != 7 && !covered();
+  }
+
   private boolean needsClock() {
     return p.foreground && isAttachedToWindow() && VisualizerFrameState.needsClock(
         covered(), p.liveRadio(), running && !p.liveBuffering, viz);
@@ -1749,7 +1813,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void schedule() {
     if (!scheduled && needsClock()) {
       scheduled = true;
-      Choreographer.getInstance().postFrameCallbackDelayed(this, viz == 7 ? 150 : 0);
+      long delay = viz == 7 ? 150 : field.graphics.fallback(viz) ? 24 : 0;
+      Choreographer.getInstance().postFrameCallbackDelayed(this, delay);
     }
   }
 
@@ -1764,6 +1829,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (previousTrack != lastTrack || previousDuration != duration
         || (!running && pos != previousPosition) || active != running
         || layoutFrame.mode != viz
+        || field.graphics.fallback(viz)
         || (!p.liveRadio() || viz == 3) && layoutFrame.redrawDeck(running, p.track == null ? 7 : viz,
             SystemClock.uptimeMillis() - lastDraw, lyrics && p.lrc.length() > 0)) {
       invalidate();
@@ -1773,6 +1839,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   @Override
   protected void onDetachedFromWindow() {
+    syncBackCallback(false);
     field.updateDirect(false, null, backdropRevision);
     field.pauseOrbit();
     removeCallbacks(expireNotice);
@@ -1785,6 +1852,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     super.onDetachedFromWindow();
   }
 
+  private boolean analysisVisible;
+
   public void onDraw(Canvas canvas) {
     targetCount=0;
     c = canvas;
@@ -1794,6 +1863,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     nextScroll = Long.MAX_VALUE;
     if (layoutFrame == null) meter();
     boolean libraryOnly = launchGrid();
+    if (analysisVisible != needsAnalysis()) {
+      analysisVisible = needsAnalysis();
+      p.updateAnalysis();
+    }
     if (libraryOnly) {
       full = false;
       if (zone != 4) zone = 2;
@@ -1864,6 +1937,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         : ". Full screen. Tap the visualizer or press Back to return.";
     if (!full && popup == 0 && (zone == 0 || zone == 1))
       description += ". " + focusedControl();
+    syncBackCallback(TvCompatibility.handlesBack(popup, full, zone, results, filtered(), p.track != null));
     if (!description.equals(getContentDescription())) setContentDescription(description);
     if (nodes != null) nodes.refresh();
     publish();
@@ -2619,7 +2693,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
     say(lyrics ? "Synced lyrics on" : "Synced lyrics off");
   }
 
+  // Keep the newer window API out of classes loaded by Fire OS 6–8.
+  private static final class WindowBack {
+    static Runnable register(Deck deck) {
+      android.window.OnBackInvokedDispatcher dispatcher = deck.p.getOnBackInvokedDispatcher();
+      android.window.OnBackInvokedCallback callback = () -> deck.key(KEYCODE_BACK, 0);
+      dispatcher.registerOnBackInvokedCallback(
+          android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+      return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+    }
+  }
+
+  private void syncBackCallback(boolean needed) {
+    if (Build.VERSION.SDK_INT < 33) return;
+    if (needed && unregisterBack == null) unregisterBack = WindowBack.register(this);
+    if (!needed && unregisterBack != null) {
+      unregisterBack.run();
+      unregisterBack = null;
+    }
+  }
+
   boolean key(int key, int repeat) {
+    if (key == KEYCODE_BACK && repeat != 0) return true;
     if (popup == 5) return manageKey(key, repeat);
     if (key == KEYCODE_BOOKMARK && StationDrawerNav.bookmark(
         popup == 0 && !full && zone == 2, canPinSelection(), repeat, () -> pin(entries.get(sel)[0]))) {
@@ -2777,10 +2872,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void playing() {
-    if (p.track == null || viz == 7) {
-      field.updateDirect(false, null, backdropRevision);
-      field.setVisibility(GONE);
-    } else field.setVisibility(VISIBLE);
+    updateSurface();
     if (p.liveRadio() && zone == 0) col = PlaybackControls.PLAY.ordinal();
     meter();
     if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))

@@ -53,22 +53,45 @@ public final class PlaybackControlsTest {
     System.out.println("Bounded ID3v2.3, ID3v2.4 and ICY title parsing, truncation and ad rejection passed");
   }
 
+  static void pendingCompletion() {
+    PlaybackControls.PlaybackIntent song = new PlaybackControls.PlaybackIntent();
+    check(song.autoplay && song.takeCompletion(true) == null);
+    check(song.acceptsReport(song, false) && !song.acceptsReport(song, true));
+    // Finish during a rating, skip or snooze request. Only drain the end
+    // for an action that leaves this song in place (including a rejection).
+    song.actionPending = true;
+    song.completed = true;
+    check(song.takeCompletion(false) == null && song.takeCompletion(true) == null);
+    check(!song.acceptsReport(song, false));
+    song.actionPending = false;
+    check("ended".equals(song.takeCompletion(false)));
+    check(song.takeCompletion(false) == null && song.takeCompletion(true) == null);
+    // A lost end response needs explicit Play, even after duplicate callbacks.
+    song.endFailed();
+    check(song.takeCompletion(false) == null);
+    check("recover-end".equals(song.takeCompletion(true)));
+    check(song.takeCompletion(true) == null);
+    song.endFailed();
+    check("recover-end".equals(song.takeCompletion(true)));
+    check(song.takeCompletion(false) == null);
+
+    // A successful skip hands playback to another intent. The old end and
+    // any delayed transport reports belong only to the discarded player.
+    PlaybackControls.PlaybackIntent old = new PlaybackControls.PlaybackIntent();
+    old.actionPending = old.completed = true;
+    PlaybackControls.PlaybackIntent next = new PlaybackControls.PlaybackIntent();
+    check(!old.acceptsReport(next, false) && !song.acceptsReport(next, false));
+    check(old.takeCompletion(false) == null && next.takeCompletion(false) == null);
+    next.autoplay = false;
+    next.completed = true;
+    check(next.takeCompletion(false) == null);
+    next.autoplay = true;
+    check("ended".equals(next.takeCompletion(true)) && next.takeCompletion(false) == null);
+    System.out.println("Deferred song completion, lost-response retry, pause and stale reports passed");
+  }
+
   public static void main(String[] args) {
-    PlaybackControls.PlaybackIntent original = new PlaybackControls.PlaybackIntent();
-    original.rating = true;
-    original.completed = true;
-    check(!original.takeCompletion());
-    original.rating = false;
-    check(original.takeCompletion());
-    check(!original.takeCompletion());
-    original.autoplay = false;
-    PlaybackControls.PlaybackIntent replacement = new PlaybackControls.PlaybackIntent();
-    check(replacement.autoplay && !replacement.takeCompletion());
-    replacement.autoplay = false;
-    replacement.completed = true;
-    check(!replacement.takeCompletion());
-    replacement.autoplay = true;
-    check(replacement.takeCompletion() && !replacement.takeCompletion());
+    pendingCompletion();
     timedMetadata();
     PlaybackControls button = PlaybackControls.move(2, -1);
     check(button == PlaybackControls.TIRED && button.command.equals("snooze"));

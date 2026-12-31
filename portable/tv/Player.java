@@ -35,6 +35,7 @@ public class Player extends Activity {
       CARD = 0xff352d43;
   static final ExecutorService api = Executors.newSingleThreadExecutor();
   final ExecutorService io = Executors.newFixedThreadPool(3);
+  private final AudioRequests audioOpens = new AudioRequests();
   private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
   // A listener's explicit station choice must not wait for outstanding covers,
   // lyrics, library refreshes or an abandoned song download.
@@ -253,7 +254,8 @@ public class Player extends Activity {
     TextView title = label(top, "Micro-Pandora", 20, WHITE);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-    TextView ver = label(top, "FIRE TV     /     " + installedRelease(), 12, MUTED);
+    String platform = chromeOs() ? "CHROMEOS" : fireTv() ? "FIRE TV" : "ANDROID TV";
+    TextView ver = label(top, platform + "     /     " + installedRelease(), 12, MUTED);
     ver.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
     // Keep the entire sign-in form reachable on smaller TVs and with larger fonts.
     ScrollView form = add(root, new ScrollView(this), -1, 0, 1);
@@ -452,9 +454,8 @@ public class Player extends Activity {
     button(form, "Sign out", this::logout);
   }
 
-  void login() {
+  private void clearLibrary() {
     radioScope = "";
-    changing = false;
     if (deck != null) {
       stack.removeAllViews();
       stack.addView(root);
@@ -463,18 +464,26 @@ public class Player extends Activity {
     }
     station = "";
     stationId = "";
-    page(1);
     track = null;
     index = -1;
     pendingStationIndex = -1;
     art = null;
     rows = new JSONArray();
+    lrc = new JSONArray();
+    fetchingLyrics = -1;
+  }
+
+  void login() {
+    clearLibrary();
+    changing = false;
+    page(1);
     LinearLayout intro = add(body, box(true), 0, -2, 1);
     label(intro, "PANDORA RADIO", 13, LILAC);
     gap(intro, 12);
     label(intro, "Sign in to listen", 34, WHITE).setTypeface(Typeface.DEFAULT_BOLD);
     gap(intro, 14);
-    label(intro, "Choose a station and play music\nwith your Fire TV remote.", 17, MUTED);
+    label(intro, chromeOs() ? "Choose a station to start listening." :
+        "Choose a station and play music\nwith your TV remote.", 17, MUTED);
     gap(intro, 24);
     label(intro, "Keep me signed in saves your login in\nAndroid’s secure storage on this device.", 13, MUTED);
     gap(body, 32);
@@ -556,16 +565,25 @@ public class Player extends Activity {
       root.setVisibility(View.GONE);
       stack.removeAllViews();
       root.setVisibility(View.VISIBLE);
+      FrameLayout stage = new FrameLayout(this) {
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+          int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+          super.onMeasure(MeasureSpec.makeMeasureSpec(TvControlLayout.stageWidth(w, h), MeasureSpec.EXACTLY),
+              MeasureSpec.makeMeasureSpec(TvControlLayout.stageHeight(w, h), MeasureSpec.EXACTLY));
+        }
+      };
+      stack.setBackgroundColor(Color.BLACK);
+      stack.addView(stage, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
       ImageView bg = new ImageView(this);
       bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      stack.addView(bg);
+      stage.addView(bg);
       Field gl = new Field(this);
       // The launch grid is all Canvas. Wait for a song before allocating
       // a full-screen TextureView surface, EGL context and render thread.
       gl.setVisibility(View.GONE);
-      stack.addView(gl);
+      stage.addView(gl);
       deck = new Deck(this, bg, gl);
-      stack.addView(deck);
+      stage.addView(deck);
       deck.requestFocus();
     }
     mode = 4;
@@ -575,14 +593,15 @@ public class Player extends Activity {
   }
 
   void logout() {
-    // Invalidate selections, paged results and artwork queued before sign-out.
+    // A network operation may still own the API worker. Remove the previous
+    // listener's grid now and offer no new account until sign-out completes.
     sourceEpoch++;
-    radioScope = "";
     changing = true;
     release();
-    index = -1;
-    track = null;
+    clearLibrary();
     retry = false;
+    page(2);
+    status("Signing out…");
     request(
         "logout",
         "",
@@ -591,6 +610,11 @@ public class Player extends Activity {
         j -> {
           login();
           if (j.has("notice")) status(j.optString("notice"));
+        },
+        error -> {
+          page(2);
+          button(body, "Retry sign-out", this::logout).requestFocus();
+          status("Sign-out has not finished. " + error);
         });
   }
 
@@ -665,7 +689,8 @@ public class Player extends Activity {
           // Start the native tune before remeasuring a large station drawer.
           if (inserted && deck != null) deck.refreshed(rows);
         });
-    if (reportPause) request("pause-previous", previous, "", elapsed, j -> {}, this::status);
+    // The old station no longer owns the status line or the selection lock.
+    if (reportPause) request("pause-previous", previous, "", elapsed, j -> {}, error -> {});
   }
 
   void accept(JSONObject result) throws Exception {
@@ -689,7 +714,10 @@ public class Player extends Activity {
       status("Pandora returned an item from a different station.");
       return;
     }
+    // A pause during a pending advance also applies to the successor.
+    boolean autoplay = track == null || personalActive || intent.autoplay;
     release();
+    intent.autoplay = autoplay;
     track = next;
     index = track.getInt("index");
     art = null;
@@ -749,6 +777,10 @@ public class Player extends Activity {
   boolean fireTv() {
     return "Amazon".equalsIgnoreCase(Build.MANUFACTURER) ||
         getPackageManager().hasSystemFeature("amazon.hardware.fire_tv");
+  }
+
+  boolean chromeOs() {
+    return getPackageManager().hasSystemFeature("org.chromium.arc");
   }
 
   void musicSources() {
@@ -1035,7 +1067,7 @@ public class Player extends Activity {
   void loadPersonal(PersonalMusic.Song song) {
     final int id=index;
     status("Opening audio…");
-    io.execute(()->{
+    audioOpens.execute(()->{
       MediaPlayer m=new MediaPlayer();
       Uri uri=Uri.parse(song.uri);
       try {
@@ -1068,12 +1100,14 @@ public class Player extends Activity {
         m.setOnCompletionListener(x->{
           if (player == x && personalActive && !changing) {
             intent.completed = true;
-            if (intent.takeCompletion()) nextPersonal();
+            advanceCompleted(false);
           }
         });
         try {m.prepareAsync();} catch(IllegalStateException e) {failed(id);return;}
       });
-      if(!song.remote()) loadPersonalMetadata(id,uri);
+      if(!song.remote()) ui(() -> {
+        if (personalActive && index == id) io.execute(() -> loadPersonalMetadata(id,uri));
+      });
     });
   }
 
@@ -1088,11 +1122,11 @@ public class Player extends Activity {
   // Only a playing song with a visible effect needs the second decoder.
   // Keep the retained file local to this track, including when starting in Off.
   void updateAnalysis() {
-    if (deck == null || deck.viz == 7 || liveRadio() || track == null || closed) {
+    if (deck == null || !deck.needsAnalysis() || liveRadio() || track == null || closed || !foreground) {
       stopAnalysis();
       return;
     }
-    if (bands != null || !ready || !foreground || !player.isPlaying()) return;
+    if (bands != null || !ready || !player.isPlaying()) return;
     final PersonalMusic.Song song = personalActive ? personalSong : null;
     if (song == null && analysisFile == null) return;
     final ParcelFileDescriptor copy;
@@ -1184,7 +1218,7 @@ public class Player extends Activity {
   void fetchLyrics() {
     if (personalActive || liveRadio() || !ready || deck == null || !deck.lyrics || fetchingLyrics == index || lrc.length() > 0)
       return;
-    final int id = index, seconds = player.getDuration() / 1000;
+    final int id = index, seconds = player.getDuration() / 1000, epoch = sourceEpoch;
     fetchingLyrics = id;
     io.execute(
         () -> {
@@ -1197,6 +1231,7 @@ public class Player extends Activity {
           final JSONArray result = lines;
           ui(
               () -> {
+                if (epoch != sourceEpoch) return;
                 if (fetchingLyrics == id) fetchingLyrics = -1;
                 if (index != id || deck == null) return;
                 lrc = result;
@@ -1224,40 +1259,43 @@ public class Player extends Activity {
       }
       return;
     }
-    if (cmd.equals("rate")) {
-      changing = true;
-      final int id = index;
-      PlaybackControls.PlaybackIntent pick = intent;
-      pick.rating = true;
-      request(cmd, "" + id, opt, player.getCurrentPosition(), result -> {
-        if (pick != intent || index != id) return;
-        accept(result);
-        finishRating(pick);
-      }, error -> {
-        if (pick != intent || index != id) return;
-        changing = false;
-        status(error);
-        finishRating(pick);
-      });
+    boolean ending = cmd.equals("ended") || cmd.equals("recover-end");
+    if (!ending && intent.completed) {
+      status("Press Play to continue.");
       return;
     }
     changing = true;
-    int id = index;
-    request(
-        cmd,
-        "" + id,
-        opt,
-        player.getCurrentPosition(),
-        j -> {
-          if (id == index) accept(j);
-          else changing = false;
-        });
+    final int id = index;
+    PlaybackControls.PlaybackIntent pick = intent;
+    pick.actionPending = true;
+    Consumer<String> failure = error -> {
+      if (pick != intent || index != id) return;
+      changing = pick.actionPending = false;
+      if (ending) {
+        pick.endFailed();
+        status(error + " Press Play to retry.");
+      } else {
+        status(error);
+        advanceCompleted(false);
+      }
+    };
+    request(cmd, "" + id, opt, player.getCurrentPosition(), result -> {
+      if (pick != intent || index != id) return;
+      if (ending && !result.has("track")) {
+        failure.accept("Pandora did not confirm the next song.");
+        return;
+      }
+      accept(result);
+      if (pick != intent) return; // A successor owns its own completion.
+      pick.actionPending = false;
+      advanceCompleted(false);
+    }, failure);
   }
 
-  void finishRating(PlaybackControls.PlaybackIntent pick) {
-    if (intent != pick) return;
-    pick.rating = false;
-    if (pick.takeCompletion()) act("ended", "");
+  private void advanceCompleted(boolean explicitPlay) {
+    if (changing || !ready) return;
+    String command = intent.takeCompletion(explicitPlay);
+    if (command != null) act(command, "");
   }
 
   void load() {
@@ -1274,7 +1312,8 @@ public class Player extends Activity {
       return;
     }
     status("Buffering audio…");
-    io.execute(
+    final PlaybackControls.PlaybackIntent opening = intent;
+    audioOpens.execute(
         () -> {
           try {
             String path = engine.callAttr("audio", id, getCacheDir().getAbsolutePath()).toString();
@@ -1283,7 +1322,7 @@ public class Player extends Activity {
             runOnUiThread(
                 () -> {
                   try (FileInputStream f = new FileInputStream(temp)) {
-                    if (closed || personalActive || index != id) return;
+                    if (closed || opening != intent || personalActive || index != id) return;
                     MediaPlayer m = player = new MediaPlayer();
                     m.setAudioAttributes(
                         new AudioAttributes.Builder()
@@ -1305,10 +1344,12 @@ public class Player extends Activity {
                         });
                     m.setOnCompletionListener(
                         p -> {
-                          if (p == player && (!changing || intent.rating)) {
+                          if (p == player) {
                             getWindow().clearFlags(128);
                             intent.completed = true;
-                            if (intent.takeCompletion()) act("ended", "");
+                            stopAnalysis();
+                            syncTransport();
+                            advanceCompleted(false);
                           }
                         });
                     m.setDataSource(f.getFD());
@@ -1324,13 +1365,14 @@ public class Player extends Activity {
                   }
                 });
           } catch (Exception e) {
-            ui(() -> failed(id));
+            ui(() -> { if (intent == opening) failed(id); });
           }
         });
     loadArtwork(id);
   }
 
   void loadArtwork(int id) {
+    final int epoch = sourceEpoch;
     io.execute(
         () -> {
           try {
@@ -1346,7 +1388,7 @@ public class Player extends Activity {
               TrackArtwork artwork = new TrackArtwork(image);
               ui(
                   () -> {
-                    if (!personalActive && id == index) {
+                    if (epoch == sourceEpoch && !personalActive && id == index) {
                       art = artwork;
                       if (deck != null) deck.setArt(art);
                     }
@@ -1563,11 +1605,8 @@ public class Player extends Activity {
     }
     if (!ready || player.isPlaying()) return;
     intent.autoplay = true;
-    if (intent.completed && !intent.delivered) {
-      if (intent.takeCompletion()) {
-        if (personalActive) nextPersonal();
-        else act("ended", "");
-      }
+    if (intent.completed && (!personalActive || !intent.delivered)) {
+      advanceCompleted(true);
       return;
     }
     if (sound.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
@@ -1596,10 +1635,18 @@ public class Player extends Activity {
     if (deck != null) deck.recordListen(stationId);
     syncTransport();
     getWindow().addFlags(128);
-    if(!personalActive && !liveRadio()) request("started", "" + index, "", player.getCurrentPosition(), j -> {});
+    if (!personalActive && !liveRadio()) reportTransport("started");
+  }
+
+  private void reportTransport(String event) {
+    PlaybackControls.PlaybackIntent owner = intent;
+    request(event, "" + index, "", player.getCurrentPosition(), j -> {}, error -> {
+      if (owner.acceptsReport(intent, changing)) status(error);
+    });
   }
 
   void pause() {
+    stopAnalysis();
     if (liveRadio()) {
       if (!retry) {
         release();
@@ -1614,7 +1661,7 @@ public class Player extends Activity {
     player.pause();
     syncTransport();
     getWindow().clearFlags(128);
-    if(!personalActive) request("paused", "" + index, "", player.getCurrentPosition(), j -> {});
+    if (!personalActive) reportTransport("paused");
   }
 
   void toggle() {
@@ -1634,6 +1681,8 @@ public class Player extends Activity {
   }
 
   void release() {
+    audioOpens.clearPending();
+    fetchingLyrics = -1;
     intent = new PlaybackControls.PlaybackIntent();
     liveGeneration++;
     if (nextSongInfo != null) timer.removeCallbacks(nextSongInfo);
@@ -1749,12 +1798,14 @@ public class Player extends Activity {
         if (first) skip();
         return true;
       case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+      case KeyEvent.KEYCODE_HEADSETHOOK:
         if (first) toggle();
         return true;
       case KeyEvent.KEYCODE_MEDIA_PLAY:
         if (first) play();
         return true;
       case KeyEvent.KEYCODE_MEDIA_PAUSE:
+      case KeyEvent.KEYCODE_MEDIA_STOP:
         if (first) pause();
         return true;
       default:
@@ -1769,13 +1820,19 @@ public class Player extends Activity {
 
   @Override
   public boolean onKeyDown(int key, KeyEvent event) {
-    if (mode == 4 && deck != null && deck.key(key, event.getRepeatCount())) return true;
+    if (mode == 4 && deck != null) {
+      if (key == KeyEvent.KEYCODE_NUMPAD_ENTER || key == KeyEvent.KEYCODE_BUTTON_A)
+        key = KeyEvent.KEYCODE_DPAD_CENTER;
+      if (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
+        key = KeyEvent.KEYCODE_BACK;
+      if (deck.key(key, event.getRepeatCount())) return true;
+    }
     return super.onKeyDown(key, event);
   }
 
   @Override
   public void onBackPressed() {
-    super.onBackPressed();
+    if (mode != 4 || deck == null || !deck.key(KeyEvent.KEYCODE_BACK, 0)) super.onBackPressed();
   }
 
   @Override
@@ -1809,6 +1866,7 @@ public class Player extends Activity {
     if (deck != null) deck.stationArt.close();
     liveOpen.shutdownNow();
     liveInfo.shutdownNow();
+    audioOpens.shutdownNow();
     // Canceled jobs still close their own duplicate descriptor.
     analyzer.shutdown();
     io.shutdownNow();

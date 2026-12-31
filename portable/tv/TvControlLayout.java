@@ -4,6 +4,16 @@ import static java.lang.Math.*;
 
 /** Logical 960x540 geometry for compact header and fullscreen-only metadata. */
 final class TvControlLayout {
+  // Fit every player layer into the same centered stage. The sign-in form
+  // uses the whole window and its own scroll view.
+  static int stageWidth(int width, int height) {
+    return min(width, round(height * (16f / 9f)));
+  }
+
+  static int stageHeight(int width, int height) {
+    return min(height, round(width * (9f / 16f)));
+  }
+
   static final float FULLSCREEN_WIDTH = 84, BADGE_RIGHT = 736, TEXT_PADDING = 6;
   static final float DETAIL_SEPARATOR = 16, CLOCK_RIGHT = 876, CLOCK_TEXT_LIMIT = 124;
 

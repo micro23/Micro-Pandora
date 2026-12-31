@@ -40,12 +40,30 @@ enum PlaybackControls {
   // Each prepared player owns one instance. A late callback cannot advance its successor.
   static final class PlaybackIntent {
     boolean autoplay = true;
-    boolean rating, completed, delivered;
+    boolean actionPending, completed, delivered;
+    private boolean retryEnd;
 
-    boolean takeCompletion() {
-      if (!autoplay || !completed || rating || delivered) return false;
-      delivered = true;
-      return true;
+    // Feedback, snooze or skip may return a replacement track. Hold the
+    // completion until the response proves this player is still current.
+    String takeCompletion(boolean explicitPlay) {
+      if (!autoplay || !completed || actionPending) return null;
+      if (!delivered) {
+        delivered = true;
+        return "ended";
+      }
+      // A lost response can mean Pandora already advanced. Reconcile once
+      // per Play press. A second native completion must never retry it.
+      if (!explicitPlay || !retryEnd) return null;
+      retryEnd = false;
+      return "recover-end";
+    }
+
+    void endFailed() {
+      retryEnd = true;
+    }
+
+    boolean acceptsReport(PlaybackIntent current, boolean changing) {
+      return this == current && !changing && !completed;
     }
   }
 

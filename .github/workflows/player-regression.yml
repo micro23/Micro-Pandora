@@ -53,7 +53,13 @@ jobs:
         working-directory: portable/tv
         run: |
           mkdir -p build/tests
-          javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TransportPalette.java tests/*.java
+          javac -encoding UTF-8 -d build/tests AlbumBackdrop.java AlbumPalette.java Murmuration.java Stereo.java Shuffle.java StationGrid.java StationArtQueue.java AudioRequests.java PlaybackControls.java MusicCatalog.java SaturnLayout.java SaturnMotion.java OrbitComparison.java StationDrawerNav.java UpdateInstallPolicy.java ReleaseVersion.java VisualizerFrameState.java LyricPages.java NebulaClip.java VisualizerPipelineStats.java DirectPresentDeadline.java DirectPresentationPolicy.java HeaderControls.java TvControlLayout.java TvCompatibility.java TransportPalette.java tests/*.java
           for test in tests/*Test.java; do
             java -cp build/tests org.micro23.micropandora.tv32.$(basename "$test" .java)
           done
+      - name: Verify ARM packages and test the bundled TV runtime
+        working-directory: portable/tv
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0" bash build.sh --unsigned
+          python3 -m unittest test_port test_updates test_native

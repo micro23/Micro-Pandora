@@ -2,7 +2,7 @@ package org.micro23.micropandora.tv32;
 
 public final class UpdateInstallPolicyTest {
   public static void main(String[] args) {
-    for (int sdk : new int[] {24, 30, 31, 33, 36}) {
+    for (int sdk = 24; sdk <= 37; sdk++) {
       for (int bitmask = 0; bitmask < 32; bitmask++) {
         boolean actual = UpdateInstallPolicy.mayAutomaticallyCommit(sdk,
             (bitmask & 1) != 0, (bitmask & 2) != 0, (bitmask & 4) != 0,
@@ -74,6 +74,6 @@ public final class UpdateInstallPolicyTest {
         || UpdateInstallPolicy.loadingTrack(false, false, false, false))
       throw new AssertionError("Incorrect playback startup gate");
     System.out.println("Verified cache, rollback, retry, version and installer expiry policy passed");
-    System.out.println("Automatic install permission gates: 160 cases passed");
+    System.out.println("Automatic install permission checks passed on API 24 through 37");
   }
 }

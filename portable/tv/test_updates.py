@@ -108,6 +108,16 @@ class MirrorUpdates(unittest.TestCase):
         self.assertEqual(u.download_mirror("/unused", 0, 32, "x86_64", no_network), 0)
         no_network.open.assert_not_called()
 
+    def test_every_supported_sdk_selects_only_its_own_arm_package(self):
+        variants = {abi: dict(self.variant, filename=name) for abi, name in u.TV_NAMES.items()}
+        manifest = dict(self.manifest, variants=variants)
+        for sdk in range(24, 38):
+            for abi, name in u.TV_NAMES.items():
+                with self.subTest(sdk=sdk, abi=abi):
+                    chosen = u.choose_mirror(manifest, 0, sdk, abi)
+                    self.assertTrue(chosen[1].endswith("/" + name))
+                    self.assertIsNone(u.choose_mirror(dict(manifest, minSdk=sdk + 1), 0, sdk, abi))
+
     def test_manual_refresh_uses_feed_and_keeps_exact_cached_bytes(self):
         with tempfile.TemporaryDirectory() as folder:
             op = Mock()

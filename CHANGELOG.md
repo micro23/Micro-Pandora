@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.83 (TV)
+
+- Show the TV model, OS, Android API level, update architecture, player size and graphics status in Settings under App updates.
+- Keep the player centered and undistorted on different displays. Use a Canvas spectrum when the graphics driver cannot run an effect. Pause audio analysis while visuals are hidden.
+- Support system Back on newer Android versions, gamepad A and B, keypad Enter, Escape and additional remote media buttons.
+- Clear the previous library immediately on sign-out. Give song downloads priority over artwork, search and station refreshes.
+- Recover from a dropped response at the end of a song with Play. Keep playback moving when a skip fails as the song ends.
+
 ## 1.4.73 (desktop)
 
 - Click the artwork, title or padding on a station card to play. Remove the separate play button and keep dragging and pinning independent of playback.

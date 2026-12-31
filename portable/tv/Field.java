@@ -18,6 +18,7 @@ import java.util.*;
 final class Field extends TextureView implements TextureView.SurfaceTextureListener {
 
   volatile Renderer renderer;
+  final TvCompatibility.Graphics graphics = new TvCompatibility.Graphics();
   volatile Frame frame;
   private long submitCount; // On the producer under Field.this.
   private volatile long textureUpdates; // On the TextureView owner thread.
@@ -412,6 +413,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
+    if (!graphics.canStart()) return;
     lastTextureTimestamp = 0;
     renderer = new Renderer(surface);
     renderer.start();
@@ -440,19 +442,21 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
   }
 
   public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
-    if (renderer == null) return true;
     synchronized (this) {
+      if (renderer == null || s != renderer.surface) return true;
       pauseOrbit();
       renderer.done = true;
       notifyAll();
+      boolean releasedByView = renderer.finished;
+      renderer = null;
+      return releasedByView;
     }
-    renderer = null;
-    return false;
   }
 
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done, gles3;
+    boolean finished; // Guarded by Field.this, along with SurfaceTexture ownership.
     int program, uniformProgram, backdropProgram, backdropTexture;
     Bitmap lastBackdrop;
     float sx, sy;
@@ -618,7 +622,14 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               make(new String[] {"contours", "", "orbit", "", "", "nebula", "prism-beam"}[m]);
         } catch (Exception e) {
           Log.e("MicroField", "Mode " + m + " (" + e.getClass().getSimpleName() + ")");
+          if (surface == null) throw e; // DirectSurface must first restore TextureView.
           programs[m] = -1;
+          int unavailable = m;
+          Field.this.post(() -> {
+            if (renderer != this || done) return;
+            graphics.shaderFailed(unavailable);
+            if (owner.deck != null) owner.deck.invalidate();
+          });
         }
       }
       if (programs[m] < 0) return;
@@ -852,11 +863,18 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
 
     public void run() {
-      EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-      int[] info = new int[2];
-      eglInitialize(d, info, 0, info, 1);
-      EGLConfig[] cfg = new EGLConfig[1];
-      eglChooseConfig(
+      EGLDisplay d = EGL_NO_DISPLAY;
+      EGLContext ctx = EGL_NO_CONTEXT;
+      EGLSurface surf = EGL_NO_SURFACE;
+      boolean initialized = false;
+      try {
+        d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        int[] info = new int[2];
+        if (d == null || d == EGL_NO_DISPLAY || !eglInitialize(d, info, 0, info, 1))
+          throw new IOException("EGL display");
+        initialized = true;
+        EGLConfig[] cfg = new EGLConfig[1];
+        if (!eglChooseConfig(
           d,
           new int[] {
             EGL_RED_SIZE,
@@ -878,16 +896,17 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           0,
           1,
           info,
-          0);
-      EGLContext ctx =
-          eglCreateContext(
-              d, cfg[0], EGL_NO_CONTEXT, new int[] {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}, 0);
-      EGLSurface surf = eglCreateWindowSurface(d, cfg[0], surface, new int[] {EGL_NONE}, 0);
-      try {
+          0) || info[0] < 1 || cfg[0] == null) throw new IOException("EGL configuration");
+        ctx = eglCreateContext(d, cfg[0], EGL_NO_CONTEXT,
+            new int[] {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}, 0);
+        if (ctx == null || ctx == EGL_NO_CONTEXT) throw new IOException("EGL context");
+        surf = eglCreateWindowSurface(d, cfg[0], surface, new int[] {EGL_NONE}, 0);
+        if (surf == null || surf == EGL_NO_SURFACE) throw new IOException("EGL surface");
         if (!eglMakeCurrent(d, surf, surf, ctx)) throw new IOException("EGL context");
         int[] major = {0};
         glGetIntegerv(GL_MAJOR_VERSION, major, 0);
         gles3 = major[0] >= 3;
+        if (!gles3) throw new IOException("OpenGL ES 3 unavailable");
         int[] swapMin = {1};
         boolean immediateSupported =
             eglGetConfigAttrib(d, cfg[0], EGL_MIN_SWAP_INTERVAL, swapMin, 0) && swapMin[0] == 0;
@@ -939,7 +958,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             long paintStart = profile ? System.nanoTime() : 0;
             paint(current, null, 0, 0);
             long paintEnd = profile ? System.nanoTime() : 0;
-            if (!eglSwapBuffers(d, surf)) break;
+            if (!eglSwapBuffers(d, surf)) throw new IOException("EGL swap");
             if (measured) {
               String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
                   : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
@@ -991,15 +1010,32 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             }
           }
         }
-      } catch (Exception e) {
-        Log.e("MicroField", "Graphics" + " (" + e.getClass().getSimpleName() + ")");
+      } catch (Exception | OutOfMemoryError e) {
+        if (!done) {
+          Log.w("MicroField", "Using Canvas spectrum (" + e.getClass().getSimpleName() + ")");
+          Field.this.post(() -> {
+            // A detached or replaced renderer cannot downgrade its successor.
+            if (renderer != this || done) return;
+            graphics.contextFailed();
+            suspendDirect();
+            setVisibility(GONE);
+            if (owner.deck != null) owner.deck.invalidate();
+          });
+        }
       } finally {
         gles3 = false;
-        eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroySurface(d, surf);
-        eglDestroyContext(d, ctx);
-        eglTerminate(d);
-        surface.release();
+        if (initialized) {
+          eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+          if (surf != null && surf != EGL_NO_SURFACE) eglDestroySurface(d, surf);
+          if (ctx != null && ctx != EGL_NO_CONTEXT) eglDestroyContext(d, ctx);
+          eglTerminate(d);
+        }
+        synchronized (Field.this) {
+          // Only take ownership if onSurfaceTextureDestroyed returned false.
+          // A failed startup can finish while TextureView still uses this buffer.
+          finished = true;
+          if (done) surface.release();
+        }
       }
     }
   }

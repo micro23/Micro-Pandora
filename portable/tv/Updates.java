@@ -18,11 +18,8 @@ final class Updates {
   static final ExecutorService jobs = Executors.newSingleThreadExecutor();
   private static final String TAG = "MicroUpdates";
 
-  private static String nativeAbi() {
-    String expected = android.os.Process.is64Bit() ? "arm64-v8a" : "armeabi-v7a";
-    for (String supported : Build.SUPPORTED_ABIS)
-      if (expected.equals(supported)) return expected;
-    return "";
+  static String nativeAbi() {
+    return TvCompatibility.processAbi(android.os.Process.is64Bit(), Build.SUPPORTED_ABIS);
   }
   final Player p;
   final SharedPreferences prefs;

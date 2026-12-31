@@ -193,7 +193,7 @@ class Port(unittest.TestCase):
                 self.assertNotIn(stream, json.dumps(response))
                 self.assertFalse(engine.audio(idx, directory))
                 self.assertEqual(engine.lines(idx, 0), "[]")
-                for command in ("started", "paused", "ended", "skip", "rate", "snooze"):
+                for command in ("started", "paused", "ended", "recover-end", "skip", "rate", "snooze"):
                     self.assertEqual(call(command, str(idx)), dict(signed=True))
                 self.assertIn("error", call("remove", "FM:wpdh"))
                 self.assertEqual(call("create", "FM:wrrv")["created"][0], "FM:wrrv")
@@ -794,6 +794,35 @@ class Port(unittest.TestCase):
             self.assertEqual(call("skip", "7", "", 3000)["track"]["name"], "Second")
             self.assertNotIn("track", call("skip", "7", "", 3000))
             event.assert_called_once_with("skip", song, 3000)
+
+    def test_lost_end_response_reconciles_before_advancing_again(self):
+        song = dict(type="Track", index=9, trackToken="fixture-track", pandoraId="TR:1",
+                    audioUrl="https://audio.pandora.com/test", interactions=["SKIP", "THUMB"])
+        following = dict(song, index=10, trackToken="next-track", pandoraId="TR:2")
+        with patch.object(engine.client, "_post", side_effect=[
+            {"authToken": "fixture-session"}, {"stations": [{"stationId": "1", "name": "Radio"}]},
+        ]):
+            self.assertTrue(call("login", "user@example.org", "test password")["signed"])
+        for advanced in (True, False):
+            with self.subTest(advanced=advanced):
+                replies = [
+                    {"item": song}, engine.PandoraError("Response lost"),
+                    {"item": following if advanced else song},
+                ]
+                if not advanced:
+                    replies.append({"item": following})
+                with patch.object(engine.client, "_post", side_effect=replies) as post:
+                    index = str(call("play", "ST:1")["track"]["index"])
+                    self.assertIn("error", call("ended", index, "", 3500))
+                    self.assertEqual(str(engine.current.index), index)
+                    retry = call("recover-end", index, "", 3500)
+                    self.assertNotEqual(str(retry["track"]["index"]), index)
+                    self.assertEqual(engine.current.track_token, "next-track")
+                    self.assertNotIn("track", call("recover-end", index, "", 3500))
+                    expected = ["/v1/event/ended", "/v1/playback/current"]
+                    if not advanced:
+                        expected.append("/v1/event/ended")
+                    self.assertEqual([c.args[0] for c in post.call_args_list[1:]], expected)
 
     def test_word_timing_for_android_text(self):
         engine.current = _track(
