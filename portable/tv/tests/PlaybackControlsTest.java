@@ -91,6 +91,24 @@ public final class PlaybackControlsTest {
   }
 
   public static void main(String[] args) {
+    PlaybackControls.PlaybackIntent local = new PlaybackControls.PlaybackIntent();
+    check(!local.endedAtStart(500, 0, 120021));
+    local.startedLocal(500);
+    check(local.endedAtStart(900, 0, 120021));
+    check(local.endedAtStart(3000, 21, 10000));
+    check(!local.endedAtStart(400, 0, 120021));
+    check(!local.endedAtStart(900, 0, -1));
+    check(!local.endedAtStart(900, 0, 9999));
+    check(!local.endedAtStart(900, 119994, 120021));
+    check(!local.endedAtStart(900, -1, 120021));
+    local.startedLocal(121000);
+    check(!local.endedAtStart(121001, 0, 120021));
+    local.retryLocal();
+    check(!local.endedAtStart(900, 0, 120021));
+    local.startedLocal(700);
+    check(local.endedAtStart(900, 0, 120021));
+    local.completed = true;
+    check(!local.endedAtStart(900, 0, 120021));
     pendingCompletion();
     timedMetadata();
     PlaybackControls button = PlaybackControls.move(2, -1);

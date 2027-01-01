@@ -78,6 +78,7 @@ priv fn compare(a: Run, b: Run) -> str {
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args.len() > 0 && args[0] == "--memory" { return memory_command(args)? }
         if args.len() == 2 && args[0] == "--paired" {
             let .Some(result) = pair_report(std.sys.Fs.read_text(args[1])?) else {
                 std.sys.Stdio.eprintln("Expected matching before and after samples from one paired run.")
@@ -89,7 +90,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
         if args.len() > 0 && (args[0] == "--bench" || args[0] == "--compat") { return analyze(args)? }
         if args.len() >= 2 && args[0] == "--prism" { return prism(args)? }
         if args.len() != 2 {
-            std.sys.Stdio.eprintln("Usage  tvcheck before.log after.log  OR  tvcheck --prism run.log [more.log ...]  OR  tvcheck --compat policy.log  OR  tvcheck --bench [baseline.log] run.log  OR  tvcheck --paired pair.log")
+            std.sys.Stdio.eprintln("Usage  tvcheck before.log after.log  OR  tvcheck --prism run.log [more.log ...]  OR  tvcheck --compat policy.log  OR  tvcheck --bench [baseline.log] run.log  OR  tvcheck --paired pair.log  OR  tvcheck --memory before.csv after.csv")
             return 2
         }
         let .Some(a) = read_run(std.sys.Fs.read_text(args[0])?) else {

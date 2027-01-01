@@ -440,6 +440,49 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     }
   }
 
+  // Nebula reads only cloudMap.r and dustMap.a. Store the same eight bits
+  // per texel in R8 and expose red as alpha on the dust texture alone.
+  static final class NebulaMask {
+    static final int ROWS = 16;
+
+    static void pack(int[] pixels, byte[] bytes, int count, boolean alpha) {
+      int shift = alpha ? 24 : 16;
+      for (int i = 0; i < count; i++) bytes[i] = (byte)(pixels[i] >>> shift);
+    }
+
+    // Runs once per map and GL context. A small strip bounds conversion
+    // scratch space even while the original bitmap is still available for fallback.
+    static boolean upload(Bitmap bitmap, boolean alpha) {
+      int width = bitmap.getWidth(), height = bitmap.getHeight();
+      int[] pixels = new int[width * ROWS];
+      byte[] bytes = new byte[pixels.length];
+      java.nio.ByteBuffer data = java.nio.ByteBuffer.allocateDirect(bytes.length);
+      int[] alignment = new int[1];
+      glGetIntegerv(GL_UNPACK_ALIGNMENT, alignment, 0);
+      if (glGetError() != GL_NO_ERROR) return false;
+      try {
+        // The dust map is 727 pixels wide. Never read padding from the next row.
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, null);
+        if (glGetError() != GL_NO_ERROR) return false;
+        for (int y = 0; y < height; y += ROWS) {
+          int rows = Math.min(ROWS, height - y);
+          bitmap.getPixels(pixels, 0, width, 0, y, width, rows);
+          pack(pixels, bytes, rows * width, alpha);
+          data.clear();
+          data.put(bytes, 0, rows * width);
+          data.flip();
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, width, rows, GL_RED, GL_UNSIGNED_BYTE, data);
+        }
+        if (glGetError() != GL_NO_ERROR) return false;
+        if (alpha) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
+        return glGetError() == GL_NO_ERROR;
+      } finally {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment[0]);
+      }
+    }
+  }
+
   class Renderer extends Thread {
     final SurfaceTexture surface;
     volatile boolean done, gles3;
@@ -535,8 +578,19 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
       // The globe chart repeats at longitude ±pi but ends at its poles.
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, i == 2 ? GL_CLAMP_TO_EDGE : wrap);
-      GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
-      b.recycle();
+      try {
+        if (i == 4 || i == 6) {
+          try {
+            if (NebulaMask.upload(b, i == 4)) return;
+          } catch (RuntimeException | OutOfMemoryError unavailable) {
+            // Retain the original upload path for unsupported bitmap/driver combinations.
+          }
+          Log.w("MicroField", "Nebula mask " + i + " using full texture");
+        }
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
+      } finally {
+        b.recycle();
+      }
     }
 
     void bindCover(AlbumPalette palette) {

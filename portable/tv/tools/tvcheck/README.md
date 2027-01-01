@@ -43,6 +43,30 @@ The suite output starts with `tvcheck 1` and contains the complete policy matrix
 
 For interleaved experiments, `./tvcheck --paired pairs.log` accepts the same `sample` records prefixed with `before ` or `after `. Use equal sample counts on each side. A host comparison covers all nine operations. A TV comparison covers the six audio and visual operations and includes one line `resource device PEAK_KIB CPU_US WALL_US` for the shared test process. Combined memory cannot be attributed to either build. Keep device logs outside Git.
 
+## Compare live playback memory
+
+Use the same verified TV, local test track, build architecture, layout, effect sequence and pause schedule. Capture both runs from a fresh launch. Keep device CSVs outside Git. To check for run order effects, repeat with the newer build first.
+
+```sh
+./tvcheck --memory before.csv after.csv
+```
+
+Supply one header followed by unquoted rows of unsigned decimal integers. Use this exact header in both files. The five optional Android summary columns appear together at the end. Omit the entire suffix beginning with `java_heap_KiB` in both files for older captures.
+
+```csv
+elapsed_s,mode,position_ms,playing,analyzing,signal,fullscreen,idle,pss_KiB,private_dirty_KiB,dalvik_PSS_KiB,native_PSS_KiB,process_CPU_ms,java_heap_KiB,native_heap_KiB,code_KiB,graphics_KiB,private_other_KiB
+```
+
+- Record at 0 seconds and every two seconds thereafter. Extra odd-second rows can document transitions and are excluded from the calculations. The shorter capture sets the cutoff. Missing or duplicate even-second rows fail the check.
+- Use the numeric visualizer mode, playback position in ms, four 0/1 flags and a nonnegative scaled peak from the audio analyzer. `idle` means eligible for an idle install. A playing track cannot be idle. Record memory in KiB from Android's `Debug.MemoryInfo` and cumulative process CPU in ms. When present, append `summary.java-heap`, `summary.native-heap`, `summary.code`, `summary.graphics` and `summary.private-other` from the same snapshot.
+- Both runs must match mode and flags at each paired time. Positions must be within 1.5 seconds of each other. Two seconds of continuous playback must advance by 0.5–3.5 seconds. Two paused observations can drift by at most 250 ms. Use a continuous signal with no silent intervals, seeks or track changes.
+
+Each median uses at least ten active samples starting at 8 seconds. The analyzer must be active now and at the preceding even second. A missing signal at any of those samples invalidates the comparison. The report gives baseline and candidate medians and their signed difference. Endpoints and peak sampled PSS cover the entire common interval, including startup, pause and Off. CPU deltas within each run start at 8 seconds.
+
+The phase table divides settled playback at each mode or layout change and after each pause or Off interval. For each column, it subtracts the baseline from the candidate **at the same timestamp**, then takes the median of those differences. That can differ from subtracting the whole-run medians. Use the sample count to identify short phases where a single allocation or garbage collection may dominate.
+
+PSS counts resident pages with shared pages apportioned across processes. Other PSS is the per-snapshot remainder after subtracting Dalvik and native PSS. Private dirty and the optional Android summary values overlap these measures. Avoid adding them together. A difference in sampled PSS alone cannot identify a leak or prove a cause.
+
 ## Compare two playbacks
 
 Use the same TV, app resolution, effect, layout, music and display settings. Pick a fixed visualizer and keep playback running. Random can switch effects before ten complete windows finish. Avoid menu transitions, pauses and changes to lyrics. Check the model and serial for the intended ADB transport first.

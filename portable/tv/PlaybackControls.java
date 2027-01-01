@@ -42,6 +42,22 @@ enum PlaybackControls {
     boolean autoplay = true;
     boolean actionPending, completed, delivered;
     private boolean retryEnd;
+    private long firstStart = -1;
+
+    // Some TV players announce completion immediately after start at position
+    // zero. A pause/resume near the real end must not restart a whole song.
+    void startedLocal(long now) {
+      if (firstStart < 0) firstStart = now;
+    }
+
+    void retryLocal() {
+      firstStart = -1;
+    }
+
+    boolean endedAtStart(long now, int position, int duration) {
+      return firstStart >= 0 && now >= firstStart && now - firstStart <= 2500
+          && duration >= 10000 && position >= 0 && position <= 250 && !completed;
+    }
 
     // Feedback, snooze or skip may return a replacement track. Hold the
     // completion until the response proves this player is still current.

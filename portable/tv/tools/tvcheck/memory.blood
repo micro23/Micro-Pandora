@@ -1,0 +1,287 @@
+namespace tvcheck
+
+// Fixed numeric probe records. Each file represents a single local track.
+priv fn memory_header() -> str {
+    "elapsed_s,mode,position_ms,playing,analyzing,signal,fullscreen,idle,pss_KiB,private_dirty_KiB,dalvik_PSS_KiB,native_PSS_KiB,process_CPU_ms"
+}
+
+priv fn detailed_header() -> str {
+    "${memory_header()},java_heap_KiB,native_heap_KiB,code_KiB,graphics_KiB,private_other_KiB"
+}
+
+priv struct Reading {
+    second: u64,
+    mode: u64,
+    position: u64,
+    playing: bool,
+    analyzing: bool,
+    signal: u64,
+    fullscreen: bool,
+    idle: bool,
+    cpu: u64,
+    memory: Vec<u64>,
+}
+
+priv fn read_memory(log: str) -> Option<Vec<Reading>> {
+    let width: u64 = 0
+    let rows: Vec<Reading> = []
+    let last_second: u64 = 0
+    let last_cpu: u64 = 0
+    for raw in log.lines() {
+        let line = raw.trim()
+        if width == 0 {
+            if line == memory_header() { width = 13 }
+            else if line == detailed_header() { width = 18 }
+            else { return .None }
+            continue
+        }
+        let fields = line.split(",")
+        if fields.len() != width || line.ends_with(",") { return .None }
+        let v: Vec<u64> = []
+        for field in fields {
+            let n = positive(field)
+            if n == 0 && field != "0" { return .None }
+            v.push(n)
+        }
+        if v[1] > 8 || v[3] > 1 || v[4] > 1 || v[6] > 1 || v[7] > 1 { return .None }
+        if v[3] == 1 && v[7] == 1 || v[4] == 1 && (v[3] == 0 || v[1] == 7) { return .None }
+        if v[8] == 0 || v[9] > v[8] || v[10] + v[11] > v[8] { return .None }
+        if !rows.is_empty() && v[0] <= last_second || v[12] < last_cpu { return .None }
+        last_second = v[0]
+        last_cpu = v[12]
+        // Older captures have extra rows around transitions. Require the same
+        // two-second grid regardless of those additional observations.
+        if v[0] % 2 == 1 {
+            if rows.len() != v[0] / 2 + 1 { return .None }
+            continue
+        }
+        if v[0] / 2 != rows.len() { return .None }
+        let memory: Vec<u64> = [v[8], v[9], v[10], v[11], v[8] - v[10] - v[11]]
+        for i in 13..width { memory.push(v[i]) }
+        rows.push(Reading { second: v[0], mode: v[1], position: v[2], playing: v[3] == 1,
+            analyzing: v[4] == 1, signal: v[5], fullscreen: v[6] == 1, idle: v[7] == 1,
+            cpu: v[12], memory: move memory })
+    }
+    if rows.is_empty() { return .None }
+    .Some(move rows)
+}
+
+priv fn progressing(previous: Reading, current: Reading) -> bool {
+    if current.position < previous.position { return false }
+    let step = current.position - previous.position
+    if !previous.playing && !current.playing { return step <= 250 }
+    step <= 3500 && (!previous.playing || !current.playing || step >= 500)
+}
+
+// Keep half-KiB medians exact, including when computing the signed change.
+priv fn twice_median(rows: Vec<Reading>, indices: Vec<u64>, column: u64) -> u64 {
+    let values: Vec<u64> = []
+    for i in indices { values.push(rows[i].memory[column]) }
+    values.sort()
+    let n = values.len()
+    values[(n - 1) / 2] + values[n / 2]
+}
+
+priv fn half_kib(value: u64) -> str {
+    if value % 2 == 0 { return "${value / 2}" }
+    "${value / 2}.5"
+}
+
+priv fn memory_change(a: u64, b: u64) -> str {
+    if a == b { return "0" }
+    if b < a { return "-${half_kib(a - b)}" }
+    "+${half_kib(b - a)}"
+}
+
+// The aggregate difference of medians can hide a decoder allocation that
+// disappears on resume. Compare the same instant in each run before sorting.
+priv fn memory_phases(before: Vec<Reading>, after: Vec<Reading>, indices: Vec<u64>, names: Vec<str>) -> str {
+    let text = "Median paired changes by playback phase in KiB (after minus before)\n"
+    let width = before[0].memory.len()
+    text.push("Interval | mode | samples | ${std.text.join(names.slice(0, width), " | ")}\n")
+    let start: u64 = 0
+    while start < indices.len() {
+        let first = indices[start]
+        let stop = start + 1
+        while stop < indices.len() {
+            let next = indices[stop]
+            if next != indices[stop - 1] + 1 || before[next].mode != before[first].mode
+                || before[next].fullscreen != before[first].fullscreen { break }
+            stop += 1
+        }
+        let last = indices[stop - 1]
+        let count = stop - start
+        let layout = if before[first].fullscreen { "full" } else { "panel" }
+        text.push("${before[first].second}-${before[last].second}s | ${before[first].mode} $layout | $count")
+        for col in 0..width {
+            let changes: Vec<i64> = []
+            for j in start..stop {
+                let i = indices[j]
+                changes.push(after[i].memory[col].to_i64() - before[i].memory[col].to_i64())
+            }
+            changes.sort()
+            let twice = changes[(count - 1) / 2] + changes[count / 2]
+            let delta = if twice < 0 { memory_change((-twice).to_u64(), 0) }
+                else { memory_change(0, twice.to_u64()) }
+            text.push(" | $delta")
+        }
+        text.push("\n")
+        start = stop
+    }
+    text
+}
+
+priv fn memory_report(before: Vec<Reading>, after: Vec<Reading>) -> Option<str> {
+    let n = std.num.min(before.len(), after.len())
+    if n == 0 || before[0].memory.len() != after[0].memory.len() { return .None }
+    let indices: Vec<u64> = []
+    let before_peak: u64 = 0
+    let after_peak: u64 = 0
+    for i in 0..n {
+        let a = before[i]
+        let b = after[i]
+        if a.mode != b.mode || a.playing != b.playing || a.analyzing != b.analyzing
+            || a.fullscreen != b.fullscreen || a.idle != b.idle
+            || a.position > b.position + 1500 || b.position > a.position + 1500 { return .None }
+        before_peak = std.num.max(before_peak, a.memory[0])
+        after_peak = std.num.max(after_peak, b.memory[0])
+        if i == 0 { continue }
+        if !progressing(before[i - 1], a) || !progressing(after[i - 1], b) { return .None }
+        // Skip startup, pause, Off and the first sample after restarting analysis.
+        if a.second < 8 || !a.analyzing || !before[i - 1].analyzing { continue }
+        if a.signal == 0 || b.signal == 0 { return .None }
+        indices.push(i)
+    }
+    if indices.len() < 10 { return .None }
+    let names: Vec<str> = ["Total PSS", "Private dirty", "Dalvik PSS", "Native PSS", "Other PSS",
+                 "Java heap", "Native heap", "Code", "Graphics", "Private other"]
+    let end = n - 1
+    let text = "Matched $n samples through ${before[end].second}s. Active with signal ${indices.len()}.\n"
+    if before.len() != after.len() {
+        text.push("Trimmed to common duration. Source lengths ${before[before.len() - 1].second}s and ${after[after.len() - 1].second}s.\n")
+    }
+    text.push("Memory in KiB. Active medians before -> after (change). First -> last over the matched interval.\n")
+    for col in 0..before[0].memory.len() {
+        if col == 5 { text.push("Android summary categories overlap the PSS and private figures above.\n") }
+        let a = twice_median(before, indices, col)
+        let b = twice_median(after, indices, col)
+        text.push("${names[col]}  ${half_kib(a)} -> ${half_kib(b)} (${memory_change(a, b)})")
+        text.push("  before ${before[0].memory[col]} -> ${before[end].memory[col]}")
+        text.push("  after ${after[0].memory[col]} -> ${after[end].memory[col]}\n")
+    }
+    text.push("Highest sampled PSS  $before_peak -> $after_peak (${memory_change(2 * before_peak, 2 * after_peak)}) KiB\n")
+    text.push("Process CPU from 8s to ${before[end].second}s  ${before[end].cpu - before[4].cpu} -> ${after[end].cpu - after[4].cpu} ms\n")
+    text.push(memory_phases(before, after, indices, names))
+    .Some(move text)
+}
+
+priv fn memory_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if args.len() != 3 {
+        std.sys.Stdio.eprintln("Usage  tvcheck --memory before.csv after.csv")
+        return 2
+    }
+    let .Some(before) = read_memory(std.sys.Fs.read_text(args[1])?) else {
+        std.sys.Stdio.eprintln("Invalid baseline memory CSV. Check the header, samples and two-second timestamps.")
+        return 2
+    }
+    let .Some(after) = read_memory(std.sys.Fs.read_text(args[2])?) else {
+        std.sys.Stdio.eprintln("Invalid candidate memory CSV. Check the header, samples and two-second timestamps.")
+        return 2
+    }
+    let .Some(report) = memory_report(before, after) else {
+        std.sys.Stdio.eprintln("Match columns, playback timing, mode and state. Capture at least 10 settled samples with analyzer signal.")
+        return 2
+    }
+    std.sys.Stdio.write_out(report)?
+    0
+}
+
+priv fn memory_fixture(last: u64, detailed: bool) -> str {
+    let text = if detailed { detailed_header() } else { memory_header() }
+    let extra = if detailed { ",13,14,15,0,17" } else { "" }
+    for i in 0..=last {
+        text.push("\r\n${i * 2},5,${i * 2000},1,1,42,1,0,${100 + i},80,20,30,${i * 500}$extra")
+    }
+    text.push("\r\n")
+    text
+}
+
+test "memory compares medians and endpoints over the same playback interval" {
+    let .Some(a) = read_memory(memory_fixture(24, true)) else {
+        assert false
+        return
+    }
+    let b_text = memory_fixture(13, true).replace(",113,80,", ",120,78,")
+        .replace(",108,80,", ",111,80,").replace(",0,17", ",0,14")
+    let .Some(b) = read_memory(b_text) else {
+        assert false
+        return
+    }
+    let text = memory_report(a, b) ?? ""
+    assert text.contains("Matched 14 samples through 26s. Active with signal 10.")
+    assert text.contains("Source lengths 48s and 26s.")
+    assert text.contains("Total PSS  108.5 -> 109.5 (+1)  before 100 -> 113  after 100 -> 120")
+    assert text.contains("Other PSS  58.5 -> 59.5 (+1)")
+    assert text.contains("Highest sampled PSS  113 -> 120 (+7) KiB")
+    assert text.contains("Graphics  0 -> 0 (0)")
+    assert text.contains("Private other  17 -> 14 (-3)")
+    assert memory_change(13, 10) == "-1.5"
+    assert text.contains("8-26s | 5 full | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | -3")
+}
+
+test "memory rejects invalid columns, counters, flags and timestamps" {
+    let log = memory_fixture(14, false)
+    assert read_memory(log).is_some()
+    assert read_memory(log.replace("position_ms", "position_s")).is_none()
+    assert read_memory(log.replace(",42,", ",x,")).is_none()
+    assert read_memory(log.replace(",42,", ",,")).is_none()
+    assert read_memory(log.replace(",42,", ",-1,")).is_none()
+    assert read_memory(log.replace(",42,", ",9876543210987,")).is_none()
+    assert read_memory(log.replace(",42,", ",42,0,")).is_none()
+    assert read_memory(log.replace(",80,20,30,", ",80,80,30,")).is_none()
+    assert read_memory(log.replace(",42,1,0,", ",42,2,0,")).is_none()
+    assert read_memory(log.replace(",42,1,0,", ",42,1,1,")).is_none()
+    assert read_memory(log.replace("\n6,5,", "\n4,5,")).is_none()
+    assert read_memory(log.replace("\n6,5,", "\n8,5,")).is_none()
+    assert read_memory(log.replace(",30,1500", ",30,10")).is_none()
+    assert read_memory(memory_header()).is_none()
+}
+
+test "memory checks signal, workload, progression and common coverage" {
+    let log = memory_fixture(14, false)
+    let .Some(a) = read_memory(log) else {
+        assert false
+        return
+    }
+    let extras = log.replace("\n6,5,", "\n5,5,5000,1,1,42,1,0,9999,80,20,30,1250\r\n6,5,")
+    let .Some(b) = read_memory(extras) else {
+        assert false
+        return
+    }
+    assert (memory_report(a, b) ?? "").contains("Highest sampled PSS  114 -> 114")
+    for invalid in [memory_fixture(12, false), memory_fixture(14, true),
+                    log.replace(",42,", ",0,"), log.replace(",5,", ",4,"),
+                    log.replace(",42,1,0,", ",42,0,0,"), log.replace(",6000,", ",4000,")] {
+        let .Some(bad) = read_memory(invalid) else {
+            assert false
+            return
+        }
+        assert memory_report(a, bad).is_none()
+    }
+}
+
+test "memory separates phases and skips restart transients" {
+    let log = "${memory_fixture(13, false)}28,5,28000,0,0,0,1,1,100,80,20,30,7000\n30,5,28200,1,1,0,1,0,100,80,20,30,7500\n32,5,30200,1,1,42,1,0,100,80,20,30,8000\n34,5,32200,1,1,42,1,0,101,80,20,30,8500\n36,1,34200,1,1,42,1,0,104,80,20,30,9000\n"
+    let .Some(a) = read_memory(log) else {
+        assert false
+        return
+    }
+    let .Some(b) = read_memory(log.replace("32200,1,1,42,1,0,101", "32200,1,1,42,1,0,96")) else {
+        assert false
+        return
+    }
+    let text = memory_report(a, b) ?? ""
+    assert text.contains("8-26s | 5 full | 10 | 0")
+    assert text.contains("32-34s | 5 full | 2 | -2.5")
+    assert text.contains("36-36s | 1 full | 1 | 0")
+}

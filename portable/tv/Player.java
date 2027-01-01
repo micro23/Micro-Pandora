@@ -48,6 +48,7 @@ public class Player extends Activity {
   private long timedSongUntil;
   final Handler timer = new Handler(Looper.getMainLooper());
   PyObject engine;
+  boolean startingEngine;
   LinearLayout root, body;
   TextView state;
   EditText email, password;
@@ -61,7 +62,7 @@ public class Player extends Activity {
   AudioManager sound;
   MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
-  PlaybackControls.PlaybackIntent intent = new PlaybackControls.PlaybackIntent();
+  volatile PlaybackControls.PlaybackIntent intent = new PlaybackControls.PlaybackIntent();
   private boolean playSelection;
   int mode = 0, index = -1, pendingStationIndex = -1;
   String station = "", stationId = "", radioScope = "";
@@ -186,9 +187,11 @@ public class Player extends Activity {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
-    // Import the embedded runtime while Android builds the activity. Its
-    // result is posted to the main thread after onCreate has completed.
-    api.execute(this::startRuntime);
+    // The personal library and player are native. Keep Pandora's Python
+    // modules out of this process until a listener actually selects Pandora.
+    personal = new PersonalMusic(this);
+    boolean restorePersonal = personal.prefs.getBoolean("active", false);
+    if (!restorePersonal) startPandora();
     long launch = System.currentTimeMillis();
     io.execute(() -> {
       File[] files = getCacheDir().listFiles();
@@ -271,8 +274,7 @@ public class Player extends Activity {
     stack = new FrameLayout(this);
     stack.addView(root);
     setContentView(stack);
-    personal=new PersonalMusic(this);
-    if(personal.prefs.getBoolean("active",false)) enterPersonal();
+    if (restorePersonal) enterPersonal();
   }
 
   // A scheduled update may start the process before the activity. Serialize
@@ -282,19 +284,47 @@ public class Player extends Activity {
     return Python.getInstance();
   }
 
-  private void startRuntime() {
-    try {
-      engine = runtime(this).getModule("engine");
-      ui(() -> {if(!personalActive) bootPandora();});
-    } catch (Throwable e) {
-      android.util.Log.e("MicroTV", "Runtime startup" + " (" + e.getClass().getSimpleName() + ")");
-      ui(() -> {
-        if(!personalActive) {
-          login();
-          status("Pandora could not start. Music sources are still available.");
-        }
-      });
+  // Only the UI thread owns startup state. A switch back to local audio
+  // while the import is pending must never trigger a restore over that audio.
+  private void startPandora() {
+    if (startingEngine || closed) return;
+    if (engine != null) {
+      bootPandora();
+      return;
     }
+    startingEngine = true;
+    api.execute(() -> {
+      try {
+        PyObject loaded = runtime(this).getModule("engine");
+        ui(() -> finishPandoraStart(loaded));
+      } catch (Throwable e) {
+        android.util.Log.e("MicroTV", "Runtime startup (" + e.getClass().getSimpleName() + ")");
+        ui(() -> finishPandoraStart(null));
+      }
+    });
+  }
+
+  void finishPandoraStart(PyObject loaded) {
+    startingEngine = false;
+    engine = loaded;
+    if (personalActive) return;
+    if (loaded != null) {
+      bootPandora();
+      return;
+    }
+    showPandoraStartup();
+    changing = false;
+    button(body, "App updates", () -> updates.check(true));
+    button(body, "Try again", this::enterPandora).requestFocus();
+    status("Pandora could not start. Music sources are still available.");
+  }
+
+  private void showPandoraStartup() {
+    clearLibrary();
+    page(2);
+    changing = true;
+    button(body, "Music sources", this::musicSources).requestFocus();
+    status("Pandora is starting…");
   }
 
   void ui(Runnable f) {
@@ -793,10 +823,8 @@ public class Player extends Activity {
         deck.rows(rows,false);
       }
     }
-    if(engine==null) {
-      login();
-      status("Pandora is starting…");
-    } else bootPandora();
+    if (engine == null) showPandoraStartup();
+    startPandora();
   }
 
   void bootPandora() {
@@ -1146,9 +1174,12 @@ public class Player extends Activity {
     catch(Exception e) {changing=false; failed(id);}
   }
 
-  void loadPersonal(PersonalMusic.Song song) {
+  void loadPersonal(PersonalMusic.Song song, int recoveryDuration) {
     final int id=index;
-    status("Opening audio…");
+    final PlaybackControls.PlaybackIntent owner = intent;
+    final boolean recovering = recoveryDuration > 0;
+    status(recovering ? "Preparing audio for this TV…" : "Opening audio…");
+    if (recovering && deck != null) deck.until = SystemClock.uptimeMillis() + 60000;
     audioOpens.execute(()->{
       MediaPlayer m=new MediaPlayer();
       Uri uri=Uri.parse(song.uri);
@@ -1156,17 +1187,18 @@ public class Player extends Activity {
         m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
         File copy=personal.importedFile(song.uri);
-        if(song.remote()) m.setDataSource(this,uri,HTTPS_MEDIA_HEADERS);
+        if (recovering) LocalAac.open(this, uri, copy, m, recoveryDuration, () -> intent != owner);
+        else if(song.remote()) m.setDataSource(this,uri,HTTPS_MEDIA_HEADERS);
         else if(copy!=null) {
           try(FileInputStream in=new FileInputStream(copy)) {m.setDataSource(in.getFD());}
         } else m.setDataSource(this,uri);
       } catch(Exception e) {
         m.release();
-        ui(()->{if(personalActive) failed(id);});
+        ui(()->{if(personalActive && intent == owner) failed(id);});
         return;
       }
       runOnUiThread(()->{
-        if(closed || !personalActive || index!=id) {m.release();return;}
+        if(closed || !personalActive || intent!=owner || index!=id) {m.release();return;}
         player=m;
         m.setOnPreparedListener(x->{
           if(player!=x) return;
@@ -1182,13 +1214,28 @@ public class Player extends Activity {
         m.setOnCompletionListener(x->{
           if (player == x && personalActive && !changing) {
             stopAnalysis();
+            int duration = song.remote() ? 0 : x.getDuration();
+            if (duration > 0 && owner.endedAtStart(SystemClock.elapsedRealtime(),
+                x.getCurrentPosition(), duration)) {
+              if (recovering) { failed(id); return; }
+              // Keep this selection and its pause state. Only a single recovery
+              // is allowed, and switching sources invalidates its worker.
+              syncTransport();
+              ready = false;
+              player = null;
+              x.release();
+              getWindow().clearFlags(128);
+              owner.retryLocal();
+              loadPersonal(song, duration);
+              return;
+            }
             intent.completed = true;
             advanceCompleted(false);
           }
         });
         try {m.prepareAsync();} catch(IllegalStateException e) {failed(id);return;}
       });
-      if(!song.remote()) ui(() -> {
+      if(!recovering && !song.remote()) ui(() -> {
         if (personalActive && index == id) io.execute(() -> loadPersonalMetadata(id,uri));
       });
     });
@@ -1384,7 +1431,7 @@ public class Player extends Activity {
   void load() {
     retry = false;
     if(personalActive) {
-      if(personalSong!=null) loadPersonal(personalSong);
+      if(personalSong!=null) loadPersonal(personalSong, 0);
       return;
     }
     final int id = index;
@@ -1708,6 +1755,7 @@ public class Player extends Activity {
     }
     try {
       player.start();
+      if (personalActive) intent.startedLocal(SystemClock.elapsedRealtime());
     } catch (IllegalStateException error) {
       if (liveRadio()) interruptedLive(liveGeneration);
       else failed(index);

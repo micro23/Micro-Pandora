@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.85 (TV)
+
+- Open saved personal music libraries without loading the Pandora engine until you select Pandora.
+- Reduce Nebula texture memory while preserving its appearance. Keep the existing graphics fallback for older drivers.
+- Retry local AAC playback once on TVs that report a long song has finished immediately. Respect Pause and later song choices during recovery. If recovery fails, stay on the song so you can retry.
+
 ## 1.4.84 (TV)
 
 - Reduce CPU work for stereo frequency analysis and the Spectrum, Mirror and Echo visualizers. Skip unnecessary calculations during silence.

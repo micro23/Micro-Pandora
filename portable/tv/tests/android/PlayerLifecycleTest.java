@@ -138,6 +138,48 @@ public class PlayerLifecycleTest {
     assertFalse(p.updates.idle());
   }
 
+  @Test public void personalRestartWaitsForOneExplicitPandoraSelection() throws Exception {
+    // The fixture holds the API worker throughout the source switches.
+    p.enterPersonal();
+    controller.pause().stop().destroy();
+    controller = Robolectric.buildActivity(Player.class);
+    p = controller.get();
+    p.getAssets().getClass().getMethod("addAssetPath", String.class)
+        .invoke(p.getAssets(), System.getProperty("tv.assets"));
+    p.setTheme(android.R.style.Theme_Material_NoActionBar_Fullscreen);
+    controller.setup();
+    assertTrue(p.personalActive);
+    assertNotNull(p.deck);
+    assertFalse(p.startingEngine);
+    p.enterPandora();
+    assertTrue(p.startingEngine);
+    assertNull(p.deck);
+    assertEquals("Pandora is starting…", p.state.getText().toString());
+    p.enterPersonal();
+    assertTrue(p.personalActive);
+    assertNotNull(p.deck);
+    assertFalse(p.changing);
+    p.enterPandora();
+    assertTrue(p.startingEngine);
+    assertNull(p.deck);
+    p.finishPandoraStart(null);
+    assertFalse(p.startingEngine);
+    assertFalse(p.changing);
+    assertTrue(p.updates.idle());
+    android.widget.Button retry = (android.widget.Button) p.body.getChildAt(p.body.getChildCount() - 1);
+    assertEquals("Try again", retry.getText().toString());
+    retry.performClick();
+    assertTrue(p.startingEngine);
+    assertTrue(p.changing);
+    assertNull(retry.getParent());
+    p.enterPersonal();
+    Deck local = p.deck;
+    p.finishPandoraStart(null);
+    assertSame(local, p.deck);
+    assertTrue(p.personalActive);
+    assertFalse(p.changing);
+  }
+
   @Test public void stationEditsBlockInstallationUntilTheSaveFinishes() {
     grid();
     assertTrue(p.updates.idle());
@@ -254,6 +296,57 @@ public class PlayerLifecycleTest {
     return resume;
   }
 
+  @Test public void falseCompletionKeepsTheSongIfLocalRecoveryFails() throws Exception {
+    p.personal.saveLoose(Uri.parse("content://fixture/first"), "First.m4a");
+    p.personal.saveLoose(Uri.parse("content://fixture/second"), "Second.m4a");
+    p.enterPersonal();
+    p.deck.chooseVisualizer(7);
+    ShadowMediaPlayer.setMediaInfoProvider(source -> new ShadowMediaPlayer.MediaInfo(120021, 0));
+    p.choose(PersonalMusic.LOOSE, "Picked songs");
+    await(() -> p.ready && p.player.isPlaying());
+    int selected = p.index;
+    assertEquals(2, p.personalQueue.size());
+    android.media.MediaPlayer original = p.player;
+    ShadowMediaPlayer shadow = shadowOf(original);
+    android.media.MediaPlayer.OnCompletionListener complete = shadow.getOnCompletionListener();
+    shadow.setCurrentPosition(0);
+    complete.onCompletion(original);
+    assertFalse(p.ready);
+    assertNull(p.player);
+    assertFalse(p.updates.idle());
+    assertFalse(p.intent.completed);
+    // The simulated extractor has no AAC data. Stay on the same song and
+    // expose an explicit retry, even if another stale completion arrives.
+    await(() -> p.retry);
+    complete.onCompletion(original);
+    assertTrue(p.retry);
+    assertFalse(p.ready);
+    assertEquals(selected, p.index);
+    assertEquals(0, p.personalPosition);
+    assertFalse(p.intent.delivered);
+  }
+
+  @Test public void recoveredAudioHeaderPreservesFormatAndExactLength() {
+    for (int channels : new int[]{1, 2}) {
+      int rate = channels == 1 ? 44100 : 48000;
+      int size = 120 * rate * channels * 2;
+      java.nio.ByteBuffer h = java.nio.ByteBuffer.wrap(LocalAac.header(rate, channels, size))
+          .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      String tags = new String(h.array(), java.nio.charset.StandardCharsets.ISO_8859_1);
+      assertEquals(44, h.capacity());
+      assertTrue(tags.startsWith("RIFF") && tags.startsWith("WAVEfmt ", 8) && tags.startsWith("data", 36));
+      assertEquals(36 + size, h.getInt(4));
+      assertEquals(16, h.getInt(16));
+      assertEquals(1, h.getShort(20));
+      assertEquals(channels, h.getShort(22));
+      assertEquals(rate, h.getInt(24));
+      assertEquals(rate * channels * 2, h.getInt(28));
+      assertEquals(channels * 2, h.getShort(32));
+      assertEquals(16, h.getShort(34));
+      assertEquals(size, h.getInt(40));
+    }
+  }
+
   @Test public void playbackDoesNotWaitForArtworkOrMetadata() throws Exception {
     p.enterPersonal();
     p.index = 1000000001;
@@ -268,7 +361,7 @@ public class PlayerLifecycleTest {
     holdIoWorkers(); // Activity destruction interrupts these workers.
     ShadowMediaPlayer.setMediaInfoProvider(source -> new ShadowMediaPlayer.MediaInfo(60000, 0));
     p.intent.autoplay = false;
-    p.loadPersonal(new PersonalMusic.Song("content://fixture/track", "Synthetic song"));
+    p.loadPersonal(new PersonalMusic.Song("content://fixture/track", "Synthetic song"), 0);
     assertFalse(p.updates.idle());
     await(() -> p.ready);
     press(KEYCODE_MEDIA_PLAY);
