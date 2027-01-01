@@ -1,5 +1,6 @@
 import io
 import json
+from http.client import HTTPException
 import os
 from pathlib import Path
 import subprocess
@@ -81,6 +82,18 @@ class NativeArtworkTests(unittest.TestCase):
 
 
 class BufferingTests(unittest.TestCase):
+    def test_clean_eof_before_advertised_length_is_not_a_finished_song(self):
+        # HTTPResponse.read1 can return empty bytes after a connection loss.
+        # FFmpeg can decode the prefix and exit successfully in that case.
+        for length in (None, 8, 16):
+            with self.subTest(length=length):
+                source = io.BytesIO(b"fragment")
+                source.length = length
+                blocks = native.buffered_audio(source)
+                self.assertEqual(next(blocks), b"fragment")
+                with self.assertRaises(HTTPException if length == 16 else StopIteration):
+                    next(blocks)
+
     def test_read_ahead_is_bounded_and_survives_a_blocked_consumer(self):
         full = Event()
         chunks = [bytes([i]) * native.CHUNK_SIZE for i in range(48)]
@@ -380,6 +393,22 @@ class NativePlaybackTests(unittest.TestCase):
         opener.open.side_effect = HTTPError(AUDIO, 403, "fixture", {}, io.BytesIO())
         with self.assertRaises(native.AudioUrlExpired):
             native.render_audio(AUDIO, Mock(), opener=opener)
+
+    def test_only_temporary_audio_open_errors_are_retryable(self):
+        from ssl import SSLCertVerificationError
+        from urllib.error import URLError
+        opener = Mock()
+        for failure, retry in ((TimeoutError(), True), (HTTPException(), True),
+                               (HTTPError(AUDIO, 503, "busy", {}, io.BytesIO()), True),
+                               (HTTPError(AUDIO, 429, "slow down", {}, io.BytesIO()), False),
+                               (URLError(SSLCertVerificationError()), False)):
+            with self.subTest(failure=type(failure).__name__), patch("native_pandora.subprocess.Popen") as player:
+                opener.open.side_effect = failure
+                with self.assertRaises(native.PandoraError) as error:
+                    native.render_audio(AUDIO, Mock(), opener=opener)
+                self.assertEqual(isinstance(error.exception, native.ConnectionUnavailable), retry)
+                self.assertNotIn(AUDIO, str(error.exception))
+                player.assert_not_called()
 
     def test_expired_audio_waits_for_a_listener_action(self):
         client, emit = Mock(), Mock()

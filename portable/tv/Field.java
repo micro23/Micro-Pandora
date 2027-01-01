@@ -148,10 +148,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
     private Field.Renderer graphics; // GLES thread only; recreated with every EGL context.
     private int width, height, draws;
     private boolean readyPosted;
-    private long measureNs;
-    private int measured;
-    private int measuredMode = -1;
-    private boolean measuredLyrics;
+    private final VisualizerPipelineStats.DirectRate rate = new VisualizerPipelineStats.DirectRate();
 
     DirectSurface() {
       super(Field.this.getContext());
@@ -245,6 +242,7 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
 
     private void resetHandoff() {
       int next = generation.incrementAndGet();
+      rate.clear();
       draws = 0;
       readyPosted = false;
       heartbeatMs = 0;
@@ -310,23 +308,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
             Log.i("MicroField", "Direct secure SurfaceView ready");
           });
         }
-        long now = System.nanoTime();
         boolean lyrics = current.frame.bottom < 400;
-        if (!current.frame.playing || measuredMode != current.frame.mode || measuredLyrics != lyrics
-            || measureNs == 0) {
-          measuredMode = current.frame.mode;
-          measuredLyrics = lyrics;
-          measureNs = now;
-          measured = 0;
-        } else if (now - measureNs >= 3_000_000_000L) {
+        double hz = rate.record(System.nanoTime(), current.frame.playing, current.frame.mode, lyrics);
+        if (hz > 0) {
           Log.i("MicroField", String.format(Locale.US,
               "Direct secure SurfaceView draw %.1f Hz, %dx%d, %s %s",
-              ++measured * 1e9 / (now - measureNs), width, height,
-              measuredMode == 2 ? "Orbit" : "Nebula", lyrics ? "full-lyrics" : "full"));
-          measured = 0;
-          measureNs = now;
-        } else {
-          measured++;
+              hz, width, height, current.frame.mode == 2 ? "Orbit" : "Nebula", lyrics ? "full-lyrics" : "full"));
         }
       } catch (Exception | OutOfMemoryError e) {
         fail("GL rendering failed", e);
@@ -918,9 +905,9 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
         Log.i("MicroField", "Stage " + info[0] + "x" + info[1]);
         initGl();
         Frame prior = null;
-        int observedSizeChanges = 0, observedRecovery = 0, settling = 0, vizFrames = 0;
-        long vizStart = 0;
+        int observedSizeChanges = 0, observedRecovery = 0, settling = 0;
         String vizView = "";
+        VisualizerPipelineStats.Layout layout = new VisualizerPipelineStats.Layout();
         VisualizerPipelineStats pipeline = new VisualizerPipelineStats();
         while (!done) {
           Frame current;
@@ -954,24 +941,21 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
               }
             }
             boolean measured = current.mode == 2 || current.mode == 5 || current.mode == 6;
-            boolean profile = measured && current.playing;
+            // Resizing and returning from SurfaceView invalidate a partial sample.
+            boolean profile = measured && current.playing && settling == 0;
+            if (restore) pipeline.clear();
             long paintStart = profile ? System.nanoTime() : 0;
             paint(current, null, 0, 0);
             long paintEnd = profile ? System.nanoTime() : 0;
             if (!eglSwapBuffers(d, surf)) throw new IOException("EGL swap");
             if (measured) {
-              String view = current.full ? (current.bottom < 400 ? "full-lyrics" : "full")
-                  : (current.left > 30 ? "drawer" : "panel") + (current.bottom < 450 ? "-lyrics" : "");
-              view = (current.mode == 2 ? OrbitComparison.label(current.orbitVariant) + " " : current.mode == 6 ? "Prism " : "Nebula ") + view;
-              if (current.mode == 2 && (saturnBad || saturnVariant != current.orbitVariant)) view += " (fallback)";
-              if (activeImmediate) view += " (immediate swap)";
-              else if (requestedImmediate) view += " (immediate unsupported)";
+              boolean fallback = current.mode == 2 && (saturnBad || saturnVariant != current.orbitVariant)
+                  || current.mode == 6 && prismMesh == null;
+              String view = layout.describe(current, fallback, activeImmediate);
               if (!vizView.equals(view)) {
                 vizView = view;
                 pipeline.clear();
                 Log.i("MicroField", "Visualizer layout " + view);
-                vizFrames = 0;
-                vizStart = 0;
               }
             } else {
               vizView = "";
@@ -985,20 +969,11 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
                         + "draw CPU p95 %.0f ms, swap CPU p95 %.0f ms, distinct textures %.1f Hz",
                     vizView, timing.producerHz, timing.textureHz, timing.delivery95,
                     timing.drawCpu95, timing.swapCpu95, timing.distinctTextureHz));
-              }
-              long ms = android.os.SystemClock.elapsedRealtime();
-              if (vizStart == 0) vizStart = ms;
-              vizFrames++;
-              if (ms - vizStart >= 3000) {
                 Log.i("MicroField", String.format(Locale.US, "Visualizer render %.1f FPS, %dx%d, %s",
-                    1000f * (vizFrames - 1) / (ms - vizStart), info[0], info[1], vizView));
-                vizFrames = 0;
-                vizStart = 0;
+                    timing.renderHz, info[0], info[1], vizView));
               }
             } else {
               pipeline.clear();
-              vizFrames = 0;
-              vizStart = 0;
             }
             // The compositor's drawable size can take a few buffer swaps to settle.
             if (settling > 0) {

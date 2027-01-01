@@ -1,0 +1,5 @@
+Example GPU
+single pass full p50 87.90 ms p90 91.10 ms
+mesh full p50 4.08 ms p90 4.37 ms
+single pass panel p50 17.55 ms p90 18.11 ms
+mesh panel p50 3.03 ms p90 3.55 ms

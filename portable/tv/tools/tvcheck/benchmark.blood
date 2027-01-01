@@ -1,0 +1,237 @@
+namespace tvcheck
+
+// Versioned fixture set. Partial runs must not look like a passing report.
+priv fn benchmarks() -> Vec<str> {
+    ["audio fft44100", "audio fft48000", "audio silence48000",
+     "visual spectrum", "visual mirror", "visual echo",
+     "library library10000", "library folder1000", "library index1000"]
+}
+
+priv fn probes() -> Vec<str> {
+    ["compat", "audio", "visual", "library"]
+}
+
+priv struct Metric {
+    name: str,
+    values: Vec<u64>,
+}
+
+priv struct Usage {
+    name: str,
+    peak: u64 = 0,
+    cpu: u64 = 0,
+    elapsed: u64 = 0,
+}
+
+priv struct Suite {
+    metrics: Vec<Metric>,
+    usage: Vec<Usage>,
+}
+
+priv fn positive(text: str) -> u64 {
+    if text.is_empty() || text.len() > 12 { return 0 }
+    for i in 0..text.len() {
+        if text.byte(i) < 48 || text.byte(i) > 57 { return 0 }
+    }
+    std.num.parse_u64(text) ?? 0
+}
+
+priv fn parse_samples(log: str, paired: bool, device: bool) -> Option<Suite> {
+    let result = Suite { metrics: [], usage: [] }
+    for name in benchmarks() {
+        if device && name.starts_with("library ") { continue }
+        result.metrics.push(Metric { name: name.clone(), values: [] })
+    }
+    if !paired {
+        for name in probes() { result.usage.push(Usage { name: name.clone() }) }
+    }
+    let header = false
+    for raw in log.lines() {
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        if !header {
+            if line != "tvcheck 1" { return .None }
+            header = true
+            continue
+        }
+        if line.starts_with("compat ") { continue }
+        let fields = line.split(" ")
+        let found = false
+        if fields.len() == 4 && fields[0] == "sample" {
+            let value = positive(fields[3])
+            if value == 0 { return .None }
+            let key = "${fields[1]} ${fields[2]}"
+            for metric in mut result.metrics {
+                if metric.name == key {
+                    metric.values.push(value)
+                    found = true
+                    break
+                }
+            }
+        } else if fields.len() == 5 && fields[0] == "resource" {
+            for usage in mut result.usage {
+                if usage.name == fields[1] && usage.peak == 0 {
+                    usage.peak = positive(fields[2])
+                    usage.cpu = positive(fields[3])
+                    usage.elapsed = positive(fields[4])
+                    found = usage.peak > 0 && usage.cpu > 0 && usage.elapsed > 0
+                    break
+                }
+            }
+        }
+        if !found { return .None }
+    }
+    for metric in mut result.metrics {
+        if metric.values.len() < 15 { return .None }
+        metric.values.sort()
+    }
+    for usage in result.usage {
+        if usage.peak == 0 { return .None }
+    }
+    .Some(move result)
+}
+
+priv fn samples(log: str) -> Option<Suite> {
+    parse_samples(log, false, false)
+}
+
+priv fn middle(values: Vec<u64>) -> u64 {
+    let n = values.len()
+    (values[(n - 1) / 2] + values[n / 2] + 1) / 2
+}
+
+priv fn percent(old: u64, current: u64) -> str {
+    let diff = if old > current { old - current } else { current - old }
+    let tenths = (1000 * diff + old / 2) / old
+    if tenths == 0 { return "0.0%" }
+    let sign = if old > current { "-" } else { "+" }
+    "$sign${one_decimal(tenths)}%"
+}
+
+priv fn summary(suite: Suite, prior: Option<Suite>) -> str {
+    let out = "Thread CPU per operation (ns), lower is better\n"
+    for i in 0..suite.metrics.len() {
+        let metric = suite.metrics[i]
+        let n = metric.values.len()
+        let mid = middle(metric.values)
+        let p95 = metric.values[(95 * n - 1) / 100]
+        out.push("${metric.name}  n=$n  median $mid  p95 $p95")
+        if prior is .Some(base) {
+            let old = middle(base.metrics[i].values)
+            out.push("  baseline $old  (${percent(old, mid)})")
+        }
+        out.push("\n")
+    }
+    if suite.usage.is_empty() { return out }
+    out.push("Process resources including setup and warm-up\n")
+    for i in 0..suite.usage.len() {
+        let data = suite.usage[i]
+        out.push("${data.name}  peak ${data.peak} KiB  CPU ${(data.cpu + 500) / 1000} ms  wall ${(data.elapsed + 500) / 1000} ms")
+        if prior is .Some(base) {
+            let old = base.usage[i]
+            out.push("  peak ${percent(old.peak, data.peak)}  CPU ${percent(old.cpu, data.cpu)}")
+        }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn analyze(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let policy_only = args[0] == "--compat"
+    if args.len() != 2 && (args.len() != 3 || policy_only) {
+        std.sys.Stdio.eprintln("Usage  tvcheck --compat policy.log  OR  tvcheck --bench [baseline.log] run.log")
+        return 2
+    }
+    let prior: Option<Suite> = .None
+    for i in 1..args.len() {
+        let log = std.sys.Fs.read_text(args[i])?
+        let error = check_cases(log)
+        if !error.is_empty() {
+            std.sys.Stdio.eprintln("Input $i. $error")
+            return 2
+        }
+        if !policy_only {
+            let .Some(run) = samples(log) else {
+                std.sys.Stdio.eprintln("Input $i needs a complete tvcheck 1 run with samples and resource totals.")
+                return 2
+            }
+            if i + 1 == args.len() {
+                std.sys.Stdio.write_out(summary(run, prior))?
+            } else {
+                prior = .Some(move run)
+            }
+        }
+    }
+    std.sys.Stdio.write_out("Passed 672 simulated policy combinations across Android APIs 24-37.\n")?
+    0
+}
+
+test "incomplete, zero, duplicate and mixed sample records fail" {
+    let log = "tvcheck 1\n"
+    for name in probes() { log.push("resource $name 65536 10000 17000\n") }
+    assert samples(log).is_none()
+    for name in benchmarks() {
+        for i in 1..=15 { log.push("sample $name $i\n") }
+    }
+    let .Some(suite) = samples(log) else {
+        assert false
+        return
+    }
+    assert summary(suite, .None).contains("median 8  p95 15")
+    assert samples(log.replace("library10000", "unknown")).is_none()
+    assert samples(log.replace("fft44100 1\n", "fft44100 0\n")).is_none()
+    assert samples(log.replace("resource visual", "resource audio")).is_none()
+    assert samples(log.replace(" 65536 ", " 0 ")).is_none()
+    assert samples(log.replace("tvcheck 1", "tvcheck 2")).is_none()
+    assert percent(400, 350) == "-12.5%"
+    assert percent(400, 500) == "+25.0%"
+}
+
+// Interleaved comparisons share a process. Its resource totals cannot be
+// attributed to either variant, so report those separately, once.
+priv fn pair_report(log: str) -> Option<str> {
+    let before = "tvcheck 1\n"
+    let after = "tvcheck 1\n"
+    let resources = ""
+    for line in log.lines() {
+        if line.is_empty() { continue }
+        if line.starts_with("before sample ") {
+            before.push(line[7..line.len()])
+            before.push("\n")
+        } else if line.starts_with("after sample ") {
+            after.push(line[6..line.len()])
+            after.push("\n")
+        } else if line.starts_with("resource device ") && resources.is_empty() {
+            let row = line.split(" ")
+            if row.len() != 5 { return .None }
+            let peak = positive(row[2])
+            let cpu = positive(row[3])
+            let wall = positive(row[4])
+            if peak == 0 || cpu == 0 || wall == 0 { return .None }
+            resources = "Combined probe  peak $peak KiB  CPU ${cpu / 1000} ms  wall ${wall / 1000} ms\n"
+        } else { return .None }
+    }
+    let device = !resources.is_empty()
+    let .Some(base) = parse_samples(before, true, device) else { return .None }
+    let .Some(run) = parse_samples(after, true, device) else { return .None }
+    for i in 0..run.metrics.len() {
+        if run.metrics[i].values.len() != base.metrics[i].values.len() { return .None }
+    }
+    let text = summary(run, .Some(move base))
+    .Some("$text$resources")
+}
+
+test "the device probe needs two equal sample sets and exactly one memory reading" {
+    let text = "resource device 9000 52000 60000\n"
+    for name in benchmarks() {
+        if name.starts_with("library ") { continue }
+        for i in 1..=15 {
+            text.push("before sample $name 100\nafter sample $name 75\n")
+        }
+    }
+    let formatted = pair_report(text) ?? ""
+    assert formatted.contains("-25.0%") && formatted.contains("peak 9000 KiB")
+    assert pair_report("${text}after sample audio fft48000 75\n").is_none()
+    assert pair_report("${text}resource device 1 2 3\n").is_none()
+    assert pair_report(text.replace("resource device 9000 52000 60000\n", "")).is_none()
+}

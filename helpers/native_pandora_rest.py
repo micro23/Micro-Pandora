@@ -18,8 +18,13 @@ from native_pandora_rest_session import FormatUnavailable, RestSession, SessionE
 import station_library
 
 
-def _text(value, limit=512):
-    return value.strip()[:limit] if isinstance(value, str) else ""
+def _text(value, limit=None):
+    # The REST reader bounds the entire response. Keep human-readable
+    # credits intact and apply field limits only to protocol identifiers.
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text[:limit] if limit is not None else text
 
 
 def thumbnail(row):
@@ -27,6 +32,10 @@ def thumbnail(row):
     # image, falling back to the largest available smaller size.
     choices = []
     for field in ("art", "stationArt", "artUrl", "stationArtUrl", "albumArt"):
+        # A tiny generic thumbnail can accompany larger station-specific
+        # variants. Album art is only a fallback for a missing station image.
+        if field == "albumArt" and choices:
+            break
         value = row.get(field)
         for item in value if isinstance(value, list) else [value]:
             size = item.get("size") if isinstance(item, dict) else None
@@ -40,9 +49,7 @@ def thumbnail(row):
             if type(size) is not int or size <= 0:
                 size = 0
             choices.append((size < 500, size if size >= 500 else -size, url))
-        if choices:
-            return min(choices)[2]
-    return ""
+    return min(choices, key=lambda choice: choice[:2])[2] if choices else ""
 
 
 def public_thumbnail(url):
@@ -72,7 +79,7 @@ def _station(row):
         # from the numeric route the legacy endpoint expects.
         if short and int(short[1]) != int(number):
             raise PandoraError("Pandora returned conflicting station identities. Refresh your stations.")
-    return key, number, _text(row.get("name"), 256) or "Pandora station"
+    return key, number, _text(row.get("name")) or "Pandora station"
 
 
 def _album_covers(row):
@@ -248,15 +255,25 @@ def _receipt(url):
         raise ConnectionUnavailable("Could not reach Pandora to confirm playback. Check your connection.") from None
 
 
+class _StationPreview(list):
+    """Selectable rows plus the count needed to validate a deferred next page."""
+
+    def __init__(self, rows, total):
+        super().__init__(rows)
+        self.total = total
+
+
 class StationRefresh:
     """A read-only refresh. Only the owner thread may commit it or renew login."""
 
-    def __init__(self, client, page=None):
+    def __init__(self, client, page=None, *, required_station=None):
+        self.required_station = required_station
         self.page = None
         if page:
             keys = [key for key, _ in page]
             self.page = (dict(page), {k: client.station_ids[k] for k in keys},
-                         client.station_images.copy(), client.locked_stations.copy())
+                         client.station_images.copy(), client.locked_stations.copy(),
+                         getattr(page, "total", None))
         self.identity = (client._device, client.session, client._library_version)
         self.reader = DirectPandora(session_store=None, connection=client.connection)
         self.reader.session = client.session
@@ -274,6 +291,12 @@ class StationRefresh:
     def apply(self, client):
         if self.identity != (client._device, client.session, client._library_version):
             return None
+        if self.required_station is not None:
+            # This optional post-creation refresh must neither renew a session
+            # nor erase a confirmed addition when a replica is lagging.
+            number = client.station_ids.get(self.required_station)
+            if self.error or not number or self.reader.station_ids.get(self.required_station) != number:
+                return None
         if isinstance(self.error, SessionExpired):
             # Revalidate and renew only on the owner, using normal auth rules.
             return client.stations()
@@ -349,8 +372,8 @@ class DirectPandora(RestSession):
         self.station_images, self.locked_stations = images, locked
         return rows
 
-    def station_refresh(self, page=None):
-        return StationRefresh(self, page)
+    def station_refresh(self, page=None, *, required_station=None):
+        return StationRefresh(self, page, required_station=required_station)
 
     def _accept_library(self, rows, ids, images, locked):
         names = dict(rows)
@@ -375,8 +398,8 @@ class DirectPandora(RestSession):
     def stations(self, *, first_page=None, resume=None):
         # The first page is a transient preview. Only a complete, owner-validated
         # collection can replace the last good snapshot.
-        names, ids, images, locked = resume or ({}, {}, {}, set())
-        for offset in range(50 if resume else 0, 500, 50):
+        names, ids, images, locked, total = resume or ({}, {}, {}, set(), None)
+        for offset in range(50 if resume else 0, station_library.MAX_STATIONS, 50):
             result = self.request("/v1/station/getStations", {"pageSize": 50, "startIndex": offset})
             rows = result.get("stations")
             if not isinstance(rows, list):
@@ -388,14 +411,28 @@ class DirectPandora(RestSession):
                     key, number, name = station
                     if key in ids and ids[key] != number:
                         raise PandoraError("Pandora returned conflicting station identities. Refresh your stations.")
+                    if offset and key in ids:
+                        # The server's page boundary moved during the read.
+                        # A partial overlap still displaces a station.
+                        raise PandoraError("Pandora returned an incomplete station list. Refresh your stations.")
                     ids[key], names[key] = number, name
                     images[key] = thumbnail(row)
                     if name.casefold() in ("quickmix", "shuffle", "shuffle stations") or row.get("isQuickMix") or row.get("isShuffle"):
                         locked.add(key)
             if rows and not ids:
                 raise PandoraError("Pandora returned an unsupported station list.")
-            total = result.get("totalStations")
-            if len(rows) < 50 or len(ids) == before or (type(total) is int and len(ids) >= total):
+            reported = result.get("totalStations")
+            if type(reported) is int and reported >= 0:
+                # An empty final page may itself report zero.
+                total = max(total or 0, reported)
+            # Short or repeated pages can arrive without an HTTP error. Count
+            # raw positions (including unsupported rows) against the reported
+            # total, and never replace the saved library with a broken prefix.
+            received = offset + min(len(rows), 50)
+            last_page = len(rows) < 50 or received >= station_library.MAX_STATIONS
+            if (rows and len(ids) == before) or (last_page and total is not None and received < total):
+                raise PandoraError("Pandora returned an incomplete station list. Refresh your stations.")
+            if len(rows) < 50 or (total is not None and received >= total):
                 break
             if not offset and first_page is not None:
                 # Only the first page may be visible until the remaining
@@ -403,7 +440,7 @@ class DirectPandora(RestSession):
                 self.station_ids.update(ids)
                 self.station_images = images.copy()
                 self.locked_stations = locked.copy()
-                if first_page(list(names.items())) is True:
+                if first_page(_StationPreview(names.items(), total)) is True:
                     return None
         return self._accept_library(list(names.items()), ids, images, locked)
 
@@ -490,15 +527,15 @@ class DirectPandora(RestSession):
                 code = "mc" + music_id
             if kind == "track":
                 kind = "song"
-            title = _text(row.get("name") or row.get("songTitle") or row.get("songName"), 200)
+            title = _text(row.get("name") or row.get("songTitle") or row.get("songName"))
             if kind == "artist" and not title:
-                title = _text(row.get("artistName"), 200)
+                title = _text(row.get("artistName"))
             if not title or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code):
                 continue
             key = "SF:" + code
             if key in names:
                 continue
-            subtitle = _text(row.get("artistName"), 100) if kind == "song" else ""
+            subtitle = _text(row.get("artistName")) if kind == "song" else ""
             names[key] = title + (" — " + subtitle if subtitle else "")
             self.seeds[key] = (code, query)
             self.search_details[key] = (kind, title, subtitle)

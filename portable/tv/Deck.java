@@ -2145,6 +2145,16 @@ final class Deck extends View implements Choreographer.FrameCallback {
   @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
     super.onInitializeAccessibilityNodeInfo(info);
     if (!isEnabled() || p.closed) return;
+    // A screen reader cannot follow the moving Canvas labels. Expose the
+    // complete credits on demand without rebuilding them on every frame.
+    if (popup == 0 && p.track != null && !p.liveRadio() && (full || zone == 0 || zone == 1)) {
+      StringBuilder credits = new StringBuilder(getContentDescription());
+      if (!p.station.isEmpty()) credits.append(". Station, ").append(p.station);
+      if (!val("name").isEmpty()) credits.append(". Track, ").append(val("name"));
+      if (!val("artist").isEmpty()) credits.append(". Artist, ").append(val("artist"));
+      if (!val("album").isEmpty()) credits.append(". Album, ").append(val("album"));
+      info.setContentDescription(credits);
+    }
     info.setClickable(true);
     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
         AccessibilityNodeInfo.ACTION_CLICK, focusedControl()));

@@ -12,9 +12,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
-from native_pandora import MAX_JSON, PandoraError
+from native_pandora import MAX_JSON, ConnectionUnavailable, PandoraError
 from native_pandora_rest_session import KEYRING_SCOPE, RestSession
-from native_pandora_session import KeyringAccessDenied, KeyringError, KeyringSessionStore, SavedSession
+from native_pandora_session import KeyringAccessDenied, KeyringError, KeyringSessionStore, Login, SavedSession
 
 
 STATIONS = "/v1/station/getStations"
@@ -315,6 +315,30 @@ class RestSessionTests(unittest.TestCase):
             self.assertEqual(calls[2].kwargs["headers"]["X-CsrfToken"], "example.csrf")
             self.assertEqual(client.session, TOKEN)
             self.http.request.reset_mock()
+
+    def test_interrupted_renewal_handshake_preserves_login_and_retry_cooldown(self):
+        saved = SavedSession("device", TOKEN, Login(EMAIL, PASSWORD))
+        self.store.load.return_value = saved
+        self.assertTrue(self.client.restore())
+        expired = {"errorString": "AUTH_TOKEN_EXPIRED"}
+        self.reply(head(), response(expired, 401), TimeoutError("offline"))
+        with patch("native_pandora_rest_session.monotonic", return_value=100):
+            with self.assertRaisesRegex(ConnectionUnavailable, "password was not sent"):
+                self.client.request(STATIONS, {})
+            with self.assertRaisesRegex(ConnectionUnavailable, "Wait a minute"):
+                self.client._renew()
+        self.assertEqual(self.client.session, TOKEN)
+        self.store.save.assert_not_called()
+        self.store.clear.assert_not_called()
+        self.assertEqual([c.args for c in self.http.request.call_args_list],
+                         [("HEAD", "/"), ("POST", "/api" + STATIONS), ("HEAD", "/")])
+
+        self.reply(head(), response(expired, 401), head(), response({"authToken": "renewed"}),
+                   response({"stations": []}))
+        with patch("native_pandora_rest_session.monotonic", return_value=161):
+            self.assertEqual(self.client.request(STATIONS, {}), {"stations": []})
+        self.assertEqual(self.client.session, "renewed")
+        self.store.save.assert_called_once_with("device", "renewed", login=saved.login)
 
     def test_no_credentials_sent_when_cookie_is_missing_or_invalid(self):
         for replies in [(response(b"", 302),), (response(b"", 403),), (response(), response()),

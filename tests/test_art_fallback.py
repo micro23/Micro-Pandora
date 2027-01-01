@@ -69,6 +69,26 @@ class ArtworkFallbackTests(unittest.TestCase):
         self.assertEqual(load_artwork(COVER, opener=opener), {})
         self.assertFalse(list(cover_art.cover_cache_dir().iterdir()))
 
+    def test_truncated_cache_entries_are_repaired_on_reuse(self):
+        self.use_only("ffmpeg")
+        opener = Mock()
+        opener.open.side_effect = lambda *args, **kwargs: io.BytesIO(ICON.read_bytes())
+        first = load_artwork(COVER, opener=opener)
+        cover, blur = (Path(unquote(urlsplit(first[key]).path)) for key in ("artUrl", "backdropUrl"))
+        expected_cover, expected_blur = cover.read_bytes(), blur.read_bytes()
+
+        blur.write_bytes(expected_blur[:-12])
+        self.assertEqual(load_artwork(COVER, opener=opener), first)
+        self.assertEqual(blur.read_bytes(), expected_blur)
+        opener.open.assert_called_once()
+
+        cover.write_bytes(expected_cover[:32])
+        repaired = load_artwork(COVER, opener=opener)
+        self.assertEqual(cover.read_bytes(), expected_cover)
+        self.assertTrue(repaired["backdropUrl"])
+        self.assertEqual(opener.open.call_count, 2)
+        self.assertEqual(cover.stat().st_mode & 0o777, 0o600)
+
     def test_no_corrupt_derivatives_without_decoders(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {
             "PATH": root, "XDG_RUNTIME_DIR": root,

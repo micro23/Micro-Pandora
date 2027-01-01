@@ -320,15 +320,34 @@ def prune_cache(cache, suffix, keep, exclude=None):
         stale.unlink(missing_ok=True)
 
 
+def cached_png(target):
+    """Catch incomplete cache entries without decoding a full image on each hit."""
+    try:
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 57 <= info.st_size <= 8 * 1024 * 1024:
+            return False
+        with target.open("rb") as source:
+            if source.read(16) != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR":
+                return False
+            source.seek(-12, os.SEEK_END)
+            return source.read(12) == b"\0\0\0\0IEND\xaeB\x60\x82"
+    except OSError:
+        return False
+
+
 def cache_image(data, target):
-    with tempfile.NamedTemporaryFile(dir=target.parent) as temporary:
-        temporary.write(data)
-        temporary.flush()
+    temporary = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    try:
+        with temporary:
+            temporary.write(data)
         # Readers and concurrent renders can use the first complete file.
         try:
             os.link(temporary.name, target)
         except FileExistsError:
-            pass
+            if target.suffix == ".png" and not cached_png(target):
+                os.replace(temporary.name, target)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
 
 
 def palette_from_rgba(rgba):
@@ -434,7 +453,7 @@ def cover_backdrop_url(url):
         use_magick = shutil.which("magick")
         suffix = ".backdrop.png"
         target = cache / (backdrop_key + suffix)
-        if target.is_file():
+        if cached_png(target):
             return target.as_uri()
 
         if not use_magick and not shutil.which("ffmpeg"):

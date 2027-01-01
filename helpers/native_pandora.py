@@ -8,6 +8,7 @@ from http.client import HTTPException
 import re
 from queue import Full, Queue
 import signal
+from ssl import SSLError
 import subprocess
 import sys
 from threading import Event, Lock, Thread
@@ -163,10 +164,17 @@ def buffered_audio(stream):
         # HTTPResponse.read(n) can wait for a whole block on a slow link.
         read = getattr(stream, "read1", stream.read)
         try:
+            expected = getattr(stream, "length", None)
+            received = 0
             while not done.is_set():
                 block = read(CHUNK_SIZE)
                 if not block:
+                    # read1 can signal EOF without reporting a short transfer.
+                    # FFmpeg may otherwise accept the partial song as complete.
+                    if type(expected) is int and received < expected:
+                        raise HTTPException("The audio download ended early.")
                     break
+                received += len(block)
                 enqueue(block)
         except (OSError, ValueError, HTTPException) as error:
             enqueue(error)
@@ -208,7 +216,15 @@ def render_audio(url, progress, *, opener=None, output=("pulse", "default"), con
         with error:
             if error.code in (401, 403, 410):
                 raise AudioUrlExpired("Pandora’s audio link is no longer accepted.") from None
+            if error.code == 408 or 500 <= error.code < 600:
+                raise ConnectionUnavailable("Pandora could not open the audio stream yet.") from None
         raise PandoraError("Pandora could not open the audio stream.") from None
+    except (OSError, HTTPException) as error:
+        if isinstance(getattr(error, "reason", error), SSLError):
+            raise PandoraError("Could not establish a secure connection to Pandora’s audio server.") from None
+        # Only opening is automatically retried. Replaying partially decoded
+        # audio from the beginning would repeat music or an ad.
+        raise ConnectionUnavailable("Could not reach Pandora’s audio server.") from None
     with response as stream, subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ) as player:

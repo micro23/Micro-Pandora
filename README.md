@@ -30,7 +30,7 @@ Release and update tracks are separate, signed, and verified against a first-par
 | **macOS** | **v1.4.73** | Apple silicon, macOS 26 or 27. Developer ID signed & notarized. Menu bar artwork player & Accelerate spectrum analyzer. | [`Micro-Pandora-macOS-arm64.zip`](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.73) · `SHA256SUMS-macOS` |
 | **Windows x64** | **v1.4.73** | Standalone EXE (auto-manages runtime & background updates in LocalAppData), tray icon, custom title bar. ZIP also available. | [`Micro-Pandora-Windows-x64.exe`](https://github.com/micro23/Micro-Pandora/releases/latest) · [Standalone guide](portable/README.md) |
 | **Linux x64** | **v1.4.73** | Standalone tarball for Ubuntu 24.04+ and compatible X11/Wayland desktops with keyring support (`secret-tool`). | [`Micro-Pandora-Linux-x64.tar.gz`](https://github.com/micro23/Micro-Pandora/releases/latest) |
-| **Fire TV & Android TV** | **v1.4.83** (`tv-v1.4.83`) | ARM 32-bit (`armeabi-v7a`), 64-bit (`arm64-v8a`), or universal APK. Native remote UI, OpenGL ES effects, Bookmark pin key, Android 12+ idle updates. | [TV release `tv-v1.4.83`](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.83) · [TV guide](portable/tv/README.md) |
+| **Fire TV & Android TV** | **v1.4.84** (`tv-v1.4.84`) | ARM 32-bit (`armeabi-v7a`), 64-bit (`arm64-v8a`), or universal APK. Native remote UI, OpenGL ES effects, Bookmark pin key, Android 12+ idle updates. | [TV release `tv-v1.4.84`](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.84) · [TV guide](portable/tv/README.md) |
 | **iPhone, CarPlay & Watch** | **iOS 18+** | Build locally via Xcode generator. Includes Player, Drive, Stations, Station Dial & Recents widgets, Live Activity, Watch Smart Stack, and optional CarPlay Home Screen app. | [iPhone build guide](portable/README.md#build-locally) · [CarPlay & widgets](portable/README.md#iphone-and-carplay-widgets) |
 
 > **Older macOS builds:** Self-signed builds require a one-time [manual migration](portable/README.md#open-the-player) to the Developer ID signed release.
@@ -77,7 +77,7 @@ See [how the live radio directory works](portable/README.md#live-radio-on-deskto
 
 ## Features
 
-Everything included across desktop v1.4.73 and TV v1.4.83:
+Everything included across desktop v1.4.73 and TV v1.4.84:
 
 - **Pandora radio + direct sign-in:** Sign in directly inside Micro-Pandora with **Check connection** and optional **Keep me signed in** (OS keyring / Keychain / DPAPI / Android Keystore). Restores your saved station library immediately while refreshing in the background. First syncs of large libraries display the first 50 stations right away.
 - **Regular & local live radio:** 4,750+ U.S. broadcasts with unified search, **Local** and **Nationwide** filters, bundled logos, live song titles, and scrollable lyrics.

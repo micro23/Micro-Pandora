@@ -455,6 +455,22 @@ class DirectTests(unittest.TestCase):
         result = subprocess.run([str(ROOT / "helpers/native-pandora"), "--direct", "--bridge", "--unexpected"], input=b"", capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 2)
 
+    def test_long_station_and_track_credits_survive_both_playback_formats_and_search(self):
+        name = "The Orchestra and " * 36 + "the Chorus"
+        artist = "Soloist, " * 74 + "and Guest"
+        album = "The Complete Collection " * 24 + "Volume VII"
+        with patch.object(self.client, "request", return_value={"stations": [dict(STATION, name=name)]}):
+            self.assertEqual(self.client.stations(), [("ST:123", name)])
+        for item in (
+            _track("ST:123", 1, dict(TRACK, songTitle=name, artistName=artist, albumTitle=album)),
+            _playback_item("ST:123", 1, dict(TRACK, type="Track", index=1, songName=name,
+                                             artistName=artist, albumName=album)),
+        ):
+            self.assertEqual((item.name, item.artist, item.album), (name, artist, album))
+        rows = [dict(type="song", name=name, artistName=artist, musicId="S23")]
+        with patch.object(self.client, "request", return_value={"items": rows}):
+            self.assertEqual(self.client.search_factories("Chorus"), [("SF:mcS23", name + " — " + artist)])
+
     def test_paginated_stations_preserve_order_and_filter_invalid_entries(self):
         rows = [{"stationId": str(i), "name": f"Radio {i}"} for i in range(51)]
         with patch.object(self.client, "request", side_effect=[

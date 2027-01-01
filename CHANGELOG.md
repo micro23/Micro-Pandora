@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.84 (TV)
+
+- Reduce CPU work for stereo frequency analysis and the Spectrum, Mirror and Echo visualizers. Skip unnecessary calculations during silence.
+- Keep the player responsive while copying local music and respect a later station choice or sign-out when an import finishes.
+- Wait for sign-in, station edits and music library changes to finish before starting installation.
+- Preserve saved stations through incomplete refreshes, repair incomplete cached artwork and detect interrupted audio downloads.
+
 ## 1.4.83 (TV)
 
 - Show the TV model, OS, Android API level, update architecture, player size and graphics status in Settings under App updates.

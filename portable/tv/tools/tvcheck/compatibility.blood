@@ -1,0 +1,56 @@
+namespace tvcheck
+
+// The host probe calls the runtime policies. Keep expectations independent
+// so incorrect routing, an unsafe installation or missing coverage fails.
+priv fn expected_cases() -> Vec<str> {
+    let rows: Vec<str> = []
+    for api in 24..=37 {
+        // Bit 31 is the sole combination with all five opt-in and idle checks.
+        let install = if api >= 31 { "2147483648" } else { "0" }
+        for cpu in ["arm32", "arm64", "dual32", "dual64", "x86", "mismatch"] {
+            let abi = match cpu {
+                "arm32" | "dual32" => "armeabi-v7a",
+                "arm64" | "dual64" => "arm64-v8a",
+                _ => "none",
+            }
+            for gpu in ["es2", "es3", "context", "shader"] {
+                // Fallback excludes Starling and Off. A Prism failure is isolated.
+                let fallback: u64 = if gpu == "shader" { 64 } else if gpu == "es3" { 0 } else { 119 }
+                for model in ["generic", "qualified"] {
+                    let direct = model == "qualified" && (gpu == "es3" || gpu == "shader")
+                    let full: u64 = if direct { 36 } else { 0 }
+                    rows.push("compat $api $cpu $gpu $model $abi $install $fallback $full 0")
+                }
+            }
+        }
+    }
+    rows
+}
+
+priv fn check_cases(log: str) -> str {
+    let seen: std.Set<str> = std.Set.new()
+    for line in log.lines() {
+        if line.starts_with("compat ") && !seen.insert(line.trim()) {
+            return "Duplicate compatibility record."
+        }
+    }
+    let cases = expected_cases()
+    for row in cases {
+        if !seen.contains(row) { return "Missing or incorrect result. Expected $row" }
+    }
+    if seen.len() != cases.len() { return "Unexpected compatibility record." }
+    ""
+}
+
+test "compatibility covers every level, rejects drift, omissions and duplicate output" {
+    let rows = expected_cases()
+    assert rows.len() == 672
+    let log = std.text.join(rows, "\n")
+    assert check_cases(log).is_empty()
+    assert !check_cases(log.replace("2147483648", "1")).is_empty()
+    assert !check_cases(log.replace("armeabi-v7a", "arm64-v8a")).is_empty()
+    assert !check_cases(log.replace(" 36 0", " 36 36")).is_empty()
+    assert !check_cases(log.replace(" 119 ", " 0 ")).is_empty()
+    assert !check_cases(log.replace(rows[0], "")).is_empty()
+    assert !check_cases("$log\n${rows[0]}").is_empty()
+}

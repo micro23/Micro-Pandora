@@ -167,6 +167,53 @@ class StationLibraryTests(unittest.TestCase):
         self.assertEqual(len(preview.call_args.args[0]), 50)
         self.assertEqual(self.restored().cached_stations(), ROWS)
 
+    def test_truncated_and_repeated_pages_preserve_the_last_complete_library(self):
+        first = [dict(stationId=str(i), name=str(i)) for i in range(1, 51)]
+        for pages in (
+            [dict(stations=[], totalStations=2)],
+            [dict(stations=first, totalStations=53), dict(stations=[dict(stationId="51")])],
+            [dict(stations=first, totalStations=53), dict(stations=[], totalStations=0)],
+            [dict(stations=first + [dict(stationId="51")], totalStations=51), dict(stations=[])],
+            [dict(stations=first), dict(stations=first)],
+            [dict(stations=first, totalStations=52),
+             dict(stations=[first[-1], dict(stationId="51")])],
+            [dict(stations=[dict(stationId=str(n)) for n in range(start, start + 50)],
+                  totalStations=501) for start in range(1, 501, 50)],
+        ):
+            with self.subTest(pages=len(pages), count=pages[0].get("totalStations")):
+                job = self.client.station_refresh()
+                with patch.object(job.reader, "request", side_effect=pages):
+                    job.fetch()
+                with self.assertRaisesRegex(PandoraError, "incomplete"):
+                    job.apply(self.client)
+                self.assertEqual(self.client.station_images["ST:0:42"], COVER)
+                self.assertEqual(self.restored().cached_stations(), ROWS)
+
+    def test_detached_second_page_remembers_the_first_pages_total(self):
+        first = [dict(stationId=str(i), name=str(i)) for i in range(1, 51)]
+        jobs = []
+
+        def show_page(rows):
+            jobs.append(self.client.station_refresh(rows))
+            return True
+
+        with patch.object(self.client, "request", return_value=dict(stations=first, totalStations=51)):
+            self.assertIsNone(self.client.stations(first_page=show_page))
+        job, = jobs
+        with patch.object(job.reader, "request", return_value=dict(stations=[])):
+            job.fetch()
+        with self.assertRaisesRegex(PandoraError, "incomplete"):
+            job.apply(self.client)
+        self.assertEqual(self.restored().cached_stations(), ROWS)
+        self.assertIn("ST:1", self.client.station_ids)
+
+    def test_last_page_can_end_exactly_at_fifty_without_a_reported_total(self):
+        first = [dict(stationId=str(i), name=str(i)) for i in range(1, 51)]
+        with patch.object(self.client, "request", side_effect=[dict(stations=first), dict(stations=[])]):
+            complete = self.client.stations()
+        self.assertEqual(len(complete), 50)
+        self.assertEqual(self.restored().cached_stations(), complete)
+
     def test_created_station_appears_on_immediate_restart(self):
         self.client.seeds["seed"] = ("code", "query")
         created = {"stationId": "10", "name": "Morning Radio"}

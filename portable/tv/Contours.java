@@ -48,13 +48,15 @@ final class Contours {
       System.arraycopy(vertices, n - 6, vertices, n, 6);
       n += 6;
     }
-    vertices[n++] = x + f.left;
-    vertices[n++] = y + f.top;
+    int pos = n;
+    vertices[pos++] = x + f.left;
+    vertices[pos++] = y + f.top;
     float white = max(0, light), base = 1 - abs(light);
-    vertices[n++] = (red * base + white) * opacity;
-    vertices[n++] = (green * base + white) * opacity;
-    vertices[n++] = (blue * base + white) * opacity;
-    vertices[n++] = opacity;
+    vertices[pos++] = (red * base + white) * opacity;
+    vertices[pos++] = (green * base + white) * opacity;
+    vertices[pos++] = (blue * base + white) * opacity;
+    vertices[pos++] = opacity;
+    n = pos;
     if (join) {
       System.arraycopy(vertices, n - 6, vertices, n, 6);
       n += 6;
@@ -286,30 +288,33 @@ final class Contours {
   private void band(int count, float base, float amp, float a, float b, float from,
       float to, float light, float opacity, int step) {
     if (opacity == 0) return;
+    // Handle the strip join once. The remaining pairs write one colored
+    // vertex and one transparent edge with a local cursor until the strip is complete.
     start = true;
     float white = max(0, light), weight = 1 - abs(light);
+    red = reds[0]; green = greens[0]; blue = blues[0];
+    point(column[0], base - y[0] * amp * a + from * slope[0], opacity * feather[0], light);
+    int pos = n;
     for (int i = 0; i <= count; i += step) {
+      float x = column[i] + f.left;
       float height = y[i] * amp;
-      float alpha = opacity * feather[i];
-      if (i == 0) {
-        red = reds[i]; green = greens[i]; blue = blues[i];
-        point(column[i], base - height * a + from * slope[i], alpha, light);
-      } else {
-        vertices[n++] = column[i] + f.left;
-        vertices[n++] = base - height * a + from * slope[i] + f.top;
-        vertices[n++] = (reds[i] * weight + white) * alpha;
-        vertices[n++] = (greens[i] * weight + white) * alpha;
-        vertices[n++] = (blues[i] * weight + white) * alpha;
-        vertices[n++] = alpha;
+      if (i != 0) {
+        float alpha = opacity * feather[i];
+        vertices[pos++] = x;
+        vertices[pos++] = base - height * a + from * slope[i] + f.top;
+        vertices[pos++] = (reds[i] * weight + white) * alpha;
+        vertices[pos++] = (greens[i] * weight + white) * alpha;
+        vertices[pos++] = (blues[i] * weight + white) * alpha;
+        vertices[pos++] = alpha;
       }
-      // Premultiplied color on the transparent edge is always zero.
-      vertices[n++] = column[i] + f.left;
-      vertices[n++] = base - height * b + to * slope[i] + f.top;
-      vertices[n++] = 0;
-      vertices[n++] = 0;
-      vertices[n++] = 0;
-      vertices[n++] = 0;
+      vertices[pos++] = x;
+      vertices[pos++] = base - height * b + to * slope[i] + f.top;
+      vertices[pos++] = 0;
+      vertices[pos++] = 0;
+      vertices[pos++] = 0;
+      vertices[pos++] = 0;
     }
+    n = pos;
   }
 
   void ribbon(
@@ -484,7 +489,8 @@ final class Contours {
         for (int j = 3; j < 96; j += 3) {
           float x = column[j];
           float drift = (x - w * .5f) * .055f;
-          pigment(f.visualColors.ribbon(x / w));
+          // Reuse the same column color that prepareSpan sampled for the ribbon.
+          red = reds[j]; green = greens[j]; blue = blues[j];
           start = true;
           point(x - .45f, base - y[j], .42f * a, .35f);
           point(x + .45f, base - y[j], .42f * a, .35f);

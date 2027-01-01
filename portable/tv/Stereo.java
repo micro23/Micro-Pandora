@@ -77,12 +77,24 @@ final class Stereo {
         end[i] = min(N / 2, b);
       }
     }
-    for (int i = 0; i < N; i++) {
-      int j = reversed[i], k = (i + cursor) & (N - 1);
-      re[j] = window[i] * left[k];
-      im[j] = window[i] * right[k];
+    // Skip the transform on exact silence. Each published frame still owns its array.
+    int sample = 0;
+    while (sample < N && left[sample] == 0 && right[sample] == 0) sample++;
+    if (sample == N) return new float[BINS];
+
+    // Bit reversal pairs samples half a window apart. The
+    // first FFT stage uses twiddle 1, so combine each pair as we load it.
+    for (int j = 0; j < N; j += 2) {
+      int i = reversed[j], k = (i + cursor) & (N - 1);
+      int other = k ^ (N / 2); // Advance half a ring, wrapping at N.
+      double l = window[i] * left[k], r = window[i] * right[k];
+      double l2 = window[i + N / 2] * left[other], r2 = window[i + N / 2] * right[other];
+      re[j] = l + l2;
+      im[j] = r + r2;
+      re[j + 1] = l - l2;
+      im[j + 1] = r - r2;
     }
-    for (int h = 1; h < N; h *= 2) {
+    for (int h = 2; h < N; h *= 2) {
       int step = N / (2 * h);
       for (int first = 0; first < N; first += 2 * h) {
         for (int i = first, t = 0; i < first + h; i++, t += step) {

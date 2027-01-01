@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ from queue import Queue
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import sys
+import time
 import unittest
 from unittest.mock import Mock, patch
 from threading import Event, Thread
@@ -146,8 +148,13 @@ class StationArtTests(unittest.TestCase):
             path = cache.path(SAVED)
             original = path.stat()
             path.write_bytes(b"!" * len(PHOTO))
-            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
-            if path.stat().st_ctime_ns == original.st_ctime_ns:
+            # tmpfs can combine both writes into the same clock tick.
+            for _ in range(5):
+                os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+                if path.stat().st_ctime_ns != original.st_ctime_ns:
+                    break
+                time.sleep(0.01)
+            else:
                 self.skipTest("File system did not distinguish the two writes")
             cache.set_library([SAVED])
             self.assertNotIn(SAVED, cache.paths())
@@ -183,6 +190,46 @@ class StationArtTests(unittest.TestCase):
             self.assertEqual(results, [PHOTO, PHOTO])
             fetch.assert_called_once_with(first)
             self.assertEqual(cache.path(first), cache.path(second))
+
+    def test_expired_cover_can_use_current_alias_but_signout_releases_waiters(self):
+        first = "https://cont-1.p-cdn.com/images/public/art.jpg?Signature=old"
+        second = first.replace("old", "current")
+        for sign_out in (False, True):
+            with self.subTest(sign_out=sign_out), TemporaryDirectory() as tmp:
+                entered, waiting, release = Event(), Event(), Event()
+                cache = StationArtCache(Path(tmp) / "covers")
+                cache.set_library([first, second])
+
+                class ObservedEvent(Event):
+                    def wait(self, timeout=None):
+                        waiting.set()
+                        return super().wait(timeout)
+
+                def download(url):
+                    if url == first:
+                        entered.set()
+                        release.wait(5)
+                        return b""
+                    return PHOTO
+
+                fetch = Mock(side_effect=download)
+                with patch("station_art_cache.Event", ObservedEvent), ThreadPoolExecutor(2) as workers:
+                    lead = workers.submit(cache.get, first, download=fetch)
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        other = workers.submit(cache.get, second, download=fetch)
+                        self.assertTrue(waiting.wait(2))
+                        if sign_out:
+                            cache.set_library(())
+                            self.assertEqual(other.result(timeout=2), b"")
+                    finally:
+                        release.set()
+                    expected = b"" if sign_out else PHOTO
+                    self.assertEqual(lead.result(timeout=2), expected)
+                    self.assertEqual(other.result(timeout=2), expected)
+                    self.assertEqual(cache.read(second), expected)
+                    self.assertEqual([c.args[0] for c in fetch.call_args_list],
+                                     [first] if sign_out else [first, second])
 
     def test_slow_first_cover_does_not_block_others_or_duplicate_qml_downloads(self):
         with TemporaryDirectory() as tmp:

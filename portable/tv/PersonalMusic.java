@@ -68,16 +68,32 @@ final class PersonalMusic {
   synchronized void saveLoose(Uri uri,String name) {
     entry(loose,uri.toString(),name);save();
   }
-  synchronized String copyImport(Uri uri,String name) throws IOException {
+  // Serialize the disk budget across concurrent picker results and Activity
+  // recreation. A slow USB/cloud read must never own the library monitor
+  // used on the main thread for rows, favorites and the source picker.
+  private static final Object IMPORT_IO = new Object();
+  private static final String INCOMING = "incoming-";
+  String copyImport(Uri uri,String name) throws IOException {
+    synchronized (IMPORT_IO) { return copyFile(uri, name); }
+  }
+  private String copyFile(Uri uri,String name) throws IOException {
+    if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
     String mime=resolver.getType(uri);
     if(!MusicCatalog.audio(mime,name)) throw new IOException("Not supported audio.");
     File dir=new File(context.getFilesDir(),"imported-audio"); dir.mkdirs();
     long total=0;
     File[] files=dir.listFiles();
-    if(files!=null) for(File f:files) total+=f.length();
+    if(files==null) throw new IOException("Cannot check private audio storage.");
+    for(File f:files) {
+      // A killed process cannot run the finally block. With IMPORT_IO
+      // held, no other copy is writing an incoming temporary file.
+      if(f.getName().startsWith(INCOMING) && f.getName().endsWith(".part")
+          && f.isFile() && f.delete()) continue;
+      total+=f.length();
+    }
     long allowance=Math.min(MAX_FILE,Math.min(MAX_IMPORTED-total,dir.getUsableSpace()-FREE_RESERVE));
     if(allowance<=0) throw new IOException("Too little free storage.");
-    File temp=File.createTempFile("incoming-",".part",dir),done=null;
+    File temp=File.createTempFile(INCOMING,".part",dir);
     try {
       long size=0;
       try(InputStream in=resolver.openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)) {
@@ -89,12 +105,15 @@ final class PersonalMusic {
           out.write(b,0,n);size+=n;
         }
       }
+      if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
       if(size==0) throw new IOException("Empty audio.");
-      done=new File(dir,UUID.randomUUID()+".audio");
+      File done=new File(dir,UUID.randomUUID()+".audio");
       if(!temp.renameTo(done)) throw new IOException("Couldn’t store the imported track.");
       String content=Uri.fromFile(done).toString();
-      entry(loose,content,name);
-      save();
+      synchronized (this) {
+        entry(loose,content,name);
+        save();
+      }
       return content;
     } finally {
       if(temp.exists()) temp.delete();
@@ -126,7 +145,10 @@ final class PersonalMusic {
     for(int i=0;i<loose.length();i++) if(importedFile(loose.optJSONArray(i).optString(0))!=null) n++;
     return n;
   }
-  synchronized void clearImports() {
+  void clearImports() {
+    synchronized (IMPORT_IO) { removeCopies(); }
+  }
+  private synchronized void removeCopies() {
     for(int i=loose.length()-1;i>=0;i--) {
       String u=loose.optJSONArray(i).optString(0);
       File f=importedFile(u);

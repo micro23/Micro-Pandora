@@ -456,6 +456,17 @@ def live_stream(idx):
     return ""
 
 
+def _same_track(item):
+    latest = current
+    # A rating may replace the item while keeping the same song. An index
+    # alone can be reused after changing stations or signing in again.
+    if latest is item:
+        return True
+    return latest is not None and (
+        latest.source, latest.index, latest.track_token
+    ) == (item.source, item.index, item.track_token)
+
+
 def audio(idx, folder):
     item = current
     if not item or item.kind == "live" or item.index != idx:
@@ -471,13 +482,23 @@ def audio(idx, folder):
             ) as out,
         ):
             path = out.name
+            limit = 64 * 1024 * 1024
+            expected = getattr(response, "headers", {}).get("Content-Length")
+            if expected is not None:
+                expected = int(expected)
+                if not 0 < expected <= limit:
+                    raise ValueError()
             while True:
                 buf = response.read(65536)
-                if not buf:
-                    break
-                if current is not item and (not current or current.index != idx):
+                if not _same_track(item):
                     raise ValueError()
-                if out.tell() + len(buf) > 64 * 1024 * 1024:
+                if not buf:
+                    # Bounded HTTP reads can reach EOF without raising on a
+                    # truncated body. Never let that look like a song ending.
+                    if not out.tell() or (expected is not None and out.tell() != expected):
+                        raise ValueError()
+                    break
+                if out.tell() + len(buf) > limit:
                     raise ValueError()
                 out.write(buf)
         return path
@@ -492,23 +513,19 @@ def art(idx):
     if not item or item.index != idx:
         return b""
 
-    def current_song():
-        latest = current
-        return latest and (latest.source, latest.index, latest.track_token) == (item.source, idx, item.track_token)
-
     if item.kind == "live":
         image = station_art(item.cover_url, saved=True) if item.cover_url else b""
-        return image if current_song() else b""
+        return image if _same_track(item) else b""
 
     for url in (item.cover_url, *item.cover_fallbacks):
-        if not url or not current_song():
+        if not url or not _same_track(item):
             break
         try:
             with build_opener(CoverRedirects()).open(supported_url(url), timeout=6) as r:
                 data = r.read(MAX_COVER_BYTES + 1)
             if len(data) <= MAX_COVER_BYTES:
                 cover_decoder(data)
-                return data if current_song() else b""
+                return data if _same_track(item) else b""
         except (OSError, ValueError, HTTPException):
             pass
     return b""

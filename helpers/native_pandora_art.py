@@ -5,7 +5,7 @@ from http.client import HTTPException
 import subprocess
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from cover_art import (cache_image, cover_backdrop_url, cover_cache_dir,
+from cover_art import (cache_image, cached_png, cover_backdrop_url, cover_cache_dir,
                        extract_art_palette, normalized_cover, prune_cache)
 from native_pandora import allowed_host
 
@@ -34,7 +34,7 @@ def load_artwork(url, *, opener=None):
         key = hashlib.sha256(url.encode("utf-8")).hexdigest()
         target = cache / (key + ".cover.png")
         data = None
-        if not target.is_file():
+        if not cached_png(target):
             opener = opener or build_opener(CoverRedirects())
             with opener.open(url, timeout=5) as response:
                 data = response.read(MAX_COVER_BYTES + 1)

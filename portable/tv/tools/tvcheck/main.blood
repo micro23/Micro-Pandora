@@ -1,0 +1,148 @@
+namespace tvcheck
+
+// Field.java emits one render window after at least three seconds.
+// Compare two continuous, single-layout captures from the same TV.
+priv struct Run {
+    label: str,
+    direct: bool = false,
+    count: u64,
+    total: u64,
+    low: u64,
+}
+
+priv fn digits(s: str) -> bool {
+    if s.is_empty() || s.len() > 6 { return false }
+    for i in 0..s.len() {
+        if s.byte(i) < 48 || s.byte(i) > 57 { return false }
+    }
+    true
+}
+
+priv fn read_run(log: str) -> Option<Run> {
+    let r = Run { label: "", count: 0, total: 0, low: std.u64.MAX }
+    for line in log.lines() {
+        let direct = line.contains("Direct secure SurfaceView draw ")
+        if !direct && !line.contains("Visualizer render ") { continue }
+        let marker = if direct { "Direct secure SurfaceView draw " } else { "Visualizer render " }
+        let record = line.split(marker)
+        if record.len() != 2 { return .None }
+        let unit = if direct { " Hz, " } else { " FPS, " }
+        let row = record[1].trim().split(unit)
+        if row.len() != 2 { return .None }
+        let rate = row[0].split(".")
+        if rate.len() != 2 || !digits(rate[0]) || rate[1].len() != 1 || !digits(rate[1]) { return .None }
+        let value = std.num.parse_u64(row[0].replace(".", "")) ?? 0
+        let fields = row[1].split(", ")
+        if fields.len() != 2 || fields[1].is_empty() { return .None }
+        let size = fields[0].split("x")
+        if size.len() != 2 { return .None }
+        for n in size {
+            if !digits(n) || (std.num.parse_u64(n) ?? 0) == 0 { return .None }
+        }
+        if r.count == 0 {
+            r.label = row[1].clone()
+            r.direct = direct
+        }
+        if r.direct != direct { return .None }
+        if row[1] != r.label { return .None }
+        r.total += value
+        r.count += 1
+        if value < r.low { r.low = value }
+    }
+    if r.count == 0 { return .None }
+    .Some(move r)
+}
+
+priv fn one_decimal(n: u64) -> str {
+    "${n / 10}.${n % 10}"
+}
+
+priv fn compatible(a: Run, b: Run) -> bool {
+    a.direct == b.direct && a.label == b.label && a.count >= 10 && b.count >= 10
+}
+
+priv fn compare(a: Run, b: Run) -> str {
+    if a.direct != b.direct { return "Compare the same rendering path in both runs.\n" }
+    if a.label != b.label { return "Different resolution, visualizer or layout. Compare matching captures.\n" }
+    if a.count < 10 || b.count < 10 {
+        return "Too short. Found ${a.count} and ${b.count} windows. Capture at least 10 per run.\n"
+    }
+    let x = (a.total + a.count / 2) / a.count
+    let y = (b.total + b.count / 2) / b.count
+    let change = if y < x { "-${one_decimal(x - y)}" } else { "+${one_decimal(y - x)}" }
+    let path = if a.direct { "SurfaceView draw" } else { "TextureView render" }
+    let unit = if a.direct { "Hz" } else { "FPS" }
+    "$path, ${a.label}\nBefore  ${a.count} windows, mean ${one_decimal(x)} $unit, lowest ${one_decimal(a.low)} $unit\nAfter   ${b.count} windows, mean ${one_decimal(y)} $unit, lowest ${one_decimal(b.low)} $unit\nChange in mean rate  $change $unit\n"
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 2 && args[0] == "--paired" {
+            let .Some(result) = pair_report(std.sys.Fs.read_text(args[1])?) else {
+                std.sys.Stdio.eprintln("Expected matching before and after samples from one paired run.")
+                return 2
+            }
+            std.sys.Stdio.write_out(result)?
+            return 0
+        }
+        if args.len() > 0 && (args[0] == "--bench" || args[0] == "--compat") { return analyze(args)? }
+        if args.len() >= 2 && args[0] == "--prism" { return prism(args)? }
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("Usage  tvcheck before.log after.log  OR  tvcheck --prism run.log [more.log ...]  OR  tvcheck --compat policy.log  OR  tvcheck --bench [baseline.log] run.log  OR  tvcheck --paired pair.log")
+            return 2
+        }
+        let .Some(a) = read_run(std.sys.Fs.read_text(args[0])?) else {
+            std.sys.Stdio.eprintln("Before log needs valid render samples with one resolution and layout.")
+            return 2
+        }
+        let .Some(b) = read_run(std.sys.Fs.read_text(args[1])?) else {
+            std.sys.Stdio.eprintln("After log needs valid render samples with one resolution and layout.")
+            return 2
+        }
+        std.sys.Stdio.write_out(compare(a, b))?
+        if !compatible(a, b) { return 2 }
+        0
+    }
+}
+
+test "logcat prefix and pipeline noise" {
+    let log = "I/MicroField: Visualizer pipeline Prism full: producer 60.0 Hz\nI/MicroField: Visualizer render 59.8 FPS, 1920x1080, Prism full\r\nVisualizer render 50.0 FPS, 1920x1080, Prism full\n"
+    let r = read_run(log).unwrap_or(Run { label: "", count: 0, total: 0, low: 0 })
+    assert r.count == 2 && r.total == 1098 && r.low == 500
+    assert compare(r, r).contains("Too short")
+}
+
+test "mixed layouts, sizes and malformed samples" {
+    let a = "Visualizer render 30.0 FPS, 1280x720, Nebula panel\n"
+    let b = a.replace("panel", "full")
+    let c = a.replace("1280", "1920")
+    assert read_run("$a$b").is_none()
+    assert read_run("$a$c").is_none()
+    assert read_run(a.replace("30.0", "NaN")).is_none()
+    assert read_run(a.replace("720", "0")).is_none()
+    assert read_run("unrelated log").is_none()
+}
+
+test "direction and lowest window" {
+    let a = Run { label: "1920x1080, Orbit full-lyrics", count: 10, total: 5900, low: 580 }
+    let b = Run { label: a.label.clone(), count: 10, total: 5070, low: 0 }
+    assert compare(a, b).contains("-8.3 FPS")
+    assert compare(b, a).contains("+8.3 FPS")
+    assert compare(a, b).contains("lowest 0.0 FPS")
+    b.label = "1920x1080, Orbit full"
+    assert compare(a, b).contains("Different")
+}
+
+test "direct surface Hz cannot be pooled with TextureView FPS" {
+    let s = "I/MicroField: Direct secure SurfaceView draw 59.9 Hz, 1920x1080, Nebula full\n"
+    let t = "I/MicroField: Visualizer render 59.9 FPS, 1920x1080, Nebula full\n"
+    assert read_run("$s$t").is_none()
+    let direct = read_run(s).unwrap_or(Run { label: "", count: 0, total: 0, low: 0 })
+    assert direct.direct && direct.total == 599
+    direct.count = 10
+    direct.total = 5990
+    assert compare(direct, direct).contains("59.9 Hz")
+    let texture = Run { label: direct.label.clone(), count: 10, total: 5990, low: 599 }
+    assert !compatible(direct, texture)
+}

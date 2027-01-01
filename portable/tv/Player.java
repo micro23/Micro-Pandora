@@ -39,7 +39,7 @@ public class Player extends Activity {
   private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
   // A listener's explicit station choice must not wait for outstanding covers,
   // lyrics, library refreshes or an abandoned song download.
-  private final ExecutorService liveOpen = Executors.newSingleThreadExecutor();
+  private final AudioRequests liveOpen = new AudioRequests();
   private final ExecutorService liveInfo = Executors.newSingleThreadExecutor();
   final PlaybackControls.Broadcast broadcast = new PlaybackControls.Broadcast();
   private AlertDialog lyricSheet;
@@ -62,6 +62,7 @@ public class Player extends Activity {
   MediaSession transport;
   boolean foreground, signed, ready, changing, closed;
   PlaybackControls.PlaybackIntent intent = new PlaybackControls.PlaybackIntent();
+  private boolean playSelection;
   int mode = 0, index = -1, pendingStationIndex = -1;
   String station = "", stationId = "", radioScope = "";
   private volatile int liveGeneration;
@@ -74,6 +75,8 @@ public class Player extends Activity {
   PersonalMusic personal;
   boolean personalActive;
   int sourceEpoch, localGeneration, localIndex = 1000000000;
+  private int sourceChoice, pendingLibraryWrites;
+  private boolean authorizing;
   PersonalMusic.Song personalSong;
   List<PersonalMusic.Song> personalQueue=Collections.emptyList();
   int personalPosition=-1;
@@ -305,10 +308,37 @@ public class Player extends Activity {
     request(cmd, x, y, ms, callback, null);
   }
 
+  boolean savingUserData() {
+    return authorizing || pendingLibraryWrites != 0 || (deck != null && deck.savingStation);
+  }
+
+  private static void accountControls(View view, boolean enabled) {
+    if (view instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) view;
+      for (int i = 0; i < group.getChildCount(); i++)
+        accountControls(group.getChildAt(i), enabled);
+    } else if (view instanceof Button || view instanceof EditText) view.setEnabled(enabled);
+  }
+
+  private void finishAuthorization() {
+    if (!authorizing) return;
+    authorizing = false;
+    accountControls(body, true);
+  }
+
   // A catalog error belongs to its dialog. It must not clear a pending track change.
   void request(String cmd, Object x, String y, int ms, Result callback, Consumer<String> failure) {
+    // A queued second login may belong to a different listener. Resolve
+    // the first request before accepting credentials or a manual restore.
+    boolean interactive = cmd.equals("login") || cmd.equals("restore");
+    if (interactive) {
+      if (authorizing) return;
+      authorizing = true;
+      sourceEpoch++;
+      accountControls(body, false);
+    }
     final int epoch=sourceEpoch;
-    boolean launch = cmd.equals("boot") || cmd.equals("restore") || cmd.equals("login");
+    boolean launch = cmd.equals("boot") || interactive;
     Consumer<String> preview = launch ? data -> {
       try {
         JSONObject previewPage = new JSONObject(data);
@@ -316,6 +346,7 @@ public class Player extends Activity {
         String scope = previewPage.optString("radioScope");
         ui(() -> {
           if (epoch != sourceEpoch || personalActive) return;
+          if (interactive) finishAuthorization();
           changing = false;
           signed = true;
           radioScope = scope;
@@ -335,6 +366,7 @@ public class Player extends Activity {
             ui(
                 () -> {
                   if (epoch!=sourceEpoch || personalActive) return;
+                  if (interactive) finishAuthorization();
                   if (editing != null) editing.savingStation = false;
                   signed = result.optBoolean("signed");
                   if (!signed) radioScope = "";
@@ -354,6 +386,7 @@ public class Player extends Activity {
                       release();
                       login();
                     } else if (signed && mode != 4) retryLibrary();
+                    if (interactive && mode == 1) password.requestFocus();
                     status(result.optString("error"));
                     return;
                   }
@@ -374,6 +407,7 @@ public class Player extends Activity {
             ui(
                 () -> {
                   if (epoch!=sourceEpoch || personalActive) return;
+                  if (interactive) finishAuthorization();
                   if (failure != null) {
                     failure.accept("Unable to complete the request. Please try again.");
                     return;
@@ -455,6 +489,8 @@ public class Player extends Activity {
   }
 
   private void clearLibrary() {
+    sourceChoice++;
+    finishAuthorization();
     radioScope = "";
     if (deck != null) {
       stack.removeAllViews();
@@ -620,6 +656,7 @@ public class Player extends Activity {
 
   void choose(String id, String name) {
     if (changing) return;
+    sourceChoice++;
     if (personalActive) {
       choosePersonal(id,name);
       return;
@@ -647,6 +684,7 @@ public class Player extends Activity {
     // A previous track may still be buffering/preparing and therefore
     // impossible to pause. Invalidate that download/player before switching.
     release();
+    playSelection = true;
     index = -1;
     track = null;
     retry = false;
@@ -697,7 +735,14 @@ public class Player extends Activity {
     accept(result, track == null);
   }
 
+  // The station request can still be pending before we have a track or a
+  // MediaPlayer. A skip/rating owns the current track's intent instead.
+  private boolean selectingStation() {
+    return mode == 4 && changing && !intent.actionPending;
+  }
+
   void accept(JSONObject result, boolean firstTrack) throws Exception {
+    boolean autoplay = selectingStation() ? playSelection : intent.autoplay;
     changing = false;
     if (result.has("rating")) {
       track.put("rating", result.getString("rating"));
@@ -714,8 +759,6 @@ public class Player extends Activity {
       status("Pandora returned an item from a different station.");
       return;
     }
-    // A pause during a pending advance also applies to the successor.
-    boolean autoplay = track == null || personalActive || intent.autoplay;
     release();
     intent.autoplay = autoplay;
     track = next;
@@ -729,6 +772,7 @@ public class Player extends Activity {
 
   // Open the personal source without signing in to Pandora or uploading local audio.
   void enterPersonal() {
+    sourceChoice++;
     if(!personalActive) {
       changeSource();
       personalActive=true;
@@ -762,6 +806,7 @@ public class Player extends Activity {
   }
 
   void changeSource() {
+    finishAuthorization();
     sourceEpoch++; localGeneration++;
     release();
     personalSong=null;
@@ -793,7 +838,6 @@ public class Player extends Activity {
       new AlertDialog.Builder(this).setTitle("Music Sources").setItems(items, (d, i) -> {
         if (i == 0) {
           if (personalActive) enterPandora();
-          else if (mode != 4) login();
         } else if (i == 1) {
           browseOrPlaySaved();
         } else {
@@ -814,7 +858,7 @@ public class Player extends Activity {
     };
     new AlertDialog.Builder(this).setTitle("Music Sources")
         .setItems(list,(d,i)->{
-          if(i==0) {if(personalActive) enterPandora(); else if(mode!=4) login();}
+          if(i==0 && personalActive) enterPandora();
           if(i==1) enterPersonal();
           if(i==2) pickAudio(true);
           if(i==3) pickAudio(false);
@@ -831,9 +875,15 @@ public class Player extends Activity {
       pickImport();
       return;
     }
+    String[] choices = personal.importedCount() == 0
+        ? new String[]{"Browse & copy files", "Play saved audio"}
+        : new String[]{"Browse & copy files", "Play saved audio", "Manage copied audio"};
     new AlertDialog.Builder(this).setTitle("Your audio")
-        .setItems(new String[]{"Browse & copy files", "Play saved audio"},
-            (d, i) -> { if (i == 0) pickImport(); else enterPersonal(); })
+        .setItems(choices, (d, i) -> {
+          if (i == 0) pickImport();
+          else if (i == 1) enterPersonal();
+          else manageCopies();
+        })
         .setNegativeButton("Cancel", null).show();
   }
 
@@ -877,16 +927,7 @@ public class Player extends Activity {
         .setMessage(n==0?"No audio copies are stored in this app."
             :n+" tracks, up to 512 MB total. Removing app copies leaves all source files untouched.")
         .setNegativeButton("Close",null);
-    if(n>0) d.setPositiveButton("Remove app copies",(a,k)->{
-      if(personalActive && personalSong!=null && personal.importedFile(personalSong.uri)!=null) changeSource();
-      io.execute(()->{
-        personal.clearImports();
-        ui(()->{
-          if(personalActive) enterPersonal();
-          status(personal.importedCount()==0?"App copies removed.":"Some app copies could not be removed.");
-        });
-      });
-    });
+    if(n>0) d.setPositiveButton("Remove app copies",(a,k)->removePersonalFiles(true));
     d.show();
   }
 
@@ -896,17 +937,40 @@ public class Player extends Activity {
         .setMessage(count==0?"No individually picked file links are saved."
             :"This revokes access to "+count+" individually picked files and removes them from Music Favorites. It doesn’t delete the files or remove imported copies.")
         .setNegativeButton("Close",null);
-    if(count>0) d.setPositiveButton("Forget links",(a,k)->{
-      if(personalActive && (PersonalMusic.LOOSE.equals(stationId) || PersonalMusic.FAVORITES.equals(stationId))) changeSource();
-      io.execute(()->{
-        personal.clearPickedLinks();
-        ui(()->{
-          if(personalActive) enterPersonal();
-          status("Picked file links forgotten.");
-        });
+    if(count>0) d.setPositiveButton("Forget links",(a,k)->removePersonalFiles(false));
+    d.show();
+  }
+
+  private void removePersonalFiles(boolean copies) {
+    if (personalActive && (copies
+        ? personalSong != null && personal.importedFile(personalSong.uri) != null
+        : PersonalMusic.LOOSE.equals(stationId) || PersonalMusic.FAVORITES.equals(stationId))) {
+      changeSource();
+      if (deck != null) {
+        deck.sourceChanged();
+        deck.library();
+      }
+    }
+    final int epoch = sourceEpoch, choice = ++sourceChoice;
+    pendingLibraryWrites++;
+    io.execute(() -> {
+      boolean done;
+      try {
+        if (copies) personal.clearImports();
+        else personal.clearPickedLinks();
+        done = copies ? personal.importedCount() == 0 : personal.pickedLinkCount() == 0;
+      } catch (RuntimeException ignored) {
+        done = false;
+      }
+      String message = copies
+          ? (done ? "App copies removed." : "Some app copies could not be removed.")
+          : (done ? "Picked file links forgotten." : "Some picked links could not be removed.");
+      ui(() -> {
+        pendingLibraryWrites--;
+        if (personalActive && deck != null) deck.refreshed(personal.rows());
+        if (epoch == sourceEpoch && choice == sourceChoice) status(message);
       });
     });
-    d.show();
   }
 
   static String audioPermission() {
@@ -939,6 +1003,8 @@ public class Player extends Activity {
     ClipData batch=data.getClipData();
     if(batch!=null) for(int i=0;i<batch.getItemCount();i++) picked.add(batch.getItemAt(i).getUri());
     else picked.add(data.getData());
+    final int epoch = sourceEpoch, choice = ++sourceChoice;
+    pendingLibraryWrites++;
     status(code==IMPORT_SONGS?"Copying selected audio…":"Adding selected audio…");
     io.execute(()->{
       int added=0, failed=0;
@@ -964,6 +1030,13 @@ public class Player extends Activity {
       }
       final int count=added, rejected=failed;
       ui(()->{
+        pendingLibraryWrites--;
+        // A slow copy still belongs in the saved library. It must not
+        // replace a newer station choice, login or sign-out screen.
+        if (epoch != sourceEpoch || choice != sourceChoice) {
+          if (count > 0 && personalActive && deck != null) deck.refreshed(personal.rows());
+          return;
+        }
         if(count>0) enterPersonal();
         if(code==IMPORT_SONGS) status(count>0
             ? "Copied "+count+" audio file"+(count==1?"":"s")+(rejected==0?".":"; "+rejected+" could not be copied.")
@@ -985,7 +1058,7 @@ public class Player extends Activity {
         .setView(e).setNegativeButton("Cancel",null).setPositiveButton("Add",(d,k)->{
           String address=e.getText().toString().trim();
           if(!MusicCatalog.safeHttps(address)) {status("Enter a valid HTTPS address.");return;}
-          final int epoch=sourceEpoch;
+          final int epoch=sourceEpoch, choice=++sourceChoice;
           status("Checking music source…");
           io.execute(()->{
             try {
@@ -996,11 +1069,15 @@ public class Player extends Activity {
               ui(()->{
                 if(sourceEpoch!=epoch) return;
                 personal.saveWeb(address,MusicCatalog.title(PersonalMusic.webName(address)));
+                if(choice!=sourceChoice) {
+                  if(personalActive && deck!=null) deck.refreshed(personal.rows());
+                  return;
+                }
                 enterPersonal();
                 status("HTTPS music source added.");
               });
             } catch(Exception ignored) {
-              ui(()->{if(sourceEpoch==epoch) status("Couldn’t read a direct audio file or HTTPS M3U playlist at that address.");});
+              ui(()->{if(sourceEpoch==epoch && choice==sourceChoice) status("Couldn’t read a direct audio file or HTTPS M3U playlist at that address.");});
             }
           });
         }).show();
@@ -1010,6 +1087,7 @@ public class Player extends Activity {
   void choosePersonal(String id,String name) {
     if(personalSong!=null && id.equals(stationId)) {
       pendingStationIndex=index;
+      if (!ready) intent.autoplay = true;
       if(retry) load();
       else if(ready && player.isPlaying()) finishStationPick();
       else if(ready) play();
@@ -1017,14 +1095,18 @@ public class Player extends Activity {
     }
     int gen=++localGeneration;
     changing=true;
+    playSelection=true;
     status("Opening " + name + "…");
     io.execute(()->{
       try {
         List<PersonalMusic.Song> songs=personal.songs(id);
         ui(()->{
           if(!personalActive || gen!=localGeneration) return;
-          changing=false;
-          if(songs.isEmpty()) {status("No supported audio found. Check the drive or source and try again."); return;}
+          if(songs.isEmpty()) {
+            changing=false;
+            status("No supported audio found. Check the drive or source and try again.");
+            return;
+          }
           stationId=id; station=name; personalQueue=songs;personalPosition=0;
           openPersonalSong(true);
         });
@@ -1060,8 +1142,8 @@ public class Player extends Activity {
           .put("rating",personal.favorite(personalSong)?"UP":"");
       pendingStationIndex=picked?id:-1;
       accept(new JSONObject().put("track",song));
-    } catch(JSONException e) {status("Couldn’t open this song.");}
-    catch(Exception e) {failed(id);}
+    } catch(JSONException e) {changing=false; status("Couldn’t open this song.");}
+    catch(Exception e) {changing=false; failed(id);}
   }
 
   void loadPersonal(PersonalMusic.Song song) {
@@ -1504,8 +1586,9 @@ public class Player extends Activity {
   // Live audio has no end-of-track event or finite download. Opening a
   // fresh native player on resume rejoins the station at its live edge.
   private void openLive() {
-    if (!foreground || closed) {
+    if (!foreground || closed || !intent.autoplay) {
       retry = true;
+      syncTransport();
       return;
     }
     final int id = index, attempt = ++liveGeneration;
@@ -1601,6 +1684,10 @@ public class Player extends Activity {
   }
 
   void play() {
+    if (selectingStation()) {
+      playSelection = true;
+      return;
+    }
     if (liveBuffering) return;
     if (track != null && !ready) {
       intent.autoplay = true;
@@ -1650,6 +1737,7 @@ public class Player extends Activity {
   }
 
   void pause() {
+    if (selectingStation()) playSelection = false;
     stopAnalysis();
     if (liveRadio()) {
       if (!retry) {
@@ -1669,10 +1757,15 @@ public class Player extends Activity {
   }
 
   void toggle() {
+    if (selectingStation()) {
+      if (playSelection) pause();
+      else play();
+      return;
+    }
     if (changing || track == null) return;
     if (liveBuffering) { pause(); return; }
     if (!ready) {
-      if (player == null && retry) load();
+      if (player == null && retry) play();
       else if (liveRadio()) pause();
       else {
         intent.autoplay = !intent.autoplay;
@@ -1686,6 +1779,7 @@ public class Player extends Activity {
 
   void release() {
     audioOpens.clearPending();
+    liveOpen.clearPending();
     fetchingLyrics = -1;
     intent = new PlaybackControls.PlaybackIntent();
     liveGeneration++;

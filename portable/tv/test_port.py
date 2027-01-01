@@ -7,6 +7,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from dataclasses import replace
+from http.client import HTTPResponse
 from io import BytesIO
 import base64
 from pathlib import Path
@@ -94,6 +95,47 @@ class Port(unittest.TestCase):
         engine.current = None
         engine.station_cache = None
         self.assertFalse(call("boot", self.v)["signed"])
+
+    def test_audio_requires_a_complete_nonempty_response(self):
+        engine.current = _track("ST:1", 7, dict(
+            trackType="Track", trackToken="fixture", audioURL="https://audio.pandora.com/track"))
+        block = b"a" * 65536
+        for length, body, expected in [
+            (65537, block, False), (65537, b"short", False), (0, b"", False),
+            (None, b"", False), (None, block, True), (65536, block, True),
+            (65537, block + b"b", True),
+        ]:
+            with self.subTest(length=length, received=len(body)), tempfile.TemporaryDirectory() as folder:
+                # HTTPResponse.read(size) can return an empty block without
+                # raising IncompleteRead when the server closes too early.
+                header = b"" if length is None else f"Content-Length: {length}\r\n".encode()
+                stream = BytesIO(b"HTTP/1.1 200 OK\r\n" + header + b"\r\n" + body)
+                response = HTTPResponse(Mock(makefile=Mock(return_value=stream)))
+                response.begin()
+                with patch("engine.build_opener") as opener:
+                    opener.return_value.open.return_value = response
+                    path = engine.audio(7, folder)
+                if expected:
+                    self.assertEqual(Path(path).read_bytes(), body)
+                else:
+                    self.assertEqual(path, "")
+                    self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_audio_discarded_if_station_changes_at_end_of_download(self):
+        engine.current = _track("ST:1", 7, dict(
+            trackType="Track", trackToken="fixture", audioURL="https://audio.pandora.com/track"))
+
+        class DelayedEnd(BytesIO):
+            def read(self, n):
+                chunk = super().read(n)
+                if not chunk:
+                    engine.current = replace(engine.current, source="ST:2")
+                return chunk
+
+        with tempfile.TemporaryDirectory() as folder, patch("engine.build_opener") as opener:
+            opener.return_value.open.return_value = DelayedEnd(b"audio")
+            self.assertEqual(engine.audio(7, folder), "")
+            self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_first_song_cover_fallback_is_bounded_to_the_current_track(self):
         url = "https://cont-1.p-cdn.com/"

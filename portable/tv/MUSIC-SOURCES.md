@@ -3,7 +3,9 @@
 Open **Settings → Music Sources** in the player, or **Music sources** on the Pandora sign-in screen. Pandora continues to use its original player and account. **Personal library** has its own saved sources, pins, last station and Music Favorites. Use the existing play/pause, skip, station drawer, favorites controls, artwork and visualizers. Use Thumbs Up to add a song to Music Favorites or Thumbs Down to remove it. A folder or playlist is a station with an ordered queue. Personal music does not go to Pandora or fetch online lyrics.
 
 
-**Fire TV:** The menu only offers **Pandora**, **Browse & copy**, and **HTTPS audio or M3U**. Browse & copy opens the file browser directly when the library is empty; if you already have audio saved, it also offers **Play saved audio**. Removing confusing shortcuts does not erase existing audio, sources, or favorites. Other Android TV devices retain their original options.
+On Fire TV, the menu offers **Pandora**, **Browse & copy** and **HTTPS audio or M3U**. With an empty library, **Browse & copy** opens the file browser. With saved audio, it also offers **Play saved audio**. To free space, choose **Browse & copy → Manage copied audio → Remove app copies**. This option appears when the app has copies and leaves the source files untouched.
+
+You can choose another station while files are copying. The copies stay in your personal library when the import finishes, and your newer station selection stays active.
 
 - **Add an audio folder / USB** uses the device’s Storage Access Framework provider and keeps a read grant for the selected folder. Only models whose providers expose the USB drive can browse it. A connected drive must remain accessible. Removing the folder source in **Manage stations** revokes the grant, forgets favorites from that folder, and does not alter any audio files.
 - **Pick individual audio files** uses the system picker where supported and stores durable read links, not copies. **Forget individually picked files** revokes those read grants without deleting originals.

@@ -1,0 +1,5 @@
+Package {
+    name: "tvcheck"
+    version: "0.1.0"
+    entry: "tvcheck.main"
+}

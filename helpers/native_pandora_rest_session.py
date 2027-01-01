@@ -162,7 +162,10 @@ class RestSession:
                 self._start_session()
             except PandoraError as error:
                 if endpoint == LOGIN:
-                    raise PandoraError(f"{error} Your password was not sent.") from None
+                    # A connection loss here is still retryable during renewal.
+                    # Keep terminal handshake errors (including TLS) terminal.
+                    failure = ConnectionUnavailable if isinstance(error, ConnectionUnavailable) else PandoraError
+                    raise failure(f"{error} Your password was not sent.") from None
                 raise
         headers = {"Content-Type": "application/json", "Accept": "application/json", "X-CsrfToken": self._csrf,
                    "Cookie": "csrftoken=" + self._csrf,

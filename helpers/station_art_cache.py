@@ -93,6 +93,15 @@ def fetch_image(url, *, opener=None):
         return b""
 
 
+class _PendingCover:
+    """One active transfer per cover, even when several CDN URLs refer to it."""
+
+    def __init__(self, url):
+        self.url = url
+        self.alternate = None
+        self.done = Event()
+
+
 class StationArtCache:
     def __init__(self, directory, *, max_bytes=MAX_CACHE):
         self.directory = Path(directory).absolute()
@@ -190,6 +199,10 @@ class StationArtCache:
                 self.generation += 1
                 self.allowed = allowed
                 self.last_lookup = (0, 0)
+                # An old HTTP request may take seconds to unwind. Free its
+                # waiting tiles now so they can service the new viewport.
+                for transfer in self.inflight.values():
+                    transfer.done.set()
             # A preview may omit later pages. Keep those covers until the
             # authoritative list arrives, even if it matches this preview.
             if partial:
@@ -311,11 +324,14 @@ class StationArtCache:
             # URLs. Only the first worker goes to the network on a cold miss.
             name = self.allowed[url]
             key = revision, name
-            pending = self.inflight.get(key)
-            if pending is None:
-                self.inflight[key] = Event()
-        if pending is not None:
-            pending.wait()
+            transfer = self.inflight.get(key)
+            owner = transfer is None
+            if owner:
+                transfer = self.inflight[key] = _PendingCover(url)
+            elif url != transfer.url:
+                transfer.alternate = url
+        if not owner:
+            transfer.done.wait()
             return self.read(url, generation=revision)
         try:
             cached = self.read(url, generation=revision)
@@ -323,7 +339,15 @@ class StationArtCache:
                 return cached
             data = download(url)
             if not is_image(data):
-                return b""
+                # A concurrent tile can have a refreshed link for the same
+                # public cover. Try at most one such link in this revision.
+                with self.lock:
+                    alternate = transfer.alternate if revision == self.generation else None
+                if not alternate:
+                    return b""
+                data = download(alternate)
+                if not is_image(data):
+                    return b""
             with self.lock:
                 if revision != self.generation:
                     return b""
@@ -331,7 +355,7 @@ class StationArtCache:
                 return data
         finally:
             with self.lock:
-                self.inflight.pop(key).set()
+                self.inflight.pop(key).done.set()
 
     def _store(self, name, data):
         tmp = None

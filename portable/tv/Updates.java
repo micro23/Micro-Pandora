@@ -76,6 +76,7 @@ final class Updates {
   boolean onScreen() { return p.foreground && !p.closed && !p.isFinishing() && p.hasWindowFocus(); }
 
   boolean idle() {
+    if (p.savingUserData()) return false;
     // A selected track can still be downloading before MediaPlayer exists.
     if (UpdateInstallPolicy.loadingTrack(p.changing, p.track != null, p.ready, p.retry)
         || p.liveBuffering) return false;
@@ -360,7 +361,9 @@ final class Updates {
     if (!p.foreground || p.closed || (!manual && !enabled())) return;
     if (manual) {
       if (!idle()) {
-        notice("Update downloaded. Pause playback and choose Install update when ready.");
+        notice(p.savingUserData()
+            ? "Update downloaded. Finish signing in or saving changes, then open App updates."
+            : "Update downloaded. Pause playback and choose Install update when ready.");
         return;
       }
       offer(version, code);
@@ -409,7 +412,8 @@ final class Updates {
   void install(int offeredCode, boolean automatic) {
     if (busy || !ready || p.closed || !p.foreground || (automatic && !mayAutoCommit())) return;
     if (!idle()) {
-      notice("Pause playback before installing.");
+      notice(p.savingUserData() ? "Finish signing in or saving changes before installing."
+          : "Pause playback before installing.");
       return;
     }
     if (!canInstall()) {
