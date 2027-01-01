@@ -26,7 +26,7 @@ Release and update tracks are separate, signed, and verified against a first-par
 
 | Platform | Current Version | Requirements & Notes | Download / Install |
 | --- | --- | --- | --- |
-| **Omarchy** | **v1.4.75** | Bar widget, mini player, and full player. Zero extra packages on stock Omarchy 4.6+. | [Stable install command](#install) · [Omarchy Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) |
+| **Omarchy** | **v1.4.75** | Bar widget, mini player, and full player. Zero extra packages on stock Omarchy 4.6+. | [Install command](#install) · [Omarchy Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) |
 | **macOS** | **v1.4.75** | Apple silicon, macOS 26 or 27. Developer ID signed & notarized. Menu bar artwork player & Accelerate spectrum analyzer. | [`Micro-Pandora-macOS-arm64.zip`](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.75) · `SHA256SUMS-macOS` |
 | **Windows x64** | **v1.4.75** | Standalone EXE (auto-manages runtime & background updates in LocalAppData), tray icon, custom title bar. ZIP also available. | [`Micro-Pandora-Windows-x64.exe`](https://github.com/micro23/Micro-Pandora/releases/latest) · [Standalone guide](portable/README.md) |
 | **Linux x64** | **v1.4.75** | Standalone tarball for Ubuntu 24.04+ and compatible X11/Wayland desktops with keyring support (`secret-tool`). | [`Micro-Pandora-Linux-x64.tar.gz`](https://github.com/micro23/Micro-Pandora/releases/latest) |
@@ -39,19 +39,19 @@ Release and update tracks are separate, signed, and verified against a first-par
 
 ## Install
 
-**[Copy the stable install command](https://micro23.github.io/Micro-Pandora/#install)** into your Omarchy terminal. Use it to install, update, or reopen the player. It leaves your settings and sign-in intact and runs on stock Omarchy with **no additional packages**:
+**[Copy the install command](https://micro23.github.io/Micro-Pandora/#install)** or paste it into your Omarchy terminal. The player runs on stock Omarchy with **no additional packages**:
 
 ```bash
-(
-  set -e
-  installer=$(mktemp)
-  trap 'rm -f -- "$installer"' EXIT
-  curl -qfsS --proto '=https' https://raw.githubusercontent.com/micro23/Micro-Pandora/main/helpers/release-update -o "$installer"
-  python3 "$installer" ensure-omarchy
-)
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 ```
 
-Review the stable release when prompted. You need internet access and a Pandora account where the service is available. The [Omarchy Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) tracks reviewed snapshots separately. See the [installation guide](docs/install.md) for upgrades.
+To update an existing installation, run:
+
+```bash
+omarchy plugin update io.github.micro23.micro-pandora
+```
+
+Review the source when Omarchy prompts you. You need internet access and a Pandora account where the service is available. The [Omarchy Marketplace listing](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) tracks reviewed snapshots separately. See the [installation guide](docs/install.md) for upgrades.
 
 ---
 

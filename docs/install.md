@@ -2,21 +2,13 @@
 
 ## Install
 
-Copy this command into a terminal on a current stock Omarchy desktop. Use it for a first install or to update an existing official installation.
+Copy this command into a terminal on a current stock Omarchy desktop.
 
 ```bash
-(
-  set -e
-  installer=$(mktemp)
-  trap 'rm -f -- "$installer"' EXIT
-  curl -qfsS --proto '=https' https://raw.githubusercontent.com/micro23/Micro-Pandora/main/helpers/release-update -o "$installer"
-  python3 "$installer" ensure-omarchy
-)
+omarchy plugin add https://github.com/micro23/Micro-Pandora.git --enable
 ```
 
-Review the stable release and confirm when prompted. The installer validates the exact latest stable release tag before changing the plugin. It reloads and opens the player without clearing settings or sign-in. An already-current installation reopens without being replaced. Custom, locally modified, or duplicated plugin checkouts are left untouched.
-
-Omarchy's own `omarchy plugin add` command is for first-time installs. Running that older command again does not update an installed plugin.
+Review the source and confirm any prompt from Omarchy. This installs from the repository’s default branch and enables the plugin. The player runs on [software supplied by Omarchy](dependencies.md). There is no second installer or package setup step.
 
 Right-click the music note in the bar, sign in to Pandora, and pick a station. You need internet access and a Pandora account where the service is available. [First listen](first-run.md) · [Account and privacy](native-sign-in.md)
 
@@ -24,7 +16,7 @@ The [project site](https://micro23.github.io/Micro-Pandora/#install) copies the 
 
 ## App updates
 
-If your installed version still says **Review in terminal**, run the stable install command above once to get the version with **Update app**. Alternatively, review and apply the default-branch update with Omarchy’s normal update prompt:
+If you already installed the GitHub repository with Omarchy, review and apply updates with Omarchy’s normal update prompt:
 
 ```bash
 omarchy plugin update io.github.micro23.micro-pandora
