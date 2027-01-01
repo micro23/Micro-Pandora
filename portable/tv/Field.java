@@ -843,8 +843,12 @@ final class Field extends TextureView implements TextureView.SurfaceTextureListe
           Math.round(w * sx), Math.round(h * sy));
       glUniform1f(u("qt_Opacity"), 1);
       vec("optics", w, h, size, 0);
-      vec("music", a.energy, a.flash, a.phase, t * t * (3 - 2 * t));
-      vec("spread", a.bass, a.high, a.body, a.air);
+      // The mesh and the shared fragment shader consume radii in stage pixels.
+      float body = .32f + .16f * t * t * (3 - 2 * t);
+      float warm = .355f * h * (body + .27f * a.bass + .25f * a.flash);
+      float cool = .355f * h * (body + .27f * a.high + .25f * a.air);
+      vec("music", a.energy, a.flash, a.phase, attack);
+      vec("spread", warm, cool, a.body, a.air);
       float r = Color.red(ink) / 255f, g = Color.green(ink) / 255f, b = Color.blue(ink) / 255f;
       if (prismMesh == null) vec("pigment", r, g, b, 1);
       glUniform4fv(u("lowerBands"), 1, a.coarse, 0);

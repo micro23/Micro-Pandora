@@ -26,11 +26,11 @@ Release and update tracks are separate, signed, and verified against a first-par
 
 | Platform | Current Version | Requirements & Notes | Download / Install |
 | --- | --- | --- | --- |
-| **Omarchy** | **v1.4.74** | Bar widget, mini player, and full player. Zero extra packages on stock Omarchy 4.6+. | [Stable install command](#install) · [Omarchy Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) |
-| **macOS** | **v1.4.74** | Apple silicon, macOS 26 or 27. Developer ID signed & notarized. Menu bar artwork player & Accelerate spectrum analyzer. | [`Micro-Pandora-macOS-arm64.zip`](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.74) · `SHA256SUMS-macOS` |
-| **Windows x64** | **v1.4.74** | Standalone EXE (auto-manages runtime & background updates in LocalAppData), tray icon, custom title bar. ZIP also available. | [`Micro-Pandora-Windows-x64.exe`](https://github.com/micro23/Micro-Pandora/releases/latest) · [Standalone guide](portable/README.md) |
-| **Linux x64** | **v1.4.74** | Standalone tarball for Ubuntu 24.04+ and compatible X11/Wayland desktops with keyring support (`secret-tool`). | [`Micro-Pandora-Linux-x64.tar.gz`](https://github.com/micro23/Micro-Pandora/releases/latest) |
-| **Fire TV & Android TV** | **v1.4.85** (`tv-v1.4.85`) | ARM 32-bit (`armeabi-v7a`), 64-bit (`arm64-v8a`), or universal APK. Native remote UI, OpenGL ES effects, Bookmark pin key, Android 12+ idle updates. | [TV release `tv-v1.4.85`](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.85) · [TV guide](portable/tv/README.md) |
+| **Omarchy** | **v1.4.75** | Bar widget, mini player, and full player. Zero extra packages on stock Omarchy 4.6+. | [Stable install command](#install) · [Omarchy Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.micro23.micro-pandora) |
+| **macOS** | **v1.4.75** | Apple silicon, macOS 26 or 27. Developer ID signed & notarized. Menu bar artwork player & Accelerate spectrum analyzer. | [`Micro-Pandora-macOS-arm64.zip`](https://github.com/micro23/Micro-Pandora/releases/tag/v1.4.75) · `SHA256SUMS-macOS` |
+| **Windows x64** | **v1.4.75** | Standalone EXE (auto-manages runtime & background updates in LocalAppData), tray icon, custom title bar. ZIP also available. | [`Micro-Pandora-Windows-x64.exe`](https://github.com/micro23/Micro-Pandora/releases/latest) · [Standalone guide](portable/README.md) |
+| **Linux x64** | **v1.4.75** | Standalone tarball for Ubuntu 24.04+ and compatible X11/Wayland desktops with keyring support (`secret-tool`). | [`Micro-Pandora-Linux-x64.tar.gz`](https://github.com/micro23/Micro-Pandora/releases/latest) |
+| **Fire TV & Android TV** | **v1.4.86** (`tv-v1.4.86`) | ARM 32-bit (`armeabi-v7a`), 64-bit (`arm64-v8a`), or universal APK. Native remote UI, OpenGL ES effects, Bookmark pin key, Android 12+ idle updates. | [TV release `tv-v1.4.86`](https://github.com/micro23/Micro-Pandora/releases/tag/tv-v1.4.86) · [TV guide](portable/tv/README.md) |
 | **iPhone, CarPlay & Watch** | **iOS 18+** | Build locally via Xcode generator. Includes Player, Drive, Stations, Station Dial & Recents widgets, Live Activity, Watch Smart Stack, and optional CarPlay Home Screen app. | [iPhone build guide](portable/README.md#build-locally) · [CarPlay & widgets](portable/README.md#iphone-and-carplay-widgets) |
 
 > **Older macOS builds:** Self-signed builds require a one-time [manual migration](portable/README.md#open-the-player) to the Developer ID signed release.
@@ -77,7 +77,7 @@ See [how the live radio directory works](portable/README.md#live-radio-on-deskto
 
 ## Features
 
-Everything included across desktop v1.4.74 and TV v1.4.85:
+Everything included across desktop v1.4.75 and TV v1.4.86:
 
 - **Pandora radio + direct sign-in:** Sign in directly inside Micro-Pandora with **Check connection** and optional **Keep me signed in** (OS keyring / Keychain / DPAPI / Android Keystore). Restores your saved station library immediately while refreshing in the background. First syncs of large libraries display the first 50 stations right away.
 - **Regular & local live radio:** 4,750+ U.S. broadcasts with unified search, **Local** and **Nationwide** filters, bundled logos, live song titles, and scrollable lyrics.

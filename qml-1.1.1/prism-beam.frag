@@ -5,8 +5,8 @@ layout(std140, binding = 0) uniform Params {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 optics;
-    vec4 music;
-    vec4 spread;
+    vec4 music;   // energy, bass hit, phase, combined impact
+    vec4 spread;  // warm/cool radii in pixels, mid and high hits
     vec4 lowerBands;
     vec4 upperBands;
     vec4 lowTravel;
@@ -56,14 +56,22 @@ float sampleBands(vec4 a, vec4 b, float band) {
     return dot(l,a)+dot(h,b);
 }
 
-vec3 fan(vec2 p, float halfWidth, float halfHeight, float room, float px) {
+// Blend light from adjacent rays, never their clocks. A resting neighbor
+// at age 1 must not pull a freshly launched wave to the end of the fan.
+float front(float band, float t) {
+    float age = sampleBands(lowTravel,highTravel,band);
+    float hit = sampleBands(lowAttack,highAttack,band);
+    float distance = t-age;
+    return hit*(1.-smoothstep(.72,1.,age))*exp2(-360.*sq(distance));
+}
+
+vec3 fan(vec2 p, float halfWidth, float halfHeight, float size, float px) {
     float x = p.x;
-    float mouth = .083 + .063*music.x;
+    float mouth = .083 + .063*music.x + .044*spread.z;
     float inside = clamp(x/0.2688,0.,1.);
     float t = max(0.,x-.2688) / max(.01,halfWidth-.2688);
     float mid = mix(entryY,.415-.235*halfHeight,t);
-    float drive = p.y > mid ? 1.30*spread.x+.26*music.y : 1.30*spread.y+.24*spread.w;
-    float radius = min(.71*halfHeight+room*.72,halfHeight*(.28+.38*min(1.,drive)+.33*music.w));
+    float radius = (p.y > mid ? spread.x : spread.y)/size;
     float halfFan = mix(.415*mouth*inside,radius,t);
 
     float v = (mid-p.y)/max(2.*px,halfFan);
@@ -71,10 +79,9 @@ vec3 fan(vec2 p, float halfWidth, float halfHeight, float room, float px) {
     float u = clamp(.5+.5*v,0.,1.);
     float band = u*7.;
     float energy = min(1.,1.28*sampleBands(lowerBands,upperBands,band));
-    float age = sampleBands(lowTravel,highTravel,band);
-    float hit = sampleBands(lowAttack,highAttack,band);
-    float flash = hit*sin(3.14159*age)*exp2(-120.*sq(t-age));
-    float end = 1.04+.12*energy;
+    float lo = floor(band);
+    float flash = mix(front(lo,t), front(min(7.,lo+1.),t), fract(band));
+    float end = .78+.38*energy;
     float edge = abs(v);
     float haze = glow(max(0.,edge-.88),.235);
     float core = 1.-smoothstep(.88,1.10,edge);
@@ -87,15 +94,15 @@ vec3 fan(vec2 p, float halfWidth, float halfHeight, float room, float px) {
     float shafts = .5+.5*cos(43.9823*u+.21*fringes);
     float filament = sq(sq(shafts))*smoothstep(4.*px,28.*px,halfFan);
     float dust = .5+.5*sin(236.*u+fringes+.34*sin(music.z+t*5.));
-    float intensity = (.80+.90*energy+.70*flash)*(.69+.94*filament+.21*dust);
+    float intensity = (.57+1.02*energy+1.65*flash)*(.69+.94*filament+.21*dust);
     float focus = glow(x-.2688,.09);
     vec3 emission = mix(dye,white,.07+.23*focus+.16*flash+.28*(1.-inside));
-    vec3 light = emission * (core*intensity*(.42+1.24*reach) + .20*haze);
+    vec3 light = emission * (core*intensity*(.29+1.35*reach) + .20*haze);
     light += dye*(.31+.51*energy)*filament*core*reach;
     light += ice*.10*glow(p.y-entryY,.050)*focus;
     // Secondary thin caustics inside the continuous spectrum.
     float edgeLight = glow(abs(v)-.82,.022) + .64*glow(v+.34,.028);
-    light += dye * core * (.36+.36*flash) * edgeLight;
+    light += dye * core * (.29+1.15*flash) * edgeLight;
     return light * fade * smoothstep(-.01,.005,x);
 }
 
@@ -144,7 +151,7 @@ vec3 glass(vec2 p, float px, vec3 tint, out float coverage) {
     float path = .269-.21*k;
     float w = .032+.092*k;
     float rel = (p.x-path)/w;
-    c += face*smoothstep(0.,.04,k)*glow(rel,1.)*(.022+.17*k*k)*spectral(.5-rel*.48);
+    c += face*smoothstep(0.,.04,k)*glow(rel,1.)*(.022+(.17+.38*music.y)*k*k)*spectral(.5-rel*.48);
     c += face*tint*(.12*glow(left-.048,.024)+.19*glow(right-.054,.013))*gleam;
     // Triangular chamfers on the polished corners catch small spectral flecks.
     vec2 f = vec2(abs(p.x),p.y);
@@ -206,7 +213,7 @@ vec3 reflection(vec2 p, float px, vec3 tint) {
     reflected += ice*(1.40*nearEdge+.95*insideEdge+.42*ghost);
     reflected += spectral(.49-3.6*x) * glow(x-.02,.09+depth*.21) * (.40+.31*music.x);
     reflected += tint*.54*glow(depth,.007)*glow(x,.65);
-    return reflected * fade * (.95+.36*music.x)*shimmer;
+    return reflected * fade * (.82+.32*music.x+.90*music.y)*shimmer;
 }
 
 void main() {
@@ -232,7 +239,7 @@ void main() {
             float spectrum = (p.y-entryY)/(.017+.041*travel);
             light += inside*glow(spectrum,.45)*spectral(.5+.55*spectrum)*.41;
         } else if (p.y<.12) {
-            light += glint(p,px)*1.15;
+            light += glint(p,px)*(1.15+1.65*spread.w);
         }
         if (p.y>.815) {
             float floorHeight = max(.003,halfView.y+room-.415);
@@ -244,16 +251,16 @@ void main() {
             float spreadRay = glow(band,.058+.62*max(depth,0.));
             vec3 color = spectral(clamp(.46+band*3.2,0.,1.));
             float streak = glow(depth,.003+px)*glow(p.x,.55)*(1.-smoothstep(.46,.76,abs(p.x)));
-            light += (reflection(p,px,tint)*1.26+ice*.86*streak+
+            light += (reflection(p,px,tint)*1.26+ice*(.86+.85*music.y)*streak+
                       .39*color*spreadRay*(1.-smoothstep(.63,.975,abs(p.x))))*falloff;
         }
     }
     if (p.x<.01) {
         float t = clamp((entryX-p.x)/max(.01,halfView.x+entryX),0.,1.);
         float dist = p.y-entryY-t*.43*halfView.y;
-        float packet = glow(t-.55-.31*sin(music.z*2.),.13);
-        float r = .0013+.84*px+.0013*music.x;
-        float wave = (1.12+.42*music.x+.35*packet)*(1.-smoothstep(.82,1.,t));
+        float packet = music.w*glow(t-.22,.26);
+        float r = .0013+.84*px+.0013*music.x+.0035*music.w;
+        float wave = (.92+.42*music.x+1.45*packet)*(1.-smoothstep(.82,1.,t));
         light += (white*glow(dist,r)*1.72 + ice*(.39*glow(dist,r*3.)+.12*glow(dist,r*12.)))*
                  wave*(1.-smoothstep(-.008,.01,p.x));
         vec2 hit = p-vec2(entryX,entryY);
@@ -261,9 +268,9 @@ void main() {
         light += white * (glow(length(hit),.013)*2.42 +
                          .74*glow(hit.x-.53*hit.y,.002+px)*glow(hit.y,.041));
     }
-    if (p.x>-.01) light += fan(p,halfView.x,halfView.y,room,px);
+    if (p.x>-.01) light += fan(p,halfView.x,halfView.y,size,px);
     light += glint(p-vec2(0.,entryY),px)*(.25+.63*music.y);
-    light += glint(p-vec2(.269,entryY),px)*(.37+.83*music.y);
+    light += glint(p-vec2(.269,entryY),px)*(.37+1.25*music.w);
     float border = min(qt_TexCoord0.y,1.-qt_TexCoord0.y);
     vec3 rgb = (1.-exp2(-1.46*light))*smoothstep(0.,.035,border);
     fragColor = vec4(rgb,max(surface,max(rgb.r,max(rgb.g,rgb.b))))*qt_Opacity;

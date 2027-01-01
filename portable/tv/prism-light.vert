@@ -13,6 +13,10 @@ float level(vec4 a, vec4 b, float i) {
     vec4 h = max(vec4(0.),1.-abs(i-vec4(4.,5.,6.,7.)));
     return dot(l,a)+dot(h,b);
 }
+float front(float band, float t) {
+    float age = level(lowTravel,highTravel,band);
+    return level(lowAttack,highAttack,band)*(1.-smoothstep(.72,1.,age))*exp2(-360.*sq(t-age));
+}
 vec3 spectral(float u) {
     vec3 c = mix(vec3(1.,.06,.005),vec3(1.,.41,.01),smoothstep(.03,.2,u));
     c = mix(c,vec3(1.,.95,.03),smoothstep(.19,.32,u));
@@ -32,22 +36,21 @@ void main() {
         float t = max(0.,1.-float(col)/20.);
         float v = row/16.-1.;
         float d = v*(1.2+25.*sq(v));
-        float packet = glow(t-.55-.31*sin(music.z*2.),.13);
-        float r = .0013+.53/optics.z+.0013*music.x;
+        float packet = music.w*glow(t-.22,.26);
+        float r = .0013+.53/optics.z+.0013*music.x+.0035*music.w;
         p = vec2(col==21 ? -.25 : mix(-.2688,-view.x,t),entry+t*.43*view.y+d*r);
         c = vec3(1.72*glow(d,1.))+vec3(.47,.79,1.)*(.38*glow(d,3.)+.13*glow(d,12.));
-        c *= (1.10+.39*music.x+.31*packet)*(1.-smoothstep(.78,1.,abs(v)));
+        c *= (1.10+.39*music.x+1.25*packet)*(1.-smoothstep(.78,1.,abs(v)));
     } else {
         // Four strips inside the prism, 28 beyond the exit face. Twenty
         // samples per band plus a soft outer halo on either side.
         float t = max(0.,float(col-4)/28.);
         float inside = min(1.,float(col)/4.);
         float v = (row-84.)/70.;
-        float drive = v<0. ? 1.3*spread.x+.26*music.y : 1.3*spread.y+.24*spread.w;
-        float radius = view.y*min(.62,.19+.29*min(1.,drive)+.23*music.w);
+        float radius = (v<0. ? spread.x : spread.y)/optics.z;
         // A narrow cone starts under the entrance flare. The exit points
         // sit on y=sqrt(3)*x, so the bend follows the angled glass face.
-        float mouth = .027+.021*music.x;
+        float mouth = .027+.021*music.x+.018*spread.z;
         float exitX = (entry-v*mouth)*.57735;
         float halfFan = mix(mix(.0018,mouth,inside),radius,t);
         float endY = .452 - (.32+.060*music.y)*view.y;
@@ -55,9 +58,8 @@ void main() {
         float u = clamp(.5+.5*v,0.,1.);
         float band = u*7.;
         float energy = min(1.,1.28*level(lowerBands,upperBands,band));
-        float age = level(lowTravel,highTravel,band);
-        float hit = level(lowAttack,highAttack,band);
-        float flash = hit*sin(3.14159*age)*exp2(-120.*sq(t-age));
+        float lo = floor(band);
+        float flash = mix(front(lo,t),front(min(7.,lo+1.),t),fract(band));
         float striae = sin(59.*u+.65*sin(11.*u+music.z));
         float filament = sq(sq(.5+.5*cos(43.9823*u+.47*striae)));
         float thread = .5+.5*sin(183.*u+.73*striae+music.z*.6);
@@ -68,7 +70,7 @@ void main() {
         vec3 dye = spectral(u);
         float hueGain = .92+.26*smoothstep(.09,.42,u)-.29*smoothstep(.73,1.,u);
         vec3 emission = mix(dye,vec3(1.),.018+.13*focus+.14*flash+.76*sq(1.-inside));
-        c = emission*(.69+.88*energy+.83*flash)*(.61+.93*filament+.23*thread)*core*(.34+1.09*reach);
+        c = emission*(.57+1.02*energy+1.65*flash)*(.61+.93*filament+.23*thread)*core*(.34+1.09*reach);
         c += dye*((.14+.27*energy)*filament*core*reach+.10*(1.-smoothstep(.85,1.2,abs(v))));
         // Highlight thin interior rays without breaking the continuous fan.
         c += dye*core*(.29+.31*flash)*(glow(abs(v)-.82,.028)+.55*glow(v+.34,.023));

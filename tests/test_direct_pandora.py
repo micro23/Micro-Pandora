@@ -52,7 +52,7 @@ class DirectTests(unittest.TestCase):
     def player(self, *replies, **options):
         responses = [response(b"", 404) if value is NO_SOURCE else response(value) for value in replies]
         self.http.getresponse.side_effect = [head(), login(), response(LIBRARY), *responses]
-        bridge = PlaybackBridge(self.client, self.emit, artwork=lambda _: {}, volume=lambda *_: 0.5, **options)
+        bridge = PlaybackBridge(self.client, self.emit, artwork=lambda _: {"artUrl": "file:///fixture.png"}, volume=lambda *_: 0.5, **options)
         self.addCleanup(bridge.close)
         bridge.command("login", {"email": EMAIL, "password": PASSWORD})
         return bridge
@@ -259,6 +259,34 @@ class DirectTests(unittest.TestCase):
             self.assertEqual(self.client.select("ST:123").cover_url, fallback)
             self.assertEqual(self.client.select("ST:123").cover_url, "")
             opener.assert_not_called()
+
+    def test_album_recovery_without_playback_art_or_after_failed_download(self):
+        artist, album = "Styles P", "A Gangster And A Gentleman"
+        good = "https://cont-1.p-cdn.com/album.jpg"
+        bad = "https://cont-1.p-cdn.com/wrong.jpg"
+        row = {"type": "album", "artistName": artist, "name": "A Gangster & a Gentleman",
+               "art": [{"size": 500, "url": good}]}
+        for source in ("", "https://cont-1.p-cdn.com/expired.jpg"):
+            self.client.session = TOKEN
+            self.client.request = Mock(return_value={"items": [
+                dict(row, artistName="Someone Else", art=bad),
+                dict(row, name=album + " Live", art=bad),
+                dict(row, art="https://other.example/album.jpg"), row]})
+            item = _playback_item("ST:123", 1, {"type": "Track", "index": 0, "duration": 225,
+                "name": "Good Times", "artistName": artist, "albumName": album,
+                "audioUrl": TRACK["audioURL"], "artUrl": source})
+            artwork = Mock(side_effect=lambda url: {"artUrl": "file:///album.png"} if url == good else {})
+            bridge = PlaybackBridge(self.client, self.emit, render=lambda *a, **k: None, artwork=artwork)
+            self.addCleanup(bridge.shutdown)
+            bridge._start(item)
+            while True:
+                kind, generation, data = bridge.inbox.get(timeout=2)
+                if kind == "cover":
+                    break
+            self.assertEqual(generation, bridge.generation)
+            self.assertEqual([c.args[0] for c in artwork.call_args_list], ([source] if source else []) + [good])
+            self.client.request.assert_called_once_with("/v1/search/fullSearch", {"query": artist + " " + album})
+            bridge.shutdown()
 
     def test_first_song_prefers_sized_cover_over_unsized_art_and_retries_same_song(self):
         small = "https://cont-1.p-cdn.com/thumb.jpg"

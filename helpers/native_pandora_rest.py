@@ -85,22 +85,27 @@ def _station(row):
 def _album_covers(row):
     # Prefer sized art over the unsized playback thumbnail, and retain at
     # most two same-track alternatives if the preferred size never arrives.
-    art = row.get("albumArt")
-    sizes = []
-    for entry in art if isinstance(art, list) else ():
-        if not isinstance(entry, dict) or type(entry.get("size")) is not int or entry["size"] <= 0:
-            continue
-        try:
-            url = supported_art_url(entry.get("url"))
-        except ValueError:
-            continue
-        size = entry["size"]
-        sizes.append((size < 960, size if size >= 960 else -size, url))
-    urls = [url for _, _, url in sorted(sizes)]
-    try:
-        urls.append(supported_art_url(_https(row.get("artUrl"))))
-    except ValueError:
-        pass
+    sizes, unsized = [], []
+    for field in ("albumArt", "artUrl", "albumArtUrl", "art"):
+        value = row.get(field)
+        for entry in value if isinstance(value, list) else [value]:
+            size = None
+            if isinstance(entry, dict):
+                size = entry.get("size")
+                if "size" in entry and (type(size) is not int or size <= 0):
+                    continue
+                entry = entry.get("url")
+            if not isinstance(entry, str):
+                continue
+            try:
+                url = supported_art_url(public_thumbnail(_https(entry) if field == "artUrl" else entry))
+            except ValueError:
+                continue
+            if size is None:
+                unsized.append(url)
+            else:
+                sizes.append((size < 960, size if size >= 960 else -size, url))
+    urls = [url for _, _, url in sorted(sizes)] + unsized
     return tuple(dict.fromkeys(urls))[:3]
 
 
@@ -490,6 +495,31 @@ class DirectPandora(RestSession):
         # Isolate every mutable playback collection, including the track queue.
         reader._reset_state()
         return reader
+
+    def album_covers(self, artist, album):
+        """Look up the release, never the first loose song or artist hit."""
+        def key(text):
+            return " ".join(re.findall(r"\w+", _text(text).casefold().replace("&", " and ")))
+
+        wanted = key(artist), key(album)
+        if not all(wanted):
+            return ()
+        result = self.request("/v1/search/fullSearch", {"query": f"{artist} {album}"[:128]})
+        urls = {}
+        for group, default in (("items", ""), ("albums", "album"), ("songs", "track")):
+            rows = result.get(group)
+            for row in rows[:100] if isinstance(rows, list) else ():
+                if not isinstance(row, dict):
+                    continue
+                kind = _text(row.get("type", default)).lower()
+                if kind not in ("album", "track", "song"):
+                    continue
+                title = row.get("albumName") or row.get("albumTitle")
+                if kind == "album":
+                    title = title or row.get("name")
+                if (key(row.get("artistName")), key(title)) == wanted:
+                    urls.update(dict.fromkeys(_album_covers(row)))
+        return tuple(urls)[:5]
 
     def adopt_catalog(self, reader):
         self.seeds = reader.seeds

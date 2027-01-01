@@ -128,30 +128,34 @@ void main()
     vec4 coloredGlint = shineAt(barU);
     float waterY = px.y-floorY;
     if (waterY>1.5) {
-        // The water has its own inexpensive path. No bar material, tip,
-        // peak, or glass work is performed below the horizon.
-        float depth=waterY;
-        float water = depth / max(1.,fieldSize.y-floorY);
-        float lakeV = depth/(1.+.003*depth);
-        float swell = sin(1.04*lakeV + 2.1*sin(.024*px.x + lakeV*.079) - motion.y*.94);
-        float ripples = .5 + .5*sin(.71*lakeV + .86*swell + motion.y*.75);
-        float shift = water * (.094*swell + .086*sin(.74*depth + motion.y))*slotWidth;
-        float returnX = abs(cellX+shift);
-        float refMax=max(6.,fieldSize.y-floorY);
-        float shine = exp(-depth/(refMax*(.089+1.38*sqrt(level))));
-        float spread = 1.13 + depth*.065;
-        float mask = 1.-smoothstep(-spread,spread,returnX-halfW);
-        float shaft = exp(-abs(returnX-.71*halfW)/(1.+.016*depth));
-        float blink = ripples*ripples*(.56+.44*swell*swell);
-        float satellite = exp(-abs(returnX-.362*slotWidth)*.71)*fine;
-        float edge = (1.-smoothstep(.85,1.09,water))*mix(.78,1.,edgeFade);
-        float pool = (.22 + .96*blink) * (mask+.16+.6*satellite);
-        float glint = (.83*shaft+1.58*blink*blink)*mask+.20*satellite;
-        float spark = blink*blink*shaft*smoothstep(.05,.55,level);
-        pool += (.12+.32*swell*swell)*sqrt(envLevel);
-        vec4 lake = (tipHighlight*pool + coloredGlint*glint + vec4(2.55*spark)) * shine * playing;
-        lake += tipHighlight * (.23*exp(-depth*.128));
-        fragColor = min(vec4(1.),lake*edge)*qt_Opacity;
+        // Project each live glass face into the available water. Keep the
+        // waterline anchored and let bass bend the distant ends most.
+        float extent = max(1.,fieldSize.y-floorY);
+        float water = waterY/extent;
+        float scale = min(1.,.96*extent/max(1.,colLimit));
+        float height = barH*scale;
+        float pulse = clamp(.6*bass+.4*motion.z,0.,1.);
+        float phase = waterY/(1.+.002*waterY);
+        float swell = sin(.32*phase + 1.4*sin(.019*px.x+.053*phase) - motion.y*1.6);
+        float ripple = sin(.83*phase+.85*swell+motion.y*1.2);
+        float drift = water*(.06+.12*pulse);
+        float x = abs(cellX + slotWidth*drift*(swell+.38*ripple));
+        float depth = waterY*(1.+(.012+.025*pulse)*ripple);
+        float blur = 1.+water*3.;
+        float face = 1.-smoothstep(halfW-blur,halfW+blur,x);
+        float rim = exp(-abs(x-.78*halfW)/blur);
+        float body = 1.-smoothstep(height-blur,height+blur,depth);
+        float tip = exp(-abs(depth-height)/(1.5+blur));
+        float side = exp(-abs(x-.362*slotWidth)/blur)*fine
+                   * (1.-smoothstep(-blur,blur,depth-wingH*scale));
+        float shimmer = .76+.18*ripple+.06*swell;
+        vec4 lake = (colTone*.46+tipHighlight*.24)*face*body;
+        lake += coloredGlint*(.44*rim*body+.34*side);
+        lake += tipHighlight*tip*(.45+.55*level+.32*pulse)*(face+.3*rim);
+        float fade = (1.-.48*water)*(1.-smoothstep(.94,1.,water));
+        lake *= fade*shimmer*playing;
+        lake += tipHighlight*(.16*exp(-waterY*.19));
+        fragColor = min(vec4(1.),lake)*qt_Opacity;
         return;
     }
 

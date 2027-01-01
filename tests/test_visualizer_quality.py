@@ -276,6 +276,36 @@ class VisualizerQualityTest(unittest.TestCase):
         window.setProperty("center", 320)
         self.assertTrue(await_frame(moved) == hit, "Restoring the center changed the rendered ribbon")
 
+    def test_prism_attacks_have_headroom_over_a_sustained_chord(self):
+        prism = self.fixture(b"""
+            PrismVisualizer {
+                width: 800; height: 400; motionEnabled: true
+                envelope: AudioEnvelope {
+                    bass: 1; mid: 1; high: 1
+                    lowerBands: Qt.vector4d(1,1,1,1)
+                    upperBands: Qt.vector4d(1,1,1,1)
+                }
+            }
+        """)
+        rays = {ray.objectName(): ray for ray in prism.childItems() if ray.objectName().startswith("prismRay")}
+        low, middle, high = (rays["prismRay" + str(i)] for i in (0, 4, 7))
+        resting = low.property("fanRadius")
+        mouth = middle.property("mouth")
+        for ray, other in ((low, high), (high, low)):
+            ray.setProperty("impulse", 1.)
+            ray.setProperty("travel", .085)
+            self.assertGreater(ray.property("fanRadius"), resting * 1.25)
+            self.assertLessEqual(ray.property("fanRadius"), 400 * .355)
+            self.assertEqual(other.property("fanRadius"), resting)
+            ray.setProperty("travel", 1.)
+            self.assertEqual(ray.property("fanRadius"), resting)
+        middle.setProperty("impulse", 1.)
+        middle.setProperty("travel", .085)
+        self.assertGreater(middle.property("mouth"), mouth)
+        prism.setProperty("motionEnabled", False)
+        self.assertEqual(prism.property("impact"), 0.)
+        self.assertEqual(middle.property("mouth"), mouth)
+
     def test_monochrome_cover_keeps_distinct_prism_rays(self):
         prism = self.fixture(b"""
             PrismVisualizer {

@@ -508,6 +508,19 @@ def audio(idx, folder):
         return ""
 
 
+def _cover_sources(item, owner):
+    urls = (item.cover_url, *item.cover_fallbacks) if item.cover_url else ()
+    yield from urls
+    if (item.kind != "TrackItem" or not item.artist or not item.album or not owner
+            or owner is not client or not owner.session or not _same_track(item)):
+        return
+    reader = owner.catalog_reader()
+    with suppress(PandoraError, OSError, ValueError, HTTPException):
+        if owner is client and _same_track(item):
+            matches = reader.album_covers(item.artist, item.album)
+            yield from [url for url in matches if url not in urls][:2]
+
+
 def art(idx):
     item = current
     if not item or item.index != idx:
@@ -517,7 +530,7 @@ def art(idx):
         image = station_art(item.cover_url, saved=True) if item.cover_url else b""
         return image if _same_track(item) else b""
 
-    for url in (item.cover_url, *item.cover_fallbacks):
+    for url in _cover_sources(item, client):
         if not url or not _same_track(item):
             break
         try:

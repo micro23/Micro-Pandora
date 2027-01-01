@@ -52,7 +52,7 @@ public final class PrismBench {
     glUniform1f(glGetUniformLocation(p, "qt_Opacity"), 1);
     uniform(p, "optics", w, h, size, 0);
     uniform(p, "pigment", r, g, b, 1);
-    uniform(p, "spread", .51f, .44f, .32f, .26f);
+    uniform(p, "spread", .23f*h, .21f*h, .32f, .26f);
     uniform(p, "lowerBands", .34f, .38f, .12f, .55f);
     uniform(p, "upperBands", .42f, .64f, .26f, .37f);
     uniform(p, "lowTravel", .12f, .25f, .87f, .36f);

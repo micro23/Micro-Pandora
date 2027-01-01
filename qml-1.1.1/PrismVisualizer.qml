@@ -44,6 +44,32 @@ Item {
     return t * t * (3 - 2 * t)
   }
 
+  // Use the first part of each flight for the physical kick. Leave the
+  // rest of the flight to the light travelling through the spectrum.
+  function attack(first, last) {
+    if (!motionEnabled || rays.count !== 8) return 0
+    let peak = 0
+    for (let i = first; i <= last; ++i) {
+      const ray = rays.itemAt(i)
+      if (ray) peak = Math.max(peak, ray.pressure)
+    }
+    return peak
+  }
+  readonly property real lowHit: Math.max(attack(0,2), envelope.flash)
+  readonly property real midHit: Math.max(attack(3,5), envelope.midAccent)
+  readonly property real highHit: Math.max(attack(6,7), envelope.highAccent)
+  readonly property real impact: Math.max(lowHit, .75 * midHit, .5 * highHit)
+
+  // Reserve the outer quarter of the fan for attacks, even on a loud mix.
+  // Both renderers use these same endpoints, in stage pixels.
+  function radius(level, hit) {
+    const limit = height * .355 + fanClearance * .72
+    const body = .32 + .27 * Api.clampUnit(level) + .16 * fanOpening
+    return limit * Math.min(1, body + .25 * hit)
+  }
+  readonly property real warmRadius: radius(envelope.bass, lowHit)
+  readonly property real coolRadius: radius(envelope.high, highHit)
+
   // Detect attacks from capture frames before display smoothing. A sustained
   // pitch keeps its ray extended and does not continuously relaunch pulses.
   function sample(levels) {
@@ -83,8 +109,12 @@ Item {
       objectName: "prismRay" + index
       property real travel: 1
       property real impulse: 0
+      readonly property real pressure: {
+        const release = Math.max(0, 1 - travel / .85)
+        return impulse * Math.min(1, travel * 12) * release * release * 1.22
+      }
       function launch(velocity) {
-        if (flight.running && travel < 0.19) return
+        if (flight.running && (travel < .19 || (travel < .38 && velocity <= impulse))) return
         impulse = velocity
         flight.restart()
       }
@@ -125,16 +155,15 @@ Item {
       readonly property color tint: bandColor
       // Only the warm half opens on bass; the cool half opens on treble.
       // Shared endpoints keep the eight wavelengths in order as the fan bends.
-      readonly property real mouth: 0.083 + root.envelope.energy * 0.063
+      readonly property real mouth: 0.083 + root.envelope.energy * 0.063 + .044 * root.midHit
       readonly property real facet: 0.56 + (0.5 - fraction) * mouth
       readonly property point exitPoint: root.rightFace(facet)
       readonly property real drive: Math.min(1, level * 1.28)
       readonly property real reach: root.phoneOptics ? 0.37 + 0.63 * drive : 0.18 + 0.82 * drive
-      readonly property real bassSpread: Math.min(1, root.envelope.bass * 1.30 + 0.26 * root.envelope.flash)
-      readonly property real trebleSpread: Math.min(1, root.envelope.high * 1.30 + 0.24 * root.envelope.highAccent)
+      readonly property real bassSpread: root.warmRadius / Math.max(1, root.height)
+      readonly property real trebleSpread: root.coolRadius / Math.max(1, root.height)
       readonly property bool warm: fraction < 0.5
-      readonly property real fanRadius: Math.min(root.height * 0.355 + root.fanClearance * .72,
-        root.height * (0.14 + 0.19 * (warm ? bassSpread : trebleSpread) + 0.165 * root.fanOpening))
+      readonly property real fanRadius: warm ? root.warmRadius : root.coolRadius
       readonly property real fanEndY: root.height * .3825 + (1 - 2 * fraction) * fanRadius
       readonly property real visibleReach: reach + (0.60 + 0.21 * root.fanOpening) * (1 - reach)
       readonly property point tip: Qt.point(exitPoint.x + (root.width - exitPoint.x) * visibleReach,
@@ -174,8 +203,8 @@ Item {
     height: root.height + root.fanClearance * 2
     visible: !root.software && root.size > 0
     readonly property vector4d optics: Qt.vector4d(root.width,root.height,root.size,root.fanClearance)
-    readonly property vector4d music: Qt.vector4d(root.envelope.energy,root.envelope.flash,root.envelope.phase,root.fanOpening)
-    readonly property vector4d spread: Qt.vector4d(root.envelope.bass,root.envelope.high,root.envelope.midAccent,root.envelope.highAccent)
+    readonly property vector4d music: Qt.vector4d(root.envelope.energy,root.lowHit,root.envelope.phase,root.impact)
+    readonly property vector4d spread: Qt.vector4d(root.warmRadius,root.coolRadius,root.midHit,root.highHit)
     readonly property vector4d lowerBands: root.envelope.lowerBands
     readonly property vector4d upperBands: root.envelope.upperBands
     readonly property vector4d lowTravel: root.group(0,false)
@@ -236,8 +265,8 @@ Item {
           }
           for (let i=3; i>=1; --i) {
             const color = Qt.rgba(.83,.94,1,i===1 ? .96 : .13)
-            line(start,a,color,unit*i*i)
-            line(a,b,color,unit*i*i)
+            line(start,a,color,unit*i*i*(1+.85*root.impact))
+            line(a,b,color,unit*i*i*(1+.85*root.impact))
           }
           ctx.globalCompositeOperation = "lighter"
           for (let i=0; i<8; ++i) {
@@ -269,13 +298,13 @@ Item {
             if (ray.travel < 1 && ray.impulse > 0) {
               const x = e.x+(t.x-e.x)*ray.travel, y = e.y+(t.y-e.y)*ray.travel
               line(Qt.point(x,y),Qt.point(x+(t.x-e.x)*.09,y+(t.y-e.y)*.09),
-                   Commons.Util.alpha(tint,.55*ray.impulse),unit*2)
+                   Commons.Util.alpha(tint,.95*ray.impulse),unit*(2+4*ray.impulse))
             }
           }
           ctx.globalAlpha = 1
           const foot = root.baseY, depth = Math.min(root.size*.25,height-root.fanClearance-foot)
           const reflection = ctx.createLinearGradient(0,foot,0,foot+depth)
-          reflection.addColorStop(0,Qt.rgba(.58,.87,1,.43))
+          reflection.addColorStop(0,Qt.rgba(.58,.87,1,.34+.47*root.lowHit))
           reflection.addColorStop(.28,Qt.rgba(.34,.71,1,.19))
           reflection.addColorStop(1,Qt.rgba(.18,.53,1,0))
           ctx.beginPath()
@@ -286,7 +315,7 @@ Item {
           ctx.fillStyle = reflection
           ctx.fill()
           for (const p of [a,b,root.rightFace(.56)]) {
-            const radius = root.size*.066
+            const radius = root.size*(.066+.042*root.impact)
             const g = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,radius)
             g.addColorStop(0,"#ffffff")
             g.addColorStop(.24,Qt.rgba(.55,.84,1,.54))

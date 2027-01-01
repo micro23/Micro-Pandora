@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.75 (desktop)
+
+- Recover missing covers through a matching artist and album search in Pandora.
+- Mirror individual Spectrum bars in the water and let bass bend their reflections.
+- Keep Prism’s glass and continuous rainbow while giving bass, mids and treble distinct pulses, even in loud passages.
+
+## 1.4.86 (TV)
+
+- Try alternate Pandora artwork and look up matching albums when a track has no working cover.
+- Give loud songs more room to move in Prism and keep Spectrum reflections proportional to live bar heights.
+
 ## 1.4.74 (desktop)
 
 - Return to your previous station and scroll position when clearing a filter. Clear the previous library immediately on sign-out.

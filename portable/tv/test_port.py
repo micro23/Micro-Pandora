@@ -137,6 +137,24 @@ class Port(unittest.TestCase):
             self.assertEqual(engine.audio(7, folder), "")
             self.assertEqual(list(Path(folder).iterdir()), [])
 
+    def test_album_lookup_without_playback_url(self):
+        engine.current = _track("ST:1", 0, dict(trackType="Track", trackToken="fixture",
+            artistName="Styles P", songTitle="Good Times", albumTitle="A Gangster And A Gentleman",
+            audioURL="https://audio.pandora.com/track"))
+        engine.client.session = "fixture"
+        with patch.object(engine.client, "catalog_reader") as reader, patch("engine.build_opener") as opener:
+            lookup = reader.return_value.album_covers
+            lookup.return_value = ["https://cont-1.p-cdn.com/cover"]
+            opener.return_value.open.return_value = BytesIO(PHOTO)
+            self.assertEqual(engine.art(0), PHOTO)
+            lookup.assert_called_once_with(engine.current.artist, engine.current.album)
+            def skip(*args):
+                engine.current = None
+                return lookup.return_value
+            lookup.side_effect = skip
+            self.assertFalse(engine.art(0))
+            opener.return_value.open.assert_called_once()
+
     def test_first_song_cover_fallback_is_bounded_to_the_current_track(self):
         url = "https://cont-1.p-cdn.com/"
         row = dict(trackType="Track", songTitle="First song", trackToken="fixture",

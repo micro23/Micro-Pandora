@@ -345,6 +345,15 @@ class PlaybackBridge:
         if not audio.cancelled:
             self.inbox.put((outcome, generation, 0))
 
+    def _cover_sources(self, generation, urls, reader, artist, album):
+        yield from urls
+        if reader is None or generation != self.generation or self.artwork_stopped.is_set():
+            return
+        # Only the isolated reader may issue requests on this worker.
+        with suppress(PandoraError, OSError, ValueError, HTTPException):
+            alternatives = reader.album_covers(artist, album)
+            yield from [url for url in alternatives if url not in urls][:2]
+
     def _load_covers(self):
         while True:
             request = self.cover_requests.get()
@@ -497,8 +506,15 @@ class PlaybackBridge:
                 self._hold("download")
             else:
                 self._start_renderer()
-            if item.cover_url:
-                self.cover_requests.put_nowait((self.generation, (item.cover_url, *item.cover_fallbacks)))
+            reader = None
+            if (item.kind == "TrackItem" and item.artist and item.album and not self.offline
+                    and not getattr(self, "in_personal", False) and self.client.session
+                    and hasattr(self.client, "catalog_reader")):
+                reader = self.client.catalog_reader()
+            if item.cover_url or reader is not None:
+                urls = (item.cover_url, *item.cover_fallbacks) if item.cover_url else ()
+                sources = self._cover_sources(self.generation, urls, reader, item.artist, item.album)
+                self.cover_requests.put_nowait((self.generation, sources))
                 if self.cover_worker is None:
                     self.cover_worker = Thread(target=self._load_covers, daemon=True)
                     self.cover_worker.start()

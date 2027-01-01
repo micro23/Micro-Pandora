@@ -245,7 +245,7 @@ final class Contours {
         }
         if (f.full) {
           reflection(x, r * (1.38f + .86f * glint), floor,
-              min(h - floor, height * 1.16f + 7), .13f + .55f * level + .32f * glint, i);
+              height * min(1, .96f * (h - floor) / max(1, maxH)), .13f + .55f * level + .32f * glint, i);
           flare(x, floor, slot, 4 + 16 * level, .36f + .46f * level, .78f);
         } else {
           rect(x - r, x + r, floor, floor + min(h - floor, height * .56f), .42f, 0, .12f);
