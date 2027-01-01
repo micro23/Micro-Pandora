@@ -17,6 +17,10 @@ except (ImportError, ValueError):
     Gio = None
 else:
     import native_pandora_mpris as media
+    # The real Quickshell helper owns a separate process. During unittest
+    # discovery, a preceding offscreen Qt fixture can keep GLib's default
+    # context on the main thread and starve the media-key worker.
+    os.environ.setdefault("QT_NO_GLIB", "1")
 
 
 def endpoint(read_fd, write_fd):

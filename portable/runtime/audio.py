@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, QFile, QBuffer, QIODevice, QTimer, Signal, S
 from native_pandora import (AudioControl, AudioUrlExpired, ConnectionUnavailable, MediaRedirects,
                             PandoraError, allowed_host, media_url)
 from spectrum_feed import BAR_COUNT, RATE, WINDOW
-from personal_music import network_music, local_audio
+from personal_music import display_credit, network_music, local_audio
 
 if sys.platform == "darwin":
     from apple_spectrum import mac_spectra as pcm_spectra
@@ -131,6 +131,8 @@ class DownloadProgress:
 
 
 def _download(url, control):
+    if control.cancelled:
+        return b""
     control.download_progress = progress = DownloadProgress()
     # Keep validated CDN URLs out of the decoder, logs and persistent storage.
     try:
@@ -159,7 +161,7 @@ def _download(url, control):
         # Return after a single buffered read so a station change need not
         # wait for a full 64 KiB block on a slow connection.
         read = getattr(response, "read1", response.read)
-        while not control.cancelled:
+        while not control.cancelled and not (feed and feed.closed):
             chunk = read(65536)
             if control.cancelled or (feed and feed.closed):
                 break
@@ -185,6 +187,10 @@ def download(url, control):
     try:
         return _download(url, control)
     except (OSError, HTTPException) as error:
+        # A final read may time out after Stop or a decoder rejection.
+        # Leave render() to handle the original outcome without retrying.
+        if control.cancelled or control.failed:
+            return b""
         if isinstance(getattr(error, "reason", error), SSLCertVerificationError):
             raise PandoraError("Could not verify Pandora’s audio server.") from None
         raise ConnectionUnavailable("Waiting for a connection to Pandora.") from None
@@ -474,7 +480,7 @@ class AudioEngine(QObject):
             value = tags.value(key)
             if isinstance(value, (tuple,list)):
                 value = ", ".join(map(str,value))
-            return value[:400] if isinstance(value,str) else ""
+            return display_credit(value)
         def integer(value):
             try:
                 return max(0,int(value))
@@ -506,6 +512,8 @@ class AudioEngine(QObject):
             if isinstance(self.source, TrackDevice) and self.source.buffer.closed:
                 return
             track.failed = failed
+            if failed and track.feed:
+                track.feed.abort()
             if track.live_url:
                 self.release()
             track.done.set()

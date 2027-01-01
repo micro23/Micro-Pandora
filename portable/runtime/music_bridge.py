@@ -42,6 +42,10 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         if kind == "state":
             payload["musicSource"] = "personal" if self.in_personal else "pandora"
             if self.in_personal:
+                # Timer, volume and index updates can arrive while a scan is
+                # opening the chosen station. Only its result ends that wait.
+                if self._selection is not None:
+                    payload["switchingStation"] = True
                 payload["stationCoverFiles"] = {}
                 if self._indexed_catalog is not None and self._indexed_catalog is not self.personal.data:
                     self._clear_index()
@@ -82,11 +86,6 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         self.personal.set_active(personal)
         self._clear_index()
         self._known_labels.clear()
-        self._selection = None
-        self._rows = []
-        self._queue_id += 1
-        self._updated_row = None
-        self._publish_queue = False
         self._cancel_sleep()
         self.close()
         self.in_personal = personal
@@ -124,7 +123,7 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
                 return self._index_job is job and not self.artwork_stopped.is_set()
             try:
                 result = job.local_index(known, current)
-            except (OSError, ValueError, KeyError, TypeError):
+            except Exception:  # Always finish the request, even if a reader fails unexpectedly.
                 result = [], [], 1
             self._publish_result(("index-ready", job, result), current)
         Thread(target=read, daemon=True, name="local-music-index").start()
@@ -132,6 +131,8 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
     def _play_station(self, station, location=None):
         if not self.in_personal or (location is None and self.item and self.item.source == station):
             return super()._play_station(station)
+        if self._selection and (self._selection[0], self._selection[2]) == (station, location):
+            return
         self.close(stopped_station=station)
         # PersonalLibrary replaces its catalog on edits. A shallow copy reads
         # a consistent catalog and cannot mutate the playing queue.
@@ -149,12 +150,13 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
         station, library, location = job
 
         def resolve():
+            def current():
+                return self._selection is job and not self.artwork_stopped.is_set()
             try:
-                library.scan_current = lambda: self._selection is job and not self.artwork_stopped.is_set()
-                tracks = library.resolve(station)
+                tracks = library.resolve(station, current=current)
                 if location is not None and location not in tracks:
                     raise PandoraError("This file is no longer available. Refresh local music.")
-                result = tracks, library.describe(station, tracks)
+                result = tracks, library.describe(station, tracks, current=current)
             except PandoraError as error:
                 result = error
             except Exception:  # Never strand the busy flag if a reader fails.
@@ -232,7 +234,9 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
                     and isinstance(value, dict) and value.get("catalog") == self._index_id
                     and type(value.get("index")) is int and 0 <= value["index"] < len(self._locations)):
                 station, location = self._locations[value["index"]]
-                if self._selection is None and (not self.item or self.item.url != location):
+                if self.item and self.item.url == location:
+                    self._transport("resume")
+                else:
                     self._play_station(station, location)
             return
         if name == "music-index":
@@ -294,9 +298,19 @@ class MusicPlaybackBridge(RadioPlaybackBridge):
 
     def close(self, **kwargs):
         self._pending_end = None
+        if self.in_personal and not kwargs.get("replacing"):
+            self._selection = None
+            self.personal.queue = []
+            self.personal.cursor = -1
+            self._rows = []
+            self._queue_id += 1
+            self._updated_row = None
+            self._publish_queue = False
         super().close(**kwargs)
 
     def _transport(self, action):
+        if self._selection is not None and action == "resume":
+            return  # Do not replace a specific file selection with its source's first track.
         if self.in_personal and self._pending_end == self.generation and self.paused and action in ("toggle", "resume"):
             self._pending_end = None
             self.paused = False

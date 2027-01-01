@@ -221,6 +221,71 @@ class StationLibraryTests(unittest.TestCase):
             self.client.create_station("seed")
         self.assertEqual(self.restored().cached_stations(), ROWS + [("ST:10", "Morning Radio")])
 
+    def add_and_play(self):
+        from native_pandora import Item
+        from native_pandora_bridge import PlaybackBridge
+        bridge = PlaybackBridge(self.client, Mock())
+        self.addCleanup(bridge.shutdown)
+        bridge._start_renderer = bridge._volume_job = Mock()
+        bridge.stations = dict(ROWS)
+        bridge.stations_loaded = True
+        bridge.factories["seed"] = "Morning Radio"
+        self.client.seeds["seed"] = ("code", "query")
+        self.client.event = Mock()
+        self.client.select = Mock(return_value=Item("ST:10", 1, "", "Song", "Track", "", "Artist", 5000, False))
+        created = {"stationId": "10", "name": "Morning Radio", "artUrl": COVER}
+        with patch.object(self.client, "request", return_value=created):
+            bridge.command("create", dict(request=1, factory="seed", playAfter=True))
+        return bridge, created
+
+    def test_lagging_collection_after_add_and_play_cannot_erase_new_station(self):
+        bridge, _ = self.add_and_play()
+        with patch.object(DirectPandora, "request", return_value={"stations": [STATION, MIX]}):
+            bridge.dispatch("progress", bridge.generation, 500)
+            self.assertIsNotNone(bridge.station_refresh)
+            bridge.dispatch(*bridge.inbox.get(timeout=3))
+        self.assertTrue(bridge.started)
+        self.assertEqual(bridge.stations["ST:10"], "Morning Radio")
+        self.assertEqual(self.restored().cached_stations(), ROWS + [("ST:10", "Morning Radio")])
+        self.assertEqual(self.client.station_images["ST:10"], COVER)
+
+    def test_pause_during_add_and_play_collection_refresh(self):
+        from threading import Event, current_thread
+        bridge, created = self.add_and_play()
+        owner, entered, release = current_thread(), Event(), Event()
+
+        def delayed(*args):
+            if current_thread() is not owner:
+                entered.set()
+                if not release.wait(4):
+                    raise OSError("blocked collection")
+            return {"stations": [created, STATION, MIX]}
+
+        with patch.object(DirectPandora, "request", side_effect=delayed):
+            try:
+                bridge.dispatch("progress", bridge.generation, 500)
+                self.assertTrue(entered.wait(2))
+                self.assertTrue(bridge.started)
+                bridge.command("pause", None)
+                self.assertTrue(bridge.audio.paused)
+            finally:
+                release.set()
+            bridge.dispatch(*bridge.inbox.get(timeout=3))
+        self.assertTrue(bridge.paused)
+        expected = [("ST:10", "Morning Radio")] + ROWS
+        self.assertEqual(list(bridge.stations.items()), expected)
+        self.assertEqual(self.restored().cached_stations(), expected)
+
+    def test_optional_post_creation_refresh_cannot_renew_or_replace_the_live_session(self):
+        bridge, _ = self.add_and_play()
+        with patch.object(DirectPandora, "request", side_effect=SessionExpired("expired")) as request:
+            bridge.dispatch("progress", bridge.generation, 500)
+            bridge.dispatch(*bridge.inbox.get(timeout=3))
+        request.assert_called_once()
+        self.assertEqual(self.client.session, TOKEN)
+        self.assertTrue(bridge.started)
+        self.assertEqual(self.restored().cached_stations(), ROWS + [("ST:10", "Morning Radio")])
+
     def test_accepted_edit_survives_failed_confirmation_and_late_refresh(self):
         for action, name in (("rename", "New name"), ("remove", "")):
             job = self.client.station_refresh()

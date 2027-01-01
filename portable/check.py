@@ -66,9 +66,13 @@ class Fixture(DirectPandora):
     def login(self, email, password, keep_signed_in=False):
         assert email == "player@example.invalid" and password == "fixture"
         self.session = "fixture"
+        # A real login assigns a device identity. Without it the player
+        # correctly refuses to persist this listener's station order.
+        self._device = "offline-fixture"
 
     def sign_out(self):
         self.session = None
+        self._device = None
 
     def stations(self):
         if "--cards" in sys.argv:
@@ -363,6 +367,35 @@ def verify(app, phone, store=None, unlock=None):
                 return
             wait(60)
         raise AssertionError(code)
+
+    def check_pending_sign_out():
+        # Sign-out must hide the library and ignore already queued states
+        # even while the secure store is still removing the session.
+        finish_sign_out, removing = Event(), Event()
+        def delayed_sign_out():
+            removing.set()
+            assert finish_sign_out.wait(8)
+            client.session = None
+        cleared = ("!service.connected && !service.stations.length && !panel.filteredStations.length "
+                   "&& !service.artUrl && !service.title && !service.libraryScope "
+                   "&& !service.recentPaths.length && !service.musicSearchResults.length")
+        with patch.object(client, "sign_out", delayed_sign_out):
+            try:
+                assert js("service.nativeBackend.signOut()")
+                assert js(cleared), "The previous account is visible while sign-out is blocked"
+                assert removing.wait(4)
+                host.backend.line.emit(json.dumps({
+                    "type": "state", "connected": True, "title": "Old song", "libraryScope": "old",
+                    "artwork": {"artUrl": "file:///old-account.png"},
+                    "stations": [{"path": "ST:1", "name": "Old library"}],
+                }))
+                wait()
+                assert js(cleared), "A delayed state restored the signed-out account"
+                assert js("service.nativeBackend.signingOut && !service.nativeBackend.canSignIn")
+            finally:
+                finish_sign_out.set()
+            expect("service.nativeBackend.canSignIn")
+        assert js(cleared)
 
     def check_station_handoff(pick, target):
         # Hold the provider between the old stream going silent and the
@@ -671,9 +704,7 @@ def verify(app, phone, store=None, unlock=None):
             js('service.createPandoraStation("FM:wpdh", false)')
             expect('service.stations.length === 4 && !service.creatingStation')
             assert js('!service.isPinned("FM:wpdh") && service.stationPath === "ST:1"')
-            js("service.nativeBackend.signOut()")
-            expect("!service.connected && !service.stations.length && !panel.filteredStations.length")
-            assert js("!service.recentPaths.length && !service.libraryScope")
+            check_pending_sign_out()
             print("Radio search, pins, Add, full and mini, logo, fallback, Pandora handoff, edits and sign-out passed")
             return
         if "--mac-update-channel" in sys.argv:
@@ -1036,6 +1067,8 @@ def verify(app, phone, store=None, unlock=None):
                 QTest.keyClick(window, Qt.Key_Down)
             wait()
             assert deck.property("contentY") > deck.property("originY")
+            saved_cursor = js("panel.stationCursor")
+            saved_offset = deck.property("contentY") - deck.property("originY")
             click("stationSearchField")
             for char in "library 21":
                 QTest.keyClick(window, Qt.Key(ord(char.upper())))
@@ -1044,9 +1077,12 @@ def verify(app, phone, store=None, unlock=None):
             assert deck.property("count") == 1 and deck.property("columns") == 1
             assert deck.property("contentY") == deck.property("originY")
             assert locate("launchTitle_0", window.contentItem()).property("text") == "Library 21 Radio"
-            assert locate("launchDetail_0", window.contentItem()).property("text") == "Saved"
+            assert locate("launchDetail_0", window.contentItem()).property("text") == "Saved · Pandora"
             click("clearStationSearchButton")
             expect('panel.stationFilter === "" && panel.filteredStations.length === 21')
+            wait()
+            assert js("panel.stationCursor") == saved_cursor
+            assert abs(deck.property("contentY") - deck.property("originY") - saved_offset) < 2
             for char in "library 21":
                 QTest.keyClick(window, Qt.Key(ord(char.upper())))
             expect('panel.stationFilter === "library 21" && panel.filteredStations.length === 1')
@@ -1129,16 +1165,39 @@ def verify(app, phone, store=None, unlock=None):
                 assert bounds[0][1] < bounds[1][0] and bounds[1][1] < bounds[2][0], bounds
                 assert plates[1].width() <= 330, plates[1].width()
 
-            def press_media(key):
-                # QTest.keyClick translates through ASCII and drops some media keys.
+            def press_key(key, modifiers=Qt.NoModifier, *, repeat=False):
+                # QTest.keyClick drops some media keys and cannot send auto-repeats.
                 for kind in (QEvent.KeyPress, QEvent.KeyRelease):
-                    QCoreApplication.sendEvent(window, QKeyEvent(kind, key, Qt.NoModifier))
+                    QCoreApplication.sendEvent(window, QKeyEvent(kind, key, modifiers, "", repeat))
+
+            js("panel.closeDrawerTemporarily()")
+            expect("service.volumeSupported && service.volume > 0")
+            # Inspect commands before the backend can coalesce duplicate skips or pauses.
+            with patch.object(host, "enqueue") as enqueue:
+                for key, modifiers in ((Qt.Key_Space, Qt.NoModifier), (Qt.Key_Return, Qt.NoModifier),
+                                       (Qt.Key_Enter, Qt.KeypadModifier), (Qt.Key_Right, Qt.ControlModifier)):
+                    for repeat in (False, True, True):
+                        press_key(key, modifiers, repeat=repeat)
+                press_key(Qt.Key_Space, Qt.ControlModifier)
+                assert [call.args[1]["action"] for call in enqueue.call_args_list] == ["pause"] * 3 + ["next"]
+
+            # M records the previous volume synchronously. Volume keys must still repeat.
+            js("panel.volumeBeforeMute = 0")
+            press_key(Qt.Key_M, repeat=True)
+            press_key(Qt.Key_M, Qt.ControlModifier)
+            assert js("panel.volumeBeforeMute === 0")
+            press_key(Qt.Key_M)
+            expect("service.volume === 0")
+            press_key(Qt.Key_M)
+            expect("service.volume === panel.volumeBeforeMute && service.volume > 0")
+            press_key(Qt.Key_Down, Qt.ControlModifier, repeat=True)
+            expect("service.volume < panel.volumeBeforeMute")
 
             for key, playing in ((Qt.Key_MediaPause, False), (Qt.Key_MediaPlay, True),
                                  (Qt.Key_MediaTogglePlayPause, False), (Qt.Key_MediaTogglePlayPause, True)):
-                press_media(key)
+                press_key(key)
                 expect("service.playing" if playing else "!service.playing")
-            press_media(Qt.Key_MediaNext)
+            press_key(Qt.Key_MediaNext)
             expect('service.title === "Second song" && service.playing')
             assert client.transport_actions == [("skip", None)]
             print("Keyboard play, pause, toggle and single skip passed")
@@ -1181,15 +1240,31 @@ def verify(app, phone, store=None, unlock=None):
             check_routing(window, "player")
             js('service.activateStation("ST:2")')
             expect('service.stationPath === "ST:2" && service.title === "After the Rain" && service.playing')
+            expect("service.volumeSupported")
+            js("panel.setVolumeValue(0.12)")
+            expect("Math.abs(service.volume - 0.12) < 0.001")
+            js("panel.toggleMute()")
+            expect("service.volume === 0")
             js('service.enterMini("")')
             wait()
             mini, = [w for w in app.allWindows() if w.objectName() == "miniWindow"]
             assert mini.isVisible()
+            js("mini.toggleMute()")
+            expect("Math.abs(service.volume - 0.12) < 0.001")
             check_routing(mini, "mini")
+            expect("service.volumeSupported")
+            js("mini.setVolumeValue(0.23)")
+            expect("Math.abs(service.volume - 0.23) < 0.001")
+            js("mini.toggleMute()")
+            expect("service.volume === 0")
             QTest.keyClick(mini, Qt.Key_Escape)
             expect("!mini.opened && service.playing")
             assert not host.quitInProgress
-            js('mini.open()')
+            js('service.openFullPlayer("", "nowplaying")')
+            expect("panel.opened && !mini.opened")
+            js("panel.toggleMute()")
+            expect("Math.abs(service.volume - 0.23) < 0.001")
+            js('service.enterMini("")')
             expect("mini.opened")
             assert mini.isVisible()
             click("miniQuitPlayer", mini)
@@ -1547,6 +1622,8 @@ def verify(app, phone, store=None, unlock=None):
             QTest.keyClick(window, Qt.Key_Down)
             wait()
             assert deck.property("contentY") > 0
+            previous_choice = station_order()[js("panel.stationCursor")]
+            previous_offset = deck.property("contentY") - deck.property("originY")
             js('panel.stationFilter = "Library 21"')
             wait()
             assert deck.property("count") == 1 and deck.property("contentY") == 0
@@ -1559,6 +1636,33 @@ def verify(app, phone, store=None, unlock=None):
             QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, start + QPoint(50, 0))
             assert deck.property("cardStride") > 300
             js('panel.stationFilter = ""')
+            wait()
+            assert station_order()[js("panel.stationCursor")] == previous_choice, "Clearing search lost the selection"
+            assert abs(deck.property("contentY") - deck.property("originY") - previous_offset) < 2
+            # A filter with no results should also preserve a mouse scroll,
+            # even when its first visible row isn't the keyboard selection.
+            js("panel.focusSearch()")
+            wait()
+            deck.setProperty("contentY", deck.property("originY") + previous_offset * 0.6)
+            wait()
+            mouse_offset = deck.property("contentY") - deck.property("originY")
+            js('panel.chooseFilter("Recent")')
+            expect("!panel.filteredStations.length")
+            js('panel.chooseFilter("All")')
+            wait()
+            assert abs(deck.property("contentY") - deck.property("originY") - mouse_offset) < 2
+            # A background library update can move a station while a filter
+            # is open. Recover its identity, never the unrelated old slot.
+            before_search = station_order()
+            js('panel.selectResult(17); panel.stationFilter = "Library 21"')
+            expect("panel.filteredStations.length === 1")
+            js("service.setStationOrder(" + json.dumps(before_search[::-1]) + ")")
+            js('panel.stationFilter = ""')
+            expect('panel.filteredStations[panel.stationCursor]?.path === ' + json.dumps(before_search[17]))
+            wait()
+            card_point(js("panel.stationCursor"))
+            js("service.setStationOrder(" + json.dumps(before_search) + ")")
+            js("panel.focusSearch()")
             wait()
             first = locate("launchCard_0", window.contentItem())
             assert first is not None
@@ -1858,6 +1962,7 @@ def verify(app, phone, store=None, unlock=None):
                 assert not sidebar.isVisible() and not toggle.isVisible()
                 js("service.applyStatus({connected:true, stationPath:'ST:1', title:'Paused', playing:false})")
                 expect("panel.currentTab === 'nowplaying' && !panel.sidebarCollapsed")
+                check_pending_sign_out()
             print("Saved session opened Stations")
             return
         expect("service.nativeBackend.canSignIn && !service.sessionPending")
@@ -1979,6 +2084,8 @@ def verify(app, phone, store=None, unlock=None):
         assert not password.property("text")
         expect("service.connected && service.stations.length === 2")
         expect('showCards' if phone else 'panel.currentTab === "stations" && panel.launchStations')
+        if not phone and not host.tv:
+            assert js("!!service.libraryScope"), "Fixture login did not establish a listener scope"
         wait()
         deck = window.findChild(QQuickItem, "launchDeck")
         assert deck.isVisible() and deck.property("count") == 2
@@ -2498,7 +2605,10 @@ def verify(app, phone, store=None, unlock=None):
         host.media("resume")
         expect("service.playing")
         js('service.searchPandoraMusic("Twilight")')
-        expect("service.musicSearchResults.length === 1")
+        # The live radio directory also matches Twilight. A partial result
+        # must not be mistaken for the requested Pandora catalog station.
+        expect('!service.nativeSearchInFlight && service.musicSearchResults.filter('
+               's => s.musicId === "fixture" && s.title === "Twilight Radio").length === 1')
         js('openPage("stations")' if phone else 'panel.focusSearch()')
         js('service.createPandoraStation("fixture", true)')
         expect('service.stationPath === "ST:3" && service.playing')

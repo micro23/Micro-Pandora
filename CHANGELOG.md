@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.74 (desktop)
+
+- Return to your previous station and scroll position when clearing a filter. Clear the previous library immediately on sign-out.
+- Restore the last audible volume when unmuting from a different player window.
+- Handle interrupted downloads and repeated radio disconnects more reliably. Stop abandoned audio work when you switch songs.
+- Improve personal playlist handling, preserve longer credits and keep the current music source selected during background refreshes.
+- Repair incomplete cached station artwork and keep saved stations available during incomplete library refreshes.
+
 ## 1.4.85 (TV)
 
 - Open saved personal music libraries without loading the Pandora engine until you select Pandora.

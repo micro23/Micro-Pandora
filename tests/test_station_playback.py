@@ -91,6 +91,10 @@ class StationPlaybackTests(TestCase):
         art = [{"size": size, "url": f"https://cont-1.p-cdn.com/{size}.jpg"} for size in sizes]
         self.assertEqual(thumbnail({"art": art}), art[1]["url"])
         self.assertEqual(thumbnail({"art": [art[0], art[-1]]}), art[-1]["url"])
+        self.assertEqual(thumbnail({"art": art[0], "stationArt": art[1:]}), art[1]["url"])
+        self.assertEqual(thumbnail({"art": art[2], "stationArt": art[1]}), art[1]["url"])
+        self.assertEqual(thumbnail({"art": art[0], "albumArt": art[1]}), art[0]["url"])
+        self.assertEqual(thumbnail({"albumArt": art[1]}), art[1]["url"])
 
     def test_station_images_in_library_and_search(self):
         url = "https://cont-1.p-cdn.com/station.jpg"

@@ -97,10 +97,10 @@ def verify(directory):
         # A blocked directory scan must not trap Pause on the playback queue.
         started, release = Event(), Event()
         resolve = PersonalLibrary.resolve
-        def delayed(library, station):
+        def delayed(library, station, **options):
             started.set()
             assert release.wait(15)
-            return resolve(library, station)
+            return resolve(library, station, **options)
         with patch.object(PersonalLibrary, "resolve", delayed):
             js('service.activateStation("ST:personal:picked")')
             expect("service.status.switchingStation")

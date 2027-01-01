@@ -136,6 +136,7 @@ Item {
     readonly property alias artPalette: root.artPalette
     readonly property alias lastError: root.lastError
     readonly property alias volume: root.volume
+    readonly property alias lastAudibleVolume: root.lastAudibleVolume
     readonly property alias lengthSeconds: root.lengthSeconds
     readonly property alias positionSeconds: root.positionSeconds
     readonly property alias showTrackTitle: root.showTrackTitle
@@ -285,6 +286,9 @@ Item {
   readonly property bool loved: !!status.loved
   readonly property real volume: Api.clampUnit(status.volume)
   readonly property bool volumeSupported: !!status.volumeSupported
+  // Switching between the full and mini player while muted must preserve the last audible level.
+  property real lastAudibleVolume: 0
+  onVolumeChanged: if (volume > 0.001) lastAudibleVolume = volume
   readonly property real lengthSeconds: Number(status.lengthMs || 0) / 1000
   readonly property real positionSeconds: {
     const value = Number(status.positionMs || 0) / 1000

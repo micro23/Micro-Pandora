@@ -98,9 +98,21 @@ Item {
 
   function signOut() {
     if (snapshot.musicSource === "personal" || !ready || pairing || restoring || signingOut) return false
-    updateResumeAllowed(false)
     signingOut = send("sign-out")
-    return signingOut
+    if (!signingOut) return false
+    updateResumeAllowed(false)
+    // The worker can still be waiting for Pandora or the secure store.
+    // Clear every surface now, before it sends the disconnected state.
+    clearAccount()
+    return true
+  }
+
+  function clearAccount() {
+    refreshingStations = false
+    volumeUpdate.stop()
+    cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
+    snapshot = Object.assign({ connected: false, stations: [] }, cover)
+    scheduleRecoveryTimers()
   }
 
   function stopLink() {
@@ -256,6 +268,10 @@ Item {
       onRead: function(line) {
         var message = Api.parseStatus(line)
         if (!message) return
+        // A queued refresh, edit or search still belongs to the old library.
+        // Keep the final disconnected state, including remote logout notices.
+        if (root.signingOut && (message.type === "state" ? message.connected !== false
+            : ["search", "create", "edit-station"].includes(message.type))) return
         if (message.type === "state") {
           backendRestartTimer.interval = 1000
           if (Array.isArray(message.stations) || message.stationRefreshActive) root.refreshingStations = false
@@ -311,16 +327,11 @@ Item {
     onExited: function(code) {
       root.initialRestorePending = false
       readyForCommands = false
-      root.refreshingStations = false
       root.connectionChecked = false
       root.checkingConnection = false
       root.restoring = false
       root.signingOut = false
-      volumeUpdate.stop()
-      restoreRetryTimer.stop()
-      stationRetryTimer.stop()
-      root.cover = { artUrl: "", backdropUrl: "", artPalette: ({}) }
-      root.snapshot = Object.assign({ connected: false, stations: [] }, root.cover)
+      root.clearAccount()
       root.pairing = false
       quitDeadline.stop()
       if (root.reopenAfterQuit) {

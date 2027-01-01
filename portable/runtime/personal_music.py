@@ -4,10 +4,11 @@ from contextlib import suppress
 from io import BufferedReader, FileIO
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
+import stat
 import tempfile
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, url2pathname
 from uuid import uuid4
 
@@ -39,6 +40,33 @@ class _TagReader(BufferedReader):
         return data
 
 
+def display_credit(value):
+    """Keep complete, readable credits and ignore tags which are actually file locations."""
+    if not isinstance(value, str) or len(value) > 4096:
+        return ""
+    text = " ".join(value.split())
+    if "://" in text or text.startswith("/") or PureWindowsPath(text).is_absolute():
+        return ""
+    return text
+
+
+def normalize_location(location):
+    # Match the URL parser's case-insensitive scheme without changing signed
+    # paths or query strings. Every downstream file/URL check uses https://.
+    return "https://" + location[8:] if location[:8].lower() == "https://" else location
+
+
+def audio_name(location):
+    location = normalize_location(location)
+    if location.startswith("https://"):
+        # Decode the final component for display only. Signed URL queries
+        # and directory names must never become song or playlist titles.
+        component = urlsplit(location).path.rsplit("/", 1)[-1]
+        name = unquote(component).replace("\\", "/").rsplit("/", 1)[-1]
+        return display_credit(Path(name).stem)
+    return Path(location).stem
+
+
 def local_credits(path):
     """Read text only, on the catalog worker. Unsupported files keep their filename."""
     try:
@@ -48,8 +76,8 @@ def local_credits(path):
         return ""
     credits = []
     for field in (tags.title, tags.artist, tags.albumartist, tags.album):
-        text = " ".join((field or "").split())[:160]
-        if text and text not in credits and "://" not in text and not os.path.isabs(text):
+        text = display_credit(field)
+        if text and text not in credits:
             credits.append(text)
     return " · ".join(credits)
 
@@ -70,9 +98,14 @@ def media_suffix(address):
     return Path(validated_https(address).path).suffix.lower()
 
 
+def music_server(address):
+    parsed = validated_https(address)
+    return parsed.hostname, parsed.port or 443
+
+
 class PersonalRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if validated_https(newurl).netloc != validated_https(req.full_url).netloc:
+        if music_server(newurl) != music_server(req.full_url):
             raise PandoraError("Network music must stay on its configured HTTPS server.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -83,15 +116,24 @@ def open_https(address, *, headers=None):
 
 
 def network_music(address, control):
+    if control.cancelled:
+        return b""
     if media_suffix(address) not in AUDIO:
         raise PandoraError("The HTTPS source must link directly to an audio file.")
     with open_https(address) as response:
+        if (response.length or 0) > MAX_BYTES:
+            raise PandoraError("Track exceeds the 128 MiB network playback limit.")
+        read = getattr(response, "read1", response.read)
         data = bytearray()
         while not control.cancelled:
-            packet = response.read(128 * 1024)
+            packet = read(128 * 1024)
+            if control.cancelled:
+                break
             if not packet:
                 if response.length:
                     raise PandoraError("The source ended before the complete track arrived.")
+                if not data:
+                    raise PandoraError("The audio file is empty.")
                 return bytes(data)
             data.extend(packet)
             if len(data) > MAX_BYTES:
@@ -100,7 +142,7 @@ def network_music(address, control):
 
 
 def parse_playlist(base, text):
-    server = validated_https(base).netloc
+    server = music_server(base)
     if any(line.strip().startswith("#EXT-X-") for line in text.splitlines()):
         raise PandoraError("HLS streams are not a music-file playlist.")
     tracks, seen = [], set()
@@ -108,11 +150,11 @@ def parse_playlist(base, text):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        address = urljoin(base, line)
         try:
-            if validated_https(address).netloc != server or media_suffix(address) not in AUDIO:
+            address = urljoin(base, normalize_location(line))
+            if music_server(address) != server or media_suffix(address) not in AUDIO:
                 continue
-        except PandoraError:
+        except (PandoraError, ValueError):
             continue
         if address not in seen:
             seen.add(address)
@@ -130,8 +172,10 @@ def network_playlist(address):
         raise PandoraError("Use a direct audio link or a standard HTTPS M3U playlist.")
     with open_https(address) as response:
         data = response.read(1024 * 1024 + 1)
-    if len(data) > 1024 * 1024:
-        raise PandoraError("This playlist exceeds the 1 MiB size limit.")
+        if len(data) > 1024 * 1024:
+            raise PandoraError("This playlist exceeds the 1 MiB size limit.")
+        if response.length:
+            raise PandoraError("The playlist download was interrupted. Try again.")
     try:
         return parse_playlist(address, data.decode("utf-8-sig"))
     except UnicodeError:
@@ -180,8 +224,14 @@ def folder_music(folder, *, current=lambda: True):
             if not current():
                 return []
             path = here / file
-            if path.suffix.lower() in AUDIO and not path.is_symlink() and path.is_file():
-                songs.append(str(path))
+            if path.suffix.lower() not in AUDIO:
+                continue
+            # A single non-following lookup rules out both links and non-files.
+            try:
+                if stat.S_ISREG(path.lstat().st_mode):
+                    songs.append(str(path))
+            except (FileNotFoundError, NotADirectoryError):
+                continue
             if len(songs) >= MAX_TRACKS:
                 return songs
         if walked >= 1500:
@@ -216,7 +266,10 @@ class PersonalLibrary:
                     and all(isinstance(row.get(k), str) and row[k] for k in ("source", "name"))
                 }
                 for field in ("picked", "favorites"):
-                    self.data[field] = [u for u in saved[field] if isinstance(u, str) and u]
+                    self.data[field] = [normalize_location(u) for u in saved[field] if isinstance(u, str) and u]
+                for group in self.data["groups"].values():
+                    if group["kind"] == "https":
+                        group["source"] = normalize_location(group["source"])
             else:
                 raise ValueError
         except FileNotFoundError:
@@ -289,14 +342,14 @@ class PersonalLibrary:
                 raise PandoraError("This folder is unavailable.")
             source, name = str(folder), folder.name or folder.anchor
         elif kind == "https":
-            source = str(locations[0]).strip()
+            source = normalize_location(str(locations[0]).strip())
             tracks = network_playlist(source)
             if not tracks:
                 raise PandoraError("No supported same-server HTTPS tracks were found.")
             if media_suffix(source) in AUDIO:
                 with open_https(source, headers={"Range": "bytes=0-0"}):
                     pass
-            name = Path(validated_https(source).path).stem or "Network music"
+            name = audio_name(source) or "Network music"
         else:
             raise PandoraError("Choose a folder, audio files, or a trusted HTTPS source.")
         id = next((k for k, v in self.data["groups"].items() if v.get("source") == source
@@ -328,17 +381,23 @@ class PersonalLibrary:
     def select(self, station, create=False):
         return self.begin(station, self.resolve(station))
 
-    def resolve(self, station):
+    def resolve(self, station, *, current=lambda: True):
         """Read sources without modifying the active queue or cursor."""
         if station == LOOSE or station == FAVORITES:
             key = "picked" if station == LOOSE else "favorites"
-            tracks = [u for u in self.data[key] if isinstance(u,str)
-                      and (u.startswith("https://") or local_audio(Path(u)))]
+            tracks = []
+            for location in self.data[key]:
+                # is_file() can block on removable drives and network shares.
+                if not current():
+                    return []
+                if isinstance(location, str) and (location.startswith("https://") or local_audio(Path(location))):
+                    tracks.append(location)
         else:
             group = self.data["groups"].get(station)
             if not group:
                 raise PandoraError("Choose a folder or playlist in your Personal Library.")
-            tracks = folder_music(group["source"], current=getattr(self, "scan_current", lambda: True)) if group["kind"] == "folder" else network_playlist(group["source"])
+            tracks = (folder_music(group["source"], current=current) if group["kind"] == "folder"
+                      else network_playlist(group["source"]))
         if not tracks:
             raise PandoraError("This source has no reachable audio tracks.")
         return tracks
@@ -353,7 +412,7 @@ class PersonalLibrary:
             group = self.data["groups"].get(station, {})
             try:
                 if station in (LOOSE, FAVORITES):
-                    tracks = [track for track in self.resolve(station) if not track.startswith("https://")]
+                    tracks = [track for track in self.resolve(station, current=current) if not track.startswith("https://")]
                 elif group.get("kind") == "folder":
                     tracks = folder_music(group["source"], current=current)
                 else:
@@ -361,14 +420,20 @@ class PersonalLibrary:
             except (OSError, PandoraError, ValueError, KeyError):
                 skipped += 1
                 continue
-            for path, row in zip(tracks, self.describe(station, tracks)):
+            label_for = self._labeler(station)
+            for path in tracks:
                 if not current():
                     return [], [], 0
                 if path in seen:
                     continue
                 seen.add(path)
-                credits = local_credits(path) or known.get(path, "")
-                label = row["label"]
+                try:
+                    credits = local_credits(path)
+                except Exception:
+                    # One broken tag parser must not hide the rest of the folder.
+                    credits = ""
+                credits = credits or known.get(path, "")
+                label = label_for(path) or "Audio"
                 if credits and credits != label:
                     label = credits + "\n" + label
                 rows.append({"index": len(rows), "label": label + "\n" + source})
@@ -377,18 +442,34 @@ class PersonalLibrary:
                     return locations, rows, skipped
         return locations, rows, skipped
 
-    def describe(self, station, tracks):
+    def _labeler(self, station):
         group = self.data["groups"].get(station, {})
-        base = Path(group["source"]) if group.get("kind") == "folder" else None
+        if group.get("kind") != "folder":
+            return audio_name
+        base = Path(group["source"])
+        # folder_music yields adjacent siblings. Keep one relative directory
+        # per scan, never a persistent map of the user's paths.
+        previous, detail = None, ""
+
+        def label(location):
+            nonlocal previous, detail
+            parent, file = os.path.split(location)
+            if parent != previous:
+                relative = str(Path(parent).relative_to(base))
+                detail = "" if relative == "." else "\n" + relative
+                previous = parent
+            return (Path(file).stem or "Audio") + detail
+
+        return label
+
+    def describe(self, station, tracks, *, current=lambda: True):
+        label_for = self._labeler(station)
         rows = []
         for index, location in enumerate(tracks):
-            path = Path(urlsplit(location).path if location.startswith("https://") else location)
+            if not current():
+                return []
             # Never send absolute paths, hosts, queries or credentials into QML.
-            folder = str(path.parent.relative_to(base)) if base else ""
-            label = path.stem or "Audio"
-            if folder and folder != ".":
-                label += "\n" + folder
-            rows.append({"index": index, "label": label})
+            rows.append({"index": index, "label": label_for(location) or "Audio"})
         return rows
 
     def begin(self, station, tracks):
@@ -398,7 +479,7 @@ class PersonalLibrary:
 
     def track(self, station):
         location = self.queue[self.cursor]
-        title = Path(urlsplit(location).path if location.startswith("https://") else location).stem
+        title = audio_name(location)
         self.sequence += 1
         return Item(station, self.sequence, location, title or "Audio", "PersonalMusic", "",
                     "", 0, self.cursor+1 < len(self.queue), can_rate=True,

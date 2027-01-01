@@ -28,7 +28,7 @@ class RadioSession:
             self._radio_failure = None
         snapshot.update(libraryScope=scope, radioError=self._radio_failure[2] if self._radio_failure else "",
                         radioTitle="", radioArtist="")
-        if (not self.item or self.item.kind != "live" or self.paused or self.retry or self.offline
+        if (not self.item or self.item.kind != "live" or self.paused or self.retry or self.retrying_download or self.offline
                 or snapshot["switchingStation"] or not self.client.session):
             self._broadcast_key = self._song = None
             self._native_until = self._next_poll = 0
@@ -79,7 +79,8 @@ class RadioSession:
                     return
             elif generation != self.generation:
                 return
-            if not self.item or self.item.kind != "live" or self.paused or self.retry or self.offline:
+            if (not self.item or self.item.kind != "live" or self.paused or self.retry
+                    or self.retrying_download or self.offline):
                 return
             song = radio_metadata.clean(*value, station=self.item.name) if value else None
             if kind == "radio-metadata":

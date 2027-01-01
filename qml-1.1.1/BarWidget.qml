@@ -121,7 +121,7 @@ BarWidget {
     if (pandora.volume > 0.001) {
       volumeBeforeMute = pandora.volume
       pandora.setVolume(0)
-    } else pandora.setVolume(volumeBeforeMute || 0.5)
+    } else pandora.setVolume(pandora.lastAudibleVolume || volumeBeforeMute || 0.5)
   }
 
   function syncSettings() {

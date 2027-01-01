@@ -28,6 +28,7 @@ class RadioPlaybackBridge(RadioSession, PlaybackBridge):
         self._requested = None
         self._searching = False
         self._matches = None
+        self._stable_position = 0
 
     def _bind_radio(self):
         device = getattr(self.client, "_device", None) if self.client.session and not getattr(self, "in_personal", False) else None
@@ -280,6 +281,18 @@ class RadioPlaybackBridge(RadioSession, PlaybackBridge):
 
     def audio_event(self, event, generation, payload):
         if self.generation == generation and self.item and self.item.kind == "live":
+            if event == "progress":
+                # A new connection can report zero while the previous tune
+                # still has a positive playback position. Wait for real audio.
+                if not payload:
+                    return
+                if self.retry_delay > 1 and not (self.paused or self.retry or self.offline):
+                    # Use decoded audio, not time spent paused or stalled. The
+                    # renderer can report cumulative positions across reconnects.
+                    if self.retrying_download or not self.started:
+                        self._stable_position = payload + 30_000
+                    elif payload >= self._stable_position:
+                        self.retry_delay = 1
             # Live audio never reports a completed song or advances Pandora.
             if event in ("finished", "download-interrupted"):
                 if self.retry_delay >= 8:

@@ -52,6 +52,40 @@ class Response(BytesIO):
         return self.read(count)
 
 
+def verify_abandoned_download():
+    # A decoder can reject the header before the rest of the file arrives.
+    # Stop reading immediately and never retry a bad codec as a Wi-Fi failure.
+    for timeout in (False, True):
+        track = audio.Track(None)
+        engine = SimpleNamespace(track=track, source=None)
+        response = Response(bytes(1024 * 1024))
+
+        def reject():
+            audio.AudioEngine.finish(engine, track, True)
+
+        if timeout:
+            def delayed_read(count):
+                if response.tell() >= 192 * 1024:
+                    reject()
+                    raise TimeoutError("late read failure")
+                return response.read(count)
+            response.read1 = delayed_read
+        track.start_feed = lambda feed: None if timeout else reject()
+        with patch.object(audio, "media_url", return_value="fixture"), patch.object(audio, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            data = audio.download("https://fixture.invalid/", track)
+        assert track.failed and track.done.is_set() and response.closed
+        assert not data and track.feed.closed
+        assert track.download_progress.received == 192 * 1024
+
+    track = audio.Track(None)
+    track.cancelled = True
+    with patch.object(audio, "build_opener") as opener:
+        assert audio.download("https://fixture.invalid/", track) == b""
+        opener.assert_not_called()
+    print("Cancelled and decoder-rejected tracks stop before downloading the tail")
+
+
 def verify():
     app = QApplication([])
     engine = audio.AudioEngine()
@@ -128,4 +162,5 @@ def verify():
 
 if __name__ == "__main__":
     verify_buffer_ranges()
+    verify_abandoned_download()
     verify()

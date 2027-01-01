@@ -1,7 +1,6 @@
 """Exercise the disposable UI links and the native player's reconnect deadline."""
 
 from contextlib import nullcontext
-import fcntl
 import io
 import json
 import os
@@ -16,6 +15,10 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+if os.name != "posix":
+    raise unittest.SkipTest("The Quickshell player uses POSIX named pipes")
+
+import fcntl
 from test_native_pandora import AUDIO, ROOT, STATION, fixture_audio, playback_item
 from test_rest_session import TOKEN, head, response
 from native_pandora import render_audio
@@ -23,6 +26,11 @@ from native_pandora_bridge import serve
 from native_pandora_link import PlayerSession, TOKEN_SIZE, open_pipe, runtime_dir
 from native_pandora_rest import DirectPandora
 from native_pandora_session import SavedSession
+
+
+# The real Omarchy helper takes its process lock on the attach FIFO.
+# macOS supports FIFOs but rejects flock on them with ENOTSUP.
+linux_link = unittest.skipUnless(sys.platform.startswith("linux"), "Omarchy requires Linux FIFO locking")
 
 
 class PlaybackSessionTests(unittest.TestCase):
@@ -65,26 +73,39 @@ class PlaybackSessionTests(unittest.TestCase):
         self.assertTrue(line, "Player link closed unexpectedly")
         return json.loads(line)
 
-    def make_session(self):
+    def make_session(self, *, lock=True):
         directory = runtime_dir()
         listener = directory / "attach"
         os.mkfifo(listener, 0o600)
         fd = open_pipe(listener, os.O_RDWR)
         self.addCleanup(os.close, fd)
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if lock:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         session = PlayerSession(fd, timeout=0.7)
         self.addCleanup(session.attach, None)
         return session
 
     def test_frozen_ui_does_not_block_audio_or_lose_the_connection(self):
-        session = self.make_session()
+        # This in-process test uses only the output stream. No other process
+        # attaches to the listener, so we can also run it without FIFO locks.
+        session = self.make_session(lock=sys.platform.startswith("linux"))
         reader, writer = os.pipe()
         self.addCleanup(os.close, reader)
         os.set_blocking(writer, False)
         # Fill the entire pipe before the song starts and keep it blocked
         # for the duration of the song, like a frozen Quickshell process.
-        capacity = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
-        os.write(writer, b"." * capacity)
+        if sys.platform.startswith("linux"):
+            capacity = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
+            self.assertEqual(os.write(writer, b"." * capacity), capacity)
+        else:
+            capacity = 0
+            for block in (b"." * 4096, b"."):
+                try:
+                    while True:
+                        capacity += os.write(writer, block)
+                except BlockingIOError:
+                    pass
+            self.assertGreater(capacity, 0)
         session.attach(writer)
         opener = Mock()
         opener.open.return_value = io.BytesIO(fixture_audio(4.2))
@@ -109,6 +130,7 @@ class PlaybackSessionTests(unittest.TestCase):
             received += chunk
         self.assertEqual(received.splitlines(), [b"initial", str(times[-1][0]).encode(), b"complete"])
 
+    @linux_link
     def test_cached_station_is_playable_on_a_new_link_while_refresh_is_blocked(self):
         self.enterContext(patch("native_pandora_bridge.signal.signal"))
         store = Mock()
@@ -169,6 +191,7 @@ class PlaybackSessionTests(unittest.TestCase):
         self.assertEqual(state["status"], "Playing")
         player.select.assert_called_once_with(STATION)
 
+    @linux_link
     def test_reopen_while_previous_player_is_exiting(self):
         for consumed in (False, True):
             with self.subTest(consumed=consumed), tempfile.TemporaryDirectory() as runtime, \
@@ -191,6 +214,7 @@ class PlaybackSessionTests(unittest.TestCase):
                 link.stdin.write(b'{"action":"quit"}\n')
                 self.assertEqual(link.wait(timeout=3), 0)
 
+    @linux_link
     def test_explicit_quit_releases_the_real_detached_player_and_can_reopen(self):
         first = self.link()
         self.assertEqual(self.read(first)["type"], "state")
@@ -213,6 +237,7 @@ class PlaybackSessionTests(unittest.TestCase):
         second.stdin.write(b'{"action":"quit"}\n')
         self.assertEqual(second.wait(timeout=3), 0)
 
+    @linux_link
     def test_overlapping_links_then_unexpected_disconnect_and_expiry(self):
         session = self.make_session()
         directory = session.directory

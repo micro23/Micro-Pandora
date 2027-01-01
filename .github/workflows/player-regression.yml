@@ -2,6 +2,11 @@ name: Player regression
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      android_activities:
+        description: Run TV Activity tests on every Android API from 24 through 35
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -21,6 +26,11 @@ jobs:
         run: |
           python -m pip install "$(grep '^tinytag==' portable/requirements.txt)"
           python -m unittest discover -s tests
+      - name: Check desktop music queues and interrupted downloads
+        run: |
+          python -m pip install "$(grep '^certifi==' portable/requirements.txt)"
+          python portable/stage.py
+          python portable/check_music_races.py
       - name: Check Linux transport, desktop keys and rollback with system GIO
         # Debian's GI bindings match /usr/bin/python3, not the container interpreter.
         run: |
@@ -41,7 +51,7 @@ jobs:
   tv:
     # This runner includes the Android SDK and command-line tools.
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: ${{ inputs.android_activities && 35 || 8 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -67,3 +77,7 @@ jobs:
           fi
           bash build.sh --unsigned
           python3 -m unittest test_port test_updates test_native
+      - name: Exercise TV controls and lifecycle across Android versions
+        if: github.event_name == 'workflow_dispatch' && inputs.android_activities
+        working-directory: portable/tv
+        run: bash tests/android/run.sh all

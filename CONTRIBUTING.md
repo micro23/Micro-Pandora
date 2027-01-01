@@ -39,6 +39,22 @@ Measure time to the first **selectable** station. Compare fresh and returning se
 
 After staging, run each of `python3 portable/check.py --restore`, `--cards`, `--transport-controls` and `--visualizers` as a separate invocation. Exercise the native renderer as well as the offscreen tests. Run the [TV tests](portable/tv/README.md#tests) for the Java and Python paths. A desktop render cannot verify TV performance. Use [PrismBench](portable/tv/README.md#prism-render-performance) and check a real remote on the target device when available.
 
+To run the [TV Activity tests](portable/tv/README.md#android-activity-tests) on GitHub, open **Actions → Player regression → Run workflow** and enable the Android Activity option. This uses the unsigned build with simulated Android versions and does not publish a release.
+
+### Check desktop sign-out and personal music
+
+The desktop `--restore` and `--live-radio` checks delay sign-out and deliver an old library snapshot. The player must clear the station list, history, search results and track details as soon as it accepts sign-out. Sign-in becomes available when the previous session finishes closing.
+
+After staging in a disposable checkout, run these checks with local fixtures.
+
+```sh
+python3 portable/check_music_races.py
+python3 portable/check_music_sources.py
+python3 portable/check_progressive_audio.py
+```
+
+Select a different song while a folder is still opening, then repeat the selection. Only the latest choice should start. Check Pause, Resume, Stop and the end of a queue. A canceled scan should stop reading files. A truncated playlist must leave the existing queue intact. The progressive audio test requires FFmpeg and exercises interrupted playback, decoder errors and recovery from the last played position.
+
 ### Check live radio
 
 After staging in the disposable checkout, run these offline checks.

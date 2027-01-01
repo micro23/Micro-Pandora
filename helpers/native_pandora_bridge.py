@@ -538,9 +538,8 @@ class PlaybackBridge:
         self.stations_loaded = True
         self.library_changed = True
 
-    def _refresh_preview(self, page=None):
-        job = self.station_refresh = (self.client.station_refresh(page) if page
-                                      else self.client.station_refresh())
+    def _refresh_preview(self, page=None, *, required_station=None):
+        job = self.station_refresh = self.client.station_refresh(page, required_station=required_station)
 
         def fetch():
             job.fetch()
@@ -945,13 +944,10 @@ class PlaybackBridge:
         self.started = True
         if self.refresh_collection:
             self.refresh_collection = False
-            # Keep the confirmed station even if it has yet to reach the first collection pages.
-            with suppress(PandoraError, OSError, ValueError, HTTPException):
-                collection = dict(self.client.stations())
-                collection.setdefault(self.item.source, self.stations[self.item.source])
-                if list(collection.items()) != list(self.stations.items()):
-                    self.stations = collection
-                    self.library_changed = True
+            # Creation already confirmed this station. Refresh its place in
+            # the library without holding playback controls behind every page.
+            if self._has_station_cache:
+                self._refresh_preview(required_station=self.item.source)
 
     def audio_event(self, event, generation, payload):
         if self.generation != generation or self.item is None:
@@ -980,7 +976,8 @@ class PlaybackBridge:
             self.position = max(self.position, payload)
             if self.retrying_download and self.position:
                 self.retrying_download = False
-                self.retry_delay = 1
+                if self.item.kind != "live":
+                    self.retry_delay = 1
             if self.position and not self.started:
                 try:
                     self._confirm_started()

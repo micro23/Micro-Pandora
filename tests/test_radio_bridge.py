@@ -117,8 +117,52 @@ class RadioBridgeTests(unittest.TestCase):
         player.command("pause", None)
         player.command("resume", None)
         self.assertNotEqual(self.messages[-1][1]["status"], "Playing")
+        player.dispatch("progress", player.generation, 0)
+        self.assertNotEqual(self.messages[-1][1]["status"], "Playing")
         player.dispatch("progress", player.generation, 300)
         self.assertEqual(self.messages[-1][1]["status"], "Playing")
+
+    def test_short_audio_bursts_do_not_restart_the_live_retry_budget(self):
+        player = self.bridge
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 800)
+        with patch("native_pandora_bridge.Timer") as timer:
+            for delay in (1, 2, 4):
+                player.dispatch("finished", player.generation, 0)
+                self.assertEqual(timer.call_args.args[0], delay)
+                player._recover()
+                player.dispatch("progress", player.generation, 250)
+                self.assertEqual(self.messages[-1][1]["status"], "Playing")
+            player.dispatch("download-interrupted", player.generation, 0)
+        self.assertEqual(timer.call_count, 3)
+        self.assertIsNone(player.item)
+        self.assertEqual(player.stopped_station, "FM:wpdh")
+        player.command("resume", None)
+        self.assertEqual(player.item.source, "FM:wpdh")
+        self.assertEqual(player.retry_delay, 1)
+
+    def test_stable_live_audio_restores_retries_and_old_metadata_stays_hidden(self):
+        player = self.bridge
+        player.command("play", "FM:wpdh")
+        player.dispatch("progress", player.generation, 900)
+        with patch("native_pandora_bridge.Timer") as timer:
+            player.dispatch("download-interrupted", player.generation, 0)
+            player._recover()
+            player.dispatch("radio-metadata", player.generation, ("Old title", "Old artist"))
+            player.dispatch("progress", player.generation, 0)
+            self.assertTrue(self.messages[-1][1]["reconnecting"])
+            player.dispatch("progress", player.generation, 61200)
+            self.assertEqual(self.messages[-1][1]["radioTitle"], "")
+            self.assertFalse(self.messages[-1][1]["reconnecting"])
+            player.dispatch("progress", player.generation, 62000)
+            self.assertEqual(player.retry_delay, 2)
+            player.command("pause", None)
+            player.command("resume", None)
+            player.dispatch("progress", player.generation, 200)
+            self.assertEqual(player.retry_delay, 2)
+            player.dispatch("progress", player.generation, 31200)
+            player.dispatch("download-interrupted", player.generation, 0)
+            self.assertEqual(timer.call_args.args[0], 1)
 
     def test_broadcast_text_never_changes_art_identity_or_survives_a_station_change(self):
         player = self.bridge

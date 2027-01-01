@@ -26,6 +26,7 @@ Item {
   // after pinning or a directory lookup may arrive after the library.
   property string filteredChoice: ""
   function selectResult(index) {
+    if (!filteringLibrary) libraryPosition = null
     stationCursor = index
     if (currentTab !== "stations") return
     filteredChoice = filteredStations[index]?.path || ""
@@ -234,7 +235,8 @@ Item {
   readonly property bool radioAvailable: !!service && service.radioAvailable === true && !tv
   readonly property var libraryFilters: ["All", "Pinned", "Recent", "Local", "Nationwide"]
   property string libraryFilter: "All"
-  readonly property bool filteringLibrary: libraryFilter !== "All" || !!stationFilter.trim()
+  function hasStationFilter() { return libraryFilter !== "All" || !!stationFilter.trim() }
+  readonly property bool filteringLibrary: hasStationFilter()
   readonly property bool directoryFilter: libraryFilter === "Local" || libraryFilter === "Nationwide"
   // When clearing a large result set, let both views discard the obsolete
   // slots before they start incubating offscreen library cards again.
@@ -654,6 +656,7 @@ Item {
   function playStation(path) {
     acceptAfterSearch = false
     if (!service || !path || service.pendingStationPick === path) return
+    libraryPosition = null
     if (filteringLibrary && currentTab === "stations") filteredChoice = path
     service.activateStation(path)
     // The first title can reveal the player before audio starts. A pick
@@ -684,6 +687,7 @@ Item {
     stationMode = "library"
     stationCursor = 0
     if (!filteringLibrary) {
+      libraryPosition = null
       filteredChoice = ""
       launchGrid.positionViewAtBeginning()
       searchFlick.positionViewAtBeginning()
@@ -758,7 +762,7 @@ Item {
     if (service.volume > 0.001) {
       volumeBeforeMute = service.volume
       service.setVolume(0)
-    } else service.setVolume(volumeBeforeMute || 0.5)
+    } else service.setVolume(service.lastAudibleVolume || volumeBeforeMute || 0.5)
   }
 
   function pinCursorStation() {
@@ -811,6 +815,7 @@ Item {
   }
   onConnectedChanged: {
     if (!connected) {
+      libraryPosition = null
       filteredChoice = ""
       stationFilter = ""
       Qt.callLater(maybeOpenSetup)
@@ -831,12 +836,43 @@ Item {
       stationCursor = Math.max(0, keyboardStations.length - 1)
   }
   onStationFilterChanged: resetResults()
+  // A search temporarily replaces the full library. Keep keyboard selection
+  // separate from the viewport, which may have been scrolled with a mouse.
+  property var libraryPosition: null
+  function restoreLibraryPosition() {
+    if (filteringLibrary || !libraryPosition) return
+    const saved = libraryPosition
+    libraryPosition = null
+    if (!browsingLibrary || !connected || service.libraryScope !== saved.scope) return
+    const index = stationIndex(filteredStations, saved.path)
+    if (index < 0) return
+    stationCursor = index
+    filteredChoice = saved.choice
+    const view = stationGridLayout ? launchGrid : searchFlick
+    view.forceLayout()
+    if (index === saved.index && saved.grid === stationGridLayout
+        && view.width === saved.width && view.height === saved.height) {
+      view.contentY = view.originY + Math.max(0, Math.min(saved.offset, view.contentHeight - view.height))
+    } else {
+      view.positionViewAtIndex(index, stationGridLayout ? GridView.Contain : ListView.Contain)
+    }
+  }
   function resetResults() {
+    // The change handler runs before the derived filteringLibrary binding.
+    const filtering = hasStationFilter()
+    if (!tv && browsingLibrary && connected && filtering && !libraryPosition) {
+      const view = stationGridLayout ? launchGrid : searchFlick
+      const all = service.orderedStations || service.stations || []
+      libraryPosition = {scope: service.libraryScope, path: filteredChoice || all[stationCursor]?.path,
+        choice: filteredChoice, index: stationCursor, grid: stationGridLayout, width: view.width,
+        height: view.height, offset: view.contentY - view.originY}
+    }
     filteredChoice = ""
     if (currentTab !== "stations") return
     stationCursor = 0
     if (launchGrid) launchGrid.positionViewAtBeginning()
     if (searchFlick) searchFlick.positionViewAtBeginning()
+    if (!filtering && libraryPosition) Qt.callLater(restoreLibraryPosition)
   }
 
   Timer {
@@ -1155,20 +1191,22 @@ Item {
           root.moveStation(event.key === Qt.Key_Right ? 1 : -1)
           event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || (root.tv && event.key === Qt.Key_Select)) {
-          if (root.currentTab === "stations" && root.stationMode === "library")
-            root.acceptStationSearch()
-          else root.activateCursorStation()
+          if (!event.isAutoRepeat) {
+            if (root.currentTab === "stations" && root.stationMode === "library")
+              root.acceptStationSearch()
+            else root.activateCursorStation()
+          }
           event.accepted = true
         } else if (typing) {
           return
-        } else if (event.key === Qt.Key_Space) {
-          if (root.service) root.service.togglePlayback()
+        } else if (event.key === Qt.Key_Space && event.modifiers === Qt.NoModifier) {
+          if (!event.isAutoRepeat && root.service) root.service.togglePlayback()
           event.accepted = true
         } else if (ctrl && event.key === Qt.Key_Right) {
-          if (root.service && root.service.canGoNext) root.service.next()
+          if (!event.isAutoRepeat && root.service && root.service.canGoNext) root.service.next()
           event.accepted = true
-        } else if (event.key === Qt.Key_M) {
-          root.toggleMute()
+        } else if (event.key === Qt.Key_M && event.modifiers === Qt.NoModifier) {
+          if (!event.isAutoRepeat) root.toggleMute()
           event.accepted = true
         } else if (!ctrl && root.currentTab === "nowplaying" && lyricsStage.visible && root.service && event.key === Qt.Key_BracketLeft) {
           root.service.nudgeLyricsOffset(-0.05)
