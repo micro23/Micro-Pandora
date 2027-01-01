@@ -243,7 +243,7 @@ class Port(unittest.TestCase):
                 self.assertFalse(engine.client.radio.stations())
                 self.assertIn("error", call("create", "FM:outside-directory"))
                 response = call("play", "FM:wpdh")
-                self.assertEqual(response["created"], row)
+                self.assertNotIn("created", response)
                 track = response["track"]
                 self.assertEqual((track["kind"], track["artist"]), ("live", row[4]))
                 self.assertFalse(any(track[k] for k in ("length_ms", "can_skip", "can_rate", "can_snooze")))
@@ -319,7 +319,7 @@ class Port(unittest.TestCase):
                     patch.object(engine.client.radio, "get") as get, \
                     patch.object(engine, "build_opener") as network:
                 response = call("play", "FM:wpdh", "5")
-                self.assertEqual(response["created"], row)
+                self.assertNotIn("created", response)
                 self.assertEqual(response["track"]["logoKey"], row[3])
                 self.assertTrue(engine.live_stream(response["track"]["index"]))
                 pause.assert_not_called()
@@ -344,7 +344,7 @@ class Port(unittest.TestCase):
                 self.assertEqual(found[5:], ["local", "WPDH", "101.5"])
                 logo = engine.station_art(found[2], True, True)
                 self.assertTrue(logo.startswith(b"\xff\xd8") and logo.endswith(b"\xff\xd9"))
-                with patch.object(radio, "save", return_value=station):
+                with patch.object(radio, "save", side_effect=AssertionError("Implicit save")):
                     track = call("play", "FM:wpdh")["track"]
                 self.assertEqual(track["mark"], "WPDH")
                 engine.client.replace_radio([dict(station, callSign="", name="Renamed")])
@@ -373,6 +373,9 @@ class Port(unittest.TestCase):
                     self.assertEqual(call("create", "FM:wpdh")["created"], wpdh)
                     renamed = call("rename", "FM:wpdh", "Private Favorite")["rows"]
                     self.assertEqual(renamed[-1][1], "Private Favorite")
+                    # An explicit alias still counts if a directory refresh now matches it.
+                    same = call("rename", "FM:wpdh", wpdh[1])["rows"]
+                    self.assertEqual(same[-1], wpdh + [True])
                     # The UI overlays this canonical copy with saved rows by ID.
                     # Removing the saved copy must also remove the only alias.
                     self.assertEqual(call(search, "WPDH")["results"][0], wpdh)
@@ -389,6 +392,7 @@ class Port(unittest.TestCase):
             self.launch(directory)
             self.radio_login()
             with patch.object(engine.client, "request") as request:
+                call("create", "FM:wpdh")
                 idx = call("play", "FM:wpdh")["track"]["index"]
                 self.assertTrue(engine.live_stream(idx))
                 restored = call("boot", self.v, directory)
@@ -405,10 +409,12 @@ class Port(unittest.TestCase):
             job = engine.client.station_refresh()
             with patch.object(job.reader, "request", return_value=dict(stations=[dict(stationId="1", name="New")])):
                 job.fetch()
+            call("create", "FM:wpdh")
             idx = call("play", "FM:wpdh")["track"]["index"]
             renamed = call("rename", "FM:wpdh", "My local station")
             self.assertEqual([row[1] for row in renamed["rows"]], ["Saved", "My local station"])
             self.assertEqual(engine.current.name, "My local station")
+            self.assertIs(renamed["rows"][-1][8], True)
             self.assertEqual([row[1] for row in call("refresh", job)["rows"]], ["New", "My local station"])
             restored = self.launch(directory)
             self.assertTrue(restored["cached"])
@@ -427,6 +433,43 @@ class Port(unittest.TestCase):
             self.assertEqual(back["radioScope"], first["radioScope"])
             self.assertEqual(back["rows"][-1][1], "My local station")
             self.assertEqual([row[0] for row in call("remove", "FM:wpdh")["rows"]], ["ST:1"])
+
+    def test_directory_tuning_never_populates_my_stations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.launch(directory)
+            self.radio_login(remember=1)
+            for query in ("local", "nationwide", "metro:Chicago, IL", "WPDH"):
+                row = call("radio-search", query)["results"][0]
+                response = call("play", row[0])
+                self.assertNotIn("created", response)
+                self.assertEqual(response["track"]["logoKey"], row[3])
+                self.assertFalse(engine.client.radio.stations())
+            self.assertEqual([row[0] for row in self.launch(directory)["rows"]], ["ST:1"])
+            self.assertEqual(call("create", "FM:wpdh")["created"][0], "FM:wpdh")
+            self.assertEqual([row[0] for row in self.launch(directory)["rows"]], ["ST:1", "FM:wpdh"])
+
+    def test_market_and_nationwide_marks_are_in_the_package(self):
+        with tempfile.TemporaryDirectory() as directory, patch("radio_logos._download") as fetch:
+            self.launch(directory)
+            self.radio_login()
+            areas = call("radio-areas")["areas"]
+            self.assertEqual(len(set(areas)), 50)
+            self.assertEqual(areas, sorted(areas))
+            self.assertEqual(call("radio-search", "metro:unknown")["results"], [])
+            for q in ["nationwide"] + ["metro:" + name for name in areas]:
+                rows = call("radio-search", q, "", 200)["results"]
+                self.assertEqual(len(rows), len({row[0] for row in rows}))
+                if q == "nationwide":
+                    self.assertGreaterEqual(len(rows), 100)
+                    self.assertEqual(call("radio-search", q)["results"], rows[:30])
+                    self.assertIn("FM:npr", [row[0] for row in rows])
+                else:
+                    self.assertEqual(len(rows), 5, q)
+                for row in rows:
+                    self.assertEqual(row[5], "national" if q == "nationwide" else "local")
+                    self.assertTrue(engine.station_art(row[2], True, True), (q, row[1]))
+                    self.assertTrue(engine.client.radio.url(row[0]).startswith("https://"))
+            fetch.assert_not_called()
 
     def test_first_launch_radio_logos_work_from_apk_without_network_or_cache(self):
         with tempfile.TemporaryDirectory() as directory, patch("radio_logos._download") as fetch:
@@ -455,7 +498,10 @@ class Port(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch("radio_logos._download", return_value=PHOTO) as fetch:
             self.launch(directory)
             self.radio_login(empty=True)
-            saved = call("create", "FM:npr")["created"]
+            # Use an unbundled mark for the download/invalidation fallback.
+            station = next(row[0] for row in call("radio-search", "jazz", "", 100)["results"]
+                           if row[2] and not engine.packaged_mark(row[2]))
+            saved = call("create", station)["created"]
             url = saved[2]
             self.assertFalse(engine.station_art(url, True, True))
             fetch.assert_not_called()
@@ -464,7 +510,7 @@ class Port(unittest.TestCase):
                 restored = self.launch(directory)
                 self.assertEqual(restored["rows"], [saved])
                 self.assertTrue(restored["cached"])
-                idx = call("play", "FM:npr")["track"]["index"]
+                idx = call("play", station)["track"]["index"]
                 self.assertEqual(engine.art(idx), PHOTO)
                 request.assert_not_called()
             fetch.assert_called_once_with(url)

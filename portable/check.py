@@ -579,6 +579,7 @@ def verify(app, phone, store=None, unlock=None):
             js('panel.focusSearch()')
             wait()
             click("stationFilterLocal")
+            assert js("panel.radioDelayMs === 0")
             expect('!panel.waitingForRadio && panel.filteredStations.some(s => s.path === "FM:wrrv")')
             assert js('panel.filteredStations.every(s => s.live && s.scope === "local")')
             # Assert the async decoder actually painted both images. A local
@@ -599,6 +600,7 @@ def verify(app, phone, store=None, unlock=None):
                 raise AssertionError("Cold Local grid did not render both WPDH and WRRV logos")
             host.bridge.logos = SimpleNamespace(local=cached, fetch=cached)
             js('panel.stationFilter = "wrnq"')
+            assert js("panel.radioDelayMs === 120")
             expect('!panel.waitingForRadio && panel.filteredStations[0]?.path === "FM:wrnq"')
             wait()
             mark = locate("launchArt_0", window.contentItem())
@@ -619,10 +621,13 @@ def verify(app, phone, store=None, unlock=None):
             assert deck.property("contentY") > deck.property("originY")
             js('panel.selectResult(39); panel.chooseTab("setup"); panel.leavePreferences()')
             expect('panel.filteredStations.length === 60 && panel.stationCursor === 39')
+            search_started = time.monotonic()
             js('panel.stationFilter = "KEXP"; panel.stationFilter = "wPdH"')
             expect('!panel.waitingForRadio && panel.filteredStations[0]?.path === "FM:wpdh"')
             expect('panel.filteredStations[0]?.scope === "local" && panel.filteredStations[0]?.callSign === "WPDH"')
             expect('panel.filteredStations[0]?.cachedThumbnail?.endsWith(".station-image")')
+            expect('panel.filteredStations[panel.stationCursor]?.path === "FM:wpdh"')
+            print(f"Radio input to first keyboard-selectable result: {(time.monotonic() - search_started) * 1000:.0f} ms")
             js("panel.pinCursorStation()")
             expect('service.isPinned("FM:wpdh") && service.stations.length === 3 && !service.playing')
             expect('service.savedStationCover("FM:wpdh").endsWith(".station-image")')
@@ -632,6 +637,16 @@ def verify(app, phone, store=None, unlock=None):
             assert not deck.property("reorderable")
             click("stationFilterRecent")
             assert js("panel.filteredStations.length === 0"), "Pinning should not count as playback"
+            js('service.recentPaths = ["FM:wpdh", "ST:1", "ST:missing"]')
+            expect('panel.filteredStations.length === 2')
+            assert js("""(() => {
+                const recent = panel.recentStations
+                panel.stationFilter = "WPDH"
+                return panel.recentStations === recent && panel.filteredStations.length === 1
+                    && panel.filteredStations[0].path === "FM:wpdh"
+            })()""")
+            js('service.recentPaths = []; panel.stationFilter = ""')
+            expect('!panel.recentStations.length && !panel.filteredStations.length')
             QTest.keyClick(window, Qt.Key_Escape)
             expect('panel.libraryFilter === "All" && panel.currentTab === "stations"')
             js('panel.stationFilter = "nationwide"')

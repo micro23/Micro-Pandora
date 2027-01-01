@@ -45,6 +45,12 @@ final class StationGrid {
     return id.startsWith("FM:");
   }
 
+  // Before explicit saves, tuning alone wrote a row. Leave those rows
+  // recoverable in Manage, search and Recent without filling My Stations.
+  static boolean inLibrary(String id, boolean pinned, boolean added, boolean renamed) {
+    return !radio(id) || pinned || added || renamed;
+  }
+
   static String label(String scope, boolean saved) {
     if (saved) return "Saved";
     if ("local".equals(scope)) return "Local";
@@ -102,7 +108,7 @@ final class StationGrid {
       Map<String, String[]> byId = new LinkedHashMap<>();
       for (String[] row : entries) byId.put(row[0], row);
       for (String[] row : radio.values()) byId.putIfAbsent(row[0], row);
-      // Playing a directory result saves it. Keep its position for Back
+      // Pinning a directory result saves it. Keep its position for Back
       // instead of moving it to the top while the filter is still active.
       entries.clear();
       for (String id : order) {
@@ -122,8 +128,8 @@ final class StationGrid {
   String hint(boolean results, boolean pinned, boolean touch, boolean live) {
     if (results && !live) return touch ? "Tap to add" : "Select to add";
     String action = pinned ? "unpin" : "pin";
-    if (touch) return "Tap to play   ·   Hold to " + action + (rows > visible ? "   ·   Swipe to scroll" : "");
-    return "Select to play   ·   Menu to " + action;
+    if (touch) return (results ? "Tap to add" : "Tap to play") + "   ·   Hold to " + action + (rows > visible ? "   ·   Swipe to scroll" : "");
+    return (results ? "Select to add" : "Select to play") + "   ·   Menu to " + action;
   }
 
   void reveal(int index) {

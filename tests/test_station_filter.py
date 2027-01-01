@@ -43,6 +43,16 @@ class FilterTests(unittest.TestCase):
                     if (Api.filterStations(live, "chicago", keys).length) return "location"
                     Api.filterStations([], "clear", keys)
                     if (keys.length) return "retained rows"
+                    const local = {path:"FM:news", name:"Alias", cachedThumbnail:"cached"}
+                    const hit = {path:"FM:news", name:"Original", scope:"local", cachedThumbnail:"other"}
+                    const all = [other[0], local]
+                    if (Api.mergeStationResults(all, all, "", []) !== all) return "idle"
+                    const merged = Api.mergeStationResults(all, all, "NEWS", [hit])
+                    if (merged.length !== 2 || merged[0].name !== "Alias" || !merged[0].saved
+                        || merged[0].cachedThumbnail !== "cached" || merged[0].scope !== "local"
+                        || local.saved || hit.saved) return "merge"
+                    const fresh = Api.mergeStationResults([], [], "news", [hit])
+                    if (fresh[0].saved || fresh[0].name !== "Original") return "alias leak"
                     const saved = Api.stationDetail({path:"ST:1"}, true)
                     const radio = Api.stationDetail({live:true, location:"Chicago"}, true)
                     const found = Api.stationDetail({live:true, unsaved:true, saved:false, scope:"local"}, true)

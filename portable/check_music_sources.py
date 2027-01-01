@@ -19,6 +19,14 @@ def verify_local_index(directory):
     """Cross-folder browsing must not fetch playlists, leak paths or replace the queue."""
     root = Path(directory)
     library = PersonalLibrary(root / "index-test.json")
+    folder = root / "nested"
+    library.data["groups"]["labels"] = {"kind": "folder", "source": str(folder), "name": "Labels"}
+    names = ["A.B.mp3", ".hidden.flac", "..wav", "Zoë 🎵.MP3", "song.", ".a", "plain"]
+    tracks = [str(folder / "Album" / name) for name in names] + [str(folder / "Root.aac")]
+    assert library.describe("labels", tracks) == [
+        {"index": i, "label": Path(name).stem + "\nAlbum"} for i, name in enumerate(names)
+    ] + [{"index": len(names), "label": "Root"}]
+    assert library.describe("labels", tracks, current=lambda: False) == []
     first, other = root / "picked.wav", root / "collection"
     second = other / "record.wav"
     other.mkdir()

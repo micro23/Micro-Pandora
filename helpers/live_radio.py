@@ -240,6 +240,13 @@ class LiveRadio:
     def _entry(self, path):
         return self._directory(self._restored if path in self._restored else None).get(path)
 
+    def catalog_row(self, path):
+        """Resolve one public station without reading or changing listener preferences."""
+        entry = self._entry(path)
+        if not entry:
+            raise PandoraError("Choose a station from the live radio directory.")
+        return self._row(path, entry)
+
     def logo(self, path):
         """Resolve a saved or prospective station without trusting a caller's URL."""
         if not isinstance(path, str) or not STATION.fullmatch(path):
@@ -356,14 +363,21 @@ class LiveRadio:
         except (OSError, ValueError, RecursionError):
             return {}
 
-    def stations(self):
+    def stations(self, *, include_renamed=False):
         saved = self._saved()
         if not saved:
             return []
         if self._catalog == CATALOG:
             self._restored = frozenset(saved)
         index = self._directory(self._restored or None)
-        return [self._row(path, index[path], alias) for path, alias in saved.items() if path in index]
+        rows = []
+        for path, alias in saved.items():
+            if path in index:
+                row = self._row(path, index[path], alias)
+                if include_renamed and alias:
+                    row["renamed"] = True
+                rows.append(row)
+        return rows
 
     def get(self, path):
         if not isinstance(path, str):
@@ -418,7 +432,7 @@ class LiveRadio:
         alias = self._change(path, "save")
         return self._row(path, self._directory()[path], alias)
 
-    def edit_station(self, path, action, name=""):
+    def edit_station(self, path, action, name="", *, include_renamed=False):
         if action == "rename" and isinstance(name, str):
             name = name.strip()
             if not name or len(name) > 128 or not name.isprintable():
@@ -426,4 +440,4 @@ class LiveRadio:
         elif action != "remove" or name != "":
             raise PandoraError("Invalid live radio station change.")
         self._change(path, action, name)
-        return self.stations()
+        return self.stations(include_renamed=include_renamed)

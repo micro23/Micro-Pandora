@@ -458,7 +458,11 @@ class PersonalLibrary:
                 relative = str(Path(parent).relative_to(base))
                 detail = "" if relative == "." else "\n" + relative
                 previous = parent
-            return (Path(file).stem or "Audio") + detail
+            # os.path.split already isolated the filename. Match Path.stem
+            # without constructing a Path for each track in the folder.
+            dot = file.rfind(".")
+            stem = file[:dot] if 0 < dot < len(file) - 1 else file
+            return (stem or "Audio") + detail
 
         return label
 

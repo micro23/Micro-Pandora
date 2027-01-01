@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.76 (desktop)
+
+- Load Local and Nationwide immediately when you open them.
+- Keep your selection when filtering or switching layouts and reuse recent station results.
+- Spend less time preparing track titles in large local music folders.
+
+## 1.4.87 (TV)
+
+- Open My Stations with your saved library. Playing a radio station no longer adds it automatically. Use Add or Pin to keep it.
+- Browse 50 large U.S. metro areas alongside the Hudson Valley and find 100 popular stations in Nationwide alongside the existing national streams.
+- Include station logos in the app so they can appear before network artwork loads.
+
 ## 1.4.75 (desktop)
 
 - Recover missing covers through a matching artist and album search in Pandora.

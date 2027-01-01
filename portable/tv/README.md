@@ -37,11 +37,21 @@ On the player and station grid, gamepad A and keypad Enter also select. Gamepad 
 
 Press Pause or Stop while a station or personal music source is opening to keep it paused when it becomes ready. Press Play to resume. If a download ends before the advertised track size, the player discards the partial file and offers a retry.
 
-**Live radio** appears in **Filter** and **Add Station**. Try WPDH, WRRV, Poughkeepsie, 101.5, NPR or KEXP. Search for `local` for Hudson Valley stations or `national` for nationwide broadcasts. Use **Pinned**, **Recent**, **Local** or **Nationwide** to browse, or type a city. Keep moving through the results to load more in groups of 30. The app uses no device location.
+**My Stations** opens the saved library. Use **Local** for Hudson Valley or one of the 50 largest U.S. metro areas. Each metro has five stations. **Nationwide** includes national broadcasts and 100 popular U.S. stations. Move through long lists in pages of 30. The player does not request your location.
 
-Press Select on a live result to play and save it. Press Menu on a grid card or Left on a drawer row to pin it without changing playback. Back from the player returns to your place in the search. Press Back again to clear it. Live saves, pins, renames and removals are local to this listener on this TV.
+Use **Filter** for a name, city, frequency or call sign. Select a directory result to listen. To keep a station, pin it with Menu on the grid or Left in the drawer, or use **Add Station** and choose **Add only** or **Add and play**. Back returns to the previous search. Opening My Stations directly clears the search. Unpinning a station you added keeps it in your library until you remove it.
 
-The 13 Hudson Valley logos, including WPDH and WRRV, are included in the app and appear even before you save the station. Other unsaved results reuse cached logos without downloading new ones. The selected station's logo becomes the cover. If artwork is unavailable, a broadcast tower shows the call sign or frequency when known.
+Earlier versions saved every live station you played. Existing pins and custom names stay visible. Older radio rows without a pin or custom name remain available in station management and search. Pin or add one to restore it to My Stations. Listener preferences stay on this TV.
+
+The app bundles logos for Hudson Valley, the metro lists and Nationwide. Other results can reuse cached logos. A broadcast tower and call sign or frequency identify stations without artwork.
+
+### Android radio directory sources
+
+The TV build merges [the TV directory](radio-directory.json) into the shared catalog by station ID. The [Census Bureau 2025 estimates](https://www.census.gov/data/tables/time-series/demo/popest/2020s-total-metro-and-micro-statistical-areas.html) determine metro order by resident population, excluding Puerto Rico. The picker lists the principal cities alphabetically and uses the Norfolk radio market for Virginia Beach.
+
+The January 2027 snapshot uses the [iHeart U.S. catalog](https://api.iheart.com/api/v2/content/liveStations?countryCode=US&limit=500&offset=0) ranked by its cume field. Eligibility requires an active U.S. listing, a public HTTPS source without an embedded access key and a station logo. The national ranking is specific to that provider. Metro lists use the five highest ranked eligible listings for the associated city and state. Shared station IDs and artwork are reused across lists.
+
+The iHeart image IDs in the directory correspond to the provider's 320-pixel catalog artwork. The additional network marks come from TuneIn station profiles, NPR and Radio Paradise app artwork, and NBC News Radio on iHeart. Each mark belongs to its respective owner. The build reads local files only. When refreshing the snapshot, preserve saved IDs, verify station identity and check art in all three unsigned packages with the tests below.
 
 Press Select on Play or the remote’s Play/Pause button to pause or rejoin the current broadcast. The player keeps the station logo, shows connection status and adds song and artist when the station supplies them. In full screen press Left for scrollable lyrics when a match is available or Right for ambient visuals. The live effects use gentle motion independent of the music. Song feedback and skip return with Pandora. See the [shared directory notes](../README.md#live-radio-on-desktop).
 

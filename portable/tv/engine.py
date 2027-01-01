@@ -1,5 +1,7 @@
 from http.client import HTTPException
 from hashlib import sha256
+from functools import lru_cache
+from pkgutil import get_data
 import json
 import os
 import tempfile
@@ -17,6 +19,12 @@ from native_pandora_session import KeyringError, KeyringSessionStore
 from station_art_cache import StationArtCache, cache_key, fetch_image
 from live_radio import allowed_logo, radio_library
 from radio_logos import RadioLogos, packaged_mark
+
+
+@lru_cache(maxsize=1)
+def radio_groups():
+    # Always read through the packaged loader, including inside app.imy.
+    return json.loads(get_data("live_radio", "radio_groups.json"))
 
 
 def radio_row(row):
@@ -49,12 +57,15 @@ class TVPandora(DirectPandora):
         self.broadcasts.clear()
         if self.session and self.radio:
             with suppress(PandoraError):
-                return self.replace_radio(self.radio.stations())
+                return self.replace_radio(self.radio.stations(include_renamed=True))
         return []
 
     def replace_radio(self, stations):
         self.broadcasts = {row["path"]: row for row in stations}
-        return [radio_row(row) for row in self.broadcasts.values()]
+        # Older builds auto-saved every play. Keep a listener's renamed rows
+        # distinguishable from those implicit saves without rewriting the file.
+        return [radio_row(row) + ((True,) if row.get("renamed") else ())
+                for row in self.broadcasts.values()]
 
     def merged_rows(self, broadcasts):
         return [self.saved_row(key, name) for key, name in self.visible_pandora.items()] + broadcasts
@@ -65,6 +76,13 @@ class TVPandora(DirectPandora):
             try:
                 # Keep the catalog copy canonical. The TV overlays any saved
                 # alias by ID so an old search cannot revive a removed name.
+                if local_only and (text == "nationwide" or text.startswith("metro:")):
+                    metro = text.startswith("metro:")
+                    group = text[6:] if metro else text
+                    keys = radio_groups().get(group, ())
+                    return [radio_row(dict(self.radio.catalog_row("FM:" + key),
+                                           scope="local" if metro else "national"))
+                            for key in keys[:limit]]
                 broadcasts = [radio_row(row) for row in self.radio.search(text, limit=limit)]
             except PandoraError:
                 if local_only:
@@ -324,7 +342,7 @@ def run(action, x="", y="", pos=0, preview=None):
         if action in ("rename", "remove"):
             if action == "remove" and current and current.source == x:
                 raise PandoraError("Play another station before removing this one.")
-            saved = client.radio.edit_station(x, action, y)
+            saved = client.radio.edit_station(x, action, y, include_renamed=True)
             if current and current.source == x:
                 current = replace(current, name=y.strip())
             return dict(rows=client.merged_rows(client.replace_radio(saved)))
@@ -333,22 +351,26 @@ def run(action, x="", y="", pos=0, preview=None):
         # The API executor owns this session's saved rows. A repeat tune
         # does not need a directory lock, file read or redundant save.
         row = client.broadcasts.get(x)
-        if row is None:
-            row = client.broadcasts[x] = client.radio.save(x)
         if action == "create":
+            if row is None:
+                row = client.broadcasts[x] = client.radio.save(x)
             return dict(created=radio_row(row))
+        if row is None:
+            row = client.radio.catalog_row(x)
         radio_index += 1
         current = Item(x, radio_index, client.radio.url(x), row["name"], "live", "",
                        row["location"], 0, False, cover_url=row.get("logo", ""))
         result = track_result(current)
         result["track"]["mark"] = row.get("callSign") or row.get("frequency", "")
-        result["created"] = radio_row(row)
-        result["track"]["logoKey"] = result["created"][3]
+        # A tune is transient. Only an explicit create can add a library row.
+        result["track"]["logoKey"] = radio_row(row)[3]
         return result
     if action in ("rename", "remove"):
         if action == "remove" and current and current.source == x:
             raise PandoraError("Play another station before removing this one.")
         return dict(rows=client.art_rows(client.edit_station(x, action, y)))
+    if action == "radio-areas":
+        return dict(areas=sorted(key for key in radio_groups() if key != "nationwide"))
     if action in ("search", "radio-search"):
         limit = pos if type(pos) is int and 0 < pos <= 10000 else 30
         return dict(results=client.search_both(x, action == "radio-search", limit))

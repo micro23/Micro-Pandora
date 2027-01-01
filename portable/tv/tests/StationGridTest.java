@@ -9,6 +9,11 @@ public final class StationGridTest {
 
   static void liveRadio() {
     check(StationGrid.radio("FM:wpdh"));
+    check(!StationGrid.inLibrary("FM:wpdh", false, false, false));
+    check(StationGrid.inLibrary("ST:1", false, false, false));
+    check(StationGrid.inLibrary("FM:wpdh", true, false, false));
+    check(StationGrid.inLibrary("FM:wpdh", false, true, false));
+    check(StationGrid.inLibrary("FM:wpdh", false, false, true));
     check(!StationGrid.radio("ST:wpdh"));
     check(!StationGrid.radio("SF:wpdh"));
     check(!new StationGrid.Filter("", true).pending);
@@ -55,7 +60,8 @@ public final class StationGridTest {
     check(!StationGrid.returnToSearch(false, false, false, 0));
     StationGrid grid = new StationGrid(merged.size());
     check(grid.hint(true, false, false, true).contains("Menu to pin"));
-    check(grid.hint(true, false, false, true).contains("Select to play"));
+    check(grid.hint(true, false, false, true).contains("Select to add"));
+    check(grid.hint(false, false, false, true).contains("Select to play"));
     check(grid.hint(true, true, true, true).contains("Hold to unpin"));
   }
 

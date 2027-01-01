@@ -106,6 +106,29 @@ function filterStations(stations, query, keys = []) {
   return matches
 }
 
+function mergeStationResults(all, matches, radioTerm, radioResults) {
+  if (!radioTerm) return matches
+  const saved = matches.map(row => Object.assign({}, row, {saved: true}))
+  if (!radioResults.length) return saved
+  // A directory lookup can find a renamed station by its original callsign.
+  // Retain local names, pin keys and artwork. Show each path only once.
+  const library = new Map(all.map(row => [row.path, row]))
+  const found = new Set(radioResults.map(row => row.path))
+  const rows = saved.filter(row => !found.has(row.path))
+  const exact = "FM:" + radioTerm.toLowerCase()
+  for (const match of radioResults) {
+    const local = library.get(match.path)
+    const row = Object.assign({}, match, local || {}, {
+      saved: !!local,
+      cachedThumbnail: local?.cachedThumbnail || match.cachedThumbnail || "",
+      scope: match.scope || local?.scope || "live"
+    })
+    if (row.path === exact) rows.unshift(row)
+    else rows.push(row)
+  }
+  return rows
+}
+
 function clampUnit(value) {
   return Math.max(0, Math.min(1, Number(value) || 0))
 }

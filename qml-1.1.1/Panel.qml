@@ -53,11 +53,13 @@ Item {
     Qt.callLater(revealFilteredChoice)
   }
   function revealFilteredChoice() {
-    if (!opened || !filteredChoice || currentTab !== "stations" || stationMode !== "library") return
+    if (!opened || !filteredChoice || currentTab !== "stations" || stationMode !== "library"
+        || filteredStations[stationCursor]?.path !== filteredChoice) return
     if (launchGrid.visible) launchGrid.positionViewAtIndex(stationCursor, GridView.Contain)
     else if (searchFlick.visible) searchFlick.positionViewAtIndex(stationCursor, ListView.Contain)
   }
   onFilteredStationsChanged: if (filteredChoice) restoreFilteredChoice()
+  onStationGridLayoutChanged: if (filteredChoice) Qt.callLater(revealFilteredChoice)
   property int pinCursor: -1
   property string browseTarget: "nowplaying"
   property bool shortcutHelpOpen: false
@@ -301,9 +303,11 @@ Item {
       radioDelay.stop()
     } else if (waitingForRadio && !radioTimeout.running) radioDelay.restart()
   }
+  // A category tap is a complete request. Keep typing and paging coalesced.
+  readonly property int radioDelayMs: directoryFilter && !stationFilter.trim() && radioLimit === 30 ? 0 : 120
   Timer {
     id: radioDelay
-    interval: 120
+    interval: root.radioDelayMs
     onTriggered: {
       if (!root.waitingForRadio || !root.browsingLibrary) return
       radioTimeout.restart()
@@ -343,34 +347,19 @@ Item {
     else activateCursorStation()
   }
   readonly property var searchKeys: new Array(service?.orderedStations?.length || 0)
+  // Resolve Recent once per library/history change, outside the typing path.
+  readonly property var recentStations: {
+    if (libraryFilter !== "Recent" || !service) return []
+    const all = service.orderedStations || service.stations || []
+    const byPath = new Map(all.map(row => [row.path, row]))
+    return (service.recentPaths || []).map(path => byPath.get(path)).filter(Boolean)
+  }
   readonly property var filteredStations: {
-    const all = service ? service.orderedStations || service.stations || [] : []
     if (libraryFilter === "Pinned") return Api.filterStations(service?.pinnedStations || [], stationFilter)
-    if (libraryFilter === "Recent") {
-      const byPath = new Map(all.map(row => [row.path, row]))
-      return Api.filterStations((service?.recentPaths || []).map(path => byPath.get(path)).filter(Boolean), stationFilter)
-    }
+    if (libraryFilter === "Recent") return Api.filterStations(recentStations, stationFilter)
+    const all = service ? service.orderedStations || service.stations || [] : []
     const matches = directoryFilter ? [] : Api.filterStations(all, stationFilter, searchKeys)
-    if (!radioTerm) return matches
-    const saved = matches.map(row => Object.assign({}, row, {saved: true}))
-    if (!radioResults.length) return saved
-    // A directory lookup can find a renamed station by its original callsign.
-    // Retain local names, pin keys and artwork. Show each path only once.
-    const library = new Map(all.map(row => [row.path, row]))
-    const found = new Set(radioResults.map(row => row.path))
-    const rows = saved.filter(row => !found.has(row.path))
-    const exact = "FM:" + radioTerm.toLowerCase()
-    for (const match of radioResults) {
-      const local = library.get(match.path)
-      const row = Object.assign({}, match, local || {}, {
-        saved: !!local,
-        cachedThumbnail: local?.cachedThumbnail || match.cachedThumbnail || "",
-        scope: match.scope || local?.scope || "live"
-      })
-      if (row.path === exact) rows.unshift(row)
-      else rows.push(row)
-    }
-    return rows
+    return Api.mergeStationResults(all, matches, radioTerm, radioResults)
   }
 
   readonly property var pinnedStations: copyStations(service ? service.pinnedStations : null)

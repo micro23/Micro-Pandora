@@ -119,6 +119,39 @@ public class PlayerLifecycleTest {
     return null;
   }
 
+  @Test public void myStationsExcludesPreviewAndRestoresOnlyChosenRadio() {
+    grid();
+    JSONArray oldTune = new JSONArray().put("FM:preview").put("Preview");
+    JSONArray alias = new JSONArray().put("FM:alias").put("My custom name");
+    while (alias.length() < 8) alias.put("");
+    alias.put(true);
+    p.rows.put(oldTune).put(alias);
+    p.deck.library();
+    assertEquals(55, p.deck.entries.size());
+    assertTrue(p.deck.savedRadio.containsKey("FM:alias"));
+    assertFalse(p.deck.savedRadio.containsKey("FM:preview"));
+
+    // A search result should disappear on an explicit drawer reopen.
+    p.deck.rows(new JSONArray().put(oldTune), true);
+    assertTrue(p.deck.results);
+    assertEquals("FM:preview", p.deck.entries.get(0)[0]);
+    p.deck.closeStations();
+    p.deck.openStations();
+    assertFalse(p.deck.results);
+    assertEquals(55, p.deck.entries.size());
+    p.deck.pin("FM:preview");
+    assertEquals("FM:preview", p.deck.entries.get(0)[0]);
+    p.deck.pin("FM:preview");
+    assertEquals(56, p.deck.entries.size());
+    p.radioScope = "other";
+    p.deck.library();
+    assertFalse(p.deck.savedRadio.containsKey("FM:preview"));
+    p.radioScope = "test";
+    p.deck.library();
+    assertTrue(p.deck.savedRadio.containsKey("FM:preview"));
+    draw(1280, 720);
+  }
+
   @Test public void signOutImmediatelyRemovesPrivateStateEvenWhenApiIsBlocked() throws Exception {
     grid();
     Deck old = p.deck;

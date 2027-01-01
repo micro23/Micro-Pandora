@@ -108,6 +108,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   final ArrayList<String[]> entries = new ArrayList<>();
   final Set<String> pins = new HashSet<>();
   final Set<String> radioPins = new HashSet<>();
+  private final Set<String> radioAdded = new HashSet<>();
   Bitmap cover;
   Canvas c;
   int pos, duration;
@@ -284,9 +285,13 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (radioScope.equals(scope)) return;
     radioScope = scope;
     radioPins.clear();
+    radioAdded.clear();
     pendingPins.clear();
-    if (!scope.isEmpty())
+    if (!scope.isEmpty()) {
       radioPins.addAll(prefs.getStringSet("radio.pins." + scope, Collections.emptySet()));
+      radioAdded.addAll(prefs.getStringSet("radio.added." + scope, Collections.emptySet()));
+      radioAdded.addAll(radioPins);
+    }
   }
 
   void recordListen(String id) {
@@ -351,7 +356,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .apply();
     sourcePreferences().edit().putStringSet("pins",new HashSet<>(pins)).apply();
     if (!radioScope.isEmpty() && radioScope.equals(p.radioScope) && !p.personalActive)
-      prefs.edit().putStringSet("radio.pins." + radioScope, new HashSet<>(radioPins)).apply();
+      prefs.edit().putStringSet("radio.pins." + radioScope, new HashSet<>(radioPins))
+          .putStringSet("radio.added." + radioScope, new HashSet<>(radioAdded)).apply();
   }
 
   private final Runnable expireNotice = this::invalidate;
@@ -393,7 +399,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (p.personalActive) return;
     for (int i = 0; i < p.rows.length(); i++) {
       JSONArray row = p.rows.optJSONArray(i);
-      if (row != null && radio(row.optString(0))) savedRadio.put(row.optString(0), row);
+      if (row != null && radio(row.optString(0))) {
+        String id = row.optString(0);
+        if (StationGrid.inLibrary(id, pinned(id), radioAdded.contains(id), row.optBoolean(8)))
+          savedRadio.put(id, row);
+      }
     }
   }
 
@@ -410,6 +420,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (row == null) continue;
         String id = row.optString(0);
         if (!search && pinned(id) != (k == 0)) continue;
+        if (!search && section == Section.ALL && filter.isEmpty() && radio(id)
+            && !savedRadio.containsKey(id)) continue;
         if (!search && !section.includes(id, k == 0, recent, filterResults)) continue;
         if (search || filterResults == null
             || filterResults.matches(id, row.optString(1), row.optString(4, "")))
@@ -745,8 +757,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       sel=item;
       if (canPinSelection()) pin(entries.get(sel)[0]);
     } else if (area==11) {
-      if (results) rows(p.rows, false);
-      else library();
+      library();
     } else if (area==12) {
       if (launchGrid()) chooseSection(item);
       else sectionPicker();
@@ -816,9 +827,35 @@ final class Deck extends View implements Choreographer.FrameCallback {
     for (int i = end; i < min(entries.size(), end + distance); i++) stationArt.warm(entries.get(i));
   }
 
+  private String localArea() {
+    return filter.startsWith("metro:") ? filter.substring(6) : "Hudson Valley, NY";
+  }
+
   private void chooseSection(int i) {
     if (i < 0 || i >= Section.count(p.personalActive)) return;
-    browse(SECTIONS[i], SECTIONS[i].query);
+    if (SECTIONS[i] != Section.LOCAL) {
+      browse(SECTIONS[i], SECTIONS[i].query);
+      return;
+    }
+    int epoch = p.sourceEpoch;
+    int revision = ++catalogRevision;
+    p.request("radio-areas", "", "", 0, reply -> {
+      if (p.deck != this || epoch != p.sourceEpoch || revision != catalogRevision) return;
+      JSONArray areas = reply.getJSONArray("areas");
+      String[] choices = new String[areas.length() + 1];
+      choices[0] = "Hudson Valley, NY";
+      int selected = 0;
+      for (int j = 1; j < choices.length; j++) {
+        choices[j] = areas.getString(j - 1);
+        if (filter.equals("metro:" + choices[j])) selected = j;
+      }
+      catalogDialog = new AlertDialog.Builder(p).setTitle("Local radio")
+          .setSingleChoiceItems(choices, selected, (dialog, choice) -> {
+            dialog.dismiss();
+            if (p.deck == this && epoch == p.sourceEpoch && revision == catalogRevision)
+              browse(Section.LOCAL, choice == 0 ? "local" : "metro:" + choices[choice]);
+          }).setNegativeButton("Cancel", null).show();
+    }, error -> say(error));
   }
 
   private void sectionPicker() {
@@ -880,6 +917,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         text(SECTIONS[i].title, x + 52.5f, 75, 13.5f, focused ? stationText : ink, 97, true, selected, false);
       }
       if (searchingRadio() && count > 0) label("Searching live radio…", 729, 75, 13, muted, 199);
+      else if (section == Section.LOCAL) label(localArea(), 600, 75, 14, ink, 328);
     }
     gridButton(-2, 374, 290, "󰍉", results ? catalogQuery :
         section != Section.ALL || filter.isEmpty() ? (p.personalActive ? "Filter audio" : "Filter stations and live radio") : filter);
@@ -991,7 +1029,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     round(19, 64, searchW, 34, 8, search ? key : divider);
     round(20, 65, searchW - 2, 32, 7, search ? picked : control);
     icon("󰍉", 36, 81, 16, search ? onPicked : key);
-    label(results ? catalogQuery : filter.isEmpty() ? "Filter" : filter, 51, 81, 13.5f,
+    label(results ? catalogQuery : section == Section.LOCAL ? localArea() : filter.isEmpty() ? "Filter" : filter, 51, 81, 13.5f,
         search ? onPicked : ink, searchW - (searching ? 68 : 42));
     if (searching) {
       target(11, 0, 19 + searchW - 32, 62, 32, 39);
@@ -1546,6 +1584,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (remove) {
         if (recent.remove(key)) saveRecent();
         pinSet(key).remove(key);
+        radioAdded.remove(key);
         if (key.equals(lastStation())) rememberStation("");
         save();
       } else if (key.equals(p.stationId)) {
@@ -2189,6 +2228,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void library() {
+    catalogRevision++;
     results = false;
     section = Section.ALL;
     filter = "";
@@ -2203,6 +2243,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void closeStations() {
+    catalogRevision++;
     full = false;
     popup = 0;
     if (guidance) notice = "";
@@ -2218,7 +2259,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     popup = 0;
     if (guidance) notice = "";
     showSide();
-    if (!results && !filtered()) library();
+    // Explicitly opening My Stations retires the previous directory request.
+    library();
     requestFocus();
     invalidate();
   }
@@ -2257,6 +2299,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           }
           p.rows.put(savedIndex(id), created);
           radioPins.add(id);
+          radioAdded.add(id);
           save();
           refreshed(p.rows);
           say("Live station saved and pinned");
@@ -2270,12 +2313,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
     Set<String> source = pinSet(id);
     boolean add = source.add(id);
     if (!add) source.remove(id);
+    if (radio(id)) radioAdded.add(id);
     save();
     if (!results) refreshed(p.rows);
     say(add ? "Station pinned" : "Station unpinned");
   }
 
   private void browse(Section next, String query) {
+    catalogRevision++;
     section = next;
     filter = query;
     filterResults = new StationGrid.Filter(query, !p.personalActive);
@@ -2308,7 +2353,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         })
         .create();
     if (!p.personalActive)
-      dialog.setMessage("Playing or pinning a live station saves it on this TV.");
+      dialog.setMessage("Playing live radio does not save it. Pin it or use Add station to keep it.");
     dialog.show();
     edit.setOnEditorActionListener((v, action, event) -> {
       if (action != EditorInfo.IME_ACTION_SEARCH && action != EditorInfo.IME_ACTION_DONE) return false;
@@ -2367,7 +2412,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     input.selectAll();
     AlertDialog dialog = new AlertDialog.Builder(p)
         .setTitle("Add a station")
-        .setMessage("Select live radio to play and save. Pin it to save without playing.")
+        .setMessage("Choose a station to add it or add and play.")
         .setView(input)
         .setPositiveButton("Search", null)
         .setNeutralButton("Refresh", null)
@@ -2507,10 +2552,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void confirmStation(String[] row) {
-    if (p.personalActive || p.deck != this || !results || !row[0].startsWith("SF:")) return;
+    if (p.personalActive || p.deck != this || !results || !(radio(row[0]) || row[0].startsWith("SF:"))) return;
     AlertDialog dialog = new AlertDialog.Builder(p)
         .setTitle("Add a station?")
-        .setMessage("Create a Pandora station based on “" + row[1] + "”?")
+        .setMessage(radio(row[0]) ? "Save “" + row[1] + "” in My Stations on this TV?"
+            : "Create a Pandora station based on “" + row[1] + "”?")
         .setNegativeButton("Cancel", null)
         .setNeutralButton("Add only", null)
         .setPositiveButton("Add and play", null)
@@ -2524,7 +2570,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (p.deck != this || p.personalActive || !results || !dialog.isShowing()) return;
     // Leave the results before submitting. A second Select must never repeat the mutation.
     rows(p.rows, false);
-    dialog.setMessage("Adding station to Pandora…");
+    dialog.setMessage(radio(factory) ? "Saving live station…" : "Adding station to Pandora…");
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText("Close");
@@ -2534,6 +2580,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       JSONArray created = j.getJSONArray("created");
       String key = created.getString(0), name = created.getString(1);
       p.rows.put(savedIndex(key), created);
+      if (radio(key)) {
+        radioAdded.add(key);
+        save();
+      }
       if (!dialog.isShowing()) {
         if (!results) rows(p.rows, false);
         say("Added " + name);
@@ -2547,7 +2597,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }, error -> {
       if (p.deck != this) return;
       if (dialog.isShowing()) {
-        dialog.setMessage(error + "\nOpen Add Station and choose Refresh to check your library. "
+        dialog.setMessage(radio(factory) ? error : error + "\nOpen Add Station and choose Refresh to check your library. "
             + "You can also add stations at pandora.com with this account.");
       } else say(error);
     });
@@ -2631,7 +2681,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       }
       if (sel == -1) {
         if (p.personalActive) p.musicSources();
-        else if (results) rows(p.rows, false);
+        else if (results) library();
         else searchPandora();
         return;
       }
@@ -2640,7 +2690,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         return;
       }
       String[] row = entries.get(sel);
-      if (results && !radio(row[0])) confirmStation(row);
+      if (results) confirmStation(row);
       else p.choose(row[0], row[1]);
       return;
     }
@@ -2837,7 +2887,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           hint(next.hint);
         }
       } else if (zone == 3) {
-        if (left) showSide();
+        if (left) openStations();
         else {
           zone = up || right ? 1 : 0;
           col = zone == 1 ? HeaderControls.VISUALIZER.ordinal() : 2;

@@ -67,10 +67,39 @@ for abi in abis if target == "tv" else (target,):
 with z.ZipFile(a / "app.imy", "w", 8) as f:
     for name in "native_pandora native_pandora_pulse native_pandora_rest native_pandora_rest_session native_pandora_session native_pandora_art cover_art station_art_cache station_library live_radio pins_store radio_logos radio_metadata".split():
         f.write(s / "helpers" / (name + ".py"), name + ".py")
-    f.write(s / "helpers/radio_stations.json", "radio_stations.json")
-    for mark in sorted((s / "helpers/radio_marks").iterdir()):
-        if mark.suffix in (".json", ".jpg", ".webp", ".png"):
-            f.write(mark, "radio_marks/" + mark.name)
+    # Merge TV-only markets without changing the desktop directory or saved IDs.
+    shared = s / "helpers/radio_marks"
+    marks = json.loads((shared / "index.json").read_text())
+    catalog = {row["id"]: row for row in json.loads((s / "helpers/radio_stations.json").read_text())}
+    directory = json.loads(P("radio-directory.json").read_text())
+    top = directory["top"]
+    if (len(top) != 100 or len(set(top)) != 100 or len(directory["metros"]) != 50
+            or any(len(keys) != 5 or len(set(keys)) != 5 for keys in directory["metros"].values())):
+        raise ValueError("Incomplete TV radio directory")
+    listed = set()
+    for row in directory["stations"]:
+        if row["id"] in listed or not row["url"].startswith("https://") or "?" in row["url"]:
+            raise ValueError("Duplicate ID or nonpublic stream for " + row["id"])
+        listed.add(row["id"])
+        name = row.pop("mark")
+        if P(name).name != name or not (P("radio-marks") / name).is_file():
+            raise ValueError("Missing TV mark for " + row["id"])
+        marks[hashlib.sha256(row["logo"].encode("ascii")).hexdigest()] = name
+        catalog[row["id"]] = row
+    # Preserve existing search order. Separate market lists reference canonical rows.
+    groups = {"nationwide": list(dict.fromkeys(
+        [key for key, row in catalog.items() if row["scope"] == "national"] + top)),
+        **directory["metros"]}
+    if any(key not in listed for keys in groups.values() for key in keys):
+        raise ValueError("Unknown TV station")
+    f.writestr("radio_groups.json", json.dumps(groups))
+    # The saved-library reader can skip unrelated records in this line format.
+    f.writestr("radio_stations.json", "[\n" + ",\n".join(
+        json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in catalog.values()) + "\n]\n")
+    f.writestr("radio_marks/index.json", json.dumps(marks))
+    for name in sorted(set(marks.values())):
+        file = shared / name
+        f.write(file if file.is_file() else P("radio-marks") / name, "radio_marks/" + name)
     f.write(s / "helpers/lyrics", "lyrics.py")
     f.write("engine.py", "engine.py")
     f.write("updates.py", "updates.py")
