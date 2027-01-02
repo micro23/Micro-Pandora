@@ -6,6 +6,8 @@ import "Api.js" as Api
 Button {
   id: root
 
+  property var winampColors: null
+  readonly property color skinGlyph: !winampColors ? foreground : hot || activeFocus ? winampColors[12] : winampColors[14]
   property string glyphText: ""
   property real glyphSize: Style.font.icon * 1.24
   property real controlSize: Style.space(36)
@@ -34,14 +36,14 @@ Button {
   Rectangle {
     anchors.fill: parent
     anchors.margins: root.borderTop
-    visible: root.primary && root.enabled
+    visible: !root.winampColors && root.primary && root.enabled
     radius: Math.max(0, root.radius - root.borderTop)
     antialiasing: true
     gradient: root.ringed ? ringSurface : transportShine
   }
   Rectangle {
     anchors.fill: parent
-    visible: root.ringed
+    visible: !root.winampColors && root.ringed
     radius: width / 2
     color: "transparent"
     border.width: Math.max(1, Style.space(2))
@@ -69,7 +71,7 @@ Button {
     color: root.ringed ? Util.alpha(root.accentAlt, 0.16) : "transparent"
     border.width: 1
     border.color: root.activeFocus ? root.foreground : Util.alpha(root.accentAlt, root.ringed ? 0.39 : 0.56)
-    visible: root.primary && root.enabled
+    visible: !root.winampColors && root.primary && root.enabled
     opacity: root.activeFocus ? 1 : root.hot ? 0.84 : root.ringed ? 0.64 : 0.40
     scale: root.hot ? 1 : 0.96
     z: -1
@@ -98,6 +100,19 @@ Button {
     text: root.glyphText
   }
 
+  Loader {
+    anchors.fill: parent
+    active: !!root.winampColors
+    sourceComponent: Rectangle {
+      color: root.hot || root.activeFocus ? root.winampColors[11] : root.winampColors[13]
+      border.color: root.activeFocus ? root.foreground : "#191925"
+      border.width: 1
+      Rectangle { x: 1; y: 1; width: parent.width - 2; height: 2; color: "#80ffffff" }
+      Rectangle { x: 1; y: 1; height: parent.height - 2; width: 2; color: "#60ffffff" }
+      Rectangle { x: 1; y: parent.height - 3; width: parent.width - 2; height: 2; color: "#63000000" }
+    }
+  }
+
   Text {
     id: glyph
     textFormat: Text.PlainText
@@ -107,6 +122,6 @@ Button {
     font.family: root.fontFamily
     font.pixelSize: root.renderedGlyphSize
     renderType: Text.NativeRendering
-    color: root.primary && root.enabled ? root.primaryInk : root.foreground
+    color: root.winampColors ? root.skinGlyph : root.primary && root.enabled ? root.primaryInk : root.foreground
   }
 }

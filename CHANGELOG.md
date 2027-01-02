@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.77 (desktop)
+
+- Choose [Winamp View](docs/winamp-view.md) in Settings to try 74 looks with live player controls, a station playlist, compact mode and fullscreen visualizers.
+- Click to select a playlist row and double-click or press Enter to play. Change the playlist order or collapse it independently of the player.
+
+## 1.4.88 (TV)
+
+- Choose Winamp View in Settings for a skinned player, Playlist Editor, equalizer and fullscreen visualizers. Existing theme choices stay in place.
+- Use Menu to change skins during playback. On ARM Android phones, Winamp View adapts to portrait and landscape.
+
 ## 1.4.76 (desktop)
 
 - Load Local and Nationwide immediately when you open them.

@@ -14,7 +14,7 @@ TransportButton {
     height: 24
     scale: Math.min(root.controlSize * 0.66, root.glyphSize) / 24
     ShapePath {
-      fillColor: root.foreground
+      fillColor: root.skinGlyph
       strokeColor: "transparent"
       PathSvg {
         path: "M 9 4 Q 9 2.5 10.5 3 L 16 5 V 8.5 L 11.5 7 V 17 "
@@ -23,7 +23,7 @@ TransportButton {
     }
     ShapePath {
       fillColor: "transparent"
-      strokeColor: root.hot ? root.accent : root.foreground
+      strokeColor: root.hot ? root.accent : root.skinGlyph
       strokeWidth: 1.8
       capStyle: ShapePath.RoundCap
       joinStyle: ShapePath.RoundJoin

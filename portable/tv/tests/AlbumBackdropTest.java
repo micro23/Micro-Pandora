@@ -25,12 +25,12 @@ final class AlbumBackdropTest {
   }
 
   public static void main(String[] args) {
-    need(AlbumBackdrop.saved(-1) == AlbumBackdrop.COVER && AlbumBackdrop.saved(4) == AlbumBackdrop.COVER,
+    need(AlbumBackdrop.saved(-1) == AlbumBackdrop.COVER && AlbumBackdrop.saved(5) == AlbumBackdrop.COVER,
         "unrecognized selections reset to album cover");
     need(AlbumBackdrop.saved(0) == AlbumBackdrop.COVER && AlbumBackdrop.saved(1) == AlbumBackdrop.DARK
         && AlbumBackdrop.saved(2) == AlbumBackdrop.LIGHT, "saved themes retain their IDs");
     int selection = AlbumBackdrop.COVER;
-    for (int current : new int[]{0, 3, 1, 2}) {
+    for (int current : new int[]{0, 3, 1, 2, 4}) {
       need(AlbumBackdrop.saved(selection) == current, "remember selection across restarts");
       need(!AlbumBackdrop.original(selection, false), "no artwork uses fallback");
       need(AlbumBackdrop.original(selection, true) == (current == 0),

@@ -185,8 +185,24 @@ public class Player extends Activity {
         .hideSoftInputFromWindow(root.getWindowToken(), 0);
   }
 
+  // A Fire TV can report touch input from an attached device. Prefer TV capabilities.
+  boolean phoneLayout;
+  void updateOrientation() {
+    if (!phoneLayout) return;
+    int next = deck!=null && deck.classic()
+        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+    if (getRequestedOrientation()!=next) setRequestedOrientation(next);
+  }
+
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    android.content.pm.PackageManager features = getPackageManager();
+    phoneLayout = features.hasSystemFeature("android.hardware.touchscreen")
+        && !features.hasSystemFeature("android.software.leanback")
+        && !features.hasSystemFeature("android.hardware.type.television")
+        && (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+            != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
     // The personal library and player are native. Keep Pandora's Python
     // modules out of this process until a listener actually selects Pandora.
     personal = new PersonalMusic(this);
@@ -273,6 +289,16 @@ public class Player extends Activity {
     state.setGravity(Gravity.CENTER_VERTICAL);
     stack = new FrameLayout(this);
     stack.addView(root);
+    if (phoneLayout) stack.setOnApplyWindowInsetsListener((view, insets) -> {
+      if (Build.VERSION.SDK_INT >= 30) {
+        android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+            | android.view.WindowInsets.Type.displayCutout());
+        int bottom=deck==null ? Math.max(safe.bottom,insets.getInsets(android.view.WindowInsets.Type.ime()).bottom) : safe.bottom;
+        view.setPadding(safe.left,safe.top,safe.right,bottom);
+      } else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+          insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+      return insets;
+    });
     setContentView(stack);
     if (restorePersonal) enterPersonal();
   }
@@ -526,7 +552,9 @@ public class Player extends Activity {
       stack.removeAllViews();
       stack.addView(root);
       deck.stationArt.close();
+      if (deck.skins != null) deck.skins.eq.release();
       deck = null;
+      updateOrientation();
     }
     station = "";
     stationId = "";
@@ -628,14 +656,16 @@ public class Player extends Activity {
 
   void stations(JSONArray data, boolean results) {
     if (deck == null) {
+      if (phoneLayout) ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+          .hideSoftInputFromWindow(root.getWindowToken(), 0);
       root.setVisibility(View.GONE);
       stack.removeAllViews();
       root.setVisibility(View.VISIBLE);
       FrameLayout stage = new FrameLayout(this) {
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
           int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
-          super.onMeasure(MeasureSpec.makeMeasureSpec(TvControlLayout.stageWidth(w, h), MeasureSpec.EXACTLY),
-              MeasureSpec.makeMeasureSpec(TvControlLayout.stageHeight(w, h), MeasureSpec.EXACTLY));
+          super.onMeasure(MeasureSpec.makeMeasureSpec(phoneLayout && deck!=null && deck.classic() ? w : TvControlLayout.stageWidth(w, h), MeasureSpec.EXACTLY),
+              MeasureSpec.makeMeasureSpec(phoneLayout && deck!=null && deck.classic() ? h : TvControlLayout.stageHeight(w, h), MeasureSpec.EXACTLY));
         }
       };
       stack.setBackgroundColor(Color.BLACK);
@@ -649,6 +679,8 @@ public class Player extends Activity {
       gl.setVisibility(View.GONE);
       stage.addView(gl);
       deck = new Deck(this, bg, gl);
+      updateOrientation();
+      if (phoneLayout) stack.requestApplyInsets();
       stage.addView(deck);
       deck.requestFocus();
     }
@@ -1203,6 +1235,7 @@ public class Player extends Activity {
         m.setOnPreparedListener(x->{
           if(player!=x) return;
           ready=true;
+          if (deck != null && deck.skins != null) deck.skins.eq.apply();
           status("");
           if(foreground && intent.autoplay) play();
           if(deck!=null) deck.invalidate();
@@ -1222,6 +1255,7 @@ public class Player extends Activity {
               // is allowed, and switching sources invalidates its worker.
               syncTransport();
               ready = false;
+              if (deck != null && deck.skins != null) deck.skins.eq.release();
               player = null;
               x.release();
               getWindow().clearFlags(128);
@@ -1463,6 +1497,7 @@ public class Player extends Activity {
                         p -> {
                           if (player != p) return;
                           ready = true;
+                          if (deck != null && deck.skins != null) deck.skins.eq.apply();
                           status("");
                           if (foreground && intent.autoplay) play();
                           fetchLyrics();
@@ -1671,6 +1706,7 @@ public class Player extends Activity {
           if (!currentLive(attempt)) return;
           watchLive(attempt, false);
           ready = true;
+          if (deck != null && deck.skins != null) deck.skins.eq.apply();
           status("");
           if (foreground) play();
           else pause();
@@ -1754,6 +1790,8 @@ public class Player extends Activity {
       return;
     }
     try {
+      // Apply the session gain before the first sample, including reconnects.
+      if (deck != null && deck.skins != null) setPlayerLevel(deck.skins.level);
       player.start();
       if (personalActive) intent.startedLocal(SystemClock.elapsedRealtime());
     } catch (IllegalStateException error) {
@@ -1782,6 +1820,13 @@ public class Player extends Activity {
     request(event, "" + index, "", player.getCurrentPosition(), j -> {}, error -> {
       if (owner.acceptsReport(intent, changing)) status(error);
     });
+  }
+
+  void setPlayerLevel(int percent) {
+    if (ready && player != null) {
+      float gain = percent / 100f;
+      player.setVolume(gain, gain);
+    }
   }
 
   void pause() {
@@ -1826,6 +1871,7 @@ public class Player extends Activity {
   }
 
   void release() {
+    if (deck != null && deck.skins != null) deck.skins.eq.release();
     audioOpens.clearPending();
     liveOpen.clearPending();
     fetchingLyrics = -1;
@@ -1934,6 +1980,12 @@ public class Player extends Activity {
             && !closed;
     switch (key) {
       case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+        if (deck != null && deck.classic() && !personalActive) {
+          if (first) deck.previousStation();
+          return true;
+        }
+        if (first) toggleStations();
+        return true;
       case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:
       case KeyEvent.KEYCODE_MEDIA_REWIND:
         if (first) toggleStations();

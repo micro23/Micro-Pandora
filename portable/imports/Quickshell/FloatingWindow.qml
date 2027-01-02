@@ -6,11 +6,54 @@ Window {
   transientParent: null
   // Desktop playback has app-owned chrome; request native sizing where Qt supports it.
   readonly property bool windowsDesktop: Qt.platform.os === "windows" && !AppPlatform.mobile && !AppPlatform.tv
-  flags: windowsDesktop
+  // Wayland does not offer a portable keep-above request for normal windows.
+  readonly property bool canStayAbove: !AppPlatform.mobile && !AppPlatform.tv
+    && ["cocoa", "windows", "xcb", "offscreen"].includes(Qt.platform.pluginName)
+  property bool winampOnTop: false
+  flags: (canStayAbove && winampOnTop ? Qt.WindowStaysOnTopHint : 0) | (windowsDesktop
     ? Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
-    : AppPlatform.mobile || AppPlatform.tv ? Qt.Window : Qt.Window | Qt.FramelessWindowHint
+    : AppPlatform.mobile || AppPlatform.tv ? Qt.Window : Qt.Window | Qt.FramelessWindowHint)
   readonly property bool cocoa: Qt.platform.os === "osx"
   property bool displayFullscreen: false
+  // Cocoa can report FullScreen without resizing an inactive frameless window.
+  // Give the native transition priority and repair only an unchanged frame.
+  function watchWinampFullscreen() {
+    if (Qt.platform.pluginName !== "cocoa" || visibility !== Window.Windowed || !screen) return
+    fullscreenCheck.original = Qt.rect(x, y, width, height)
+    fullscreenCheck.display = screen
+    fullscreenCheck.restart()
+  }
+  Timer {
+    id: fullscreenCheck
+    interval: 1400
+    property var display: null
+    property rect original
+    property bool repaired: false
+    function finish() {
+      stop()
+      if (repaired && display && playerWindow.screen === display) {
+        playerWindow.width = original.width
+        playerWindow.height = original.height
+        playerWindow.x = original.x
+        playerWindow.y = original.y
+      }
+      repaired = false
+      display = null
+    }
+    onTriggered: {
+      if (!display || playerWindow.screen !== display || playerWindow.visibility !== Window.FullScreen
+          || playerWindow.width !== original.width || playerWindow.height !== original.height
+          || playerWindow.x !== original.x || playerWindow.y !== original.y) return
+      repaired = true
+      playerWindow.width = display.width
+      playerWindow.height = display.height
+      playerWindow.x = display.virtualX
+      playerWindow.y = display.virtualY
+    }
+  }
+  onScreenChanged: if (fullscreenCheck.display && playerWindow.screen !== fullscreenCheck.display) fullscreenCheck.finish()
+  onVisibilityChanged: if (playerWindow.visibility === Window.Windowed || playerWindow.visibility === Window.Hidden) fullscreenCheck.finish()
+
   // On macOS Qt maps Ctrl to Command and Meta to the physical Control key.
   Shortcut {
     enabled: playerWindow.cocoa

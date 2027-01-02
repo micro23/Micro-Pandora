@@ -36,8 +36,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
   AlbumPalette visualColors=AlbumPalette.DEFAULT;
   private int orbitGlow;
   private Bitmap paletteCover;
-  private int paletteTheme=-1;
-  private boolean originalCover, shadedForEffects;
+  WinampSkins skins;
+  final WinampPhone phone = new WinampPhone(this);
+  int paletteTheme=-1;
+  boolean originalCover, shadedForEffects;
   int ink, muted, panel, shell, accent;
   TransportPalette transport = new TransportPalette(0, false, 0, 0, 0);
   final String[] marks = {"󰄧", "󰥛", "󰀘", "󱗆", "󰋁", "󰙴", "󰜋", "󰎊", "󰒝"};
@@ -234,7 +236,23 @@ final class Deck extends View implements Choreographer.FrameCallback {
     } else {
       accent = light ? 0xff64469b : mix(palette[2], WHITE, .32f);
     }
-    transport = new TransportPalette(theme, b != null, dominant, companion, accent);
+    if (classic()) {
+      if (skins == null) skins = new WinampSkins(this);
+      ink = skins.ink;
+      muted = 0xffbdced6;
+      accent = skins.trim;
+      panel = mix(0xff171722, skins.body, .68f);
+      shell = Color.BLACK;
+      background.setBackgroundColor(Color.BLACK);
+    }
+    if (!classic() && skins != null) {
+      skins.leave();
+      skins = null;
+    }
+    transport = classic()
+        ? new TransportPalette(skins.display, skins.ink, skins.trim, skins.button, skins.buttonInk,
+            skins.selection, skins.selectedInk)
+        : new TransportPalette(theme, b != null, dominant, companion, accent);
     float playX = CONTROL_X[PlaybackControls.PLAY.ordinal()];
     playGradient = new LinearGradient(playX - 16, 485, playX + 18, 507,
         transport.playStart, transport.playEnd, Shader.TileMode.CLAMP);
@@ -254,8 +272,17 @@ final class Deck extends View implements Choreographer.FrameCallback {
             },
             new float[] {0, .58f, 1},
             Shader.TileMode.CLAMP);
+    if (grid.playlist != classic()) {
+      StationGrid previous = grid;
+      grid = new StationGrid(entries.size(), classic());
+      grid.reveal(sel >= 0 && sel < entries.size() ? sel : previous.remembered);
+    }
     stationFocus = light ? accent : mix(accent, WHITE, .38f);
     stationText = light ? WHITE : 0xff12111e;
+    if (classic()) {
+      stationFocus = skins.selection;
+      stationText = skins.selectedInk;
+    }
     invalidate();
   }
 
@@ -297,6 +324,30 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void recordListen(String id) {
     if (recentKey.isEmpty() || !radioScope.equals(p.radioScope)) return;
     if (StationGrid.remember(recent, id)) saveRecent();
+  }
+
+  // Resolve on input, against the full library even during search. History
+  // contains only IDs confirmed by playback, never station credentials.
+  JSONArray previousStationRow() {
+    if (!classic() || !p.signed || p.personalActive || p.closed || p.changing || p.intent.actionPending
+        || p.track == null || p.stationId.isEmpty() || radioScope.isEmpty() || !radioScope.equals(p.radioScope)
+        || !recentKey.equals("recent." + radioScope)) return null;
+    for (String id : recent) {
+      if (id.isEmpty() || id.equals(p.stationId) || id.startsWith("SF:")) continue;
+      if (radio(id) && !savedRadio.containsKey(id)) continue;
+      for (int i = 0; i < p.rows.length(); i++) {
+        JSONArray row = p.rows.optJSONArray(i);
+        if (row != null && id.equals(row.optString(0))) return row;
+      }
+    }
+    return null;
+  }
+
+  void previousStation() {
+    if (!classic() || !p.foreground || p.closed || p.changing || popup != 0) return;
+    JSONArray row = previousStationRow();
+    if (row != null) p.choose(row.optString(0), row.optString(1));
+    else say("No previous station available");
   }
 
   private void saveRecent() {
@@ -375,7 +426,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   // Remote guidance can replace an earlier hint, never a transport error,
   // account notice or explicit update result still on screen.
-  private void hint(String text) {
+  void hint(String text) {
     if (!guidance && !notice.isEmpty() && SystemClock.uptimeMillis() < until) return;
     say(text);
     guidance = true;
@@ -431,7 +482,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (!search && section == Section.RECENT)
       Collections.sort(entries, Comparator.comparingInt(row -> recent.indexOf(row[0])));
     measureStationDrawer();
-    grid = new StationGrid(entries.size());
+    grid = new StationGrid(entries.size(), classic());
     sel = 0;
     start = 0;
     String last = p.stationId.isEmpty() ? lastStation() : p.stationId;
@@ -480,7 +531,25 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (entries.isEmpty() && focus >= 0) sel = -2;
   }
 
+  boolean classic() { return theme == AlbumBackdrop.WINAMP; }
+
+  // Winamp Classic case and LCD colors from peiris/winamp skin.json.
+  void bevel(float x, float y, float w, float h, int face) {
+    boolean recess = face == Color.BLACK;
+    round(x, y, w, h, 0, recess ? 0xff8b8ba3 : 0xff101019);
+    round(x, y, w - 1.5f, h - 1.5f, 0, recess ? 0xff101019 : 0xffc3c3d6);
+    round(x + 1.5f, y + 1.5f, w - 3, h - 3, 0, face);
+  }
+
+  void stripes(float x, float y, float width) {
+    for (int i = 0; i < 5; i++) {
+      round(x, y + 3*i, width, 2, 0, 0xff937635);
+      round(x, y + 3*i, width, 1, 0, mix(accent, WHITE, .42f));
+    }
+  }
+
   void round(float x, float y, float w, float h, float r, int color) {
+    if (classic() && w > 6 && h > 6) r = 0;
     brush.setColor(color);
     c.drawRoundRect(x, y, x + w, y + h, r, r, brush);
   }
@@ -498,6 +567,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void tile(float x, float y, float w, float h, boolean focus, int fill) {
+    if (classic()) {
+      bevel(x, y, w, h, focus ? mix(0xff000000,stationFocus,.3f) : Color.BLACK);
+      if (focus) outline(x, y, w, h, 0, true);
+      return;
+    }
     round(x, y, w, h, 6, focus ? mix(shell, accent, .35f) : fill);
     outline(x, y, w, h, 6, focus);
   }
@@ -683,6 +757,19 @@ final class Deck extends View implements Choreographer.FrameCallback {
   static final int VISIBLE_ROWS = 7;
   final Paint stationNameMeasure = new Paint(7);
   int stationDrawerWidth = DRAWER_MIN;
+  // Coordinates of the playlist drawn in this frame, also used for touch paging.
+  float playlistTop, playlistBottom;
+  int playlistRows = StationGrid.PLAYLIST_ROWS;
+
+  private boolean dockShade() {
+    return classic() && skins != null && skins.compact && side && !full && !launchGrid();
+  }
+
+  private boolean inStationDrawer(float x, float y) {
+    if (!side || full) return false;
+    return dockShade() ? x >= 8 && x < 952 && y >= playlistTop && y < playlistBottom
+        : x < stationDrawerEdge();
+  }
   float nowPlayingWidth = 88, pausedWidth = 49;
 
   void measureStationDrawer() {
@@ -745,6 +832,22 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
   // Touch, D-pad alternatives and accessibility use the same selection rules.
   void activateTarget(int area, int item, boolean held) {
+    if (area==WinampPhone.COMMAND && phone.adaptive) { phone.command(item); return; }
+    if (area==WinampSkins.MENU_TARGET && classic() && popup==0 && !full && WinampSkins.isMenu(item)) {
+      menu(item);
+      return;
+    }
+    if (area==WinampSkins.TIME && classic() && popup==0 && !full) { skins.toggleTime(); return; }
+    if (area==WinampSkins.PREVIOUS) { previousStation(); return; }
+    if (area==WinampSkins.VOLUME && classic() && popup==0) { skins.volume(item); return; }
+    if (area==16 && classic()) { skins.eq.open(); return; }
+    if (area==17 && classic() && popup==7) { skins.eq.adjust(item,0); return; }
+    if (area==14 && classic()) { skins.toggleShade(); return; }
+    if (area==15 && classic()) {
+      if (item == 1) p.play(); else p.pause();
+      return;
+    }
+    if (area==13 && classic()) { skins.picker(); return; }
     if (popup==5) {
       editIndex=item;
       removeAction=area==6;
@@ -781,7 +884,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return -1;
   }
   @Override public boolean onTouchEvent(MotionEvent e) {
-    float x=e.getX()*960f/getWidth(), y=e.getY()*540f/getHeight();
+    float x=(e.getX()-phone.dx)/phone.scale, y=(e.getY()-phone.dy)/phone.scaleY;
     int n=hit(x,y);
     switch(e.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
@@ -797,17 +900,34 @@ final class Deck extends View implements Choreographer.FrameCallback {
         return true;
       case MotionEvent.ACTION_UP:
         if (pressedPopup!=popup) return true;
+        if (classic() && popup==7 && pressedArea==17 && pressedItem>=4) {
+          if (phone.adaptive) { phone.adjust(pressedItem,x); return true; }
+          int level = Math.round((284-y)/7f);
+          if (y >= 190 && y <= 378) {
+            int change = level-skins.eq.gains[pressedItem-4];
+            if (change != 0) skins.eq.adjust(pressedItem,change);
+          } else {
+            skins.eq.cursor = pressedItem;
+            invalidate();
+          }
+          return true;
+        }
         int direction = y<downY ? 1 : -1;
         if (dragged || abs(y-downY)>10 || abs(x-downX)>10) {
           if (abs(y-downY)<22 || abs(y-downY)<abs(x-downX)) return true;
-          if (popup==5) {
+          if (phone.adaptive && phone.rows.contains(downX,downY)) {
+            zone=2;
+            int delta = max(1,Math.round(abs(y-downY)*playlistRows/phone.rows.height()));
+            int first=max(0,min(entries.size()-playlistRows,start+direction*delta));
+            sel=max(0,min(entries.size()-1,first+playlistRows/2));
+          } else if (popup==5) {
             editIndex=max(0,min(p.rows.length()-1,editIndex+direction*4));
             removeAction=false;
-          } else if (popup==0 && !entries.isEmpty() && (launchGrid() || (side && !full && downX<stationDrawerEdge()))) {
+          } else if (popup==0 && !entries.isEmpty() && (launchGrid() || inStationDrawer(downX,downY))) {
             boolean cards=launchGrid();
             zone=2;
             if (cards) sel=direction>0?min(entries.size()-1,(grid.first+grid.visible)*grid.columns):max(0,(grid.first-1)*grid.columns);
-            else sel=max(0,min(entries.size()-1,start+VISIBLE_ROWS/2+direction*4));
+            else sel=max(0,min(entries.size()-1,start+(classic() ? playlistRows : VISIBLE_ROWS)/2+direction*4));
           }
         } else if (n<0) {
           if (pressedArea==-1 && (popup!=0 || full)) key(KEYCODE_BACK,0);
@@ -831,6 +951,26 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return filter.startsWith("metro:") ? filter.substring(6) : "Hudson Valley, NY";
   }
 
+  private AlertDialog.Builder stationPrompt(String title) {
+    AlertDialog.Builder builder = new AlertDialog.Builder(p).setTitle(title);
+    if (classic() && skins!=null) new WinampDialog(skins).title(builder,title);
+    return builder;
+  }
+
+  private AlertDialog showPrompt(AlertDialog dialog, EditText input) {
+    if (classic() && skins!=null) new WinampDialog(skins).show(dialog,input);
+    else dialog.show();
+    return dialog;
+  }
+
+  private AlertDialog stationChoices(String title, String[] labels, int selected,
+                                     DialogInterface.OnClickListener listener) {
+    AlertDialog.Builder builder = stationPrompt(title).setNegativeButton("Cancel", null);
+    if (classic() && skins!=null) new WinampDialog(skins).choices(builder,labels,selected,listener);
+    else builder.setSingleChoiceItems(labels,selected,listener);
+    return showPrompt(builder.create(),null);
+  }
+
   private void chooseSection(int i) {
     if (i < 0 || i >= Section.count(p.personalActive)) return;
     if (SECTIONS[i] != Section.LOCAL) {
@@ -849,12 +989,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
         choices[j] = areas.getString(j - 1);
         if (filter.equals("metro:" + choices[j])) selected = j;
       }
-      catalogDialog = new AlertDialog.Builder(p).setTitle("Local radio")
-          .setSingleChoiceItems(choices, selected, (dialog, choice) -> {
+      catalogDialog = stationChoices("Local radio", choices, selected, (dialog, choice) -> {
             dialog.dismiss();
             if (p.deck == this && epoch == p.sourceEpoch && revision == catalogRevision)
               browse(Section.LOCAL, choice == 0 ? "local" : "metro:" + choices[choice]);
-          }).setNegativeButton("Cancel", null).show();
+          });
     }, error -> say(error));
   }
 
@@ -862,11 +1001,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
     String[] choices = new String[Section.count(p.personalActive)];
     for (int i = 0; i < choices.length; i++) choices[i] = SECTIONS[i].title;
     int epoch = p.sourceEpoch;
-    new AlertDialog.Builder(p).setTitle("Show stations")
-        .setSingleChoiceItems(choices, section.ordinal(), (dialog, choice) -> {
+    stationChoices("Show stations", choices, section.ordinal(), (dialog, choice) -> {
           dialog.dismiss();
           if (p.deck == this && epoch == p.sourceEpoch) chooseSection(choice);
-        }).setNegativeButton("Cancel", null).show();
+        });
   }
 
   private String countLabel(int count) {
@@ -875,7 +1013,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return sel >= 0 && sel < count ? (sel + 1) + " / " + total : total;
   }
 
-  private String emptyLabel() {
+  String emptyLabel() {
     if (searchingRadio()) return "Searching live radio…";
     if (results) return "No matches";
     if (section == Section.PINNED) return "No pinned stations yet";
@@ -993,6 +1131,101 @@ final class Deck extends View implements Choreographer.FrameCallback {
       center(isInTouchMode() ? "Tap a station to play" : "Press Down to return to the station grid",
           480, 508, 14, muted, 890);
     }
+  }
+
+  private void playlistButton(int area, int item, String label, float x, float y, float w) {
+    boolean selected = area == 12 ? focus(4,item) : focus(area,item);
+    target(area,item,x,y,w,32);
+    bevel(x,y+1,w,30,selected ? skins.selection : skins.button);
+    text(label,x+w/2,y+16,13,selected ? skins.selectedInk : skins.buttonInk,w-8,true,true,false);
+    if (selected) outline(x,y,w,32,0,true);
+  }
+
+  // PlaylistView.swift numbers a single list, independently marking focus and playback.
+  // Stations use a live marker or pin instead of an invented track duration.
+  private void playlist(float width, boolean library) {
+    boolean docked = !library && dockShade();
+    float top = docked ? playlistTop : 8, bottom = docked ? playlistBottom : 530;
+    float offset = top-8, footer = bottom-48;
+    float firstY = top+106, rail = footer-8-firstY;
+    int count = entries.size(), rows = max(1,(int)(rail/30));
+    playlistRows = rows;
+    float rowHeight = rail/rows;
+    float edge = width, mid = 8+width/2, inner = width-16;
+    int lcd = WinampSkins.readable(skins.ink,skins.display);
+    skins.window(skins.playlist,8,top,width,bottom-top);
+    round(16,top+8,inner,bottom-top-16,0,skins.list);
+    round(16,top+8,inner,26,0,skins.display);
+    float trim = (inner-154)/2;
+    stripes(20,offset+23,trim);
+    stripes(mid+73,offset+23,trim);
+    center("PLAYLIST EDITOR",mid,offset+29,14,lcd,144);
+    boolean clear = results || section == Section.ALL && !filter.isEmpty();
+    String query = results ? catalogQuery : section == Section.LOCAL ? localArea()
+        : clear ? filter : p.personalActive ? "Find music" : "Find station";
+    float search = library ? inner-302 : inner-68;
+    playlistButton(2,-2,query,16,offset+45,search-(clear ? 32 : 0));
+    if (clear) playlistButton(11,0,"×",16+search-31,offset+45,31);
+    playlistButton(2,-1,results ? "BACK" : "ADD",19+search,offset+45,library ? 145 : 65);
+    if (library) playlistButton(2,count,"SETTINGS",edge-151,offset+45,151);
+    if (results) center("SEARCH RESULTS",mid,offset+95,13,skins.listInk,inner-12);
+    else if (library) {
+      int n = Section.count(p.personalActive);
+      float span = (inner+3)/n;
+      for (int i=0;i<n;i++) {
+        playlistButton(12,i,SECTIONS[i].title,16+i*span,offset+79,span-3);
+        if (section.ordinal()==i) round(22+i*span,offset+107,span-15,2,0,focus(4,i)?skins.selectedInk:skins.buttonInk);
+      }
+    } else {
+      int fg = focus(4,0) ? skins.selectedInk : skins.listInk;
+      if (focus(4,0)) round(16,offset+79,inner,32,0,skins.selection);
+      target(12,0,16,offset+79,inner,32);
+      text(section == Section.ALL ? "STATIONS" : section.title,23,offset+95,13,fg,inner-100,false,true,false);
+      center("LIST  ▾",edge-36,offset+95,12,fg,66);
+    }
+    if (library) grid.reveal(sel);
+    start = library ? grid.first : max(0,min(count-rows,sel-rows/2));
+    if (count==0) center(emptyLabel(),mid,firstY+rail/2,15,skins.listInk,inner-12);
+
+    float right = edge-14;
+    float numberWidth = max(29,9*Integer.toString(count).length()+7);
+    for (int i=start;i<min(count,start+rows);i++) {
+      String[] row = entries.get(i);
+      boolean focused = focus(2,i), current = row[0].equals(p.stationId), live = radio(row[0]);
+      boolean pin = pinned(row[0]), canPin = !results || live;
+      float y = firstY+(i-start)*rowHeight, cy = y+rowHeight/2;
+      int fg = focused ? skins.selectedInk : skins.listInk;
+      target(2,i,16,y,right-16,rowHeight);
+      if (focused) round(16,y,right-16,rowHeight,0,skins.selection);
+      if (current) icon(running ? "󰐊" : "󰏤",26,cy,15,fg);
+      String number = (i+1)+".";
+      float end = 32+numberWidth;
+      label(number,end-fittedTextWidth(number,13,false,numberWidth),cy,13,fg,numberWidth);
+      float limit = right-33;
+      if (live) {
+        float detail = library || docked ? 220 : 39;
+        limit -= detail;
+        center((library || docked) && row.length>5 && !row[5].isEmpty() ? row[5] : "LIVE",
+            limit+detail/2,cy,11,fg,detail-4);
+      }
+      stationary = !focused && !current;
+      text(row[1],end+5,cy,library || docked ? 16 : 14,fg,limit-end-7,false,current||focused,false);
+      stationary = false;
+      if (canPin && (pin || focused || isInTouchMode())) {
+        target(7,i,right-30,y,30,rowHeight);
+        icon(pin ? "󰐃" : "󰤱",right-15,cy,15,fg);
+      }
+    }
+    bevel(edge-12,firstY,12,rail,skins.display);
+    float thumb = count<=rows ? rail-4 : max(22,(rail-4)*rows/count);
+    bevel(edge-11,firstY+2+(rail-4-thumb)*start/max(1,count-rows),10,thumb,skins.button);
+    if (!library) playlistButton(2,count,"SETTINGS",16,footer,87);
+    float x = library ? 16 : 106;
+    bevel(x,footer,edge-x,32,skins.display);
+    String info = countLabel(count);
+    if (library && count>0) info = (searchingRadio() ? "Searching live radio…" : grid.hint(results,
+        canPinSelection() && pinned(entries.get(sel)[0]),isInTouchMode(),canPinSelection() && radio(entries.get(sel)[0])))+"     •     "+info;
+    center(info,(x+edge)/2,footer+16,14,lcd,edge-x-10);
   }
 
   void stationList(float width) {
@@ -1144,6 +1377,32 @@ final class Deck extends View implements Choreographer.FrameCallback {
   void header(float x) {
     boolean live = p.liveRadio();
     float fullX = TvControlLayout.fullScreenX(x);
+    if (classic()) {
+      // Modern supplies its own title and menu. Up still exposes remote navigation.
+      if ((skins.index >= 41 || skins.compact) && zone != 1 && skins.level == 100) return;
+      skins.window(skins.playlist,x - 3,4,958 - x,35);
+      if (zone != 1) {
+        float mid = (x+952)/2;
+        round(x+4,9,944-x,24,0,skins.display);
+        stripes(x+10,15,mid-x-104);
+        int titleInk = WinampSkins.readable(skins.ink,skins.display);
+        stripes(mid+94,15,952-mid-104 - (skins.level < 100 ? 104 : 0));
+        if (skins.level < 100) center(skins.volumeLabel(),894,21,14,titleInk,100);
+        center(skins.names[skins.index],mid,21,14,titleInk,184);
+        target(13,0,x,4,952-x,35);
+        return;
+      }
+      float start = fullX + TvControlLayout.FULLSCREEN_WIDTH + 5;
+      float end = live ? 563 : 734;
+      if (end - start > 154) {
+        float mid = (start + end)/2;
+        stripes(start, 15, mid - start - 68);
+        round(mid-67,8,134,25,0,shell);
+        target(13,0,mid-67,8,134,25);
+        center(skins.index == 0 ? "W I N A M P" : skins.names[skins.index], mid, 21, 14, Color.WHITE, 130);
+        stripes(mid + 68, 15, end - mid - 68);
+      }
+    }
     target(1, HeaderControls.STATIONS.ordinal(), x, 3, 78, 36);
     target(1, HeaderControls.FULL_SCREEN.ordinal(), fullX, 3, TvControlLayout.FULLSCREEN_WIDTH + 6, 36);
     target(1, HeaderControls.VISUALIZER.ordinal(), 737, 3, 86, 36);
@@ -1156,8 +1415,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
     center("Stations", x + 44, 21, 11, ink, 51);
     // Full screen is a light header action. The box is reserved for active
     // D-pad focus, with the same touch bounds when it is not focused.
-    if (focus(1, HeaderControls.FULL_SCREEN.ordinal()))
-      tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, true, shell);
+    if (classic() || focus(1, HeaderControls.FULL_SCREEN.ordinal()))
+      tile(fullX, 9, TvControlLayout.FULLSCREEN_WIDTH, 24, focus(1, HeaderControls.FULL_SCREEN.ordinal()), shell);
     icon("󰊓", fullX + 11, 21, 11, ink);
     center("Full screen", fullX + 48, 21, 11, ink, TvControlLayout.FULLSCREEN_WIDTH - 22);
     float tx = 885;
@@ -1208,7 +1467,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private static final float[] CONTROL_X = {408, 442, 480, 518, 552};
   private static final PlaybackControls[] CONTROLS = PlaybackControls.values();
   private int elapsedSecond = -1, totalSecond = -1;
-  private String elapsed, total;
+  String elapsed, total;
   private LinearGradient playGradient;
 
   float footerTime(String stamp, float centerX) {
@@ -1256,14 +1515,6 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (live) {
       liveState(side ? (952 + stationDrawerEdge()) / 2 : 480, 454);
       return;
-    }
-    if (elapsedSecond != pos / 1000) {
-      elapsedSecond = pos / 1000;
-      elapsed = p.stamp(pos);
-    }
-    if (totalSecond != duration / 1000) {
-      totalSecond = duration / 1000;
-      total = p.stamp(duration);
     }
     float elapsedWidth = footerTime(elapsed, 350);
     float totalWidth = footerTime(total, 610);
@@ -1347,7 +1598,8 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void stage(float left) {
     boolean live = p.liveRadio();
-    int mode = VisualizerFrameState.displayMode(viz, p.track != null);
+    // Keep audio levels for the skin, but clear the separate effect surface.
+    int mode = classic() && !full ? 7 : VisualizerFrameState.displayMode(viz, p.track != null);
     if (mode == 3 && flight == null) {
       flight = new Flight();
       p.io.execute(() -> {
@@ -1393,6 +1645,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     a.center = cx;
     a.space = space;
     layoutFrame = a;
+    if (full && phone.adaptive) { phone.expanded(a); return; }
     if (full) {
       a.left = 2;
       a.right = 958;
@@ -1406,10 +1659,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
       if (field.graphics.fallback(mode))
         canvasSpectrum(c, brush, levels, visualColors, ink, 48, a.top + a.space * .18f, 864, a.space * .78f);
       immersive.draw(this, a, singing);
-      if (!running && !live) {
+      if (!running && !live && !(classic() && mode == 7 && !singing)) {
         round(451, 24, 58, 35, 17, shell);
         icon("󰏤", 480, 41, 23, ink);
       }
+      return;
+    }
+    if (classic()) {
+      winampStage(a,left,bottom+64,singing);
       return;
     }
     // Main stage is edge-to-edge artwork; focus outlines belong to controls.
@@ -1450,6 +1707,25 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (singing) lyricStrip.draw(this, a, cx, 462, ink, muted);
   }
 
+  void winampStage(Field.Frame a, float left, float bottom, boolean singing) {
+    float w = 952-left;
+    boolean header = zone == 1 || skins.level < 100 || (!skins.compact && skins.index < 41);
+    float top = header ? 44 : 8;
+    float h = bottom-top;
+    if (dockShade()) {
+      // Keep the skin's aspect, including a gap for the focus outline.
+      h = min(h, (w-4)/skins.aspect+4);
+      playlistTop = top+h+4;
+      playlistBottom = bottom-1;
+    }
+    a.top = top;
+    a.bottom = top+h;
+    a.space = h;
+    if (!skins.draw(left+w/2,top+h/2,w-4,h-4))
+      center(skins.names[skins.index],left+w/2,top+h/2,16,ink,w-28);
+    if (singing) lyricStrip.draw(this,a,left+w/2,526,ink,muted);
+  }
+
   void expand() {
     if (p.track == null) {
       say("Choose a station to start the visualizer.");
@@ -1463,17 +1739,28 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   String[] options() {
+    if (WinampSkins.isMenu(popup) && classic()) return skins.menuRows(popup);
+    if (popup == WinampSkins.PANEL && classic())
+      return new String[]{skins.level == 0 ? "Unmute" : "Mute", "Volume down", "Volume up", "Done"};
+    if (popup == 6 && classic()) {
+      String volume = skins.volumeLabel() + "     ‹  › adjust    OK " + (skins.level == 0 ? "unmute" : "mute");
+      String shade = skins.compact ? "Restore player" : "Windowshade";
+      if (p.personalActive) return new String[]{"Skins", "Visualizer", "Lyrics", skins.timeAction(), "Player menus", "Equalizer", shade, volume, "Settings"};
+      return p.liveRadio()
+          ? new String[]{"Skins", "Visualizer", "Lyrics", "Previous station", skins.timeAction(), "Player menus", "Equalizer", shade, volume, "Settings"}
+          : new String[]{"Skins", "Visualizer", "Lyrics", "Thumbs up", "Thumbs down", "Snooze", "Previous station", skins.timeAction(), "Player menus", "Equalizer", shade, volume, "Settings"};
+    }
     if (popup == 1) return vizOptions;
     if (popup == 2) return settingNames();
     if (popup == 4) return new String[] {"Cancel", "Sign out of Pandora"};
     return new String[] {
       "Back     ·     Stations / Player",
-      "Up from Play     ·     Pin this station",
-      p.liveRadio() ? "Menu     ·     Ambient visuals" : "Menu     ·     Visualizers",
+      classic() ? "Up from Play     ·     Navigation" : "Up from Play     ·     Pin this station",
+      p.liveRadio() ? "Menu     ·     Ambient visuals" : classic() && !p.personalActive ? "Menu     ·     Skins, effects and feedback" : "Menu     ·     Visualizers",
       p.liveRadio() ? "Select or Play/Pause     ·     Pause or rejoin live" : "Next / Fast Forward     ·     Skip song",
       "Down     ·     Full screen",
       "Rewind     ·     Show or hide Stations",
-      p.liveRadio() ? "Left from Play     ·     Stations" : "Left past Thumbs down     ·     Stations",
+      p.liveRadio() || classic() ? "Left from Play     ·     Stations" : "Left past Thumbs down     ·     Stations",
       "Full screen     ·     Left lyrics / Right effect",
       p.liveRadio() ? "Full screen     ·     Back, Up, Down or tap artwork to return"
           : "Full screen     ·     Back, Up, Down or tap visualizer to return",
@@ -1482,6 +1769,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void menu(int which) {
+    if (which!=0 && classic() && guidance) notice="";
     popup = which;
     choice = which == 1 ? visualizerChoice() : 0;
     invalidate();
@@ -1538,27 +1826,31 @@ final class Deck extends View implements Choreographer.FrameCallback {
       say("Play another station before removing this one.");
       return;
     }
-    AlertDialog.Builder dialog = new AlertDialog.Builder(p).setNegativeButton("Cancel", null);
+    AlertDialog.Builder dialog = stationPrompt(remove ? "Remove “" + name + "”?" : "Rename station")
+        .setNegativeButton("Cancel", null);
+    EditText input = remove ? null : new EditText(p);
     if (remove) {
-      dialog.setTitle("Remove “" + name + "”?")
-          .setMessage(radio(key) ? "This removes the saved live station from your library on this TV."
+      dialog.setMessage(radio(key) ? "This removes the saved live station from your library on this TV."
               : p.personalActive ? "This removes the source. For a picked folder, it also revokes access and forgets favorites from that folder. Your audio files are not deleted."
               : "This removes the station from your Pandora library on every device.")
           .setPositiveButton(radio(key) ? "Remove station" : p.personalActive ? "Remove source" : "Remove from Pandora",
               (d, k) -> saveStation(key, true, ""));
     } else {
-      EditText input = new EditText(p);
       input.setSingleLine(true);
       input.setText(name);
       input.selectAll();
-      dialog.setTitle("Rename station").setView(input)
+      dialog.setView(input)
           .setPositiveButton("Save name", (d, k) -> {
             String title = input.getText().toString().trim();
             if (!title.equals(name)) saveStation(key, false, title);
           });
     }
-    AlertDialog alert = dialog.show();
-    if (remove) alert.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+    AlertDialog alert = showPrompt(dialog.create(),input);
+    if (remove) {
+      Button cancel = alert.getButton(AlertDialog.BUTTON_NEGATIVE);
+      if (classic()) cancel.setFocusableInTouchMode(true);
+      cancel.requestFocus();
+    }
   }
 
   void saveStation(String key, boolean remove, String title) {
@@ -1614,7 +1906,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   private String[] settingNames() {
     return new String[] {
-      "Player background",
+      "Theme",
       p.liveRadio() ? "Song lyrics" : "Synced lyrics",
       p.liveRadio() ? "Ambient visuals" : "Visualizer",
       "Stations",
@@ -1630,6 +1922,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
   private String settingDescription = "";
   void preferences() {
     c.drawColor(mix(panel, shell, .43f));
+    if (classic()) {
+      skins.window(skins.playlist,8,8,944,524);
+      round(18,16,924,508,0,shell);
+      stripes(170,33,440);
+    }
     text("Settings", 34, 39, 25, ink, 450, false, true, false);
     center(versionLabel, 773, 39, 14, muted, 302);
     String[] names = settingNames();
@@ -1646,7 +1943,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       "Return"
     };
     String[] notes = {
-      "Choose artwork, album colors, dark or light.",
+      classic() ? "Left or Right to choose a skin. Select to change theme." : "Choose artwork, album colors, dark, light or Winamp View.",
       p.liveRadio() ? "Open Lyrics for a song identified by the station." :
           p.personalActive ? "Timed lyrics are not fetched for personal music." : "Use song details to find timed lyrics on LRCLIB.",
       p.liveRadio() ? "Broadcasts use gentle, unsynced motion." : "Choose how the player responds to music.",
@@ -1687,6 +1984,15 @@ final class Deck extends View implements Choreographer.FrameCallback {
       line = line.substring(split).trim();
     }
     settingDescription = names[choice] + ", " + captions[choice] + ". " + notes[choice];
+    if (choice == 0 && classic()) {
+      center(skins.names[skins.index], 764, 252, 18, ink, 275);
+      if (!skins.draw(764, 350, 250, 155)) {
+        bevel(640, 303, 248, 80, panel);
+        stripes(650, 312, 228);
+        bevel(650, 331, 228, 42, shell);
+        center("MICRO-PANDORA", 764, 352, 19, ink, 201);
+      }
+    }
     if (choice == 7 || choice == 8) {
       String[] device = {Build.MODEL, platform, processAbi + " · " + getWidth() + " × " + getHeight(),
           field.graphics.description(viz, field.hasRendererGles3())};
@@ -1700,46 +2006,57 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   void drawMenu() {
+    if (popup == 7 && classic()) { skins.eq.draw(); return; }
     if (popup == 2) {
       preferences();
       return;
     }
     String[] list = options();
     final boolean compact = popup == 1 && orbitComparison;
-    final int row = compact ? 29 : 39, first = compact ? 49 : 61;
+    final int row = compact ? 29 : popup == 6 ? 34 : 39, first = compact ? 49 : 61;
     float w = popup == 1 ? (orbitComparison ? 286 : p.liveRadio() ? 258 : 220) : 380,
         h = first + list.length * row + 1,
         x = popup == 1 ? (orbitComparison ? 554 : 590) : (960 - w) * .5f,
         y = popup == 1 ? 42 : (540 - h) * .5f;
     if (popup != 1) c.drawColor(0x77000000);
-    round(x, y, w, h, 11, mix(panel, shell, .6f));
-    outline(x, y, w, h, 11, false);
+    boolean skinned = classic();
+    int menuInk = skinned ? skins.listInk : ink;
+    if (skinned) {
+      skins.window(skins.playlist,x,y,w,h);
+      round(x+7,y+7,w-14,h-14,0,skins.list);
+      bevel(x+7,y+7,w-14,27,skins.button);
+    } else {
+      round(x, y, w, h, 11, mix(panel, shell, .6f));
+      outline(x, y, w, h, 11, false);
+    }
     text(
         popup == 1
             ? p.liveRadio() ? "Ambient visuals" : "Visualizer"
-            : popup == 4 ? "Sign out?" : "Remote controls",
+            : WinampSkins.isMenu(popup) ? WinampSkins.menuTitle(popup)
+            : popup == WinampSkins.PANEL ? skins.volumeLabel() : popup == 6 ? "Winamp" : popup == 4 ? "Sign out?" : "Remote controls",
         x + 16,
         y + 20,
         15,
-        ink,
+        skinned ? skins.buttonInk : ink,
         w - 28,
         false,
         true,
         false);
     if (popup == 1 && rotation.random && p.track != null)
-      center(vizOptions[viz], x + w - 56, y + 20, 13, muted, 88);
+      center(vizOptions[viz], x + w - 56, y + 20, 13, skinned ? skins.buttonInk : muted, 88);
     for (int k = 0; k < list.length; k++) {
       float yy = y + first + row * k;
       target(4,k,x,yy-row*.5f,w,row-1);
       boolean focused = choice == k;
-      if (focused) round(x + 9, yy - (row-5)*.5f, w - 18, row-5, 7, stationFocus);
+      if (focused) round(x + 9, yy - (row-5)*.5f, w - 18, row-5, skinned ? 0 : 7, stationFocus);
+      if (focused && skinned) round(x+10,yy-(row-9)*.5f,3,row-9,0,skins.selectedInk);
       if (popup == 1) {
-        int detail = focused ? stationText : accent;
+        int detail = focused ? stationText : skinned ? menuInk : accent;
         icon(marks[OrbitComparison.mode(k,orbitComparison)], x + 25, yy, 15, detail);
         if (k == visualizerChoice()) icon("󰄬", x + w - 24, yy, 15, detail);
       }
       text(popup == 1 && k == Shuffle.RANDOM_SELECTION ? "Random   ·   30s" : list[k],
-          x + (popup == 1 ? 42 : 19), yy, 15, focused ? stationText : ink,
+          x + (popup == 1 ? 42 : 19), yy, 15, focused ? stationText : menuInk,
           w - (popup == 1 ? 82 : 38), false, focused, false);
     }
   }
@@ -1837,7 +2154,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
   }
 
   private boolean covered() {
-    return popup == 5 || popup == 2 || launchGrid();
+    return popup == 5 || popup == 2 || popup == 7 || launchGrid();
   }
 
   boolean needsAnalysis() {
@@ -1865,6 +2182,12 @@ final class Deck extends View implements Choreographer.FrameCallback {
     int previousPosition = pos, previousDuration = duration, previousTrack = lastTrack;
     boolean active = running;
     meter();
+    if (classic() && !full) {
+      if (previousTrack != lastTrack || previousDuration != duration || active != running
+          || SystemClock.uptimeMillis()-lastDraw >= (viz == 7 ? 150 : 42)) invalidate();
+      schedule();
+      return;
+    }
     if (previousTrack != lastTrack || previousDuration != duration
         || (!running && pos != previousPosition) || active != running
         || layoutFrame.mode != viz
@@ -1897,10 +2220,18 @@ final class Deck extends View implements Choreographer.FrameCallback {
     targetCount=0;
     c = canvas;
     c.save();
-    c.scale(getWidth() / 960f, getHeight() / 540f);
+    phone.begin();
     lastDraw = SystemClock.uptimeMillis();
     nextScroll = Long.MAX_VALUE;
     if (layoutFrame == null) meter();
+    if (elapsedSecond != pos / 1000) {
+      elapsedSecond = pos / 1000;
+      elapsed = p.stamp(pos);
+    }
+    if (totalSecond != duration / 1000) {
+      totalSecond = duration / 1000;
+      total = p.stamp(duration);
+    }
     boolean libraryOnly = launchGrid();
     if (analysisVisible != needsAnalysis()) {
       analysisVisible = needsAnalysis();
@@ -1910,7 +2241,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       full = false;
       if (zone != 4) zone = 2;
     }
-    float left = side && !full ? stationDrawerEdge() : 8;
+    if (phone.adaptive) {
+      phone.draw(libraryOnly);
+    } else {
+    float left = side && !full && !dockShade() ? stationDrawerEdge() : 8;
     if (covered()) {
       layoutFrame = new Field.Frame();
       layoutFrame.mode = 7;
@@ -1918,12 +2252,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
       stage(left);
     }
     stationArt.begin();
-    if (!full && popup != 5 && popup != 2) {
-      if (libraryOnly) stationCards();
+    if (!full && popup != 5 && popup != 2 && popup != 7) {
+      if (libraryOnly && classic()) playlist(944, true);
+      else if (libraryOnly) stationCards();
       else {
-        if (side) stationList(stationDrawerWidth);
+        if (side && classic()) playlist(dockShade() ? 944 : stationDrawerWidth, false);
+        else if (side) stationList(stationDrawerWidth);
         header(left);
-        footer();
+        if (!classic()) footer();
       }
       if (p.updates.ready) round(libraryOnly ? 927 : 910, libraryOnly ? 21 : 9, 6, 6, 3, accent);
     }
@@ -1931,7 +2267,11 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (popup == 5) manageStations();
     else if (popup > 0) drawMenu();
     stationArt.end();
-    if (!notice.isEmpty() && SystemClock.uptimeMillis() < until) {
+    }
+    if (phone.adaptive && !guidance && !notice.isEmpty() && SystemClock.uptimeMillis()<until) {
+      round(10,phone.height-83,phone.width-20,32,0,shell);
+      center(notice,phone.width/2,phone.height-67,14,ink,phone.width-30);
+    } else if (!phone.adaptive && !notice.isEmpty() && SystemClock.uptimeMillis() < until) {
       if (covered()) round(20, 493, 920, 35, 10, shell);
       float w = min(892, fittedTextWidth(notice, 14, false, 862) + 30);
       float y = covered() ? 510 : full ? (running ? 42 : 77) :
@@ -1957,7 +2297,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     if (scheduledScroll == 0 && !longLabels.isEmpty() && p.foreground
         && postDelayed(advanceLabel, max(1, nextScroll - lastDraw))) scheduledScroll = nextScroll;
     String description =
-        popup == 1
+        classic() && (popup == WinampSkins.PANEL || popup == 6 || WinampSkins.isMenu(popup)) && choice >= 0 && choice < options().length ? "Winamp, " + options()[choice] +
+            (popup == WinampSkins.PANEL ? ", " + skins.volumeLabel() : "") :
+        popup == 7 && classic() ? "Equalizer, " + skins.eq.name(skins.eq.cursor) : popup == 1
             ? "Visualizer picker, " + vizOptions[choice] + (choice == selected() ? ", selected" : "")
             : popup == 2
                 ? "Settings, " + settingDescription
@@ -2018,8 +2360,9 @@ final class Deck extends View implements Choreographer.FrameCallback {
     return nodes;
   }
 
-  private String targetName(int area, int item) {
+  String targetName(int area, int item) {
     switch (area) {
+      case WinampPhone.COMMAND: return WinampPhone.LABELS[item];
       case 0:
         PlaybackControls button = PlaybackControls.values()[item];
         return button == PlaybackControls.PLAY ? "Play or pause" : button.label;
@@ -2047,6 +2390,20 @@ final class Deck extends View implements Choreographer.FrameCallback {
       case 8: return full ? "Exit full screen" : "Full screen";
       case 9: return p.liveRadio() ? "Play or pause" : "Toggle lyrics";
       case 11: return "Clear search";
+      case WinampSkins.MENU_TARGET: return WinampSkins.menuTitle(item);
+      case WinampSkins.TIME: return skins.timeAction();
+      case WinampSkins.PREVIOUS: return "Previous station";
+      case WinampSkins.VOLUME:
+        if (skins == null) return "";
+        if (item == WinampSkins.MUTE) return skins.level == 0 ? "Unmute" : "Mute";
+        if (item == WinampSkins.LOWER) return "Volume down";
+        if (item == WinampSkins.RAISE) return "Volume up";
+        return skins.volumeLabel();
+      case 13: return "Choose Winamp skin";
+      case 16: return "Equalizer";
+      case 17: return skins == null ? "" : skins.eq.name(item);
+      case 14: return skins != null && skins.compact ? "Restore player" : "Windowshade";
+      case 15: return item == 1 ? "Play" : "Pause";
       case 12: return launchGrid() ? SECTIONS[item].title : "Choose list";
       default: return "";
     }
@@ -2131,9 +2488,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
       node.addAction(focused == id ? AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
                                    : AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
       RectF box = targets[n];
-      float sx = getWidth()/960f, sy = getHeight()/540f;
+      float sx = phone.scale, sy = phone.scaleY;
       Rect bounds = new Rect(Math.round(box.left*sx), Math.round(box.top*sy),
                              Math.round(box.right*sx), Math.round(box.bottom*sy));
+      bounds.offset(Math.round(phone.dx),Math.round(phone.dy));
       node.setBoundsInParent(bounds);
       int[] origin = new int[2];
       getLocationOnScreen(origin);
@@ -2343,8 +2701,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     edit.setText(section == Section.ALL ? filter : "");
     edit.selectAll();
     edit.setHint(p.personalActive ? "Filter your audio" : "Name, call sign, frequency or city");
-    AlertDialog dialog = new AlertDialog.Builder(p)
-        .setTitle(p.personalActive ? "Filter your audio" : "Filter saved stations and live radio")
+    AlertDialog dialog = stationPrompt(p.personalActive ? "Filter your audio" : "Filter saved stations and live radio")
         .setView(edit)
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Filter", (d, k) -> {
@@ -2354,7 +2711,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .create();
     if (!p.personalActive)
       dialog.setMessage("Playing live radio does not save it. Pin it or use Add station to keep it.");
-    dialog.show();
+    showPrompt(dialog,edit);
     edit.setOnEditorActionListener((v, action, event) -> {
       if (action != EditorInfo.IME_ACTION_SEARCH && action != EditorInfo.IME_ACTION_DONE) return false;
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
@@ -2410,8 +2767,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(128)});
     input.setText(catalogQuery);
     input.selectAll();
-    AlertDialog dialog = new AlertDialog.Builder(p)
-        .setTitle("Add a station")
+    AlertDialog dialog = stationPrompt("Add a station")
         .setMessage("Choose a station to add it or add and play.")
         .setView(input)
         .setPositiveButton("Search", null)
@@ -2419,7 +2775,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         .setNegativeButton("Cancel", null)
         .create();
     catalogDialog = dialog;
-    dialog.show();
+    showPrompt(dialog,input);
     Button search = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
     Button refresh = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
     search.setOnClickListener(v -> submitCatalog(dialog, input, false));
@@ -2523,7 +2879,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           catalogRows = found;
           StationGrid previous = grid;
           int remembered = sel >= 0 && sel < previous.count ? sel : previous.remembered;
-          grid = new StationGrid(entries.size());
+          grid = new StationGrid(entries.size(), classic());
           sel = grid.resume(previous, sel, entries.get(remembered)[0], entries, 0);
           // Appending changes card geometry and the Settings sentinel.
           if (pressedArea == 2 || pressedArea == 5 || pressedArea == 6 || pressedArea == 7) {
@@ -2553,14 +2909,14 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void confirmStation(String[] row) {
     if (p.personalActive || p.deck != this || !results || !(radio(row[0]) || row[0].startsWith("SF:"))) return;
-    AlertDialog dialog = new AlertDialog.Builder(p)
-        .setTitle("Add a station?")
+    AlertDialog dialog = stationPrompt("Add a station?")
         .setMessage(radio(row[0]) ? "Save “" + row[1] + "” in My Stations on this TV?"
             : "Create a Pandora station based on “" + row[1] + "”?")
         .setNegativeButton("Cancel", null)
         .setNeutralButton("Add only", null)
         .setPositiveButton("Add and play", null)
-        .show();
+        .create();
+    showPrompt(dialog,null);
     catalogDialog = dialog;
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> addStation(dialog, row[0], false));
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> addStation(dialog, row[0], true));
@@ -2605,17 +2961,53 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void select() {
     if (popup > 0) {
+      if (WinampSkins.isMenu(popup) && classic()) {
+        skins.chooseMenu(popup,choice);
+        return;
+      }
+      if (popup == WinampSkins.PANEL && classic()) {
+        if (choice == 3) menu(0);
+        else skins.volume(choice);
+        return;
+      }
+      int last = popup == 6 ? options().length - 1 : -1;
       int which = popup;
       popup = 0;
+      if (which == 6 && classic()) {
+        if (choice == last) { menu(2); return; }
+        if (choice == last - 1) { popup = 6; skins.volume(WinampSkins.MUTE); return; }
+        if (choice == last - 2) { skins.toggleShade(); return; }
+        if (choice == last - 3) { skins.eq.open(); return; }
+        if (choice == last - 4) { menu(WinampSkins.MAIN); return; }
+        if (choice == last - 5) { skins.toggleTime(); return; }
+        if (!p.personalActive && choice == last - 6) { previousStation(); return; }
+        switch (choice) {
+          case 0: skins.picker(); break;
+          case 1: menu(1); break;
+          case 2: toggleLyrics(); break;
+          default:
+            PlaybackControls feedback = choice == 3 ? PlaybackControls.UP
+                : choice == 4 ? PlaybackControls.DOWN : PlaybackControls.TIRED;
+            if (p.controlEnabled(feedback)) p.act(feedback.command,feedback.rating);
+            else say("Unavailable on this track");
+        }
+        return;
+      }
       if (which == 1) {
         chooseVisualizer(choice);
         save();
+        if (classic() && p.track != null) {
+          if (viz == 7) full = false;
+          else expand();
+        }
         if (p.track == null) say(visualizerName() + " selected. Choose a station to listen.");
       }
       if (which == 2)
         switch (choice) {
           case 0:
             theme = AlbumBackdrop.next(theme);
+            if (p.phoneLayout) { p.updateOrientation(); requestLayout(); }
+            if (classic() && zone == 0) col = PlaybackControls.PLAY.ordinal();
             setArt(p.art);
             save();
             popup = 2;
@@ -2670,6 +3062,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
       return;
     }
     if (zone == 3) {
+      if (classic()) { zone = 0; col = PlaybackControls.PLAY.ordinal(); }
       pin(p.stationId);
       return;
     }
@@ -2775,6 +3168,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   boolean key(int key, int repeat) {
     if (key == KEYCODE_BACK && repeat != 0) return true;
+    if (popup == 7 && classic()) return skins.eq.key(key, repeat);
     if (popup == 5) return manageKey(key, repeat);
     if (key == KEYCODE_BOOKMARK && StationDrawerNav.bookmark(
         popup == 0 && !full && zone == 2, canPinSelection(), repeat, () -> pin(entries.get(sel)[0]))) {
@@ -2821,12 +3215,23 @@ final class Deck extends View implements Choreographer.FrameCallback {
     } else if (key == KEYCODE_MENU) {
       if (repeat == 0 && popup == 0 && launchGrid() && zone == 2 && canPinSelection())
         pin(entries.get(sel)[0]);
+      else if (repeat == 0 && classic() && p.track != null)
+        menu(popup == 6 ? 0 : 6);
       else if (repeat == 0) menu(popup == 1 ? 0 : 1);
     } else if (key == KEYCODE_DPAD_CENTER || key == KEYCODE_ENTER) {
       if (repeat == 0) select();
     } else if (key >= 19 && key <= 22) {
       boolean up = key == 19, down = key == 20, left = key == 21, right = key == 22;
       int dir = left || up ? -1 : 1;
+      if (classic() && (left || right) && (popup == WinampSkins.PANEL
+          || popup == 6 && choice == options().length - 2)) {
+        skins.volume(left ? WinampSkins.LOWER : WinampSkins.RAISE);
+        return true;
+      }
+      if (popup == 2 && choice == 0 && classic() && (left || right)) {
+        if (repeat == 0) skins.picker();
+        return true;
+      }
       if (popup > 0) {
         int len = options().length;
         choice = (choice + dir + len) % len;
@@ -2863,7 +3268,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
         if (move == StationDrawerNav.SEARCH || move == StationDrawerNav.ADD) sel = move;
         else if (move == StationDrawerNav.PLAYER) {
           zone = p.track != null && sel >= 0 && sel < entries.size() ? 0 : 1;
-          col = zone == 0 && p.liveRadio() ? PlaybackControls.PLAY.ordinal() : 0;
+          col = zone == 0 && (classic() || p.liveRadio()) ? PlaybackControls.PLAY.ordinal() : 0;
         } else if (left && canPinSelection() && repeat == 0)
           pin(entries.get(sel)[0]);
         else if (up && sel < 0) {
@@ -2893,7 +3298,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
           col = zone == 1 ? HeaderControls.VISUALIZER.ordinal() : 2;
         }
       } else if (up) {
-        if (col == 2 && p.track != null) {
+        if (col == 2 && p.track != null && !classic()) {
           zone = 3;
           col = 0;
         } else {
@@ -2902,7 +3307,10 @@ final class Deck extends View implements Choreographer.FrameCallback {
         }
       } else if (down) expand();
       else if (left || right) {
-        PlaybackControls next = PlaybackControls.move(col, dir, p.liveRadio());
+        PlaybackControls next = classic() && !p.liveRadio()
+            ? (left ? (col == 3 ? PlaybackControls.PLAY : null)
+                    : (col == 2 ? PlaybackControls.SKIP : PlaybackControls.FULL_SCREEN))
+            : PlaybackControls.move(col, dir, p.liveRadio());
         if (next == null) {
           if (repeat == 0) openStations();
         } else if (next == PlaybackControls.FULL_SCREEN) {
@@ -2933,7 +3341,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
 
   void playing() {
     updateSurface();
-    if (p.liveRadio() && zone == 0) col = PlaybackControls.PLAY.ordinal();
+    if (zone == 0 && (p.liveRadio() || classic() && col != 3)) col = PlaybackControls.PLAY.ordinal();
     meter();
     if (p.track != null && p.stationId != null && !p.stationId.startsWith("SF:"))
       rememberStation(p.stationId);

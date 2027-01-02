@@ -230,6 +230,7 @@ class AudioEngine(QObject):
     def __init__(self):
         super().__init__()
         self.track = None
+        self.equalizer = None
         self.player = None
         self.source = None
         self.pending_seek = 0
@@ -373,6 +374,8 @@ class AudioEngine(QObject):
         return details
 
     def release(self):
+        if self.equalizer:
+            self.equalizer.detach()
         self.live_timeout.stop()
         if self.video:
             self.video_timer.stop()
@@ -421,6 +424,8 @@ class AudioEngine(QObject):
         self.tap = QAudioBufferOutput(fmt, player)
         self.tap.audioBufferReceived.connect(self.on_buffer)
         player.setAudioBufferOutput(self.tap)
+        if self.equalizer:
+            self.equalizer.mount()
         if not track.live_url:
             def advanced(ms):
                 if ms and self.player is player and not self.video_timer.isActive():
@@ -538,6 +543,8 @@ class AudioEngine(QObject):
             return
         if self.pending_seek:
             return
+        if self.equalizer:
+            self.equalizer.pause(paused)
         if self.video_timer.isActive():
             self.update_video(paused=paused)
         elif track.live_url:
@@ -608,7 +615,18 @@ class AudioEngine(QObject):
     def on_buffer(self, buffer):
         collect = self.collecting_artwork()
         analyze = self.capture or self.meter or collect
-        if not self.track or not (analyze or self.track.live_url) or not buffer.isValid() or self.sender() != self.tap:
+        if not self.track or not buffer.isValid():
+            return
+        samples = None
+        if self.equalizer and self.equalizer.tap is not None:
+            if self.sender() != self.equalizer.tap:
+                return
+            samples = self.equalizer.accept(buffer)
+            if samples is None:
+                return
+        elif self.sender() != self.tap:
+            return
+        if not (analyze or self.track.live_url):
             return
         if self.track.live_url:
             # Continuous radio streams may never expose a seekable position.
@@ -622,7 +640,8 @@ class AudioEngine(QObject):
                 self.progress(max(1, self.track.live_us // 1000))
         if not analyze:
             return
-        samples = bytes(buffer.constData())
+        if samples is None:
+            samples = bytes(buffer.constData())
         if self.meter:
             self.meter(samples, len(samples))
         if not (self.capture or collect):

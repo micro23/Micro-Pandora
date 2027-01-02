@@ -217,6 +217,9 @@ class Platform(QObject):
             audio_control = self.audio.new_track
         else:
             self.audio = AudioEngine()
+            if not mobile and not tv:
+                from winamp_eq import DesktopEQ
+                self.audio.equalizer = DesktopEQ(self.audio)
             self.audio.radio_tags = self.audio_session
             audio_control = lambda: Track(self.audio)
         self.backend = None
@@ -397,8 +400,14 @@ class Platform(QObject):
                 details.append(f"Last library lookup · {hits} of {requests} covers cached")
         return "\n".join(details)
 
+    @Property(QObject, constant=True)
+    def desktopEqualizer(self):
+        return getattr(self.audio, "equalizer", None)
+
     @Slot(str)
     def setThemeMode(self, mode):
+        if mode != "winamp" and self.desktopEqualizer and self.desktopEqualizer.engaged:
+            self.desktopEqualizer.off()
         self.themeMode = mode
 
     @Slot(str, str)

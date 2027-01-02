@@ -4,20 +4,21 @@ import subprocess
 import sys
 import tarfile
 
-from stage import HERE, ROOT, assemble
+from stage import HERE, ROOT, assemble, linux_eq
 
 
 def build():
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise SystemExit("Build this archive on a Linux x86-64 host.")
     source = assemble(build_mac_media=False)
+    linux_eq(source)
     dist = ROOT / "dist"
     work = ROOT / "build" / "linux"
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm", "--name", "Micro-Pandora",
          "--distpath", str(dist), "--workpath", str(work / "work"),
          "--specpath", str(work), "--add-data", f"{source / 'assets'}:assets",
-         str(source / "main.py")],
+         "--add-binary", f"{source / 'libwinamp_eq.so'}:.", str(source / "main.py")],
         cwd=ROOT, check=True,
     )
     folder = dist / "Micro-Pandora"

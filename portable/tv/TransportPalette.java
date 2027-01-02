@@ -38,7 +38,32 @@ final class TransportPalette {
     return fallback;
   }
 
+  // Match the LCD and timeline to the selected skin, including light displays.
+  TransportPalette(int display, int text, int trim, int button, int buttonText,
+                   int selection, int selectedText) {
+    base = surface = top = worstSurface = display;
+    icon = time = readable(text, display, luminance(display) > .179 ? 0xff000000 : 0xffffffff);
+    border = playStart = playEnd = button;
+    playGlyph = buttonText;
+    focus = selection;
+    focusIcon = focusActive = selectedText;
+    track = mix(display, time, .24);
+    active = progress = readable(trim,display,time);
+  }
+
   TransportPalette(int theme, boolean artwork, int primary, int secondary, int accent) {
+    if (theme == AlbumBackdrop.WINAMP) {
+      base = surface = top = worstSurface = 0xff000000;
+      border = 0xffbdced6;
+      icon = time = progress = 0xff00ff00;
+      focus = 0xff0000c6;
+      focusIcon = 0xffffffff;
+      active = focusActive = 0xffffd54a;
+      playStart = playEnd = 0xffbdced6;
+      playGlyph = 0xff393942;
+      track = 0xff47475b;
+      return;
+    }
     boolean light = theme == AlbumBackdrop.LIGHT, album = AlbumBackdrop.usesPalette(theme) && artwork;
     final int white = 0xfffafaff, dark = 0xff171923, offWhite = 0xfff5f6f8;
     final int text = light ? 0xff161922 : white;

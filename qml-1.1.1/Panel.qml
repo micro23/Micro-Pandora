@@ -1,5 +1,7 @@
+import "winamp/Catalog.js" as Winamp
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -141,8 +143,11 @@ Item {
   // of the current track. The separate player drawer keeps its list.
   readonly property bool macStationCards: (window.cocoa === true || compactMac && launchStations)
     && !fullscreen && currentTab === "stations"
-  readonly property bool stationGridLayout: macStationCards || (launchStations && !compactMac)
-  readonly property bool sidebarCollapsed: immersive ? !showFullscreenSidebar : singlePaneMac || launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
+  readonly property bool stationGridLayout: !winamp && (macStationCards || (launchStations && !compactMac))
+  // The Winamp playlist stays docked when the player enters fullscreen.
+  // An expanded effect still has its own temporary drawer.
+  readonly property bool fullscreenDrawer: immersive && (!winamp || winampEffect)
+  readonly property bool sidebarCollapsed: fullscreenDrawer ? !showFullscreenSidebar : singlePaneMac || launchStations || closedAfterStationPick || (service && service.stationSidebarCollapsed !== undefined
     ? service.stationSidebarCollapsed : localSidebarCollapsed)
   // True while the window is being moved to another monitor. Quickshell
   // hides and re-shows the window for that; the hide is not a close.
@@ -160,15 +165,63 @@ Item {
 
   readonly property string pluginId: manifest && manifest.id
     ? String(manifest.id) : "io.github.micro23.micro-pandora"
-  readonly property bool useOmarchyTheme: !!(service && service.useOmarchyTheme)
+  property bool winampEffect: false
+  // Only the portable desktop host exposes this hint.
+  function resetWindowLevel() {
+    if (window && window.winampOnTop === true) window.winampOnTop = false
+  }
+  onOpenedChanged: if (!opened) resetWindowLevel()
+  onWinampChanged: {
+    if (!winamp) resetWindowLevel()
+    winampEffect = false
+    if (!winamp && winampBar) {
+      winampBar.shaded = false
+      winampBar.playlistShaded = false
+      playlistOrder = 0
+      winampBar.eqOpen = false
+      if (equalizer.processor?.engaged) equalizer.processor.off()
+    }
+  }
+  readonly property bool winamp: !!service && (service.themeMode !== undefined
+    ? service.themeMode === "winamp" : !!service.winampEnabled)
+  // Color theme transforms may leave the selection almost the same color
+  // as its text. Apply the upstream contrast fallback to desktop rows only.
+  function skinLuminance(hex) {
+    function linear(start) {
+      const x = parseInt(hex.slice(start,start+2),16)/255
+      return x <= .04045 ? x/12.92 : Math.pow((x+.055)/1.055,2.4)
+    }
+    return .2126*linear(1)+.7152*linear(3)+.0722*linear(5)
+  }
+  readonly property int displayedSkin: liveSkins && liveSkins.browsing && winamp
+    ? liveSkins.candidate : (service && service.winampSkin || 0)
+  readonly property var skin: {
+    const original = Winamp.skins[displayedSkin] || Winamp.skins[0]
+    if (!winamp || tv) return original
+    const adjusted = original.slice()
+    for (const slot of [9,11,13]) {
+      const bg = skinLuminance(original[slot])
+      const fg = skinLuminance(original[slot+1])
+      if ((Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05) < 3)
+        adjusted[slot+1] = bg > .179 ? "#000000" : "#ffffff"
+    }
+    return adjusted
+  }
+  readonly property color listSecondary: winamp ? listInk : accentAlt
+  readonly property color listInk: winamp ? skin[10] : foreground
+  readonly property color listMuted: winamp ? Qt.tint(skin[10],Util.alpha(skin[9],.14)) : muted
+  readonly property color listAccent: winamp ? skin[10] : selectionAccent
+  readonly property color skinCase: Qt.tint(skin[2], "#a010101e")
+  readonly property color skinInk: Qt.color(skin[3]).hslLightness < .45 ? Qt.tint(skin[3], "#baffffff") : skin[3]
+  readonly property bool useOmarchyTheme: winamp || !!(service && service.useOmarchyTheme)
   readonly property var artPalette: (!useOmarchyTheme && service && service.artPalette) || ({})
   readonly property bool lightTheme: Commons.Color.background.hslLightness > 0.55
-  property color foreground: artPalette.foreground
+  property color foreground: winamp ? skinInk : artPalette.foreground
     || (!useOmarchyTheme && lightTheme ? "#f4f4f6" : Commons.Color.foreground)
-  property color background: artPalette.background
+  property color background: winamp ? "#060608" : artPalette.background
     || (!useOmarchyTheme && lightTheme ? Qt.tint("#15171d", Util.alpha(Commons.Color.background, 0.08)) : Commons.Color.background)
   property color alternateSurface: artPalette.backgroundAlt || background
-  property color accent: artPalette.accent
+  property color accent: winamp ? Qt.tint(skin[4], "#40ffffff") : artPalette.accent
     || (!useOmarchyTheme && lightTheme ? Qt.tint(Commons.Color.accent, Qt.rgba(1, 1, 1, 0.55)) : Commons.Color.accent)
   property color accentAlt: artPalette.accentAlt || Qt.tint(accent, Util.alpha(foreground, 0.36))
   readonly property color selectionAccent: useOmarchyTheme ? accent : volumeAccent
@@ -206,7 +259,7 @@ Item {
     : Qt.tint(Util.alpha(background, windowLook.opaque ? 1 : 0.8), Qt.rgba(0, 0, 0, 0.35))
   readonly property bool artworkStage: currentTab === "nowplaying" && hasTrack
     && !liveRadio && !visualizer.visualizing && !useOmarchyTheme
-  readonly property color controlSurface: useOmarchyTheme ? background
+  readonly property color controlSurface: winamp ? skinCase : useOmarchyTheme ? background
     : artworkStage && artPalette.background ? Qt.darker(background, 1.55) : "#05070a"
 
   // Keep ink and surfaces on the same frame during light/dark changes.
@@ -362,6 +415,19 @@ Item {
     return Api.mergeStationResults(all, matches, radioTerm, radioResults)
   }
 
+  property int playlistOrder: 0
+  function orderEditor(order) {
+    const pin = browseTarget === "nowplaying" ? pinnedStations[pinCursor]?.path : ""
+    const station = browseTarget === "stations" ? cursorPath() : ""
+    playlistOrder = order
+    if (pin) pinCursor = stationIndex(pinnedStations,pin)
+    if (station) stationCursor = stationIndex(unpinnedStations,station)
+    Qt.callLater(function() {
+      if (pin) pinnedFlick.positionViewAtIndex(root.pinCursor,ListView.Contain)
+      if (station) root.scrollSidebarToCursor()
+      keyRoot.forceActiveFocus()
+    })
+  }
   readonly property var pinnedStations: copyStations(service ? service.pinnedStations : null)
   readonly property var unpinnedStations: copyStations(service ? service.unpinnedStations : null)
   readonly property var keyboardStations: currentTab === "stations" ? filteredStations : unpinnedStations
@@ -445,6 +511,8 @@ Item {
       else target.showNormal()
     } else {
       fullscreenRestoreVisibility = target.visibility
+      if (winamp && !tv && window.cocoa === true && typeof window.watchWinampFullscreen === "function")
+        window.watchWinampFullscreen()
       target.showFullScreen()
     }
   }
@@ -455,7 +523,7 @@ Item {
   }
 
   function pageTitle() {
-    if (currentTab === "stations") return "Stations"
+    if (currentTab === "stations") return winamp ? "PLAYLIST EDITOR" : "Stations"
     if (currentTab === "setup") return "Preferences"
     if (liveRadio) return "Live radio"
     return ""
@@ -517,7 +585,7 @@ Item {
       else focusSearch()
       return
     }
-    if (immersive) {
+    if (fullscreenDrawer) {
       showFullscreenSidebar = !showFullscreenSidebar
       return
     }
@@ -550,6 +618,8 @@ Item {
     var out = []
     if (!src) return out
     for (var i = 0; i < src.length; i++) out.push(src[i])
+    if (winamp && playlistOrder)
+      out.sort((a,b) => playlistOrder * String(a.name || "").localeCompare(String(b.name || "")))
     return out
   }
 
@@ -577,6 +647,7 @@ Item {
   }
 
   function pinnedList() {
+    if (winamp) return pinnedStations
     var src = service && service.pinnedStations
     var out = []
     if (!src) return out
@@ -725,7 +796,7 @@ Item {
   }
 
   function cycleRegion() {
-    if (sidebarCollapsed) {
+    if (sidebarCollapsed || workspace.strip) {
       if (currentTab === "stations") closeSearch()
       else if (currentTab === "setup") chooseTab("nowplaying")
       browseTarget = "player"
@@ -792,6 +863,7 @@ Item {
   }
   onPresentedChanged: if (service) service.lyricsPanelVisible = presented
   onCurrentTabChanged: {
+    if (currentTab !== "nowplaying") winampEffect = false
     if (!hasTrack && currentTab === "nowplaying") {
       focusSearch()
       return
@@ -974,11 +1046,30 @@ Item {
         }
       }
 
+      // The popup owns keyboard focus. The active player itself previews each look.
+      WinampPicker {
+        id: liveSkins
+        live: true
+        livePalette: root.skin
+        service: root.service
+        visible: false
+        readonly property bool available: root.presented && root.winamp && !root.tv
+          && root.currentTab === "nowplaying" && !root.shortcutHelpOpen && !stationHelp.visible
+        onAvailableChanged: if (!available && browsing) dismiss()
+      }
+      Shortcut {
+        sequence: "Ctrl+K"
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: liveSkins.available && !liveSkins.browsing && !winampBar.menuActive && skinDesk.active
+        onActivated: liveSkins.openBrowser()
+      }
       Shortcut {
         sequence: "V"
         context: Qt.WindowShortcut
         autoRepeat: false
         enabled: root.presented && root.effectsAvailable && !root.shortcutHelpOpen && !stationHelp.visible
+          && !(root.winamp && !root.tv && root.currentTab === "nowplaying")
           && root.currentTab !== "setup"
           && !(stationSearch.visible && stationSearch.activeFocus)
         onActivated: {
@@ -991,7 +1082,7 @@ Item {
         sequence: "Ctrl+F"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.shortcutHelpOpen && !stationHelp.visible
+        enabled: root.opened && !root.shortcutHelpOpen && !stationHelp.visible && !liveSkins.browsing
         onActivated: root.toggleFullscreen()
       }
 
@@ -999,7 +1090,7 @@ Item {
         sequence: "L"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.presented && (!root.liveRadio || !!root.service.lyricsKey) && !root.shortcutHelpOpen && !stationHelp.visible
+        enabled: root.presented && !liveSkins.browsing && (!root.liveRadio || !!root.service.lyricsKey) && !root.shortcutHelpOpen && !stationHelp.visible
           && root.currentTab !== "setup"
           && !(stationSearch.visible && stationSearch.activeFocus)
         onActivated: root.toggleLyrics()
@@ -1009,7 +1100,7 @@ Item {
         sequence: "S"
         context: Qt.WindowShortcut
         autoRepeat: false
-        enabled: root.opened && !root.shortcutHelpOpen && !stationHelp.visible
+        enabled: root.opened && !liveSkins.browsing && !root.shortcutHelpOpen && !stationHelp.visible
           && !(keyRoot.Window.window && (keyRoot.Window.window.activeFocusItem instanceof TextInput
             || keyRoot.Window.window.activeFocusItem instanceof TextEdit))
         onActivated: root.toggleSidebar()
@@ -1017,7 +1108,7 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        if (stationHelp.visible) return
+        if (stationHelp.visible || liveSkins.browsing) return
         if (Api.handleMediaKey(event, root.service, root.toggleMute)) {
           event.accepted = true
           return
@@ -1027,6 +1118,11 @@ Item {
         var typing = activeItem instanceof TextInput || activeItem instanceof TextEdit
 
         var back = event.key === Qt.Key_Escape || (root.tv && event.key === Qt.Key_Back)
+        if (back && root.winampEffect) {
+          root.winampEffect = false
+          event.accepted = true
+          return
+        }
         if (event.key === Qt.Key_Escape && Qt.platform.os === "windows") {
           if (!event.isAutoRepeat) root.windowsBack()
           event.accepted = true
@@ -1088,6 +1184,12 @@ Item {
             root.dismissShortcutHelp()
             event.accepted = true
           }
+          return
+        }
+
+        if (!typing && liveSkins.available && skinDesk.active && !winampBar.menuActive
+            && !visualizerPicker.popupOpen && winampBar.handlePlayerKey(event)) {
+          event.accepted = true
           return
         }
 
@@ -1166,7 +1268,8 @@ Item {
             && !root.tv && event.key === Qt.Key_Up
             && (root.browseTarget === "stations" && root.stationCursor === 0
             || root.browseTarget === "nowplaying" && root.pinCursor === 0)) {
-          drawerSearch.forceActiveFocus()
+          if (playlistTools.visible) playlistFind.forceActiveFocus()
+          else drawerSearch.forceActiveFocus()
           event.accepted = true
         } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
           // While editing a filter, Left/Right move the caret. Up/Down
@@ -1188,6 +1291,18 @@ Item {
           event.accepted = true
         } else if (typing) {
           return
+        } else if (root.winamp && root.currentTab === "nowplaying" && event.modifiers === Qt.NoModifier
+            && (root.tv || (skinDesk.active && !winampBar.menuActive))
+            && ([Qt.Key_X, Qt.Key_C, Qt.Key_V, Qt.Key_B].includes(event.key) || (!root.tv && [Qt.Key_J, Qt.Key_Z].includes(event.key)))) {
+          if (!event.isAutoRepeat && root.service) {
+            if (event.key === Qt.Key_Z) winampBar.previousStation()
+            if (event.key === Qt.Key_J) root.focusSearch()
+            if (event.key === Qt.Key_X && !root.service.playing && root.service.canTogglePlayback) root.service.play()
+            if (event.key === Qt.Key_C && root.service.playing && root.service.canTogglePlayback) root.service.pause()
+            if (event.key === Qt.Key_V && root.service.canStop) root.service.stopPlayback()
+            if (event.key === Qt.Key_B && root.service.canGoNext) root.service.next()
+          }
+          event.accepted = true
         } else if (event.key === Qt.Key_Space && event.modifiers === Qt.NoModifier) {
           if (!event.isAutoRepeat && root.service) root.service.togglePlayback()
           event.accepted = true
@@ -1218,7 +1333,24 @@ Item {
 
         Item {
           id: workspace
+          anchors.leftMargin: liveSkins.drawerWidth
           readonly property bool roomy: width >= Style.space(1120)
+          // Dock the same editor below the player when it fits. Measure against
+          // the unsplit workspace so a resize cannot feed back into the decision.
+          readonly property bool modernFace: root.winamp && !root.winampEffect
+            && root.currentTab === "nowplaying" && root.displayedSkin > 40
+          readonly property real playerSpan: winampBar.zoom > 0 ? Math.min(width,354*winampBar.zoom) : width
+          readonly property real skinHeight: Math.ceil(playerSpan /
+            (winampBar.shaded ? root.skin[16][0] : root.skin[1]))
+          readonly property real playerSpace: skinHeight + (modernFace ? 0 : pageHeader.height + Style.space(10))
+          readonly property bool strip: winampBar.playlistShaded && winampBar.visible && !root.sidebarCollapsed
+          onStripChanged: if (strip) {
+            root.browseTarget = "player"
+            keyRoot.forceActiveFocus()
+          }
+          readonly property bool stackPlaylist: !strip && root.winamp && !winampBar.eqOpen && !root.winampEffect && !root.sidebarCollapsed
+            && root.currentTab === "nowplaying" && !root.singlePaneMac && !root.launchStations
+            && !lyricsStage.visible && height-playerSpace >= Style.space(root.pinnedStations.length ? 420 : 320)
           z: visualizerPicker.popupOpen ? 30 : 0
           anchors.left: parent.left
           anchors.right: parent.right
@@ -1248,6 +1380,84 @@ Item {
             font.weight: Font.DemiBold
           }
 
+          component EditorButton: Controls.Button {
+            property color ink: down || hovered ? root.skin[12] : root.skin[14]
+            background: Rectangle {
+              color: parent.down || parent.hovered ? root.skin[11] : root.skin[13]
+              border.color: root.skin[2]
+            }
+            contentItem: Text {
+              text: parent.text
+              color: parent.ink
+              horizontalAlignment: Text.AlignHCenter
+              verticalAlignment: Text.AlignVCenter
+              font.pixelSize: Style.space(14)
+              fontSizeMode: Text.HorizontalFit
+            }
+          }
+
+          Rectangle {
+            id: stripDock
+            objectName: "editorStrip"
+            visible: workspace.strip
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Style.space(32)
+            color: root.skin[2]
+            border.color: root.skin[13]
+            Image {
+              anchors.fill: parent
+              source: stripDock.visible && winampBar.playlistArt ? Qt.resolvedUrl("winamp/"+winampBar.playlistArt) : ""
+            }
+            RowLayout {
+              anchors.fill: parent
+              anchors.margins: Style.space(4)
+              spacing: Style.space(4)
+              EditorButton {
+                Layout.preferredWidth: Style.space(25)
+                Layout.fillHeight: true
+                text: "≡"
+                Accessible.name: "Playlist file menu"
+                onClicked: winampBar.editorMenu(0,this)
+              }
+              Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: root.skin[9]
+                FullLabel {
+                  objectName: "stripStation"
+                  anchors.fill: parent
+                  anchors.leftMargin: Style.space(6)
+                  anchors.rightMargin: Style.space(6)
+                  color: root.skin[10]
+                  font.pixelSize: Style.space(15)
+                  text: {
+                    if (!stripDock.visible || !root.service?.stationPath) return "PLAYLIST EDITOR"
+                    const rows = root.pinnedStations.concat(root.unpinnedStations)
+                    const i = root.stationIndex(rows,root.service.stationPath)
+                    return i < 0 ? root.service.stationName : (i+1)+".  "+rows[i].name
+                  }
+                }
+                TapHandler { onDoubleTapped: winampBar.playlistShaded = false }
+              }
+              EditorButton {
+                objectName: "restoreEditor"
+                Layout.preferredWidth: Style.space(25)
+                Layout.fillHeight: true
+                text: "□"
+                Accessible.name: "Restore Playlist Editor"
+                onClicked: winampBar.playlistShaded = false
+              }
+              EditorButton {
+                Layout.preferredWidth: Style.space(25)
+                Layout.fillHeight: true
+                text: "×"
+                Accessible.name: "Hide Playlist Editor"
+                onClicked: root.toggleSidebar()
+              }
+            }
+          }
+
           Item {
             id: sidebarSlot
             objectName: "stationSidebar"
@@ -1259,33 +1469,114 @@ Item {
             Component.onCompleted: if (visible && width > 0) openedOnce = true
             visible: !root.launchStations && !root.singlePaneMac
             anchors.left: parent.left
-            width: root.sidebarCollapsed ? 0 : workspace.sidebarWidth + Style.space(root.compactMac ? 8 : 12)
-            height: parent.height
+            y: workspace.stackPlaylist ? workspace.playerSpace + Style.space(4) : 0
+            width: root.sidebarCollapsed || workspace.strip ? 0 : workspace.stackPlaylist ? parent.width
+              : workspace.sidebarWidth + Style.space(root.compactMac ? 8 : 12)
+            height: parent.height - y
             clip: true
             Behavior on width {
-              enabled: !root.launchStations && !root.singlePaneMac && root.currentTab !== "stations"
+              enabled: !root.winamp && !root.launchStations && !root.singlePaneMac && root.currentTab !== "stations"
               NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic }
             }
 
             DeckSurface {
               id: sidebar
-              width: workspace.sidebarWidth
+              width: workspace.stackPlaylist ? parent.width : workspace.sidebarWidth
               height: parent.height
               visible: sidebarSlot.width > 0
               enabled: !root.sidebarCollapsed
-              baseColor: Qt.tint(root.surface, Util.alpha(root.selectionAccent, 0.11))
-              accent: root.accentAlt
+              baseColor: Qt.tint(root.surface, Util.alpha(root.listAccent, 0.11))
+              accent: root.listSecondary
               secondaryAccent: root.detailAccent
-              themed: true
+              themed: !root.winamp
               litEdge: true
-              radius: Style.space(16)
+              radius: root.winamp ? 0 : Style.space(16)
+
+              Image {
+                anchors.fill: parent
+                visible: root.winamp
+                source: visible && root.skin[7] ? Qt.resolvedUrl("winamp/" + root.skin[7]) : ""
+                Rectangle {
+                  anchors.fill: parent
+                  anchors.margins: Style.space(7)
+                  color: root.skin[9]
+                }
+              }
 
               ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Style.space(root.compactMac ? 8 : 12)
                 spacing: Style.space(root.compactMac ? 5 : 10)
 
+                Rectangle {
+                  visible: root.winamp
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: Style.space(31)
+                  color: root.skin[9]
+                  Column {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    spacing: 2
+                    Repeater {
+                      model: 5
+                      Rectangle { width: parent.width; height: 2; color: root.skin[4] }
+                    }
+                  }
+                  Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, playlistCaption.implicitWidth + Style.space(12))
+                    height: parent.height
+                    color: root.skin[9]
+                    Text {
+                      textFormat: Text.PlainText
+                      id: playlistCaption
+                      anchors.fill: parent
+                      horizontalAlignment: Text.AlignHCenter
+                      verticalAlignment: Text.AlignVCenter
+                      color: root.listInk
+                      font.bold: true
+                      font.pixelSize: Style.space(15)
+                      fontSizeMode: Text.HorizontalFit
+                      text: "PLAYLIST EDITOR"
+                    }
+                  }
+                  MouseArea {
+                    objectName: "editorTitle"
+                    anchors.fill: parent
+                    enabled: winampBar.visible
+                    onDoubleClicked: winampBar.playlistShaded = true
+                  }
+                }
+                Rectangle {
+                  visible: winampBar.visible && !root.tv
+                  Layout.fillWidth: true
+                  Layout.preferredHeight: Style.space(25)
+                  gradient: Gradient {
+                    GradientStop { position: 0; color: winampBar.menuColors[0] }
+                    GradientStop { position: .5; color: winampBar.menuColors[1] }
+                    GradientStop { position: 1; color: winampBar.menuColors[2] }
+                  }
+                  Row {
+                    anchors.fill: parent
+                    Repeater {
+                      model: ["File","Playlist","Sort","Help"]
+                      EditorButton {
+                        required property int index
+                        required property string modelData
+                        objectName: "editor"+modelData
+                        text: modelData
+                        padding: 1
+                        ink: down || hovered ? root.skin[12] : winampBar.menuColors[3]
+                        background: Rectangle { color: parent.down || parent.hovered ? root.skin[11] : "transparent" }
+                        width: Math.min(parent.width,Style.space(207)) * [0.2,0.33,0.22,0.25][index]
+                        height: parent.height
+                        onClicked: winampBar.editorMenu(index,this)
+                      }
+                    }
+                  }
+                }
                 RowLayout {
+                  visible: !root.winamp
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.space(root.compactMac ? 31 : 41)
                   spacing: Style.space(9)
@@ -1294,8 +1585,8 @@ Item {
                     Layout.preferredWidth: Style.space(33)
                     Layout.preferredHeight: Style.space(33)
                     radius: Style.space(9)
-                    color: Util.alpha(root.accentAlt, 0.15)
-                    border.color: Util.alpha(root.accentAlt, 0.34)
+                    color: Util.alpha(root.listSecondary, 0.15)
+                    border.color: Util.alpha(root.listSecondary, 0.34)
                     border.width: 1
 
                     OpticalGlyph {
@@ -1303,7 +1594,7 @@ Item {
                       width: Style.space(18)
                       height: width
                       text: "󰝚"
-                      color: root.accentAlt
+                      color: root.listSecondary
                       fontFamily: root.fontFamily
                       fontSize: Style.font.iconLarge
                     }
@@ -1313,7 +1604,7 @@ Item {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: "Stations"
-                    color: root.foreground
+                    color: root.listInk
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.title * 1.54
                     fontSizeMode: Text.HorizontalFit
@@ -1323,6 +1614,7 @@ Item {
                 }
 
                 RowLayout {
+                  visible: !root.winamp || root.tv
                   Layout.fillWidth: true
                   spacing: Style.space(6)
 
@@ -1332,7 +1624,7 @@ Item {
                     objectName: "searchStationSidebarButton"
                     Layout.fillWidth: true
                     Layout.preferredHeight: Style.space(root.compactMac ? 35 : 43)
-                    text: sidebar.width < Style.space(244) ? "Search" : "Search stations"
+                    text: root.winamp ? "FIND" : sidebar.width < Style.space(244) ? "Search" : "Search stations"
                     focusable: true
                     KeyNavigation.tab: drawerAdd
                     Keys.onRightPressed: {
@@ -1341,11 +1633,17 @@ Item {
                     Keys.onDownPressed: root.focusDrawerRows()
                     Accessible.name: "Search stations"
                     tooltipText: "Search stations · F or /"
-                    iconText: "󰍉"
-                    foreground: root.muted
-                    accent: root.accentAlt
+                    iconText: root.winamp ? "" : "󰍉"
+                    foreground: root.winamp ? root.skin[hot || activeFocus ? 12 : 14] : root.listMuted
+                    accent: root.listSecondary
                     active: root.currentTab === "stations" && root.stationMode === "library"
                     bordered: true
+                    Binding {
+                      target: drawerSearch
+                      property: "color"
+                      when: root.winamp
+                      value: root.skin[drawerSearch.hot || drawerSearch.activeFocus ? 11 : 13]
+                    }
                     onClicked: root.focusSearch()
                   }
 
@@ -1354,15 +1652,21 @@ Item {
                     objectName: "addStationSidebarButton"
                     Layout.preferredWidth: Math.min(Style.space(74), implicitWidth)
                     Layout.preferredHeight: Style.space(root.compactMac ? 35 : 43)
-                    radius: Style.space(9)
+                    radius: root.winamp ? 0 : Style.space(9)
                     horizontalPadding: Style.space(7)
-                    text: "Add"
-                    iconText: "󰐕"
+                    text: root.winamp ? "ADD" : "Add"
+                    iconText: root.winamp ? "" : "󰐕"
                     fontSize: Style.font.body
                     fontFamily: root.displayFamily
-                    foreground: root.foreground
+                    foreground: root.winamp ? root.skin[hot || activeFocus ? 12 : 14] : root.listInk
                     accent: root.accent
                     bordered: true
+                    Binding {
+                      target: drawerAdd
+                      property: "color"
+                      when: root.winamp
+                      value: root.skin[drawerAdd.hot || drawerAdd.activeFocus ? 11 : 13]
+                    }
                     focusable: true
                     tooltipText: root.personalStations ? "Add personal music"
                       : root.radioAvailable ? "Add a Pandora or live radio station" : "Add station from Pandora"
@@ -1374,17 +1678,18 @@ Item {
                 }
 
                 DeckSurface {
+                  visible: !root.winamp || root.pinnedStations.length > 0 || !!root.service?.pinsError
                   Layout.fillWidth: true
                   // Always leave room for a full row beneath the title.
                   Layout.minimumHeight: Style.space(root.compactMac ? 78 : 90)
                   Layout.preferredHeight: Style.space(43) + Math.min(pinnedFlick.rowsHeight,
                     root.compactMac ? Style.space(sidebar.height >= Style.space(390) ? 75 : 36)
                                     : Math.max(Style.space(47), sidebar.height * 0.22))
-                  baseColor: root.surface
+                  baseColor: root.winamp ? root.skin[9] : root.surface
                   color: "transparent"
-                  borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
-                  accent: root.accentAlt
-                  themed: true
+                  borderSpec: emphasized ? Border.flat(Util.alpha(root.listAccent, 0.42), 1) : Border.none()
+                  accent: root.listSecondary
+                  themed: !root.winamp
                   secondaryAccent: root.detailAccent
                   materialOpacity: 0.44
                   emphasized: root.browseTarget === "nowplaying" && root.pinCursor >= 0
@@ -1396,8 +1701,8 @@ Item {
 
                     Text {
                       textFormat: Text.PlainText
-                      text: "My list"
-                      color: root.accentAlt
+                      text: root.winamp ? "PINNED" : "My list"
+                      color: root.listSecondary
                       leftPadding: Style.space(5)
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.18
@@ -1409,7 +1714,7 @@ Item {
                       objectName: "pinnedStationList"
                       Layout.fillWidth: true
                       Layout.fillHeight: true
-                      readonly property real rowHeight: Style.space(root.compactMac ? 35 : 47)
+                      readonly property real rowHeight: Style.space(root.winamp ? 32 : root.compactMac ? 35 : 47)
                       readonly property string pinsError: root.service ? root.service.pinsError : ""
                       readonly property bool showHint: count === 0 || pinsError !== ""
                       // The header wraps to the list width. Keep that text out
@@ -1432,7 +1737,7 @@ Item {
                           leftPadding: Style.space(5)
                           text: pinnedFlick.pinsError || (Qt.platform.os === "osx"
                             ? "Pin with ⌘P or right-click" : "Pin with Ctrl+P or right-click")
-                          color: pinnedFlick.pinsError ? Commons.Color.urgent : root.muted
+                          color: pinnedFlick.pinsError ? Commons.Color.urgent : root.listMuted
                           font.family: root.displayFamily
                           font.pixelSize: Style.font.body
                           wrapMode: Text.Wrap
@@ -1443,9 +1748,18 @@ Item {
                         required property int index
                         readonly property var pin: root.pinnedStations[index]
                         objectName: "drawerPin_" + index
+                        desktopEditor: root.winamp && !root.tv && root.currentTab === "nowplaying"
+                        onSelectRow: {
+                          root.browseTarget = "nowplaying"
+                          root.pinCursor = index
+                          keyRoot.forceActiveFocus()
+                        }
+                        Accessible.description: desktopEditor ? "Click to select, double-click or press Enter to play. Right-click to unpin" : "Right-click to unpin"
+                        playlistNumber: index + 1
                         width: pinnedFlick.width
                         centeredTitle: pin && pin.name ? pin.name : "Station"
                         stationRow: true
+                        winampColors: root.winamp ? root.skin : null
                         pinnedInDrawer: true
                         height: pinnedFlick.rowHeight
                         stationKey: pin && pin.path || ""
@@ -1453,11 +1767,10 @@ Item {
                         thumbnail: pin && pin.thumbnail || ""
                         cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
                         playingStation: currentStation && !!(root.service && root.service.playing)
-                        foreground: root.foreground
-                        accent: root.selectionAccent
+                        foreground: root.listInk
+                        accent: root.listAccent
                         active: root.isPinnedCursor(index)
                         currentStation: !!(pin && root.service && pin.path === root.service.stationPath)
-                        Accessible.description: "Right-click to unpin"
                         onClicked: {
                           root.browseTarget = "nowplaying"
                           root.pinCursor = index
@@ -1474,11 +1787,11 @@ Item {
                   Layout.fillWidth: true
                   Layout.fillHeight: true
                   Layout.minimumHeight: Style.space(root.compactMac ? 70 : 94)
-                  baseColor: root.surface
+                  baseColor: root.winamp ? root.skin[9] : root.surface
                   color: "transparent"
-                  borderSpec: emphasized ? Border.flat(Util.alpha(root.selectionAccent, 0.42), 1) : Border.none()
+                  borderSpec: emphasized ? Border.flat(Util.alpha(root.listAccent, 0.42), 1) : Border.none()
                   accent: root.accent
-                  themed: true
+                  themed: !root.winamp
                   secondaryAccent: root.detailAccent
                   materialOpacity: 0.44
                   emphasized: root.browseTarget === "stations"
@@ -1490,8 +1803,8 @@ Item {
 
                     Text {
                       textFormat: Text.PlainText
-                      text: "Your stations"
-                      color: root.accent
+                      text: root.winamp ? "STATIONS   /   " + root.unpinnedStations.length : "Your stations"
+                      color: root.winamp ? root.listInk : root.accent
                       leftPadding: Style.space(5)
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.18
@@ -1519,20 +1832,28 @@ Item {
                           required property int index
                           required property var modelData
                           objectName: "drawerStation_" + index
+                          desktopEditor: root.winamp && !root.tv && root.currentTab === "nowplaying"
+                          onSelectRow: {
+                            root.browseTarget = "stations"
+                            root.stationCursor = index
+                            keyRoot.forceActiveFocus()
+                          }
+                          Accessible.description: desktopEditor ? "Click to select, double-click or press Enter to play. Right-click to pin" : "Right-click to pin"
+                          playlistNumber: index + 1 + root.pinnedStations.length
                           width: stationFlick.width
                           centeredTitle: modelData.name || "Station"
                           stationRow: true
-                          height: Style.space(root.compactMac ? 35 : 47)
+                          winampColors: root.winamp ? root.skin : null
+                          height: Style.space(root.winamp ? 32 : root.compactMac ? 35 : 47)
                           stationKey: modelData.path || ""
                           broadcastBadge: Api.broadcastBadge(modelData)
                           thumbnail: modelData.thumbnail || ""
                           cachedThumbnail: root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : ""
                           playingStation: currentStation && !!(root.service && root.service.playing)
-                          foreground: root.foreground
-                          accent: root.selectionAccent
+                          foreground: root.listInk
+                          accent: root.listAccent
                           active: root.isCursor(modelData.path)
                           currentStation: !!(root.service && modelData.path === root.service.stationPath)
-                          Accessible.description: "Right-click to pin"
                           onClicked: {
                             root.chooseTab("nowplaying")
                             root.stationCursor = index
@@ -1553,7 +1874,7 @@ Item {
                           : "All stations are pinned in My list."
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        color: root.muted
+                        color: root.listMuted
                         font.family: root.displayFamily
                         font.pixelSize: Style.font.bodySmall
                       }
@@ -1561,16 +1882,97 @@ Item {
                   }
                 }
 
+                RowLayout {
+                  id: playlistTools
+                  objectName: "playlistTools"
+                  visible: root.winamp && !root.tv
+                  Layout.fillWidth: true
+                  Layout.minimumHeight: Style.space(34)
+                  Layout.maximumHeight: Style.space(34)
+                  Layout.preferredHeight: Style.space(34)
+                  spacing: Style.space(4)
+                  component Tool: Controls.Button {
+                    id: tool
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Style.space(51)
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: Style.space(100)
+                    Layout.preferredHeight: Style.space(34)
+                    padding: 0
+                    Keys.onUpPressed: root.focusDrawerRows()
+                    background: Rectangle {
+                      radius: 3
+                      border.color: tool.activeFocus ? root.skin[4] : root.skin[14]
+                      color: root.skin[tool.down || tool.hovered || tool.activeFocus ? 11 : 13]
+                      Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 2
+                        height: 1
+                        color: "#66ffffff"
+                      }
+                    }
+                    contentItem: Text {
+                      textFormat: Text.PlainText
+                      text: tool.text
+                      color: root.skin[tool.down || tool.hovered || tool.activeFocus ? 12 : 14]
+                      font.bold: true
+                      font.pixelSize: Style.space(12)
+                      fontSizeMode: Text.HorizontalFit
+                      minimumPixelSize: 8
+                      verticalAlignment: Text.AlignVCenter
+                      horizontalAlignment: Text.AlignHCenter
+                    }
+                  }
+                  Tool {
+                    id: playlistAdd
+                    objectName: "playlistAdd"
+                    text: "ADD"
+                    Accessible.name: root.personalStations ? "Add music" : "Add station"
+                    KeyNavigation.right: playlistFind
+                    onClicked: root.focusAddStation()
+                  }
+                  Tool {
+                    id: playlistFind
+                    objectName: "playlistFind"
+                    text: "FIND"
+                    Accessible.name: "Find station"
+                    KeyNavigation.right: playlistPin
+                    onClicked: root.focusSearch()
+                  }
+                  Tool {
+                    id: playlistPin
+                    objectName: "playlistPin"
+                    enabled: !!root.service?.connected && !!root.service.stationPath
+                    text: root.service?.isPinned(root.service.stationPath) ? "UNPIN" : "PIN"
+                    Accessible.name: text === "PIN" ? "Pin current station" : "Unpin current station"
+                    KeyNavigation.right: playlistSettings
+                    onClicked: winampBar.pinStation()
+                  }
+                  Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
+                  Tool {
+                    id: playlistSettings
+                    objectName: "playlistSettings"
+                    text: liveSkins.available ? "SKINS" : root.currentTab === "setup" ? "BACK" : "SETUP"
+                    Accessible.name: liveSkins.available ? "Browse skins" : root.currentTab === "setup" ? "Back" : "Preferences"
+                    onClicked: {
+                      if (liveSkins.available) liveSkins.openBrowser()
+                      else if (root.currentTab === "setup") root.leavePreferences()
+                      else root.chooseTab("setup")
+                    }
+                  }
+                }
                 StationTile {
                   repairService: root.service
                   objectName: "sidebarPreferencesButton"
-                  visible: !root.compactMac // Preferences stays in the top toolbar.
+                  visible: (!root.winamp || root.tv) && !root.compactMac // Preferences stays in the top toolbar.
                   Layout.fillWidth: true
                   Layout.preferredHeight: Style.space(40)
                   text: root.updater && root.updater.updateAvailable ? "Preferences · Update available" : "Preferences"
                   iconText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
-                  foreground: root.accentAlt
-                  accent: root.accentAlt
+                  foreground: root.listSecondary
+                  accent: root.listSecondary
                   active: root.currentTab === "setup"
                   onClicked: root.currentTab === "setup" ? root.leavePreferences() : root.chooseTab("setup")
                 }
@@ -1579,9 +1981,10 @@ Item {
           }
 
           Item {
-            anchors.left: sidebarSlot.right
+            anchors.left: workspace.stackPlaylist ? parent.left : sidebarSlot.right
             anchors.right: parent.right
-            height: parent.height
+            height: workspace.stackPlaylist ? workspace.playerSpace
+              : parent.height - (workspace.strip ? stripDock.height + Style.space(4) : 0)
 
             // Keep the frameless desktop window draggable from unused toolbar space.
             // This sits underneath the controls so buttons continue to receive clicks.
@@ -1597,16 +2000,67 @@ Item {
               onPressed: window.startSystemMove()
             }
 
+            WinampBar {
+              id: winampBar
+              integrated: workspace.modernFace
+              canStayAbove: root.winamp && !root.tv && window.canStayAbove === true
+              onTop: canStayAbove && window.winampOnTop === true
+              onToggleOnTop: if (canStayAbove) window.winampOnTop = !window.winampOnTop
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              height: pageHeader.height
+              visible: root.winamp && root.currentTab === "nowplaying"
+              desktop: true
+              skin: root.skin
+              service: root.service
+              modes: visualizer.modeNames
+              onChosen: slot => {
+                root.selectVisualizer(visualizer.modeOrder[slot])
+                root.winampEffect = visualizer.visualizing
+              }
+              eqAvailable: !!equalizer.processor
+              playlistVisible: !root.sidebarCollapsed
+              onPlaylistVisibleChanged: if (!playlistVisible) playlistShaded = false
+              playlistOrder: root.playlistOrder
+              rowSelected: root.browseTarget === "stations" ? !!root.unpinnedStations[root.stationCursor]
+                : root.browseTarget === "nowplaying" && !!root.pinnedStations[root.pinCursor]
+              onPlaySelection: if (rowSelected) root.activateCursorStation()
+              onSortPlaylist: order => root.orderEditor(order)
+              onPlaylistHelp: root.openShortcutHelp()
+              fullScreen: root.fullscreen
+              personal: root.personalStations
+              onFindStation: root.focusSearch()
+              onAddStation: root.focusAddStation()
+              onMuteRequested: root.toggleMute()
+              onPinStation: {
+                if (root.service?.stationPath)
+                  root.service.togglePin(root.stationWithId(root.service.stationPath,root.service.stationName))
+              }
+              onShadedChanged: {
+                root.winampEffect = false
+                if (shaded) eqOpen = false
+              }
+              onEqOpenChanged: if (eqOpen) root.winampEffect = false
+              onLyricsRequested: root.toggleLyrics()
+              onExpandRequested: root.toggleFullscreen()
+              onStationsRequested: root.toggleSidebar()
+              onSkinsRequested: Qt.callLater(function() { if (liveSkins.available) liveSkins.openBrowser() })
+              onSettingsRequested: root.chooseTab("setup")
+              onCloseRequested: root.requestClose()
+            }
             RowLayout {
               id: pageHeader
+              visible: !winampBar.visible
               z: visualizerPicker.popupOpen ? 30 : 1
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
-              height: Style.space(root.compactMac ? 38 : 44)
+              height: workspace.modernFace ? 0 : Style.space(root.compactMac ? 38 : 44)
               spacing: Style.space(root.compactMac ? 5 : 8)
 
               TransportButton {
+                winampColors: root.winamp ? root.skin : null
                 id: sidebarToggle
                 focusable: true
                 visible: !root.launchStations && (!root.singlePaneMac || root.currentTab === "nowplaying")
@@ -1642,7 +2096,7 @@ Item {
                     color: "transparent"
                     radius: Style.space(2)
                     border.width: 1
-                    border.color: root.accentAlt
+                    border.color: root.winamp ? sidebarToggle.skinGlyph : root.accentAlt
 
                     Rectangle {
                       width: Style.space(5)
@@ -1658,7 +2112,7 @@ Item {
                   Text {
                     textFormat: Text.PlainText
                     text: "Stations"
-                    color: root.foreground
+                    color: root.winamp ? sidebarToggle.skinGlyph : root.foreground
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: root.displayFamily
                     font.pixelSize: Style.font.body * 1.15
@@ -1816,6 +2270,7 @@ Item {
                   spacing: Style.space(2)
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     objectName: "headerPreferencesButton"
                     focusable: true
                     glyphText: root.updater && root.updater.updateAvailable ? "󰚰" : "󰒓"
@@ -1828,6 +2283,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     glyphText: "󰋗"
                     controlSize: Style.space(workspace.roomy ? 40 : root.windowsWindowControls ? 33 : 36)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
@@ -1839,6 +2295,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     visible: root.windowsWindowControls
                     glyphText: "−"
                     controlSize: Style.space(workspace.roomy ? 40 : root.windowsWindowControls ? 33 : 36)
@@ -1851,6 +2308,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     id: maximizeWindowControl
                     visible: root.windowsWindowControls
                     enabled: !root.fullscreen
@@ -1895,6 +2353,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     readonly property bool fullscreen: root.fullscreen
                     glyphText: fullscreen ? "󰊔" : "󰊓"
                     controlSize: Style.space(workspace.roomy ? 40 : root.windowsWindowControls ? 33 : 36)
@@ -1907,6 +2366,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     glyphText: "󰖲"
                     controlSize: Style.space(workspace.roomy ? 40 : root.windowsWindowControls ? 33 : 36)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
@@ -1919,6 +2379,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     glyphText: "󰅖"
                     controlSize: Style.space(workspace.roomy ? 40 : root.windowsWindowControls ? 33 : 36)
                     glyphSize: Style.font.icon * (workspace.roomy ? 1.45 : 1.13)
@@ -1967,6 +2428,7 @@ Item {
                 onTextEdited: root.stationFilter = text
 
                 TransportButton {
+                  winampColors: root.winamp ? root.skin : null
                   id: clearSearchButton
                   objectName: "clearStationSearchButton"
                   anchors.right: parent.right
@@ -1992,22 +2454,23 @@ Item {
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: stationSearchRow.visible ? stationSearchRow.bottom : pageHeader.bottom
-              anchors.topMargin: Style.space(10)
+              anchors.topMargin: workspace.modernFace ? 0 : Style.space(10)
               anchors.bottom: parent.bottom
 
               BorderSurface {
                 id: stage
+                readonly property real dockHeight: height - (lyricsStage.visible ? lyricsStage.height + Style.space(28) : 0)
                 anchors.fill: parent
                 visible: root.currentTab === "nowplaying"
                 color: "transparent"
                 radius: Style.space(18)
-                borderSpec: Border.flat(Util.alpha(root.accentAlt,
+                borderSpec: root.winamp && !root.winampEffect ? Border.none() : Border.flat(Util.alpha(root.accentAlt,
                   root.sidebarCollapsed || root.browseTarget !== "player" ? 0.32 : 0.48), 1)
 
                 StageAtmosphere {
                   orbitGlow: visualizer.orbitGlow
                   objectName: "stageAtmosphere"
-                  visible: root.effectsAvailable && !root.artworkStage && visualizer.displayMode !== 1
+                  visible: !root.winamp && root.effectsAvailable && !root.artworkStage && visualizer.displayMode !== 1
                   anchors.fill: parent
                   anchors.margins: Style.space(2)
                   baseColor: root.background
@@ -2026,9 +2489,67 @@ Item {
                   cornerRadius: Style.space(16)
                 }
 
+                Loader {
+                  id: skinDesk
+                  objectName: "winampPlayer"
+                  active: root.winamp && !root.winampEffect && root.opened && stage.visible
+                  visible: active
+                  width: stage.width
+                  height: Math.max(0, stage.dockHeight - (equalizer.visible ? equalizer.height : 0))
+                  z: 2
+                  sourceComponent: WinampFace {
+                    id: livePlayer
+                    previousAvailable: !!winampBar.previousPath
+                    onPreviousRequested: winampBar.previousStation()
+                    skinIndex: root.displayedSkin
+                    eqAvailable: winampBar.eqAvailable
+                    remaining: winampBar.remaining
+                    scrollTitle: winampBar.scrollTitle
+                    onDesktopCommand: (action, source) => winampBar.desktopAction(action, source)
+                    onEqualizerRequested: winampBar.toggleEq()
+                    zoom: winampBar.zoom
+                    desktop: true
+                    onMenuRequested: winampBar.showMenu()
+                    onTransportMenuRequested: winampBar.showTransport()
+                    onInfoRequested: winampBar.showInfo()
+                    onMinimizeRequested: {
+                      if (typeof window.showMinimized === "function") window.showMinimized()
+                      else if (typeof root.shell.hideToTray === "function") root.shell.hideToTray()
+                      else root.requestClose()
+                    }
+                    onCloseRequested: root.requestClose()
+                    compact: winampBar.shaded
+                    onShadeRequested: winampBar.shaded = !winampBar.shaded
+                    player: root.service
+                    skin: root.skin
+                    meterMode: winampBar.meterMode
+                    meterColor: winampBar.meterColor
+                    thinBands: winampBar.thinBands
+                    peaks: winampBar.showPeaks && !winampBar.meterMode ? visualizer.peakLevels : []
+                    bands: visualizer.visualizing ? visualizer.displayLevels : []
+                    onStationsRequested: root.toggleSidebar()
+                    onSettingsRequested: root.chooseTab("setup")
+                    onVisualizerRequested: winampBar.showEffects()
+                    onExpandRequested: root.toggleFullscreen()
+                  }
+                }
+                WinampEqualizer {
+                  id: equalizer
+                  processor: typeof AppPlatform !== "undefined" ? AppPlatform.desktopEqualizer : null
+                  skin: root.skin
+                  visible: skinDesk.active && winampBar.eqOpen
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  height: Math.min(260, stage.width*.45, Math.max(0, stage.dockHeight*.44))
+                  width: Math.min(stage.width, Math.max(Math.min(400,stage.width),skinDesk.item?.drawnWidth || 0))
+                  y: (skinDesk.height + (skinDesk.item?.drawnHeight || 0))/2
+                  z: 3
+                  onDismiss: winampBar.eqOpen = false
+                  onOptions: winampBar.showMenu()
+                  onThemes: root.chooseTab("setup")
+                }
                 Flickable {
                   id: heroStage
-                  visible: !root.immersive
+                  visible: !root.immersive && !root.winamp
                   // Orbit reserves the upper rim separately. Keep a centered
                   // sleeve while the vertical layout still has room for it.
                   readonly property bool compact: height < Style.space(root.effectsAvailable && visualizer.displayMode === 2 ? 316 : 360)
@@ -2346,6 +2867,7 @@ Item {
                             }
 
                             TransportButton {
+                              winampColors: root.winamp ? root.skin : null
                               id: pinCurrent
                               objectName: "playerPinButton"
                               focusable: true
@@ -2393,7 +2915,7 @@ Item {
                   targetCenterX: {
                     var geometryRevision = root.width + stage.width
                       + lyricsStage.x + sidebarSlot.width
-                    if (!playerPlayButton || geometryRevision < 0) return lyricsStage.width / 2
+                    if (root.winamp || !playerPlayButton || geometryRevision < 0) return lyricsStage.width / 2
                     return playerPlayButton.mapToItem(lyricsStage,
                       playerPlayButton.width / 2, playerPlayButton.height / 2).x
                   }
@@ -2472,23 +2994,29 @@ Item {
                   visualizerMotion: root.service?.motionChoice || "full"
                   orbitSwatches: root.service?.artPalette?.swatches || []
                   objectName: "playerVisualizer"
-                  visible: root.effectsAvailable
+                  meterOnly: root.winamp && !root.winampEffect
+                  visible: !meterOnly && root.effectsAvailable
+                  onVisualizingChanged: if (!visualizing) root.winampEffect = false
                   streamName: root.service ? root.service.nativeAudioStream : ""
                   anchors.left: parent.left
+                  anchors.leftMargin: root.winamp ? Style.space(12) : immersive ? 0 : Style.space(15)
+                  anchors.rightMargin: root.winamp ? Style.space(12) : immersive ? 0 : Style.space(15)
+                  anchors.topMargin: root.winamp ? Style.space(12) : immersive ? 0 : Style.space(15)
+                  clip: root.winamp
                   anchors.right: parent.right
                   anchors.top: parent.top
                   readonly property bool underLyrics: immersive && (displayMode === 0 || displayMode === 1
                     || displayMode === 5 || displayMode === 7)
-                  anchors.bottom: radioLyrics.active ? radioLyrics.top
+                  anchors.bottom: root.winamp ? parent.bottom : radioLyrics.active ? radioLyrics.top
                     : lyricsStage.visible && !underLyrics ? lyricsStage.top : parent.bottom
-                  immersive: root.immersive
+                  immersive: root.winamp || root.immersive
                   anchors.margins: immersive ? 0 : Style.space(15)
-                  anchors.bottomMargin: immersive ? 0 : Style.space(6)
+                  anchors.bottomMargin: root.winamp ? stage.height-stage.dockHeight + Style.space(12) : immersive ? 0 : Style.space(6)
                   lyricsBelow: lyricsStage.visible || radioLyrics.active
                   targetCenterX: {
                     if (immersive) return width / 2
                     var geometryRevision = root.width + stage.width + sidebarSlot.width
-                    if (!playerPlayButton || geometryRevision < 0) return width / 2
+                    if (root.winamp || !playerPlayButton || geometryRevision < 0) return width / 2
                     return Math.round(playerPlayButton.mapToItem(visualizer,
                       playerPlayButton.width / 2, playerPlayButton.height / 2).x)
                   }
@@ -2501,6 +3029,7 @@ Item {
                         Math.min(nowPlayingMeta.width, heroTitle.implicitWidth + Style.space(64)))
                   playing: !!(root.service && root.service.playing)
                   active: root.effectsAvailable && root.playerPresented && !listeningTools.visible
+                    && (!meterOnly || winampBar.meterMode !== 2)
                   lyricWordIndex: lyricsStage.visible && lyricsStage.playing ? lyricsStage.current : -1
                   lyricSinging: lyricsStage.visible && lyricsStage.singingNow
                   backdropColor: windowBackdrop.silhouetteReady && !root.useOmarchyTheme
@@ -2510,7 +3039,8 @@ Item {
                   TapHandler {
                     enabled: root.showEffects && !!(root.service && root.service.title)
                     onTapped: point => {
-                      if (visualizer.immersive || point.position.y >= visualizer.height - visualizer.reservedHeight)
+                      if (root.winamp) root.winampEffect = false
+                      else if (visualizer.immersive || point.position.y >= visualizer.height - visualizer.reservedHeight)
                         root.toggleFullscreen()
                     }
                   }
@@ -2522,15 +3052,26 @@ Item {
                 objectName: "stationsDeck"
                 anchors.fill: parent
                 visible: root.currentTab === "stations"
-                baseColor: Qt.tint(root.surface, Util.alpha(root.selectionAccent, 0.08))
-                accent: root.accentAlt
+                baseColor: Qt.tint(root.surface, Util.alpha(root.listAccent, 0.08))
+                accent: root.listSecondary
                 secondaryAccent: root.detailAccent
-                themed: true
+                themed: !root.winamp
                 litEdge: true
-                radius: Style.space(16)
+                radius: root.winamp ? 0 : Style.space(16)
 
                 readonly property bool shortDeck: height < Style.space(340)
                 readonly property bool narrowDeck: width < Style.space(590)
+                Image {
+                anchors.fill: parent
+                visible: root.winamp
+                source: visible && root.skin[7] ? Qt.resolvedUrl("winamp/" + root.skin[7]) : ""
+                Rectangle {
+                  anchors.fill: parent
+                  anchors.margins: Style.space(7)
+                  color: root.skin[9]
+                }
+              }
+
                 ColumnLayout {
                   anchors.fill: parent
                   anchors.margins: Style.space(stationsDeck.shortDeck ? 7 : 13)
@@ -2566,13 +3107,13 @@ Item {
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
                           verticalPadding: 0
-                          foreground: active ? root.foreground : root.muted
-                          accent: root.accentAlt
+                          foreground: active ? root.listInk : root.listMuted
+                          accent: root.listSecondary
                           fontFamily: root.displayFamily
                           fontSize: Style.font.title
-                          color: active ? Util.alpha(root.accentAlt, 0.22)
-                            : (hot ? Util.alpha(root.accentAlt, 0.10) : "transparent")
-                          borderSpec: active ? Border.flat(Util.alpha(root.accentAlt, 0.38), 1) : Border.none()
+                          color: active ? Util.alpha(root.listSecondary, 0.22)
+                            : (hot ? Util.alpha(root.listSecondary, 0.10) : "transparent")
+                          borderSpec: active ? Border.flat(Util.alpha(root.listSecondary, 0.38), 1) : Border.none()
                           onClicked: {
                             root.stationFilter = ""
                             root.libraryFilter = "All"
@@ -2590,7 +3131,7 @@ Item {
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
                           verticalPadding: 0
-                          foreground: active ? root.foreground : root.muted
+                          foreground: active ? root.listInk : root.listMuted
                           accent: root.accent
                           fontFamily: root.displayFamily
                           fontSize: Style.font.title
@@ -2610,11 +3151,11 @@ Item {
                           radius: Style.space(7)
                           horizontalPadding: Style.space(10)
                           verticalPadding: 0
-                          foreground: root.foreground
-                          accent: root.accentAlt
+                          foreground: root.listInk
+                          accent: root.listSecondary
                           fontFamily: root.displayFamily
                           fontSize: Style.font.title
-                          color: active || hot ? Util.alpha(root.accentAlt, 0.22) : "transparent"
+                          color: active || hot ? Util.alpha(root.listSecondary, 0.22) : "transparent"
                           onClicked: {
                             if (active) root.focusSearch()
                             else {
@@ -2637,7 +3178,7 @@ Item {
                         ? (compact ? "Searching…" : root.radioResults.length ? "Loading more stations…" : "Searching live radio…")
                         : root.radioResults.length ? (compact ? "Pin to save and keep listening" : "Pin a station to save it without changing playback.")
                         : root.stationFilter.trim() ? "Filtered library" : ""
-                      color: root.muted
+                      color: root.listMuted
                       font.family: root.displayFamily
                       font.pixelSize: root.radioResults.length || root.waitingForRadio
                         ? Style.font.body * 1.08 : Style.font.title * 1.14
@@ -2648,7 +3189,7 @@ Item {
                       objectName: "retryStationSearch"
                       visible: root.radioFailed
                       text: "Retry search"
-                      foreground: root.foreground
+                      foreground: root.listInk
                       accent: root.accent
                       bordered: true
                       focusable: true
@@ -2662,7 +3203,7 @@ Item {
                       visible: root.connected && root.stationMode === "library"
                       textFormat: Text.PlainText
                       text: Commons.I18n.formatNumber(root.filteredStations.length) + (root.hasMoreRadio ? "+" : "")
-                      color: root.accentAlt
+                      color: root.listSecondary
                       font.family: root.fontFamily
                       font.pixelSize: Style.font.body
                     }
@@ -2675,7 +3216,7 @@ Item {
                       && !root.personalStations && root.stationMode === "library"
                     Layout.fillWidth: true
                     text: "Offline · Saved stations are still available to browse."
-                    color: root.foreground
+                    color: root.listInk
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.body
                     wrapMode: Text.Wrap
@@ -2707,10 +3248,10 @@ Item {
                         fontSize: Style.font.body * 1.1
                         active: root.libraryFilter === modelData
                         focusable: true
-                        foreground: root.foreground
-                        accent: root.selectionAccent
-                        color: Util.alpha(root.selectionAccent, active ? 0.21 : hot ? 0.12 : 0.04)
-                        borderSpec: Border.flat(Util.alpha(root.selectionAccent, active || activeFocus ? 0.85 : 0.24), 1)
+                        foreground: root.listInk
+                        accent: root.listAccent
+                        color: Util.alpha(root.listAccent, active ? 0.21 : hot ? 0.12 : 0.04)
+                        borderSpec: Border.flat(Util.alpha(root.listAccent, active || activeFocus ? 0.85 : 0.24), 1)
                         onClicked: root.chooseFilter(modelData)
                       }
                     }
@@ -2780,12 +3321,12 @@ Item {
                           radius: Style.space(9)
                           gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: Util.alpha(root.selectionAccent, searchResult.currentStation ? 0.37 : 0.22) }
-                            GradientStop { position: 0.43; color: Util.alpha(root.accentAlt, searchResult.currentStation ? 0.28 : 0.13) }
+                            GradientStop { position: 0; color: Util.alpha(root.listAccent, searchResult.currentStation ? 0.37 : 0.22) }
+                            GradientStop { position: 0.43; color: Util.alpha(root.listSecondary, searchResult.currentStation ? 0.28 : 0.13) }
                             GradientStop { position: 1; color: Util.alpha(root.accent, searchResult.currentStation ? 0.14 : 0.08) }
                           }
                           border.width: 1
-                          border.color: Util.alpha(root.selectionAccent, searchResult.currentStation ? 0.58 : 0.34)
+                          border.color: Util.alpha(root.listAccent, searchResult.currentStation ? 0.58 : 0.34)
                         }
 
                         Rectangle {
@@ -2793,7 +3334,7 @@ Item {
                           anchors.right: parent.right
                           anchors.bottom: parent.bottom
                           height: 1
-                          color: Util.alpha(root.foreground, 0.09)
+                          color: Util.alpha(root.listInk, 0.09)
                           visible: !searchResult.currentStation && !searchResult.selected
                         }
 
@@ -2805,7 +3346,7 @@ Item {
                             visible: !root.desktopStationControls && searchFlick.reorderable && searchFlick.count > 1
                             view: searchFlick
                             rowIndex: searchResult.index
-                            tone: root.muted
+                            tone: root.listMuted
                           }
                           Item {
                             Layout.fillWidth: true
@@ -2814,16 +3355,18 @@ Item {
                               repairService: root.service
                               anchors.fill: parent
                               objectName: "stationResult_" + searchResult.index
+                              playlistNumber: searchResult.index + 1
                               rowTitle: searchResult.station.name || "Station"
                               rowDetail: Api.stationDetail(searchResult.station, root.filteringLibrary && root.radioAvailable)
                               broadcastBadge: searchResult.station.badge || ""
                               stationRow: true
+                              winampColors: root.winamp ? root.skin : null
                               stationKey: searchResult.station.path || ""
                               thumbnail: searchResult.station.thumbnail || ""
                               cachedThumbnail: searchResult.station.cachedThumbnail
                                 || (root.service && root.service.savedStationCover ? root.service.savedStationCover(thumbnail, true) : "")
-                              foreground: root.foreground
-                              accent: root.selectionAccent
+                              foreground: root.listInk
+                              accent: root.listAccent
                               active: searchResult.selected
                               background: "transparent"
                               borderSpec: Border.none()
@@ -2865,28 +3408,30 @@ Item {
                             }
                           }
                           TransportButton {
+                            winampColors: root.winamp ? root.skin : null
                             objectName: "stationPlay_" + searchResult.index
                             visible: root.desktopStationControls
                             Layout.alignment: Qt.AlignVCenter
                             controlSize: Style.space(38)
                             glyphText: "󰐊"
                             focusable: true
-                            foreground: root.foreground
-                            accent: root.selectionAccent
+                            foreground: root.listInk
+                            accent: root.listAccent
                             tooltipText: "Play " + (searchResult.station.name || "station")
                               + (searchResult.station.live ? " · " + searchResult.station.location : "")
                             onClicked: root.playStation(searchResult.station.path)
                           }
 
                           TransportButton {
+                            winampColors: root.winamp ? root.skin : null
                             Layout.alignment: Qt.AlignVCenter
                             controlSize: Style.space(40)
                             glyphSize: Style.font.icon * 1.35
                             objectName: "stationPin_" + searchResult.index
                             glyphText: root.service && root.service.isPinned(searchResult.station.path)
                               ? "󰐃" : "󰤱"
-                            foreground: root.accentAlt
-                            accent: root.accentAlt
+                            foreground: root.listSecondary
+                            accent: root.listSecondary
                             tooltipText: root.service && root.service.isPinned(searchResult.station.path)
                               ? "Unpin from My list" : "Pin to My list"
                             focusable: true
@@ -2923,7 +3468,7 @@ Item {
                           text: root.personalStations ? "Add music from your own library"
                             : root.radioAvailable ? "Search by call sign, city or frequency, or add a Pandora station."
                             : "Add new stations on Pandora’s website"
-                          color: root.foreground
+                          color: root.listInk
                           font.family: root.displayFamily
                           font.pixelSize: Style.font.body
                           wrapMode: Text.Wrap
@@ -2933,7 +3478,7 @@ Item {
                           objectName: "addStationEmptyButton"
                           text: root.personalStations ? "Add music" : "Add station"
                           iconText: "󰐕"
-                          foreground: root.foreground
+                          foreground: root.listInk
                           accent: root.accent
                           fontFamily: root.displayFamily
                           radius: Style.space(8)
@@ -2960,7 +3505,7 @@ Item {
                         : "No stations are available."
                       horizontalAlignment: Text.AlignHCenter
                       wrapMode: Text.WordWrap
-                      color: root.muted
+                      color: root.listMuted
                       font.family: root.displayFamily
                       font.pixelSize: Style.font.title * 1.20
                     }
@@ -2974,6 +3519,7 @@ Item {
                 active: root.opened && root.currentTab === "setup"
                 sourceComponent: PlayerSettings {
                   objectName: "playerSettings"
+                  headingColor: root.foreground
                   account: root.account
                   onManageStations: {
                     root.focusSearch()
@@ -2984,11 +3530,11 @@ Item {
                   onNativeSignInStarted: root.returnAfterNativeSignIn = true
                   updater: root.updater
                   service: root.service
-                  foreground: root.foreground
-                  muted: root.muted
-                  accent: root.accent
-                  accentAlt: root.accentAlt
-                  background: root.background
+                  foreground: root.listInk
+                  muted: root.listMuted
+                  accent: root.winamp ? root.listInk : root.accent
+                  accentAlt: root.winamp ? root.listInk : root.accentAlt
+                  background: root.winamp ? root.skin[9] : root.background
                 }
               }
             }
@@ -3051,10 +3597,28 @@ Item {
           anchors.bottom: parent.bottom
           // Stop clears track metadata but can leave a resumable station.
           // Reclaim space only for a compact, empty launch screen.
-          visible: !root.compactMac || root.hasTrack || !!root.service?.stationPath
+          visible: !root.winamp && (!root.compactMac || root.hasTrack || !!root.service?.stationPath)
           anchors.bottomMargin: root.compactMac || !visible ? 0 : Style.space(7)
           height: !visible ? 0 : Math.max(Style.space(root.compactMac ? 72 : 96),
             root.compactLive ? 0 : footerTrackRow.implicitHeight + Style.space(18))
+
+          Rectangle {
+            visible: root.winamp
+            anchors.fill: parent
+            color: root.skinCase
+            Image {
+              anchors.fill: parent
+              source: parent.visible && root.skin[7] ? Qt.resolvedUrl("winamp/" + root.skin[7]) : ""
+            }
+            border.width: 2
+            border.color: "#9292a5"
+            Rectangle {
+              anchors.fill: parent
+              anchors.margins: 3
+              color: "transparent"
+              border.color: "#101019"
+            }
+          }
 
           Item {
             anchors.fill: parent
@@ -3270,6 +3834,7 @@ Item {
                   spacing: playerTransportRow.gap
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     id: playerThumbDownButton
                     anchors.verticalCenter: parent.verticalCenter
                     focusable: !root.tv
@@ -3287,6 +3852,7 @@ Item {
                   }
 
                   SnoozeButton {
+                    winampColors: root.winamp ? root.skin : null
                     id: playerSnoozeButton
                     objectName: "playerSnoozeButton"
                     anchors.verticalCenter: parent.verticalCenter
@@ -3302,6 +3868,7 @@ Item {
                 }
 
                 TransportButton {
+                  winampColors: root.winamp ? root.skin : null
                   id: playerPlayButton
                   objectName: "playerPlayButton"
                   anchors.centerIn: parent
@@ -3328,6 +3895,7 @@ Item {
                   spacing: playerTransportRow.gap
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     id: playerNextButton
                     anchors.verticalCenter: parent.verticalCenter
                     focusable: !root.tv
@@ -3345,6 +3913,7 @@ Item {
                   }
 
                   TransportButton {
+                    winampColors: root.winamp ? root.skin : null
                     id: playerThumbUpButton
                     anchors.verticalCenter: parent.verticalCenter
                     focusable: !root.tv
@@ -3384,6 +3953,7 @@ Item {
               spacing: Style.space(6)
 
               TransportButton {
+                winampColors: root.winamp ? root.skin : null
                 controlSize: Style.space(root.liveRadio ? 40 : 34)
                 focusable: true
                 objectName: "playerMuteButton"
