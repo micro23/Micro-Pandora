@@ -52,6 +52,8 @@ public class PlayerLifecycleTest {
     Player.api.shutdownNow();
   }
 
+  @Rule public org.junit.rules.TestName testName = new org.junit.rules.TestName();
+
   @Before public void launch() throws Exception {
     controller = Robolectric.buildActivity(Player.class);
     p = controller.get();
@@ -62,7 +64,12 @@ public class PlayerLifecycleTest {
     int sdk = Build.VERSION.SDK_INT;
     if (sdk == 25 || sdk == 28 || sdk == 29 || sdk == 30 || sdk == 34 || sdk == 35)
       ShadowBuild.setManufacturer("Amazon");
+    // Robolectric defaults to a touchscreen handset even with a TV-sized display.
+    boolean handset = testName.getMethodName().startsWith("winampHandset");
+    shadowOf(p.getPackageManager()).setSystemFeature("android.hardware.touchscreen", true);
+    shadowOf(p.getPackageManager()).setSystemFeature("android.software.leanback", !handset);
     controller.setup();
+    assertEquals(handset,p.phoneLayout);
   }
 
   @After public void close() {
@@ -241,6 +248,504 @@ public class PlayerLifecycleTest {
     assertTrue(!retry.isEnabled() || !retry.isAttachedToWindow());
     assertTrue(!manual.isEnabled() || !manual.isAttachedToWindow());
     assertFalse(p.updates.idle());
+  }
+
+  @org.robolectric.annotation.Implements(android.media.audiofx.Equalizer.class)
+  public static class TestEqualizer extends TestEffect {
+    static short[] levels;
+    @org.robolectric.annotation.Implementation protected void __constructor__(int priority, int session) {
+      current = session;
+      levels = new short[3];
+    }
+    @org.robolectric.annotation.Implementation protected short getNumberOfBands() { return 3; }
+    @org.robolectric.annotation.Implementation protected int getCenterFreq(short i) {
+      return new int[]{70000,1000000,16000000}[i];
+    }
+    @org.robolectric.annotation.Implementation protected short[] getBandLevelRange() {
+      return new short[]{-1200,1200};
+    }
+    @org.robolectric.annotation.Implementation protected void setBandLevel(short i,short level) { levels[i]=level; }
+  }
+
+  @org.robolectric.annotation.Implements(android.media.audiofx.AudioEffect.class)
+  public static class TestEffect {
+    static int current, releases;
+    static boolean enabled, control;
+    @org.robolectric.annotation.Implementation protected void setControlStatusListener(
+        android.media.audiofx.AudioEffect.OnControlStatusChangeListener listener) {}
+    @org.robolectric.annotation.Implementation protected boolean hasControl() { return control; }
+    @org.robolectric.annotation.Implementation protected int setEnabled(boolean on) { enabled=on; return 0; }
+    @org.robolectric.annotation.Implementation protected void release() { releases++; current=0; }
+  }
+
+  @Test public void previousStationUsesOnlyConfirmedRowsFromThisLibrary() throws Exception {
+    grid();
+    Deck d=p.deck;
+    d.theme=AlbumBackdrop.WINAMP;
+    p.stationId="ST:0";
+    p.track=new JSONObject().put("name","Sample");
+    p.changing=false;
+    d.recordListen("ST:0");
+    assertNull(d.previousStationRow());
+    d.recordListen("ST:3");
+    d.recordListen("ST:missing");
+    d.recordListen("FM:missing");
+    d.recordListen("ST:0");
+    assertEquals("ST:3",d.previousStationRow().optString(0));
+    d.rows(new JSONArray().put(p.rows.getJSONArray(0)),true);
+    assertEquals("ST:3",d.previousStationRow().optString(0));
+    p.changing=true;
+    assertNull(d.previousStationRow());
+    p.changing=false;
+    p.radioScope="another";
+    assertNull(d.previousStationRow());
+    p.radioScope="test";
+    p.signed=false;
+    assertNull(d.previousStationRow());
+    p.signed=true;
+    p.rows.remove(3);
+    assertNull(d.previousStationRow());
+  }
+
+  @Test public void winampVolumeFollowsPlaybackWithoutChangingSystemAudio() throws Exception {
+    p.personal.saveLoose(Uri.parse("content://fixture/first"), "First.m4a");
+    p.personal.saveLoose(Uri.parse("content://fixture/second"), "Second.m4a");
+    p.enterPersonal();
+    Deck d = p.deck;
+    d.chooseVisualizer(7);
+    d.theme = AlbumBackdrop.WINAMP;
+    d.setArt(null);
+    int system = p.sound.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+    ShadowMediaPlayer.setMediaInfoProvider(source -> new ShadowMediaPlayer.MediaInfo(120021,0));
+    d.skins.volume(WinampSkins.LOWER);
+    p.choose(PersonalMusic.LOOSE, "Picked songs");
+    await(() -> p.ready && p.player.isPlaying());
+    assertEquals(.95f,shadowOf(p.player).getLeftVolume(),.001f);
+    d.key(KEYCODE_MENU,0);
+    d.choice=d.options().length-2;
+    assertTrue(d.options()[d.choice].contains("95%"));
+    d.key(KEYCODE_DPAD_LEFT,0);
+    assertEquals(.90f,shadowOf(p.player).getRightVolume(),.001f);
+    d.key(KEYCODE_DPAD_CENTER,0);
+    assertEquals(0f,shadowOf(p.player).getLeftVolume(),0f);
+    assertTrue(p.player.isPlaying());
+    d.key(KEYCODE_BACK,0);
+    android.media.MediaPlayer first=p.player;
+    p.skip();
+    await(() -> p.ready && p.player!=first && p.player.isPlaying());
+    assertEquals(0f,shadowOf(p.player).getRightVolume(),0f);
+    d.activateTarget(WinampSkins.VOLUME,WinampSkins.MUTE,false);
+    assertEquals(.90f,shadowOf(p.player).getLeftVolume(),.001f);
+    d.activateTarget(WinampSkins.VOLUME,WinampSkins.SHOW,false);
+    draw(960,540);
+    assertEquals(WinampSkins.PANEL,d.popup);
+    for (int i=0;i<5;i++) d.activateTarget(4,2,false);
+    assertEquals(100,d.skins.level);
+    for (int i=0;i<22;i++) d.key(KEYCODE_DPAD_LEFT,i);
+    assertEquals(0,d.skins.level);
+    d.activateTarget(4,3,false);
+    assertEquals(0,d.popup);
+    d.theme=AlbumBackdrop.COVER;
+    d.setArt(null);
+    assertFalse(p.player.isPlaying());
+    assertFalse(p.intent.autoplay);
+    assertEquals(1f,shadowOf(p.player).getLeftVolume(),0f);
+    assertEquals(system,p.sound.getStreamVolume(android.media.AudioManager.STREAM_MUSIC));
+  }
+
+  @Config(shadows={TestEffect.class,TestEqualizer.class})
+  @Test public void winampEqualizerUsesOnlyAnExplicitPlaybackSession() throws Exception {
+    grid();
+    Deck d = p.deck;
+    d.theme = AlbumBackdrop.WINAMP;
+    d.setArt(null);
+    WinampEqualizer eq = d.skins.eq;
+    TestEqualizer.control=true;
+    TestEqualizer.current=TestEqualizer.releases=0;
+    p.player = new android.media.MediaPlayer();
+    p.player.setAudioSessionId(123);
+    p.ready = true;
+    eq.adjust(1,1);
+    assertEquals(0,TestEqualizer.current);
+    eq.adjust(0,0);
+    assertEquals(123,TestEqualizer.current);
+    assertTrue(TestEqualizer.enabled);
+    assertArrayEquals(new short[]{100,-475,375},TestEqualizer.levels);
+    p.release();
+    assertEquals(1,TestEqualizer.releases);
+    assertFalse(TestEqualizer.enabled);
+    p.player = new android.media.MediaPlayer();
+    p.player.setAudioSessionId(124);
+    p.ready = true;
+    eq.apply();
+    assertEquals(124,TestEqualizer.current);
+    eq.adjust(0,0);
+    assertFalse(TestEqualizer.enabled);
+    assertEquals(2,TestEqualizer.releases);
+    TestEqualizer.control=false;
+    eq.adjust(0,0);
+    assertTrue(eq.unavailable);
+    assertFalse(eq.enabled);
+    assertEquals(3,TestEqualizer.releases);
+    TestEqualizer.control=true;
+    eq.adjust(0,0);
+    d.theme=AlbumBackdrop.COVER;
+    d.setArt(null);
+    assertFalse(TestEqualizer.enabled);
+    assertEquals(4,TestEqualizer.releases);
+  }
+
+  @Test public void winampEverySourceSliderContributesToFiveBandOutput() {
+    double[] centers = {60,230,910,3600,14000};
+    for (int i=0; i<11; i++) {
+      int[] curve = new int[11];
+      curve[i] = 12;
+      int changed = 0;
+      for (int band=0; band<centers.length; band++) {
+        short gain = WinampEqualizer.mappedLevel(curve,centers,band,(short)-1500,(short)1500);
+        if (gain > 0) changed++;
+      }
+      assertEquals(WinampEqualizer.LABELS[i], i == 0 ? centers.length : 1, changed);
+    }
+  }
+
+  @Test public void winampHandsetRotatesOnlyForWinamp() throws Exception {
+    grid();
+    Deck d = p.deck;
+    d.theme = AlbumBackdrop.WINAMP;
+    d.setArt(null);
+    p.updateOrientation();
+    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER, p.getRequestedOrientation());
+    for (int w : new int[]{720,1280}) {
+      int h = 2000-w;
+      p.stack.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+      p.stack.layout(0,0,w,h);
+      Bitmap frame=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+      try { p.stack.draw(new Canvas(frame)); } finally { frame.recycle(); }
+      assertEquals(w,d.getWidth());
+      assertEquals(h,d.getHeight());
+      assertTrue(d.phone.adaptive && !d.phone.rows.isEmpty());
+      boolean sections=false;
+      for(int i=0;i<d.targetCount;i++)
+        if(d.areas[i]==WinampPhone.COMMAND && d.items[i]==11) sections=true;
+      assertTrue("Opening playlist has a section picker",sections);
+      d.menu(2);
+      Bitmap settings=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+      try { p.stack.draw(new Canvas(settings)); } finally { settings.recycle(); }
+      for(int item:new int[]{7,8}) {
+        boolean found=false;
+        for(int i=0;i<d.targetCount;i++) if(d.areas[i]==4 && d.items[i]==item) found=true;
+        assertTrue("Release settings include "+d.options()[item],found);
+      }
+      d.menu(0);
+    }
+    d.theme=AlbumBackdrop.COVER;
+    p.updateOrientation();
+    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, p.getRequestedOrientation());
+    draw(1280,720);
+    assertFalse(d.phone.adaptive);
+  }
+
+  @Test public void winampLayersFollowPlaybackAndThemeSwitches() throws Exception {
+    grid();
+    Deck d = p.deck;
+    p.track = new JSONObject().put("name", "Title").put("artist","Artist").put("album","Album");
+    p.station = "A station 0";
+    p.stationId = "ST:0";
+    d.field.graphics.contextFailed();
+    d.theme = AlbumBackdrop.WINAMP;
+    d.playing();
+    d.side = true;
+    assertEquals(74, d.skins.names.length);
+    d.skins.select(26);
+    await(() -> d.skins.parts.length > 0);
+    d.zone=0;
+    d.col=2;
+    draw(1280,720);
+    for (int i=0;i<d.targetCount;i++) assertNotEquals("No separate station card",3,d.areas[i]);
+    d.key(KEYCODE_DPAD_UP,0);
+    assertEquals(1,d.zone);
+    d.key(KEYCODE_DPAD_DOWN,0);
+    assertEquals(0,d.zone);
+    d.chooseVisualizer(0);
+    draw(1280,720);
+    assertEquals(7,d.layoutFrame.mode);
+    assertTrue(d.needsAnalysis());
+    d.key(KEYCODE_DPAD_DOWN,0);
+    draw(1280,720);
+    assertTrue(d.full);
+    assertEquals(0,d.layoutFrame.mode);
+    d.key(KEYCODE_BACK,0);
+    d.menu(1);
+    d.choice=1;
+    d.key(KEYCODE_DPAD_CENTER,0);
+    draw(1280,720);
+    assertTrue(d.full);
+    assertEquals(1,d.layoutFrame.mode);
+    d.key(KEYCODE_BACK,0);
+    draw(1280,720);
+    assertFalse(d.full);
+    assertEquals(7,d.layoutFrame.mode);
+    d.chooseVisualizer(7);
+    d.expand();
+    draw(1280,720);
+    assertEquals(9,d.areas[d.hit(904,482)]);
+    d.key(KEYCODE_BACK,0);
+    d.chooseVisualizer(0);
+    d.skins.picker();
+    android.app.Dialog picker = ShadowDialog.getLatestDialog();
+    ListView list = (ListView) ((LinearLayout)((ViewGroup)picker.findViewById(android.R.id.content))
+        .getChildAt(0)).getChildAt(1);
+    assertEquals(74, list.getCount());
+    assertTrue(picker.dispatchKeyEvent(new KeyEvent(ACTION_DOWN, KEYCODE_DPAD_DOWN)));
+    assertEquals(27, d.skins.index);
+    assertTrue(picker.dispatchKeyEvent(new KeyEvent(ACTION_DOWN, KEYCODE_DPAD_RIGHT)));
+    assertEquals(37, d.skins.index);
+    assertEquals(26, d.prefs.getInt("winampSkin",-1));
+    picker.cancel();
+    await(() -> d.skins.index == 26);
+    assertEquals(26, d.prefs.getInt("winampSkin",-1));
+    d.skins.picker();
+    picker = ShadowDialog.getLatestDialog();
+    list = (ListView) ((LinearLayout)((ViewGroup)picker.findViewById(android.R.id.content))
+        .getChildAt(0)).getChildAt(1);
+    list.performItemClick(null, 17, 17);
+    assertFalse(picker.isShowing());
+    assertEquals(17, d.prefs.getInt("winampSkin",-1));
+    for (boolean compact : new boolean[]{true,false}) {
+      d.skins.toggleShade();
+      for (int index = 0; index < d.skins.names.length; index++) {
+        // Cover the whole catalog once and sample each skin type on the other OS versions.
+        if (Build.VERSION.SDK_INT != 30 && index != 0 && index != 26 && index != 40 && index != 41 && index != 72 && index != 73)
+          continue;
+        d.skins.select(index);
+        await(() -> d.skins.parts.length > 0);
+        assertEquals(index, d.skins.index);
+        assertEquals(compact, d.skins.compact);
+        for (WinampSkins.Part part : d.skins.parts) {
+          if (part.action.equals("volume") || part.action.equals("seek")) {
+            WinampSkins.Slider slider = part.control;
+            assertNotNull(slider);
+            assertTrue(slider.thumb!=null || slider.track!=null);
+            if (slider.track!=null) {
+              assertEquals(0,slider.track.getWidth()%slider.columns);
+              assertEquals(index+" track "+slider.track.getWidth()+"x"+slider.track.getHeight(),0,slider.track.getHeight()%((slider.frames+slider.columns-1)/slider.columns));
+            }
+          }
+          if (!part.normal.isEmpty()) assertNotNull(part.normal, part.idle);
+          if (!part.pressed.isEmpty()) assertNotNull(part.pressed, part.down);
+        }
+        assertTrue(d.skins.aspect > 0);
+        assertEquals(d.skins.display,d.transport.surface);
+        assertTrue(TransportPalette.contrast(d.transport.time,d.transport.surface) >= 4.5);
+        for (boolean playing : new boolean[]{true,false}) {
+          d.running = playing;
+          draw(1280,720);
+          assertEquals("Only skin meter in player",7,d.layoutFrame.mode);
+          for (int i=0; i<d.targetCount; i++) assertNotEquals("No adjacent effect pane",8,d.areas[i]);
+          if (compact && d.side) {
+            assertTrue(d.layoutFrame.left < 20);
+            assertTrue(d.layoutFrame.bottom < d.playlistTop);
+            assertTrue(d.playlistRows >= 7 && d.playlistRows <= 11);
+            assertTrue(d.skins.bounds.width() >= 939);
+          } else assertTrue(d.layoutFrame.left > d.stationDrawerEdge());
+          assertTrue(d.layoutFrame.right > d.layoutFrame.left);
+          assertTrue(d.layoutFrame.bottom > d.layoutFrame.top);
+          int volumeTargets = 0;
+          for (int i=0;i<d.targetCount;i++) {
+            if (d.areas[i] == WinampSkins.VOLUME) {
+              volumeTargets++;
+              assertFalse(d.targetName(d.areas[i],d.items[i]).isEmpty());
+            }
+          }
+          int expected = 0;
+          for (WinampSkins.Part part : d.skins.parts) {
+            if (part.action.matches("mute|quieter|louder|volume")) expected++;
+          }
+          assertEquals(d.skins.names[index],expected,volumeTargets);
+          int expectedTransport = 0, actualTransport = 0;
+          for (WinampSkins.Part part : d.skins.parts) {
+            if (part.when.equals("playing") && !playing || part.when.equals("!playing") && playing) continue;
+            if (part.action.equals("next") || part.action.equals(playing ? "pause" : "play")) expectedTransport++;
+          }
+          boolean play = false, next = false;
+          for (int i=0; i<d.targetCount; i++) {
+            if (d.areas[i] != 0) continue;
+            actualTransport++;
+            assertTrue(d.items[i] == 2 || d.items[i] == 3);
+            if (d.items[i] == 2) play = true;
+            if (d.items[i] == 3) next = true;
+          }
+          assertEquals("Only skin transport for "+d.skins.names[index],expectedTransport,actualTransport);
+          assertTrue(d.skins.names[index], play && next);
+        }
+      }
+    }
+    d.zone = 0;
+    d.col = 2;
+    d.key(KEYCODE_DPAD_RIGHT,0);
+    assertEquals(3,d.col);
+    d.key(KEYCODE_DPAD_LEFT,0);
+    assertEquals(2,d.col);
+    d.key(KEYCODE_MENU,0);
+    assertEquals(6,d.popup);
+    assertEquals("Thumbs up",d.options()[3]);
+    assertEquals("Previous station",d.options()[6]);
+    d.choice=d.options().length-4;
+    assertEquals("Equalizer",d.options()[d.choice]);
+    d.key(KEYCODE_DPAD_CENTER,0);
+    assertEquals(7,d.popup);
+    assertFalse(d.needsAnalysis());
+    draw(1280,720);
+    assertEquals(15,d.targetCount);
+    WinampEqualizer eq = d.skins.eq;
+    assertFalse(eq.enabled);
+    d.key(KEYCODE_DPAD_RIGHT,0);
+    d.key(KEYCODE_DPAD_CENTER,0);
+    assertEquals(1,eq.preset);
+    assertEquals(-3,eq.gains[0]);
+    assertEquals(200,WinampEqualizer.level(eq.gains,70,(short)-1200,(short)1200));
+    assertEquals(100,WinampEqualizer.level(eq.gains,Math.sqrt(70*180),(short)-1200,(short)1200));
+    assertEquals(300,WinampEqualizer.level(eq.gains,20000,(short)-300,(short)300));
+    d.activateTarget(17,2,false);
+    assertArrayEquals(new int[11],eq.gains);
+    eq.cursor=4;
+    for (int i=0; i<18; i++) d.key(KEYCODE_DPAD_DOWN,i);
+    assertEquals(-12,eq.gains[0]);
+    d.key(KEYCODE_DPAD_CENTER,0);
+    assertEquals(0,eq.gains[0]);
+    d.key(KEYCODE_BACK,0);
+    assertEquals(0,d.popup);
+    d.key(KEYCODE_MENU,0);
+    d.choice=d.options().length-3;
+    assertEquals("Windowshade",d.options()[d.choice]);
+    d.key(KEYCODE_DPAD_CENTER,0);
+    await(() -> d.skins.compact && d.skins.parts.length > 0);
+    draw(1280,720);
+    assertTrue(d.layoutFrame.right-d.layoutFrame.left > 500);
+    assertTrue(d.layoutFrame.bottom-d.layoutFrame.top >= 48);
+    assertTrue(d.playlistBottom-d.playlistTop > 300);
+    d.key(KEYCODE_DPAD_UP,0);
+    assertEquals(1,d.zone);
+    d.activateTarget(14,0,false);
+    await(() -> !d.skins.compact && d.skins.parts.length > 0);
+    assertEquals(73,d.skins.index);
+    assertEquals("A station 0",p.station);
+    d.key(KEYCODE_MENU,0);
+    d.key(KEYCODE_BACK,0);
+    assertEquals(0,d.popup);
+    d.theme = AlbumBackdrop.COVER;
+    d.setArt(null);
+    draw(960,540);
+    assertNull(d.skins);
+    assertEquals("A station 0",p.station);
+  }
+
+  @Test public void winampShadeDocksAndTracksRemoteAndTouch() throws Exception {
+    grid();
+    Deck d = p.deck;
+    p.track = new JSONObject().put("name","After the Rain").put("artist","Violet Skies").put("album","Nightfall");
+    p.station = "A station 0";
+    p.stationId = "ST:0";
+    d.field.graphics.contextFailed();
+    d.theme = AlbumBackdrop.WINAMP;
+    d.playing();
+    d.side = true;
+    d.skins.select(73);
+    d.skins.toggleShade();
+    await(() -> d.skins.compact && d.skins.parts.length > 0);
+    d.zone = 2;
+    d.sel = 0;
+    draw(1920,1080);
+    int rows = d.playlistRows;
+    assertTrue(rows >= 8);
+    for (int i=0; i<rows+3; i++) d.key(KEYCODE_DPAD_DOWN,0);
+    draw(1920,1080);
+    assertEquals(rows+3,d.sel);
+    assertTrue(d.start > 0 && d.start <= d.sel && d.start + rows > d.sel);
+    int first = d.start;
+    for (int i=0; i<d.targetCount; i++) {
+      if (d.areas[i] != 2 && d.areas[i] != 7 && d.areas[i] != 12) continue;
+      android.graphics.RectF bounds = d.targets[i];
+      assertTrue(bounds.top >= d.playlistTop && bounds.bottom <= d.playlistBottom);
+      assertEquals(i,d.hit(bounds.centerX(),bounds.centerY()));
+    }
+    // The right side is now a playlist too. A swipe over the player must not scroll it.
+    for (float down : new float[]{d.skins.bounds.centerY(),d.playlistTop+220}) {
+      for (int action : new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}) {
+        float y = down - (action == MotionEvent.ACTION_UP ? 55 : 0);
+        MotionEvent ev = MotionEvent.obtain(0,100,action,800*d.getWidth()/960f,y*d.getHeight()/540f,0);
+        d.onTouchEvent(ev);
+        ev.recycle();
+      }
+      if (down < d.playlistTop) assertEquals(rows+3,d.sel);
+    }
+    assertEquals(first+rows/2+4,d.sel);
+    d.pin("ST:0");
+    d.sel = d.entries.size()-1;
+    draw(1280,720);
+    assertEquals(d.entries.size(),d.start+d.playlistRows);
+    d.sel = 0;
+    d.until = 0;
+    String[] fixtures = {"Midnight Radio", "Indie Essentials", "Coffeehouse", "Synthwave",
+        "Classic Rock", "Deep House", "Chill Out", "Piano Radio", "Soul Classics"};
+    for (int i=0; i<fixtures.length; i++) d.entries.get(i)[1] = fixtures[i];
+    p.station = fixtures[0];
+    d.running = true;
+    draw(1920,1080);
+    assertEquals(0,d.start);
+    if (System.getProperty("tv.output") != null) {
+      Bitmap capture = Bitmap.createBitmap(1920,1080,Bitmap.Config.ARGB_8888);
+      try (FileOutputStream out = new FileOutputStream(new File(System.getProperty("tv.output"),"shade-docked.png"))) {
+        p.stack.draw(new Canvas(capture));
+        assertTrue(capture.compress(Bitmap.CompressFormat.PNG,100,out));
+      } finally { capture.recycle(); }
+    }
+    p.lrc = new JSONArray().put(new JSONArray().put(0).put("An example line for layout"));
+    d.lyrics = true;
+    draw(1280,720);
+    assertTrue(d.playlistBottom+" rows "+d.playlistRows+" of "+rows,d.playlistBottom < 500 && d.playlistRows < rows);
+    d.lyrics = false;
+    d.full = true;
+    d.chooseVisualizer(0);
+    draw(1280,720);
+    for (int i=0;i<d.targetCount;i++) assertNotEquals(2,d.areas[i]);
+    d.full = false;
+    d.side = false;
+    draw(1280,720);
+    assertEquals(270,d.skins.bounds.centerY(),3);
+    d.side = true;
+    d.skins.toggleShade();
+    await(() -> !d.skins.compact && d.skins.parts.length > 0);
+    draw(1280,720);
+    assertTrue(d.skins.bounds.left > d.stationDrawerEdge());
+    assertEquals(StationGrid.PLAYLIST_ROWS,d.playlistRows);
+  }
+
+  @Test public void winampPlaylistUsesOneColumnAndPreservesSelection() throws Exception {
+    grid();
+    Deck d = p.deck;
+    d.theme=AlbumBackdrop.WINAMP;
+    d.setArt(null);
+    d.skins.select(26);
+    await(() -> d.skins.parts.length > 0);
+    draw(1280,720);
+    assertEquals(1,d.grid.columns);
+    assertEquals(StationGrid.PLAYLIST_ROWS,d.grid.visible);
+    for(int i=0;i<18;i++) press(KEYCODE_DPAD_DOWN);
+    draw(1280,720);
+    assertEquals(18,d.sel);
+    assertEquals(7,d.grid.first);
+    int hit = d.hit(140,459);
+    assertEquals(2,d.areas[hit]);
+    assertEquals(d.sel,d.items[hit]);
+    d.theme=AlbumBackdrop.COVER;
+    d.setArt(null);
+    draw(1280,720);
+    assertEquals(8,d.grid.columns);
+    assertEquals(18,d.sel);
+    assertEquals(18,d.grid.remembered);
   }
 
   @Test public void gridRemoteAndBack() {

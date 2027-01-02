@@ -25,7 +25,7 @@ final class FullScreen {
     palette = d.palette;
     boolean light = theme == 2;
     base = d.transport.base;
-    primary = light ? 0xff131325 : 0xfffefcff;
+    primary = d.classic() ? d.ink : light ? 0xff131325 : 0xfffefcff;
     secondary = d.transport.time;
     tint = d.transport.progress;
   }
@@ -38,11 +38,28 @@ final class FullScreen {
     d.outline(x, centerY - height / 2, w, height, 6, false);
   }
 
+  private void action(Deck d, boolean live) {
+    d.target(9, 0, 880, 456, 56, 54);
+    d.round(886, 464, 36, 36, 18, live || d.lyrics ? d.transport.playStart : d.transport.surface);
+    if (live) {
+      d.liveBadge(821, 473);
+      d.icon(d.running || d.connectingLive() ? "󰏤" : "󰐊", 904, 482, 20, d.transport.playGlyph);
+    } else d.icon("󰎈", 904, 482, 20, d.lyrics ? d.transport.playGlyph : secondary);
+  }
+
   void draw(Deck d, Field.Frame frame, boolean synced) {
     theme(d);
     Canvas c = d.c;
     // Keep fullscreen artwork and effects visible; only contrast the content
     // actually drawn rather than laying a curtain across the entire width.
+    if (d.classic() && frame.mode == 7 && !synced && d.skins.draw(480,231,932,442)) {
+      action(d, d.p.liveRadio());
+      return;
+    }
+    if (d.classic()) {
+      d.bevel(26, 456, 908, 70, d.panel);
+      d.bevel(31, 456, 898, 54, 0xff000000);
+    }
     if (synced) d.lyricStrip.draw(d, frame, 480, 452, primary, secondary);
     String title = d.val("name"), artist = d.val("artist"), album = d.val("album");
     boolean live = d.p.liveRadio();
@@ -78,12 +95,7 @@ final class FullScreen {
       c.restore();
       d.outline(38, 459, 45, 45, 5, false);
     }
-    d.target(9, 0, 880, 456, 56, 54);
-    d.round(886, 464, 36, 36, 18, live || d.lyrics ? d.transport.playStart : d.transport.surface);
-    if (live) {
-      d.liveBadge(821, 473);
-      d.icon(d.running || d.connectingLive() ? "󰏤" : "󰐊", 904, 482, 20, d.transport.playGlyph);
-    } else d.icon("󰎈", 904, 482, 20, d.lyrics ? d.transport.playGlyph : secondary);
+    action(d, live);
     d.text(title, left, titleY, 20, primary, width, false, true, false);
     if (details) {
       if (artist.isEmpty() || album.isEmpty()) {

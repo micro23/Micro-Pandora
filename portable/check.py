@@ -57,7 +57,7 @@ class Fixture(DirectPandora):
             return super().restore()
         if "--restore" in sys.argv:
             time.sleep(0.8)
-        if {"--restore", "--cards", "--live-radio", "--transport-controls", "--visualizers", "--orbit-surface"}.intersection(sys.argv):
+        if {"--winamp", "--restore", "--cards", "--live-radio", "--transport-controls", "--visualizers", "--orbit-surface"}.intersection(sys.argv):
             self.session = "fixture"
             self._device = "offline-fixture"
             return True
@@ -187,7 +187,7 @@ def tone():
         # Fullscreen, edits, shortcut help and Back all use the same song.
         # A slow renderer must not run out of fixture audio midway through.
         duration = (120 if "--cards" in sys.argv and "--phone" not in sys.argv else
-                    240 if "--visualizers" in sys.argv else 60 if "--rotation-test" in sys.argv else 30)
+                    240 if "--visualizers" in sys.argv else 60 if {"--rotation-test","--winamp"}.intersection(sys.argv) else 30)
         file.writeframes(second * duration)
     return raw.getvalue()
 
@@ -808,6 +808,399 @@ def verify(app, phone, store=None, unlock=None):
             assert orbit.property("globeTurns") == stopped_phase
             assert not ImageChops.difference(stopped_picture, ball()).getbbox(), "pausing changed the planet"
             print(f"Orbit: {changed} independently moving sphere pixels; no motion after pause")
+            return
+        if "--winamp" in sys.argv:
+            expect("service.connected && service.stations.length > 0")
+            if phone:
+                long_track = replace(client.select("ST:1"), name="After the Rain (Extended Studio Version)",
+                                     artist="Violet Skies featuring the Sunset Orchestra",
+                                     album="Nightfall and Other Recordings")
+                with patch.object(client, "select", return_value=long_track):
+                    js('service.activateStation("ST:1")')
+                    expect("service.playing")
+            else:
+                js('service.activateStation("ST:1")')
+            expect("service.playing && service.positionSeconds > 0")
+            before = js("JSON.stringify(mediaTheme)") if phone else None
+            js('openPage("setup")' if phone else 'panel.chooseTab("setup")')
+            wait(500)
+            option = locate("themeOptionwinamp", window.contentItem())
+            assert option is not None and option.isVisible()
+            option.clicked.emit()
+            expect("winamp" if phone else "panel.winamp")
+            wait(300)
+            picker = locate("winampSkinPicker", window.contentItem())
+            assert picker is not None and picker.isVisible() and picker.property("count") == 74
+            saved_skin = js("service.winampSkin")
+            if not phone:
+                # Read the actual Panel bindings. No playback restarts or
+                # saved account settings are needed to check every palette.
+                menu_data = (STAGE/"assets/player/WinampMenus.js").read_text()
+                colors_json, strips_json = menu_data.split(" = ",1)[1].split("\nvar shades = ")
+                palettes, strips = json.loads(colors_json), json.loads(strips_json)
+                assert len(strips) == 36 and strips.keys() <= palettes.keys()
+                for strip in strips.values():
+                    assert not QImage(str(STAGE/"assets/player/winamp"/strip)).isNull()
+                def luminance(code):
+                    channels = [x/255 for x in bytes.fromhex(code[1:])]
+                    return sum(w*(x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4)
+                               for w,x in zip((.2126,.7152,.0722),channels))
+                seen = set()
+                for slot in range(74):
+                    js(f"service.winampSkin={slot}")
+                    name, colors = json.loads(js("JSON.stringify([panel.skin[0],panel.skin.slice(9,15)])"))
+                    seen.add(name)
+                    if slot >= 41:
+                        # Sample the song strip on the actual Modern case, below the clock.
+                        case = QImage(str(STAGE / f"assets/player/winamp/modern-{slot}-mainleft.webp"))
+                        assert not case.isNull()
+                        bg = case.pixelColor(100*3,107*3).name()
+                        text = js('panel.skin[5].find(field => field[0] === "{song}")[5]')
+                        lo,hi = sorted((luminance(bg),luminance(text)))
+                        assert (hi+.05)/(lo+.05) >= 3, (name,bg,text)
+                    menu = palettes[name]
+                    for bg,fg in [*zip(colors[::2],colors[1::2]), *((c,menu[3]) for c in menu[:3])]:
+                        lo,hi = sorted((luminance(bg),luminance(fg)))
+                        assert (hi+.05)/(lo+.05) >= 3, (name,bg,fg)
+                assert seen == set(palettes) and len(seen)==74
+                js(f"service.winampSkin={saved_skin}")
+                print("Verified desktop menu and playlist contrast for 74 looks")
+            for apply in [False, True]:
+                picker.clicked.emit()
+                wait(320)
+                query = locate("winampFilter", window.contentItem())
+                assert query is not None
+                query.setProperty("text", "Grapefruit")
+                wait(150)
+                assert picker.property("candidate") == 41
+                assert locate("winampCandidate", window.contentItem()).property("skinIndex") == 41
+                assert js("service.winampSkin") == saved_skin
+                query.setProperty("text", "no such look")
+                wait(100)
+                assert not locate("winampApply",window.contentItem()).isEnabled()
+                query.setProperty("text", "miXtApe")
+                wait(400)
+                assert picker.property("candidate") == 26
+                assert js("service.winampSkin") == saved_skin
+                preview = locate("winampCandidate",window.contentItem())
+                assert preview is not None and preview.property("preview")
+                assert preview.property("skinIndex") == 26
+                assert not locate("skinAction-pause",preview).isEnabled()
+                assert window.grabWindow().save(str(STAGE.parent / f"picker-{window.objectName()}.png"))
+                click("winampApply" if apply else "winampCancel")
+                assert not picker.property("browsing")
+                assert js("service.winampSkin") == (26 if apply else saved_skin)
+                expect("service.playing")
+            wait(200)
+            picker.clicked.emit()
+            wait(450)
+            assert picker.property("candidate") == 26 and picker.property("count") == 74
+            assert window.grabWindow().save(str(STAGE.parent / f"browse-{window.objectName()}.png"))
+            click("winampCancel")
+            wait(200)
+            assert window.grabWindow().save(str(STAGE.parent / f"settings-{window.objectName()}.png"))
+            if phone:
+                assert js("JSON.stringify(mediaTheme)") == before
+            js('openPage("player")' if phone else 'panel.chooseTab("nowplaying")')
+            for index in [0, 5, 26, 40, 41, 72, 73]:
+                js(f"service.winampSkin = {index}")
+                wait(1400 if index in (0, 26) else 600)
+                assert js(("phone" if phone else "panel") + ".skin[0].length > 0")
+                bar = locate("winampBar",window.contentItem())
+                footer = locate("phonePlayerFooter" if phone else "playerFooter",window.contentItem())
+                assert bar is not None and footer is None
+                assert locate("playerVisualizer",window.contentItem()) is None
+                assert locate("playerPlayButton",window.contentItem()) is None
+                shot = window.grabWindow()
+                assert not shot.isNull()
+                assert shot.save(str(STAGE.parent / f"winamp-{window.objectName()}-{index}.png"))
+                if index == 73 and not phone:
+                    canvas = locate("skinCanvas",window.contentItem())
+                    click("skinAction-menuOptions")
+                    if bar.property("canStayAbove"):
+                        flags, rect = window.flags(), window.geometry()
+                        assert not flags & Qt.WindowStaysOnTopHint
+                        click("optionOnTop")
+                        wait(180)
+                        assert window.flags() == (flags | Qt.WindowStaysOnTopHint)
+                        assert window.isVisible() and window.geometry() == rect
+                        click("skinAction-menuOptions")
+                        assert locate("optionOnTop",window.contentItem()).property("text").startswith("✓")
+                        click("optionOnTop")
+                        assert window.flags() == flags
+                        QTest.keyClick(window,Qt.Key_A,Qt.ControlModifier)
+                        assert window.flags() == (flags | Qt.WindowStaysOnTopHint)
+                        QTest.keyClick(window,Qt.Key_A,Qt.ControlModifier | Qt.AltModifier)
+                        assert window.flags() == flags and window.geometry() == rect
+                        click("skinAction-menuOptions")
+                    click("optionSkins")
+                    wait(300)
+                    query = locate("winampFilter",window.contentItem())
+                    assert query and query.hasActiveFocus()
+                    for key in (Qt.Key_C, Qt.Key_L, Qt.Key_A, Qt.Key_S, Qt.Key_S):
+                        QTest.keyClick(window,key)
+                    wait(400)
+                    assert query.property("text").lower() == "class"
+                    QTest.keyClick(window, Qt.Key_A, Qt.ControlModifier)
+                    assert query.property("selectedText").lower() == "class"
+                    assert not window.flags() & Qt.WindowStaysOnTopHint
+                    expect("panel.displayedSkin===0 && service.winampSkin===73 && service.playing")
+                    assert locate("winampCandidate",window.contentItem()) is None
+                    assert locate("modernResize",window.contentItem()) is None
+                    assert window.grabWindow().save(str(STAGE.parent / "quick-classic.png"))
+                    QTest.keyClick(window,Qt.Key_Escape)
+                    wait(300)
+                    expect("panel.displayedSkin===73 && service.winampSkin===73")
+                    assert locate("winampFilter",window.contentItem()) is None
+                    QTest.keyClick(window,Qt.Key_K,Qt.ControlModifier)
+                    wait(300)
+                    query = locate("winampFilter",window.contentItem())
+                    assert query and query.hasActiveFocus()
+                    query.setProperty("text","not a matching skin")
+                    QTest.keyClick(window,Qt.Key_Return)
+                    wait(180)
+                    assert not locate("winampApply",window.contentItem()).isEnabled()
+                    query.setProperty("text","Mixtape")
+                    wait(350)
+                    assert window.grabWindow().save(str(STAGE.parent / "quick-mixtape.png"))
+                    QTest.keyClick(window,Qt.Key_Return)
+                    wait(300)
+                    expect("panel.displayedSkin===26 && service.winampSkin===26 && service.playing")
+                    click("winampMenuButton")
+                    click("playerSkins")
+                    wait(250)
+                    click("winampCancel")
+                    wait(250)
+                    expect("service.winampSkin===26 && service.playing")
+                    js("service.winampSkin=73")
+                    wait(400)
+                    was_closed = js("panel.sidebarCollapsed")
+                    if was_closed:
+                        js("panel.toggleSidebar()")
+                    wait(280)
+                    click("playlistSettings")
+                    wait(350)
+                    QTest.keyClick(window,Qt.Key_Down)
+                    QTest.keyClick(window,Qt.Key_Up)
+                    wait(350)
+                    expect("panel.displayedSkin===72 && service.winampSkin===73")
+                    assert window.grabWindow().save(str(STAGE.parent / "quick-list.png"))
+                    before_quick = window.size()
+                    window.resize(560,400)
+                    wait(350)
+                    assert window.grabWindow().save(str(STAGE.parent / "quick-small.png"))
+                    QTest.keyClick(window,Qt.Key_Escape)
+                    wait(300)
+                    expect("panel.displayedSkin===73 && service.winampSkin===73")
+                    window.resize(before_quick)
+                    expect("!panel.singlePaneMac")
+                    if was_closed:
+                        js("panel.toggleSidebar()")
+                    wait(350)
+                    canvas = locate("skinCanvas",window.contentItem())
+                    print("Verified live skin menu, search, Cancel, Escape, shortcut and Apply")
+                    fitted = canvas.width()
+                    bar.setProperty("zoom",1.0)
+                    wait(150)
+                    assert abs(canvas.property("base")-354)<1 and canvas.width()<=fitted+1
+                    assert canvas.property("extra")>0
+                    assert window.grabWindow().save(str(STAGE.parent / "wide-modern.png"))
+                    bar.setProperty("zoom",0.0)
+                    wait(150)
+                    assert abs(canvas.width()-fitted)<1
+                    assert locate("winampMenuButton",window.contentItem()) is None
+                    assert locate("modernResize",window.contentItem())
+                    click("skinAction-playMenu")
+                    click("winampPlayToggle")
+                    expect("!service.playing")
+                    click("skinAction-play")
+                    expect("service.playing")
+                    click("skinAction-info")
+                    click("closeTrackInfo")
+                    title = locate("modernTitle",window.contentItem())
+                    center = title.mapToScene(QPoint(round(title.width()/2),round(title.height()/2)))
+                    QTest.mouseDClick(window, Qt.LeftButton, Qt.NoModifier, center.toPoint())
+                    wait(340)
+                    assert bar.property("shaded")
+                    click("skinAction-shade")
+                    wait(200)
+                    assert not bar.property("shaded")
+                    initial_size = window.size()
+                    js("service.lyricsOn=false")
+                    window.resize(900,990)
+                    wait(320)
+                    click("skinAction-playlist")
+                    wait(350)
+                    expect("!panel.sidebarCollapsed")
+                    for width,height,stacked in ((900,990,True),(1440,720,False)):
+                        window.resize(width,height)
+                        wait(300)
+                        sidebar = locate("stationSidebar",window.contentItem())
+                        face = locate("skinCanvas",window.contentItem())
+                        left = sidebar.mapToScene(QPoint(0,0))
+                        top = face.mapToScene(QPoint(0,0))
+                        assert sidebar.height()>240 and face.height()>100
+                        if stacked:
+                            assert left.y()>=top.y()+face.height()-1 and sidebar.width()>width*.9
+                        else:
+                            assert left.x()+sidebar.width()<=top.x()+1
+                        assert locate("playlistNumber_1",window.contentItem())
+                        assert window.grabWindow().save(str(STAGE.parent / f"dock-{width}.png"))
+                        playing = js("service.stationPath")
+                        assert locate("editorSort",window.contentItem()).height() < 40
+                        click("drawerStation_1")
+                        selected = js("panel.cursorPath()")
+                        assert js("service.stationPath") == playing and selected
+                        expect('panel.browseTarget === "stations"')
+                        click("editorSort")
+                        click("orderAZ")
+                        expect("panel.playlistOrder === 1 && panel.unpinnedStations[0].name === 'Blue Hour Radio'")
+                        assert js("panel.cursorPath()") == selected
+                        click("editorSort")
+                        click("orderDefault")
+                        expect("panel.playlistOrder === 0")
+                        click("editorPlaylist")
+                        click("editorShade")
+                        wait(250)
+                        strip = locate("editorStrip",window.contentItem())
+                        assert strip and strip.height()<50 and sidebar.width()==0
+                        assert not bar.property("shaded") and js("service.stationPath") == playing
+                        assert locate("stripStation",strip).property("text").endswith(js("service.stationName"))
+                        assert window.grabWindow().save(str(STAGE.parent / f"strip-{width}.png"))
+                        QTest.keyClick(window,Qt.Key_W,Qt.AltModifier)
+                        wait(300)
+                        assert not strip.isVisible() and sidebar.width()>0
+                        title = locate("editorTitle",window.contentItem())
+                        pos = title.mapToScene(QPoint(round(title.width()/2),round(title.height()/2)))
+                        QTest.mouseDClick(window,Qt.LeftButton,Qt.NoModifier,pos.toPoint())
+                        wait(200)
+                        click("restoreEditor")
+                        wait(250)
+                        assert not strip.isVisible() and sidebar.width()>0
+                    click("drawerStation_1")
+                    expect('panel.cursorPath() === "ST:2" && service.stationPath === "ST:1"')
+                    QTest.keyClick(window,Qt.Key_Return)
+                    expect('service.stationPath === "ST:2" && service.playing')
+                    expect("panel.sidebarCollapsed && !service.pendingStationPick")
+                    js("service.autoHideStations=false")
+                    click("skinAction-playlist")
+                    wait(320)
+                    first = js('panel.stationIndex(panel.unpinnedStations,"ST:1")')
+                    row = locate(f"drawerStation_{first}",window.contentItem())
+                    assert row and row.property("stationKey") == "ST:1"
+                    pos = row.mapToScene(QPoint(round(row.width()/2),round(row.height()/2)))
+                    QTest.mouseDClick(window,Qt.LeftButton,Qt.NoModifier,pos.toPoint())
+                    expect('service.stationPath === "ST:1" && service.playing')
+                    expect("!panel.sidebarCollapsed && !service.pendingStationPick")
+                    js("service.autoHideStations=true")
+                    click("skinAction-playlist")
+                    window.resize(initial_size)
+                    wait(200)
+                    expect("panel.sidebarCollapsed && service.playing")
+                    print("Verified desktop Modern menu, title, shade and docked playlist")
+                if phone and index in (0, 26, 73):
+                    js("service.lyricsOn = false")
+                    size = window.size()
+                    for width,height in ((320,568),(393,852),(852,393),(568,320)):
+                        window.resize(width,height)
+                        wait(220)
+                        canvas = locate("skinCanvas",window.contentItem())
+                        playlist = locate("stationsDeck",window.contentItem())
+                        assert canvas and playlist, (index,width,height,js("JSON.stringify([workspace.width,workspace.height,workspace.playerHeight,workspace.aspect,workspace.docked,showingPlayer,expandedVisualizer,words.visible,winamp])"))
+                        def rect(view):
+                            top = view.mapToScene(QPoint(0,0))
+                            return top.x(),top.y(),top.x()+view.width(),top.y()+view.height()
+                        x,y,right,bottom = rect(canvas)
+                        u,v,end,base = rect(playlist)
+                        assert canvas.height() > 60 and canvas.width() > 100 and playlist.height() >= 140, (rect(canvas),rect(playlist))
+                        assert min(x,y,u,v)>=-1 and max(right,end)<=width+1 and max(base,bottom)<=height+1
+                        assert (right <= u+1 if width>height else bottom <= v+1), (index, rect(canvas),rect(playlist))
+                        assert locate("playlistNumber_1",window.contentItem())
+                        assert window.grabWindow().save(str(STAGE.parent / f"fit-{index}-{width}.png"))
+                        if index == 73 and width == 852:
+                            click("skinAction-pause")
+                            expect("!service.playing")
+                            click("skinAction-play")
+                            expect("service.playing")
+                            click("skinAction-spectrum")
+                            wait(150)
+                            click("winampEffect-0")
+                            wait(350)
+                            assert locate("playerVisualizer",window.contentItem())
+                            assert not locate("stationsDeck",window.contentItem())
+                            click("playerVisualizer")
+                            wait(200)
+                    window.resize(size)
+                    wait(220)
+                    print("Verified portrait and landscape",index)
+                if index in (0, 5, 26) and js("service.volumeSupported"):
+                    js("service.setVolume(.5)")
+                    expect("Math.abs(service.volume-.5)<.02")
+                    control = locate("skinAction-volume",window.contentItem())
+                    assert control and control.isEnabled()
+                    def at(x,y):
+                        return control.mapToScene(QPoint(round(x*control.width()),round(y*control.height()))).toPoint()
+                    start = at(.5,.15) if index == 26 else at(.5,.5)
+                    end = at(.85,.5) if index == 26 else at(.5,.29) if index == 5 else at(.7,.5)
+                    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+                    QTest.mouseMove(window, end, 45)
+                    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
+                    expect("Math.abs(service.volume-" + (".833" if index == 26 else ".75") + ")<.07")
+                    print("Verified skin volume gesture",index)
+                    js("service.setVolume(.5)")
+                if index == 26:
+                    click("winampMenuButton")
+                    wait(180)
+                    click("windowshadeAction")
+                    wait(360)
+                    assert bar.property("shaded")
+                    compact = window.grabWindow()
+                    assert compact.save(str(STAGE.parent / f"shade-{window.objectName()}.png"))
+                    click("skinAction-pause")
+                    expect("!service.playing")
+                    click("skinAction-play")
+                    expect("service.playing")
+                    click("skinAction-shade")
+                    wait(300)
+                    assert not bar.property("shaded")
+                    click("winampMenuButton")
+                    wait(200)
+                    click("winampEffects")
+                    wait(250)
+                    click("winampEffect-0")
+                    wait(500)
+                    effect = locate("playerVisualizer",window.contentItem())
+                    assert effect is not None and effect.property("sceneLoaded")
+                    assert locate("skinAction-pause",window.contentItem()) is None
+                    assert window.grabWindow().save(str(STAGE.parent / f"effect-{window.objectName()}.png"))
+                    click("playerVisualizer")
+                    wait(450)
+                    assert not effect.isVisible() and not effect.property("sceneLoaded")
+                    expect("service.playing")
+                    click("skinAction-pause")
+                    expect("!service.playing")
+                    click("skinAction-play")
+                    expect("service.playing")
+            js("service.winampSkin = 26")
+            js('openPage("stations")' if phone else 'panel.toggleSidebar()')
+            wait(550)
+            for number in (1, 2):
+                row = locate(f"playlistNumber_{number}", window.contentItem())
+                assert row is not None and row.property("text") == f"{number}."
+            assert window.grabWindow().save(str(STAGE.parent / f"stations-{window.objectName()}.png"))
+            js('openPage("player")' if phone else 'panel.toggleSidebar()')
+            if phone:
+                js("service.winampEnabled = false")
+                expect("!winamp")
+            else:
+                if bar.property("canStayAbove"):
+                    bar.toggleOnTop.emit()
+                    assert window.flags() & Qt.WindowStaysOnTopHint
+                js('service.themeMode = "album"')
+                expect("!panel.winamp")
+                assert not window.flags() & Qt.WindowStaysOnTopHint
+            expect("service.playing")
+            print("Winamp View switched skins and restored normal playback")
             return
         if "--visualizers" in sys.argv:
             from PIL import Image, ImageChops

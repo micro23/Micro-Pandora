@@ -125,6 +125,8 @@ import re
 
 for p in (s / "portable/fonts").iterdir():
     put(p, out / "assets" / p.name)
+for p in (qml / "winamp").iterdir():
+    put(p, out / "assets/winamp" / p.name)
 for p in qml.glob("*.png"):
     if p.name != "prism-glass.png":
         put(p, out / "assets" / p.name)

@@ -190,6 +190,8 @@ Item {
   property alias motionChoice: viewPreferences.motionChoice
   property alias visualizerMode: viewPreferences.visualizerMode
   property alias lyricsOn: viewPreferences.lyricsOn
+  property alias winampSkin: viewPreferences.winampSkin
+  property alias winampEnabled: viewPreferences.winampEnabled
   property alias useOmarchyTheme: viewPreferences.useOmarchyTheme
   property alias autoHideStations: viewPreferences.autoHideStations
 
@@ -209,6 +211,8 @@ Item {
     property int visualizerMode: 8 // Random, matching Visualizer.randomId
     property bool lyricsOn: true
     property bool autoHideStations: true
+    property int winampSkin: 0
+    property bool winampEnabled: false
     property bool useOmarchyTheme: false
     property string lyricsOffsetsJson: "{}"
     property string stationOrderJson: "{}"

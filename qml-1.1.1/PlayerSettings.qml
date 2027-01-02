@@ -1,3 +1,4 @@
+import "winamp/Catalog.js" as Winamp
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -21,6 +22,7 @@ Flickable {
   property string carPlayHint: ""
   signal frameRequested(bool enabled)
   signal liveStationRequested(bool enabled)
+  property color headingColor: foreground
   required property color foreground
   required property color muted
   required property color accent
@@ -28,13 +30,29 @@ Flickable {
   required property color background
   readonly property real readingSize: Style.font.body * (width >= Style.space(760) ? 1.24 : 1.16)
   readonly property bool macDesktop: Qt.platform.os === "osx" && typeof AppPlatform !== "undefined" && !AppPlatform.mobile
+  readonly property bool winamp: !!service && (phoneAppearance || !hasThemeModePreference
+    ? !!service.winampEnabled && !(service.listening && service.listening.preferences.scheduledTheme)
+    : service.themeMode === "winamp")
   readonly property bool hasThemePreference: !!(service && service.useOmarchyTheme !== undefined)
     && (phoneAppearance || typeof AppPlatform === "undefined" || !AppPlatform.mobile)
   readonly property bool hasThemeModePreference: typeof AppPlatform !== "undefined"
     && (phoneAppearance || !AppPlatform.mobile)
     && !!(service && service.themeMode !== undefined)
   readonly property bool useOmarchyTheme: hasThemePreference && service.useOmarchyTheme
-  readonly property color formSurface: useOmarchyTheme
+  readonly property var skin: Winamp.skins[service && service.winampSkin || 0] || Winamp.skins[0]
+  component SettingsSurface: DeckSurface {
+    Image {
+      anchors.fill: parent
+      visible: root.winamp
+      source: visible && root.skin[7] ? Qt.resolvedUrl("winamp/" + root.skin[7]) : ""
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: 6
+        color: root.skin[9]
+      }
+    }
+  }
+  readonly property color formSurface: winamp ? skin[9] : useOmarchyTheme
     ? Qt.tint(background, Util.alpha(foreground, 0.045))
     : Qt.tint(Qt.darker(background, 1.40), Util.alpha(accentAlt, 0.075))
   readonly property string displayFamily: "Adwaita Sans"
@@ -112,7 +130,7 @@ Flickable {
       Layout.fillWidth: true
       Layout.leftMargin: Style.space(4)
       textFormat: Text.PlainText
-      color: root.foreground
+      color: root.headingColor
       font.family: root.displayFamily
       font.pixelSize: root.readingSize * 1.30
       font.weight: Font.DemiBold
@@ -128,7 +146,7 @@ Flickable {
       text: root.service && root.service.personalActive ? "Application" : "Account and application"
     }
 
-    DeckSurface {
+    SettingsSurface {
       objectName: "appUpdates"
       Layout.row: root.phoneAppearance ? 0 : Math.max(layout.lyricsRow, layout.launcherRow) + 1
       Layout.column: 0
@@ -140,7 +158,7 @@ Flickable {
       accent: root.accent
       themed: true
       emphasized: !!(root.updater && root.updater.updateAvailable)
-      radius: Style.space(13)
+      radius: root.winamp ? 0 : Style.space(13)
 
       GridLayout {
         id: updates
@@ -233,7 +251,7 @@ Flickable {
       }
     }
 
-    DeckSurface {
+    SettingsSurface {
       objectName: "playerAppearance"
       Layout.row: layout.themeRow + layout.updateOffset
       Layout.column: layout.splitSignIn ? 1 : 0
@@ -246,7 +264,7 @@ Flickable {
       baseColor: root.formSurface
       accent: root.accent
       themed: true
-      radius: Style.space(13)
+      radius: root.winamp ? 0 : Style.space(13)
 
       GridLayout {
         id: appearance
@@ -297,21 +315,55 @@ Flickable {
               radius: Style.space(8)
               bordered: true
               focusable: true
-              selected: root.hasThemeModePreference
+              selected: !root.winamp && (root.hasThemeModePreference
                 ? root.service.themeMode === selectedMode
-                : root.useOmarchyTheme === (index === 1)
+                : root.useOmarchyTheme === (index === 1))
               Accessible.role: Accessible.RadioButton
               Accessible.checkable: true
               Accessible.checked: selected
               onClicked: {
                 if (root.hasThemeModePreference) {
                   if (root.service.listening) root.service.listening.preferences.scheduledTheme = false
+                  if (root.phoneAppearance) root.service.winampEnabled = false
                   root.service.themeMode = selectedMode
                 }
-                else if (root.hasThemePreference) root.service.useOmarchyTheme = index === 1
+                else if (root.hasThemePreference) {
+                  root.service.winampEnabled = false
+                  root.service.useOmarchyTheme = index === 1
+                }
               }
             }
           }
+        }
+
+        PlayerButton {
+          objectName: "themeOptionwinamp"
+          text: "Winamp View"
+          fontSize: root.readingSize
+          fontFamily: root.displayFamily
+          foreground: root.foreground
+          accent: root.accent
+          bordered: true
+          focusable: true
+          selected: root.winamp
+          Layout.minimumHeight: root.phoneAppearance ? 44 : implicitHeight
+          Accessible.role: Accessible.RadioButton
+          Accessible.checkable: true
+          Accessible.checked: selected
+          onClicked: {
+            if (root.hasThemeModePreference) {
+              if (root.service.listening) root.service.listening.preferences.scheduledTheme = false
+              // Keep the system media and widget palette on its current mode.
+              if (root.phoneAppearance) root.service.winampEnabled = true
+              else root.service.themeMode = "winamp"
+            } else root.service.winampEnabled = true
+          }
+        }
+        WinampPicker {
+          visible: root.winamp
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          service: root.service
         }
 
         CardHeading {
@@ -411,7 +463,7 @@ Flickable {
       }
     }
 
-    DeckSurface {
+    SettingsSurface {
       objectName: "nativePandoraAccount"
       visible: !root.service || !root.service.personalActive
       Layout.row: layout.accountRow + layout.updateOffset
@@ -428,7 +480,7 @@ Flickable {
       baseColor: root.formSurface
       accent: root.accent
       themed: true
-      radius: Style.space(13)
+      radius: root.winamp ? 0 : Style.space(13)
 
       ColumnLayout {
         id: nativeSignIn
@@ -652,7 +704,7 @@ Flickable {
       }
     }
 
-    DeckSurface {
+    SettingsSurface {
       Layout.fillWidth: true
       Layout.alignment: Qt.AlignTop
       Layout.fillHeight: !root.directSignIn
@@ -663,7 +715,7 @@ Flickable {
       baseColor: root.formSurface
       accent: root.accentAlt
       themed: true
-      radius: Style.space(13)
+      radius: root.winamp ? 0 : Style.space(13)
 
       ColumnLayout {
         id: launcher
@@ -712,7 +764,7 @@ Flickable {
       }
     }
 
-    DeckSurface {
+    SettingsSurface {
       objectName: "lyricsPrivacyCard"
       Layout.row: layout.lyricsRow + layout.updateOffset
       Layout.column: layout.splitSignIn ? 1 : 0
@@ -724,7 +776,7 @@ Flickable {
       baseColor: root.formSurface
       accent: root.accentAlt
       themed: true
-      radius: Style.space(13)
+      radius: root.winamp ? 0 : Style.space(13)
 
       GridLayout {
         id: lyricsPrefs

@@ -30,11 +30,17 @@ final class StationGrid {
   final int count, columns, rows, visible;
   int first, remembered;
 
-  StationGrid(int count) {
+  static final int PLAYLIST_ROWS = 12;
+  final boolean playlist;
+
+  StationGrid(int count) { this(count, false); }
+
+  StationGrid(int count, boolean playlist) {
+    this.playlist = playlist;
     this.count = count;
-    columns = count <= 5 ? Math.max(1, count) : Math.min(8, (count + 1) / 2);
+    columns = playlist ? 1 : count <= 5 ? Math.max(1, count) : Math.min(8, (count + 1) / 2);
     rows = (count + columns - 1) / columns;
-    visible = Math.min(2, rows);
+    visible = Math.min(playlist ? PLAYLIST_ROWS : 2, rows);
   }
 
   int length(int row) {

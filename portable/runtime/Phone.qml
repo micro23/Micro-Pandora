@@ -1,3 +1,4 @@
+import "player/winamp/Catalog.js" as Winamp
 import QtQuick
 import QtQuick.Layouts
 import QtCore as Core
@@ -8,12 +9,25 @@ import "player/Api.js" as Api
 
 Window {
   id: phone
+  readonly property bool listPalette: phone.winamp && (phone.page !== "player" || workspace.docked)
+  readonly property color listSecondary: listPalette ? viewInk : secondary
+  readonly property color listMuted: listPalette ? Qt.tint(skin[10], Commons.Util.alpha(skin[9],.14)) : muted
+  readonly property color listAccent: listPalette ? skin[10] : selectionAccent
+  readonly property color viewInk: listPalette ? skin[10] : phone.winamp ? phone.skinInk : phone.ink
+  readonly property color viewBase: listPalette ? skin[9] : phone.winamp ? "#060608" : phone.base
+  readonly property color viewSurface: listPalette ? skin[9] : phone.winamp ? phone.skinCase : phone.surface
+  readonly property color viewAccent: listPalette ? skin[10] : phone.winamp ? Qt.tint(phone.skin[4], "#40ffffff") : phone.accent
+  onWinampChanged: if (!winamp && winampBar) winampBar.shaded = false
+  readonly property bool winamp: player.winampEnabled && !player.listening.preferences.scheduledTheme
+  readonly property var skin: Winamp.skins[player.winampSkin] || Winamp.skins[0]
+  readonly property color skinInk: Qt.color(skin[3]).hslLightness < .45 ? Qt.tint(skin[3], "#baffffff") : skin[3]
+  readonly property color skinCase: Qt.tint(skin[2], "#a010101e")
   objectName: "phoneWindow"
   visible: true
   title: "Micro-Pandora"
   width: 393
   height: 852
-  color: base
+  color: viewBase
   property string page: "loading"
   property bool expandedVisualizer: false
   onPageChanged: if (page !== "player") expandedVisualizer = false
@@ -22,15 +36,15 @@ Window {
     if (!hasTrack && page === "player") openPage("stations")
     else if (hasTrack && page === "stations" && player.autoHideStations) openPage("player")
   }
-  readonly property bool showCards: page === "stations" && !hasTrack && !query.text.trim()
+  readonly property bool showCards: !winamp && page === "stations" && !hasTrack && !query.text.trim()
   QtObject {
     id: library
     readonly property var service: player
-    readonly property color foreground: phone.ink
-    readonly property color muted: phone.muted
-    readonly property color surface: phone.surface
-    readonly property color selectionAccent: phone.selectionAccent
-    readonly property color accentAlt: phone.secondary
+    readonly property color foreground: phone.viewInk
+    readonly property color muted: phone.listMuted
+    readonly property color surface: phone.viewSurface
+    readonly property color selectionAccent: phone.listAccent
+    readonly property color accentAlt: phone.listSecondary
     readonly property string displayFamily: phone.family
     readonly property string stationFilter: phone.page === "manage" ? "" : query.text
     readonly property var filteredStations: Api.filterStations(player.orderedStations, stationFilter)
@@ -148,7 +162,7 @@ Window {
     backdrop: player.useOmarchyTheme ? "" : player.backdropUrl,
     secondary: widgetRGB(secondary),
     style: player.visualizerMode,
-    display: visualizer.displayMode
+    display: visualizer.resolvedMode
   })
   // One snapshot for the Lock Screen, Control Center and cars without an app
   // scene. MediaPlayer advances its clock between state changes.
@@ -376,23 +390,24 @@ Window {
     anchors.fill: parent
     fullWindow: true
     holdArtworkDuringGap: false
-    baseColor: phone.base
-    secondaryColor: phone.paletteColors.backgroundAlt || phone.base
+    baseColor: phone.viewBase
+    secondaryColor: phone.paletteColors.backgroundAlt || phone.viewBase
     artSource: player.artUrl
     backdropSource: player.backdropUrl
-    showArtwork: !player.useOmarchyTheme && player.connected
+    showArtwork: !phone.winamp && !player.useOmarchyTheme && player.connected
   }
   Rectangle {
     anchors.fill: parent
-    color: Commons.Util.alpha(phone.surface, phone.page === "player" ? 0.16 : phone.page === "stations" ? 0.57 : 0.82)
+    color: phone.listPalette ? phone.skin[9] : Commons.Util.alpha(phone.viewSurface, phone.page === "player" ? 0.16 : phone.page === "stations" ? 0.57 : 0.82)
   }
 
   component Action: Player.TransportButton {
+    winampColors: phone.winamp ? phone.skin : null
     // Keep the full touch target compact so the visualizer has more room.
     controlSize: 44
     glyphSize: 20
-    foreground: phone.ink
-    accent: phone.accent
+    foreground: phone.viewInk
+    accent: phone.viewAccent
     accentAlt: phone.secondary
   }
   component HeaderButton: Player.PlayerButton {
@@ -401,12 +416,12 @@ Window {
     fontSize: 14
     iconSize: 16
     horizontalPadding: 9
-    radius: 11
-    foreground: phone.ink
-    accent: phone.secondary
-    color: Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.78),
-                   Commons.Util.alpha(phone.secondary, hot ? 0.18 : active ? 0.12 : 0))
-    borderSpec: Commons.Border.flat(Commons.Util.alpha(active ? phone.secondary : phone.ink, active ? 0.4 : 0.18), 1)
+    radius: phone.listPalette ? 0 : 11
+    foreground: phone.listPalette ? phone.skin[14] : phone.viewInk
+    accent: phone.listSecondary
+    color: phone.listPalette ? phone.skin[13] : Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.78),
+                   Commons.Util.alpha(phone.listSecondary, hot ? 0.18 : active ? 0.12 : 0))
+    borderSpec: Commons.Border.flat(Commons.Util.alpha(active ? phone.listSecondary : phone.viewInk, active ? 0.4 : 0.18), 1)
   }
   component LibraryTab: Player.PlayerButton {
     Layout.fillWidth: true
@@ -417,9 +432,9 @@ Window {
     fontFamily: phone.family
     fontSize: phone.compact ? 13 : 14
     iconSize: 14
-    foreground: active ? phone.ink : phone.muted
-    accent: phone.secondary
-    color: Commons.Util.alpha(accent, active ? 0.22 : hot ? 0.11 : 0)
+    foreground: phone.listPalette ? phone.skin[active || hot ? 12 : 10] : active ? phone.viewInk : phone.listMuted
+    accent: phone.listSecondary
+    color: phone.listPalette ? phone.skin[active || hot ? 11 : 9] : Commons.Util.alpha(accent, active ? 0.22 : hot ? 0.11 : 0)
     borderSpec: active ? Commons.Border.flat(Commons.Util.alpha(accent, 0.38), 1) : Commons.Border.none()
     Accessible.checkable: true
     Accessible.checked: active
@@ -428,14 +443,14 @@ Window {
   // The main player can also wrap before it needs to scroll.
   component TrackLabel: Player.FullLabel {
     font.family: phone.family
-    color: phone.ink
+    color: phone.viewInk
     horizontalAlignment: Text.AlignHCenter
     autoScroll: !Commons.Style.reduceMotion
   }
   component Label: Text {
     font.family: phone.family
     font.pixelSize: 17
-    color: phone.ink
+    color: phone.viewInk
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
     horizontalAlignment: Text.AlignHCenter
@@ -444,13 +459,38 @@ Window {
   ColumnLayout {
     anchors.fill: parent
     anchors.topMargin: SafeArea.margins.top + 7
-    anchors.leftMargin: SafeArea.margins.left + (phone.page === "stations" ? 6 : 12)
-    anchors.rightMargin: SafeArea.margins.right + (phone.page === "stations" ? 6 : 12)
+    anchors.leftMargin: SafeArea.margins.left + (phone.winamp ? 4 : phone.page === "stations" ? 6 : 12)
+    anchors.rightMargin: SafeArea.margins.right + (phone.winamp ? 4 : phone.page === "stations" ? 6 : 12)
     anchors.bottomMargin: Math.max(SafeArea.margins.bottom + 8,
       Qt.inputMethod.visible && phone.page !== "player" ? Qt.inputMethod.keyboardRectangle.height : 0)
     spacing: 9
 
+    Item {
+      id: headerSlot
+      visible: phone.winamp && phone.page === "player" && !phone.expandedVisualizer && !workspace.docked
+      Layout.fillWidth: true
+      Layout.preferredHeight: 44
+    }
+    Player.WinampBar {
+      id: winampBar
+      stationHistory: phone.recentPaths
+      parent: workspace.docked ? playlistSlot : headerSlot
+      anchors.fill: parent
+      docked: workspace.docked
+      service: phone.service
+      skin: phone.skin
+      modes: visualizer.modeNames
+      onChosen: slot => {
+        mode.chosen(slot)
+        phone.expandedVisualizer = visualizer.modeOrder[slot] !== 3
+      }
+      onLyricsRequested: player.lyricsOn = !player.lyricsOn
+      onExpandRequested: if (visualizer.visualizing) phone.expandedVisualizer = true
+      onStationsRequested: phone.openPage("stations")
+      onSettingsRequested: phone.openPage("setup")
+    }
     RowLayout {
+      visible: !phone.expandedVisualizer && !(phone.winamp && phone.page === "player")
       z: 10
       Layout.fillWidth: true
       Layout.preferredHeight: 44
@@ -502,7 +542,7 @@ Window {
         font.pixelSize: phone.compact ? 19 : 22
         font.weight: Font.DemiBold
         text: phone.page === "manage" ? "Manage stations" : phone.page === "setup" ? "Preferences"
-              : phone.page === "stations" ? (player.pendingStationPick ? "Starting station…" : "Stations") : ""
+              : phone.page === "stations" ? (player.pendingStationPick ? "Starting station…" : phone.winamp ? "Playlist Editor" : "Stations") : ""
       }
       Player.ModePicker {
         id: mode
@@ -512,9 +552,9 @@ Window {
         visible: phone.page === "player"
         modes: visualizer.modeNames
         current: visualizer.modeSlot
-        foreground: phone.ink
+        foreground: phone.viewInk
         muted: phone.muted
-        accent: phone.accent
+        accent: phone.viewAccent
         controlSurface: phone.controlSurface
         Layout.fillWidth: true
         Layout.minimumWidth: 108
@@ -527,7 +567,7 @@ Window {
         Layout.minimumWidth: 44
         text: phone.compact ? "" : "Lyrics"
         iconText: "󰎈"
-        foreground: player.lyricsOn ? phone.ink : phone.muted
+        foreground: player.lyricsOn ? phone.viewInk : phone.muted
         tooltipText: "Synced lyrics"
         active: player.lyricsOn
         Accessible.checkable: true
@@ -541,7 +581,7 @@ Window {
         Layout.preferredHeight: 44
         radius: 12
         color: Commons.Util.alpha(phone.controlSurface, 0.78)
-        borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.16), 1)
+        borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.viewInk, 0.16), 1)
         Row {
           id: toolbar
           anchors.centerIn: parent
@@ -569,7 +609,7 @@ Window {
       text: player.reconnecting ? "Waiting for service… Playback will resume automatically." : player.lastError
       wrapMode: Text.Wrap
       Layout.fillWidth: true
-      color: player.reconnecting ? phone.ink : Commons.Color.urgent
+      color: player.reconnecting ? phone.viewInk : Commons.Color.urgent
     }
 
     Label {
@@ -612,11 +652,11 @@ Window {
       account: player.account
       service: player
       updater: player.updater
-      foreground: phone.ink
-      muted: phone.muted
-      background: phone.base
-      accent: phone.accent
-      accentAlt: phone.secondary
+      foreground: phone.viewInk
+      muted: phone.listMuted
+      background: phone.viewBase
+      accent: phone.viewAccent
+      accentAlt: phone.listSecondary
       function revealField() {
         const field = phone.activeFocusItem
         if (!field || !visible || !(field instanceof TextInput)) return
@@ -630,448 +670,539 @@ Window {
       }
     }
 
-    ColumnLayout {
-      id: phoneLibrary
-      visible: phone.page === "stations"
-      Layout.fillHeight: true
+    GridLayout {
+      id: workspace
+      visible: phone.page === "player" || phone.page === "stations"
       Layout.fillWidth: true
-      spacing: 9
+      Layout.fillHeight: true
+      Layout.minimumWidth: 0
+      Layout.minimumHeight: 0
+      readonly property real aspect: winampBar.shaded ? phone.skin[16][0] : phone.skin[1]
+      readonly property int playerHeight: Math.ceil(width / aspect) + lyricHeight
+      readonly property int lyricHeight: words.visible ? Math.ceil(words.implicitHeight) + 10 : 0
+      readonly property bool side: docked && width > height
+      readonly property int listWidth: Math.max(216,Math.min(Math.round(width*.40),
+        Math.max(Math.round(width*.32),width-height*aspect)))
+      readonly property bool docked: phone.winamp && phone.showingPlayer && !phone.expandedVisualizer
+        && (width > height
+          ? width >= 520 && height >= 180 && !winampBar.shaded
+          : height-playerHeight >= 178)
+      columns: side ? 2 : 1
+      rowSpacing: 4
+      columnSpacing: 5
 
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 6
-        Ui.TextField {
-          id: query
-          Layout.fillWidth: true
-          Layout.minimumWidth: 1
-          Layout.preferredHeight: 46
-          objectName: "phoneStationFilter"
-          placeholderText: "Filter your stations by any words…"
-          Accessible.name: "Search stations"
-          foreground: phone.ink
-          accent: phone.selectionAccent
-          font.family: phone.family
-          font.pixelSize: 16
-          rightPadding: clearQuery.visible ? 44 : horizontalPadding
-          maximumLength: 128
-          background: Ui.BorderSurface {
-            radius: 10
-            color: Qt.tint(phone.surface, Commons.Util.alpha(phone.selectionAccent, 0.065))
-            borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.selectionAccent, query.activeFocus ? 0.6 : 0.28), 1)
-          }
-          Action {
-            id: clearQuery
-            visible: !!query.text.length
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            glyphText: "󰅖"
-            glyphSize: 17
-            foreground: phone.muted
-            tooltipText: "Clear search"
-            onClicked: {
-              query.clear()
-              query.forceActiveFocus()
-            }
-          }
-          onAccepted: {
-            if (text.trim() && stationList.rows.length)
-              library.playStation(stationList.rows[0].path)
-            else if (text.trim() && !player.status.stationsPending) {
-              phone.showPandoraStationHelp()
-              return
-            }
-            Qt.inputMethod.hide()
-          }
-        }
-      }
-      Player.DeckSurface {
-        objectName: "stationsDeck"
+      Ui.BorderSurface {
+        id: stage
+        objectName: "phonePlayerStage"
+        visible: phone.page === "player"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumHeight: 0
-        baseColor: Qt.tint(phone.surface, Commons.Util.alpha(phone.selectionAccent, 0.08))
-        accent: phone.secondary
-        secondaryAccent: phone.detailAccent
-        themed: true
-        litEdge: true
-        radius: 16
-        ColumnLayout {
+        Layout.minimumWidth: 0
+        Layout.minimumHeight: workspace.docked && !workspace.side ? workspace.playerHeight : 0
+        Layout.maximumHeight: workspace.docked && !workspace.side ? workspace.playerHeight : Infinity
+        Layout.preferredWidth: workspace.side ? workspace.width - workspace.listWidth - 5 : -1
+        radius: phone.winamp ? 0 : 18
+        color: phone.winamp ? phone.viewBase : "transparent"
+        borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.26), 1)
+        readonly property bool shortStage: height < 490
+        Player.StageAtmosphere {
+          visible: !phone.winamp
+          orbitGlow: visualizer.orbitGlow
           anchors.fill: parent
-          anchors.margins: 5
-          spacing: 6
-          RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            Ui.BorderSurface {
-              Layout.fillWidth: true
-              Layout.preferredHeight: 48
-              radius: 11
-              color: Commons.Util.alpha(phone.controlSurface, 0.52)
-              borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.ink, 0.14), 1)
-              RowLayout {
-                anchors.fill: parent
-                anchors.margins: 3
-                spacing: 2
-                LibraryTab {
-                  objectName: "yourStationsTab"
-                  text: "Your stations"
-                  iconText: phone.compact ? "" : "󰐹"
-                  active: true
-                  onClicked: { query.clear(); Qt.inputMethod.hide() }
-                }
-                LibraryTab {
-                  objectName: "phoneAddStationButton"
-                  text: "Add station"
-                  iconText: phone.compact ? "" : "󰐕"
-                  active: stationHelp.visible
-                  accent: phone.accent
-                  onClicked: phone.showPandoraStationHelp()
-                }
-                LibraryTab {
-                  objectName: "manageStations"
-                  text: "Manage"
-                  onClicked: phone.openPage("manage")
-                }
-              }
-            }
-            Label {
-              visible: !phone.compact
-              Layout.rightMargin: 4
-              text: String(library.filteredStations.length)
-              font.pixelSize: 13
-              font.family: Commons.Style.font.family
-              color: phone.secondary
-              Accessible.name: text + " stations"
-            }
+          anchors.margins: 2
+          baseColor: phone.viewBase
+          primary: phone.viewAccent
+          secondary: phone.secondary
+          bounceLight: phone.detailAccent
+          artworkVisible: backdrop.silhouetteReady
+          horizon: 0.69
+          mode: visualizer.displayMode
+          cornerRadius: 16
+        }
+
+        // Keep the Mac player's title, artist and station together over the album backdrop.
+        Canvas {
+          x: (stage.width - width) / 2
+          y: stageStack.y + trackDetails.y + (trackDetails.height - height) / 2
+          width: trackDetails.width * 1.28
+          height: trackDetails.height * 1.6
+          visible: backdrop.silhouetteReady && !phone.expandedVisualizer
+          onWidthChanged: requestPaint()
+          onHeightChanged: requestPaint()
+          onPaint: {
+            if (width <= 0 || height <= 0) return
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.scale(width, height)
+            const shade = ctx.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)
+            shade.addColorStop(0, "#b005070a")
+            shade.addColorStop(0.54, "#8205070a")
+            shade.addColorStop(1, "#0005070a")
+            ctx.fillStyle = shade
+            ctx.fillRect(0, 0, 1, 1)
           }
-          Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Commons.Util.alpha(phone.ink, 0.10)
-          }
-          Label {
-            visible: !!text
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: player.status.stationsPending && !library.filteredStations.length ? "Loading stations…"
-                 : !player.stations.length ? "Choose Add station to get started"
-                 : !library.filteredStations.length ? "No saved stations match your search. Choose Add station for help." : ""
-          }
-          Player.StationDeck {
-            visible: phone.showCards
-            panel: library
+        }
+        ColumnLayout {
+          id: stageStack
+          anchors.fill: parent
+          anchors.leftMargin: phone.winamp ? 0 : 9
+          anchors.rightMargin: phone.winamp ? 0 : 9
+          anchors.topMargin: phone.winamp ? 0 : stage.shortStage ? 9 : 18
+          anchors.bottomMargin: phone.winamp ? 0 : 7
+          spacing: stage.shortStage ? 3 : 7
+          Item {
+            visible: !phone.expandedVisualizer
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: 280
+            Player.AlbumFrame {
+              id: art
+              anchors.centerIn: parent
+              width: phone.winamp ? parent.width : Math.floor(Math.max(0, Math.min(parent.width * 0.85, parent.height)))
+              height: phone.winamp ? parent.height : width
+              radius: 14
+              tinted: true
+              glow: !phone.winamp && cover.hasArtwork && visible
+              foreground: phone.viewInk
+              accent: phone.viewAccent
+              accentAlt: phone.paletteColors.artAccent || phone.secondary
+              color: phone.viewBase
+              Player.FallbackCover {
+                anchors.fill: parent
+                visible: !cover.hasArtwork
+                baseColor: phone.viewBase
+                accent: phone.viewAccent
+                accentAlt: phone.secondary
+              }
+              Loader {
+                anchors.fill: parent
+                z: 2
+                active: phone.winamp && phone.showingPlayer && !phone.expandedVisualizer
+                sourceComponent: Rectangle {
+                  color: phone.skinCase
+                  Player.WinampFace {
+                  previousAvailable: !!winampBar.previousPath
+                  onPreviousRequested: winampBar.previousStation()
+                  anchors.fill: parent
+                  onMenuRequested: winampBar.showMenu()
+                  onCloseRequested: phone.openPage("stations")
+                  compact: winampBar.shaded
+                  onShadeRequested: winampBar.shaded = !winampBar.shaded
+                  player: phone.service
+                  skin: phone.skin
+                  bands: visualizer.visualizing ? visualizer.displayLevels : []
+                  onStationsRequested: phone.openPage("stations")
+                  onSettingsRequested: phone.openPage("setup")
+                  onExpandRequested: if (visualizer.visualizing) phone.expandedVisualizer = true
+                  onVisualizerRequested: winampBar.showEffects()
+                  }
+                }
+              }
+              Player.CoverTransition {
+                id: cover
+                anchors.fill: parent
+                anchors.margins: 2
+                cornerRadius: 12
+                decodeSize: 800
+                requestedSource: player.artUrl
+              }
+            }
+          }
+
+          Column {
+            id: trackDetails
+            visible: !phone.winamp && !phone.expandedVisualizer
+            Layout.fillWidth: true
+            Layout.minimumHeight: implicitHeight
+            spacing: stage.shortStage ? 1 : 3
+            TrackLabel {
+              staticLines: stage.shortStage ? 1 : 2
+              objectName: "nowPlayingTitle"
+              width: parent.width
+              text: player.title || player.stationName
+              font.pixelSize: stage.shortStage ? 24 : 31
+              font.weight: Font.Bold
+              style: backdrop.silhouetteReady ? Text.Raised : Text.Normal
+              styleColor: "#72000000"
+            }
+            TrackLabel {
+              objectName: "nowPlayingArtist"
+              staticLines: stage.shortStage ? 1 : 2
+              width: parent.width
+              visible: !!text
+              text: phone.trackArtist
+              font.pixelSize: stage.shortStage ? 17 : 20
+              font.weight: Font.Medium
+            }
+            TrackLabel {
+              objectName: "nowPlayingAlbum"
+              staticLines: stage.shortStage ? 1 : 2
+              width: parent.width
+              visible: !!text
+              text: phone.trackAlbum
+              font.pixelSize: stage.shortStage ? 14 : 16
+              color: phone.muted
+            }
+            Player.PlayerButton {
+              id: stationBadge
+              objectName: "phoneStationBadge"
+              visible: !!player.title && Api.metadataIsDistinct(player.stationName,
+                [player.title, player.artist, player.album])
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: Math.min(parent.width, stationCaption.implicitWidth + 70)
+              height: 40
+              radius: 20
+              enabled: phone.canPinStation
+              active: player.isPinned(player.stationPath)
+              tooltipText: (active ? "Unpin " : "Pin ") + player.stationName
+              Accessible.checkable: true
+              Accessible.checked: active
+              color: Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.72), Commons.Util.alpha(phone.secondary, 0.16))
+              borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.32), 1)
+              onClicked: player.togglePin(player.stations.find(s => s.path === player.stationPath))
+              Player.PlaybackIndicator {
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 16
+                playing: player.playing
+                active: phone.showingPlayer && visible
+                tone: phone.secondary
+              }
+              TrackLabel {
+                id: stationCaption
+                anchors.centerIn: parent
+                width: parent.width - 66
+                text: phone.skipping ? "Loading next song…" : phone.starting ? "Starting playback…" : player.stationName
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+              }
+              Label {
+                anchors.right: parent.right
+                anchors.rightMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                text: stationBadge.active ? "󰐃" : "󰤱"
+                font.family: Commons.Style.font.family
+                color: phone.secondary
+                font.pixelSize: 16
+              }
+            }
+          }
+          Player.Visualizer {
+            id: visualizer
+            orbitSwatches: player.artPalette?.swatches || []
+            objectName: "playerVisualizer"
+            meterOnly: phone.winamp && !phone.expandedVisualizer
+            visible: visualizing && !meterOnly
+            Layout.fillWidth: true
+            immersive: phone.winamp || phone.expandedVisualizer
+            Layout.fillHeight: phone.winamp || phone.expandedVisualizer
+            Layout.preferredHeight: Math.min(width * 0.52, stage.height * (words.visible ? 0.19 : 0.28))
+            Layout.minimumHeight: 0
+            active: phone.showingPlayer && !visualizerWarmup.running
+            rotationVisible: active || AppPlatform.carPlayConnected
+            playing: player.playing
+            streamName: player.nativeAudioStream
+            modeIndex: player.visualizerMode
+            favoriteEffects: player.listening?.preferences.favoriteEffects || ""
+            intensity: player.listening?.preferences.visualIntensity || 1
+            visualizerMotion: player.motionChoice || "full"
+            swatches: phone.paletteColors.swatches || [{color: phone.viewAccent, weight: 1}, {color: phone.secondary, weight: 1}]
+            backdropColor: phone.viewBase
+            lyricsBelow: words.visible
+            centerHeight: phone.winamp ? height : phone.expandedVisualizer ? Math.min(height * 0.86, width * 0.93) : height * 0.82
+            protectedWidth: immersive ? 0 : art.width
+            onVisualizingChanged: if (!visualizing) phone.expandedVisualizer = false
+            Accessible.role: Accessible.Button
+            Accessible.name: phone.expandedVisualizer ? "Show album and song" : "Expand visualizer"
+            Accessible.onPressAction: phone.expandedVisualizer = !phone.expandedVisualizer
+            TapHandler { onTapped: phone.expandedVisualizer = !phone.expandedVisualizer }
+            DragHandler {
+              enabled: visualizer.visible && phone.showingPlayer
+              target: null
+              yAxis.enabled: false
+              property point start
+              onGrabChanged: (transition, point) => {
+                if (transition === PointerDevice.GrabPassive) start = point.scenePosition
+                if (transition !== PointerDevice.UngrabExclusive) return
+                const dx = point.scenePosition.x - start.x
+                const dy = point.scenePosition.y - start.y
+                if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+                // Off removes this surface, so keep Off in the picker rather
+                // than trapping the user at either end of the swipe cycle.
+                const modes = visualizer.modeOrder.filter(id => id !== 3)
+                const current = modes.indexOf(player.visualizerMode)
+                const step = dx < 0 ? 1 : -1
+                player.visualizerMode = modes[(current + step + modes.length) % modes.length]
+              }
+            }
+            lyricWordIndex: words.current
+            lyricSinging: words.singingNow
+          }
+          Player.LyricsStage {
+            id: words
+            active: visible && phone.showingPlayer
             touchLayout: true
-          }
-          Player.StationList {
-            visible: !phone.showCards
-            id: stationList
-            Layout.fillHeight: true
+            visible: player.lyricsOn && player.lyricLines.length > 0
             Layout.fillWidth: true
-            service: player
-            spacing: 4
-            rows: library.filteredStations
-            reorderable: !query.text.trim()
-            delegate: Item {
-              id: stationRowItem
-              required property int index
-              required property var station
-              readonly property string stationPath: station.path || ""
-              readonly property string stationName: station.name || station.title || ""
-              width: ListView.view.width
-              height: 46
+            timedLines: player.lyricLines
+            position: player.lyricPositionSeconds
+            trackDuration: player.lengthSeconds
+            playing: player.playing
+            fontFamily: phone.family
+            foreground: phone.viewInk
+            background: phone.viewBase
+            accent: phone.viewAccent
+            accentAlt: phone.secondary
+            syncOffset: player.lyricsOffsetSeconds
+            onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
+            onResetRequested: player.resetLyricsOffset()
+          }
+        }
+      }
 
-              RowLayout {
-                anchors.fill: parent
-                Player.StationHandle {
-                  view: stationList
-                  rowIndex: stationRowItem.index
-                  tone: phone.muted
-                }
-                Player.StationTile {
-                  Layout.fillWidth: true
-                  Layout.fillHeight: true
-                  rowTitle: stationName
-                  stationRow: true
-                  thumbnail: stationRowItem.station.thumbnail || ""
-                  cachedThumbnail: player.savedStationCover(thumbnail, true)
-                  foreground: phone.ink
-                  accent: phone.accent
-                  fontSize: 16
-                  currentStation: !!stationPath && stationPath === player.stationPath
-                  playingStation: currentStation && player.playing
-                  onClicked: library.playStation(stationPath)
-                }
-                Action {
-                  glyphText: "󰐃"
-                  active: player.isPinned(stationPath)
-                  tooltipText: active ? "Unpin" : "Pin"
-                  foreground: active ? phone.accent : phone.muted
-                  onClicked: player.togglePin(stationRowItem.station)
-                }
+      ColumnLayout {
+        id: phoneLibrary
+        visible: phone.page === "stations" || workspace.docked
+        Layout.minimumWidth: 0
+        Layout.minimumHeight: 0
+        Layout.preferredWidth: workspace.side ? workspace.listWidth : -1
+        Layout.maximumWidth: workspace.side ? workspace.listWidth : Infinity
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        spacing: 9
+
+        RowLayout {
+          visible: !workspace.docked
+          Layout.fillWidth: true
+          spacing: 6
+          Ui.TextField {
+            id: query
+            Layout.fillWidth: true
+            Layout.minimumWidth: 1
+            Layout.preferredHeight: 46
+            objectName: "phoneStationFilter"
+            placeholderText: "Filter your stations by any words…"
+            Accessible.name: "Search stations"
+            foreground: phone.viewInk
+            accent: phone.listAccent
+            font.family: phone.family
+            font.pixelSize: 16
+            rightPadding: clearQuery.visible ? 44 : horizontalPadding
+            maximumLength: 128
+            background: Ui.BorderSurface {
+              radius: 10
+              color: Qt.tint(phone.viewSurface, Commons.Util.alpha(phone.listAccent, 0.065))
+              borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.listAccent, query.activeFocus ? 0.6 : 0.28), 1)
+            }
+            Action {
+              id: clearQuery
+              visible: !!query.text.length
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              glyphText: "󰅖"
+              glyphSize: 17
+              foreground: phone.listMuted
+              tooltipText: "Clear search"
+              onClicked: {
+                query.clear()
+                query.forceActiveFocus()
               }
+            }
+            onAccepted: {
+              if (text.trim() && stationList.rows.length)
+                library.playStation(stationList.rows[0].path)
+              else if (text.trim() && !player.status.stationsPending) {
+                phone.showPandoraStationHelp()
+                return
+              }
+              Qt.inputMethod.hide()
             }
           }
         }
-      }
-    }
-
-    Ui.BorderSurface {
-      id: stage
-      objectName: "phonePlayerStage"
-      visible: phone.page === "player"
-      Layout.fillWidth: true
-      Layout.fillHeight: true
-      Layout.minimumHeight: 0
-      radius: 18
-      color: "transparent"
-      borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.26), 1)
-      readonly property bool shortStage: height < 490
-      Player.StageAtmosphere {
-        orbitGlow: visualizer.orbitGlow
-        anchors.fill: parent
-        anchors.margins: 2
-        baseColor: phone.base
-        primary: phone.accent
-        secondary: phone.secondary
-        bounceLight: phone.detailAccent
-        artworkVisible: backdrop.silhouetteReady
-        horizon: 0.69
-        mode: visualizer.displayMode
-        cornerRadius: 16
-      }
-
-      // Keep the Mac player's title, artist and station together over the album backdrop.
-      Canvas {
-        x: (stage.width - width) / 2
-        y: stageStack.y + trackDetails.y + (trackDetails.height - height) / 2
-        width: trackDetails.width * 1.28
-        height: trackDetails.height * 1.6
-        visible: backdrop.silhouetteReady && !phone.expandedVisualizer
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-          if (width <= 0 || height <= 0) return
-          const ctx = getContext("2d")
-          ctx.reset()
-          ctx.scale(width, height)
-          const shade = ctx.createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)
-          shade.addColorStop(0, "#b005070a")
-          shade.addColorStop(0.54, "#8205070a")
-          shade.addColorStop(1, "#0005070a")
-          ctx.fillStyle = shade
-          ctx.fillRect(0, 0, 1, 1)
-        }
-      }
-      ColumnLayout {
-        id: stageStack
-        anchors.fill: parent
-        anchors.leftMargin: 9
-        anchors.rightMargin: 9
-        anchors.topMargin: stage.shortStage ? 9 : 18
-        anchors.bottomMargin: 7
-        spacing: stage.shortStage ? 3 : 7
-        Item {
-          visible: !phone.expandedVisualizer
+        Player.DeckSurface {
+          objectName: "stationsDeck"
           Layout.fillWidth: true
           Layout.fillHeight: true
           Layout.minimumHeight: 0
-          Layout.preferredHeight: 280
-          Player.AlbumFrame {
-            id: art
-            anchors.centerIn: parent
-            width: Math.floor(Math.max(0, Math.min(parent.width * 0.85, parent.height)))
-            height: width
-            radius: 14
-            tinted: true
-            glow: cover.hasArtwork && visible
-            foreground: phone.ink
-            accent: phone.accent
-            accentAlt: phone.paletteColors.artAccent || phone.secondary
-            color: phone.base
-            Player.FallbackCover {
-              anchors.fill: parent
-              visible: !cover.hasArtwork
-              baseColor: phone.base
-              accent: phone.accent
-              accentAlt: phone.secondary
+          baseColor: Qt.tint(phone.viewSurface, Commons.Util.alpha(phone.listAccent, 0.08))
+          accent: phone.listSecondary
+          secondaryAccent: phone.detailAccent
+          themed: !phone.winamp
+          litEdge: true
+          radius: phone.winamp ? 0 : 16
+          Image {
+            anchors.fill: parent
+            visible: phone.winamp
+            source: visible && phone.skin[7] ? Qt.resolvedUrl("player/winamp/" + phone.skin[7]) : ""
+            Rectangle { anchors.fill: parent; anchors.margins: 5; color: phone.skin[9] }
+          }
+          ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 5
+            spacing: 6
+            Item {
+              id: playlistSlot
+              visible: workspace.docked
+              Layout.fillWidth: true
+              Layout.preferredHeight: 44
             }
-            Player.CoverTransition {
-              id: cover
-              anchors.fill: parent
-              anchors.margins: 2
-              cornerRadius: 12
-              decodeSize: 800
-              requestedSource: player.artUrl
+            RowLayout {
+              visible: !workspace.docked
+              Layout.fillWidth: true
+              spacing: 6
+              Ui.BorderSurface {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                radius: phone.winamp ? 0 : 11
+                color: Commons.Util.alpha(phone.controlSurface, 0.52)
+                borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.viewInk, 0.14), 1)
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.margins: 3
+                  spacing: 2
+                  LibraryTab {
+                    objectName: "yourStationsTab"
+                    text: phone.winamp ? "LIST" : "Your stations"
+                    iconText: phone.compact ? "" : "󰐹"
+                    active: true
+                    onClicked: { query.clear(); Qt.inputMethod.hide() }
+                  }
+                  LibraryTab {
+                    objectName: "phoneAddStationButton"
+                    text: phone.winamp ? "ADD" : "Add station"
+                    iconText: phone.compact ? "" : "󰐕"
+                    active: stationHelp.visible
+                    accent: phone.viewAccent
+                    onClicked: phone.showPandoraStationHelp()
+                  }
+                  LibraryTab {
+                    objectName: "manageStations"
+                    text: phone.winamp ? "MANAGE" : "Manage"
+                    onClicked: phone.openPage("manage")
+                  }
+                }
+              }
+              Label {
+                visible: !phone.compact
+                Layout.rightMargin: 4
+                text: String(library.filteredStations.length)
+                font.pixelSize: 13
+                font.family: Commons.Style.font.family
+                color: phone.listSecondary
+                Accessible.name: text + " stations"
+              }
             }
-          }
-        }
-
-        Column {
-          id: trackDetails
-          visible: !phone.expandedVisualizer
-          Layout.fillWidth: true
-          Layout.minimumHeight: implicitHeight
-          spacing: stage.shortStage ? 1 : 3
-          TrackLabel {
-            staticLines: stage.shortStage ? 1 : 2
-            objectName: "nowPlayingTitle"
-            width: parent.width
-            text: player.title || player.stationName
-            font.pixelSize: stage.shortStage ? 24 : 31
-            font.weight: Font.Bold
-            style: backdrop.silhouetteReady ? Text.Raised : Text.Normal
-            styleColor: "#72000000"
-          }
-          TrackLabel {
-            objectName: "nowPlayingArtist"
-            staticLines: stage.shortStage ? 1 : 2
-            width: parent.width
-            visible: !!text
-            text: phone.trackArtist
-            font.pixelSize: stage.shortStage ? 17 : 20
-            font.weight: Font.Medium
-          }
-          TrackLabel {
-            objectName: "nowPlayingAlbum"
-            staticLines: stage.shortStage ? 1 : 2
-            width: parent.width
-            visible: !!text
-            text: phone.trackAlbum
-            font.pixelSize: stage.shortStage ? 14 : 16
-            color: phone.muted
-          }
-          Player.PlayerButton {
-            id: stationBadge
-            objectName: "phoneStationBadge"
-            visible: !!player.title && Api.metadataIsDistinct(player.stationName,
-              [player.title, player.artist, player.album])
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(parent.width, stationCaption.implicitWidth + 70)
-            height: 40
-            radius: 20
-            enabled: phone.canPinStation
-            active: player.isPinned(player.stationPath)
-            tooltipText: (active ? "Unpin " : "Pin ") + player.stationName
-            Accessible.checkable: true
-            Accessible.checked: active
-            color: Qt.tint(Commons.Util.alpha(phone.controlSurface, 0.72), Commons.Util.alpha(phone.secondary, 0.16))
-            borderSpec: Commons.Border.flat(Commons.Util.alpha(phone.secondary, 0.32), 1)
-            onClicked: player.togglePin(player.stations.find(s => s.path === player.stationPath))
-            Player.PlaybackIndicator {
-              anchors.left: parent.left
-              anchors.leftMargin: 12
-              anchors.verticalCenter: parent.verticalCenter
-              width: 14
-              height: 16
-              playing: player.playing
-              active: phone.showingPlayer && visible
-              tone: phone.secondary
-            }
-            TrackLabel {
-              id: stationCaption
-              anchors.centerIn: parent
-              width: parent.width - 66
-              text: phone.skipping ? "Loading next song…" : phone.starting ? "Starting playback…" : player.stationName
-              font.pixelSize: 14
-              font.weight: Font.DemiBold
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 1
+              color: Commons.Util.alpha(phone.viewInk, 0.10)
             }
             Label {
-              anchors.right: parent.right
-              anchors.rightMargin: 11
-              anchors.verticalCenter: parent.verticalCenter
-              text: stationBadge.active ? "󰐃" : "󰤱"
-              font.family: Commons.Style.font.family
-              color: phone.secondary
-              font.pixelSize: 16
+              visible: !!text
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              text: player.status.stationsPending && !library.filteredStations.length ? "Loading stations…"
+                   : !player.stations.length ? "Choose Add station to get started"
+                   : !library.filteredStations.length ? "No saved stations match your search. Choose Add station for help." : ""
+            }
+            Player.StationDeck {
+              visible: phone.showCards
+              panel: library
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              touchLayout: true
+            }
+            Player.StationList {
+              visible: !phone.showCards
+              id: stationList
+              Layout.fillHeight: true
+              Layout.fillWidth: true
+              service: player
+              spacing: phone.winamp ? 0 : 4
+              rows: library.filteredStations
+              reorderable: !workspace.docked && !query.text.trim()
+              delegate: Item {
+                id: stationRowItem
+                required property int index
+                required property var station
+                readonly property string stationPath: station.path || ""
+                readonly property string stationName: station.name || station.title || ""
+                width: ListView.view.width
+                height: 46
+
+                RowLayout {
+                  anchors.fill: parent
+                  Player.StationHandle {
+                    view: stationList
+                    rowIndex: stationRowItem.index
+                    tone: phone.listMuted
+                  }
+                  Player.StationTile {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    playlistNumber: stationRowItem.index + 1
+                    rowTitle: stationName
+                    stationRow: true
+                    winampColors: phone.winamp ? phone.skin : null
+                    thumbnail: stationRowItem.station.thumbnail || ""
+                    cachedThumbnail: player.savedStationCover(thumbnail, true)
+                    foreground: phone.viewInk
+                    accent: phone.viewAccent
+                    fontSize: 16
+                    currentStation: !!stationPath && stationPath === player.stationPath
+                    playingStation: currentStation && player.playing
+                    onClicked: library.playStation(stationPath)
+                  }
+                  Action {
+                    glyphText: "󰐃"
+                    active: player.isPinned(stationPath)
+                    tooltipText: active ? "Unpin" : "Pin"
+                    foreground: active ? phone.viewAccent : phone.listMuted
+                    onClicked: player.togglePin(stationRowItem.station)
+                  }
+                }
+              }
             }
           }
-        }
-        Player.Visualizer {
-          id: visualizer
-          orbitSwatches: player.artPalette?.swatches || []
-          objectName: "playerVisualizer"
-          visible: visualizing
-          Layout.fillWidth: true
-          Layout.fillHeight: phone.expandedVisualizer
-          Layout.preferredHeight: Math.min(width * 0.52, stage.height * (words.visible ? 0.19 : 0.28))
-          Layout.minimumHeight: 0
-          active: phone.showingPlayer && !visualizerWarmup.running
-          rotationVisible: active || AppPlatform.carPlayConnected
-          playing: player.playing
-          streamName: player.nativeAudioStream
-          modeIndex: player.visualizerMode
-          favoriteEffects: player.listening?.preferences.favoriteEffects || ""
-          intensity: player.listening?.preferences.visualIntensity || 1
-          visualizerMotion: player.motionChoice || "full"
-          swatches: phone.paletteColors.swatches || [{color: phone.accent, weight: 1}, {color: phone.secondary, weight: 1}]
-          backdropColor: phone.base
-          lyricsBelow: words.visible
-          centerHeight: phone.expandedVisualizer ? Math.min(height * 0.86, width * 0.93) : height * 0.82
-          protectedWidth: phone.expandedVisualizer ? 0 : art.width
-          onVisualizingChanged: if (!visualizing) phone.expandedVisualizer = false
-          Accessible.role: Accessible.Button
-          Accessible.name: phone.expandedVisualizer ? "Show album and song" : "Expand visualizer"
-          Accessible.onPressAction: phone.expandedVisualizer = !phone.expandedVisualizer
-          TapHandler { onTapped: phone.expandedVisualizer = !phone.expandedVisualizer }
-          DragHandler {
-            enabled: visualizer.visible && phone.showingPlayer
-            target: null
-            yAxis.enabled: false
-            property point start
-            onGrabChanged: (transition, point) => {
-              if (transition === PointerDevice.GrabPassive) start = point.scenePosition
-              if (transition !== PointerDevice.UngrabExclusive) return
-              const dx = point.scenePosition.x - start.x
-              const dy = point.scenePosition.y - start.y
-              if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-              // Off removes this surface, so keep Off in the picker rather
-              // than trapping the user at either end of the swipe cycle.
-              const modes = visualizer.modeOrder.filter(id => id !== 3)
-              const current = modes.indexOf(player.visualizerMode)
-              const step = dx < 0 ? 1 : -1
-              player.visualizerMode = modes[(current + step + modes.length) % modes.length]
-            }
-          }
-          lyricWordIndex: words.current
-          lyricSinging: words.singingNow
-        }
-        Player.LyricsStage {
-          id: words
-          active: visible && phone.showingPlayer
-          touchLayout: true
-          visible: player.lyricsOn && player.lyricLines.length > 0
-          Layout.fillWidth: true
-          timedLines: player.lyricLines
-          position: player.lyricPositionSeconds
-          trackDuration: player.lengthSeconds
-          playing: player.playing
-          fontFamily: phone.family
-          foreground: phone.ink
-          background: phone.base
-          accent: phone.accent
-          accentAlt: phone.secondary
-          syncOffset: player.lyricsOffsetSeconds
-          onNudgeRequested: delta => player.nudgeLyricsOffset(delta)
-          onResetRequested: player.resetLyricsOffset()
         }
       }
+
     }
 
     Player.DeckSurface {
       id: footer
       objectName: "phonePlayerFooter"
-      visible: player.connected && phone.page !== "manage" && !Qt.inputMethod.visible
+      visible: !phone.winamp && player.connected && phone.page !== "manage" && !Qt.inputMethod.visible
       Layout.fillWidth: true
       Layout.preferredHeight: !phone.hasTrack ? 76 : phone.page === "player"
           ? (player.volumeSupported ? 130 : 100) : 126
-      baseColor: phone.surface
+      baseColor: phone.viewSurface
       accent: phone.secondary
       secondaryAccent: phone.detailAccent
       themed: true
       litEdge: true
-      radius: 16
+      radius: phone.winamp ? 1 : 16
+      Rectangle {
+        visible: phone.winamp
+        anchors.fill: parent
+        color: phone.skinCase
+        Image {
+          anchors.fill: parent
+          source: parent.visible && phone.skin[7] ? Qt.resolvedUrl("player/winamp/" + phone.skin[7]) : ""
+          Rectangle { anchors.fill: parent; anchors.margins: 4; color: phone.skinCase }
+        }
+        border.width: 2
+        border.color: "#9595aa"
+        Rectangle {
+          anchors.fill: parent
+          anchors.margins: 4
+          color: "transparent"
+          border.color: "#101019"
+        }
+      }
       ColumnLayout {
         anchors.fill: parent
         anchors.margins: 10
@@ -1084,17 +1215,17 @@ Window {
             Layout.preferredWidth: phone.hasTrack ? 42 : 54
             Layout.preferredHeight: Layout.preferredWidth
             radius: 8
-            color: phone.surface
+            color: phone.viewSurface
             tinted: true
-            foreground: phone.ink
-            accent: phone.accent
+            foreground: phone.viewInk
+            accent: phone.viewAccent
             accentAlt: phone.secondary
             Player.FallbackCover {
               anchors.fill: parent
               anchors.margins: 2
               visible: !smallCover.hasArtwork
-              baseColor: phone.base
-              accent: phone.accent
+              baseColor: phone.viewBase
+              accent: phone.viewAccent
               accentAlt: phone.secondary
             }
             Player.CoverTransition {
@@ -1161,16 +1292,17 @@ Window {
             tooltipText: player.thumbedDown ? "Undo thumbs down" : "Thumbs down"
             enabled: player.canRate
             active: player.thumbedDown
-            foreground: active ? Commons.Color.urgent : phone.ink
+            foreground: active ? Commons.Color.urgent : phone.viewInk
             onClicked: player.ban()
           }
           Player.SnoozeButton {
+            winampColors: phone.winamp ? phone.skin : null
             objectName: "playerSnoozeButton"
             Layout.alignment: Qt.AlignHCenter
             player: phone.service
             controlSize: 44
             glyphSize: 25
-            foreground: phone.ink
+            foreground: phone.viewInk
           }
           Action {
             Layout.alignment: Qt.AlignHCenter
@@ -1203,7 +1335,7 @@ Window {
             tooltipText: player.loved ? "Undo thumbs up" : "Thumbs up"
             enabled: player.canRate
             active: player.loved
-            foreground: active ? Commons.Color.urgent : phone.ink
+            foreground: active ? Commons.Color.urgent : phone.viewInk
             onClicked: player.toggleLove()
           }
         }
@@ -1213,9 +1345,9 @@ Window {
           Layout.preferredHeight: 19
           position: player.positionSeconds
           duration: player.lengthSeconds
-          foreground: phone.ink
+          foreground: phone.viewInk
           muted: phone.muted
-          accent: phone.accent
+          accent: phone.viewAccent
           accentAlt: phone.secondary
         }
         RowLayout {
@@ -1236,7 +1368,7 @@ Window {
             sourceValue: player.volume
             liveCommit: true
             fillColor: phone.selectionAccent
-            knobColor: phone.ink
+            knobColor: phone.viewInk
             onCommitted: value => player.setVolume(value)
           }
           Label {

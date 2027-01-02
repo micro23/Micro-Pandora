@@ -11,6 +11,11 @@ Item {
 
   property bool playing: false
   property bool active: visible
+  // The skin reads displayLevels directly. Do not run the effect scene under it.
+  property bool meterOnly: false
+  property double meterFrameTime: 0
+  onMeterOnlyChanged: meterFrameTime = 0
+  readonly property bool sceneLoaded: !!stage.item
   property string streamName: ""
   property bool immersive: false
   property bool lyricsBelow: false
@@ -104,7 +109,8 @@ Item {
   readonly property bool visualizing: modeIndex !== 3
   // Only the selection is persisted. Shuffle without replacement so each
   // effect plays once per cycle and a new cycle never repeats the last one.
-  readonly property int displayMode: modeIndex === randomId ? rotation.current : modeIndex
+  readonly property int resolvedMode: modeIndex === randomId ? rotation.current : modeIndex
+  readonly property int displayMode: meterOnly ? 0 : resolvedMode
   property bool rotationVisible: active
   function advanceRandom() {
     if (modeIndex !== randomId) return
@@ -291,6 +297,15 @@ Item {
       previousLine = text
     }
     captureFailures = 0
+    // A hidden scene may receive no animation ticks. Drive only the skin
+    // meter from incoming samples and leave the full scene clock stopped.
+    if (meterOnly) {
+      const now = Date.now()
+      if (animateLevels && settling)
+        settleLevels(meterFrameTime > 0 && now > meterFrameTime ? (now-meterFrameTime)/1000 : 1/60)
+      meterFrameTime = now
+      return
+    }
     // A repeated input cannot trigger a rising edge. Always prime a new
     // detector after activation even if the signal was already steady.
     if (stage.item && displayMode === 7) stage.item.samplePrism(next, changed)
@@ -355,7 +370,7 @@ Item {
   }
 
   FrameAnimation {
-    running: root.animateLevels && (root.settling || audioEnv.moving
+    running: !root.meterOnly && root.animateLevels && (root.settling || audioEnv.moving
       || (stage.item && stage.item.echoActive))
     onTriggered: {
       if (root.diagnostics) root.diagnostics.frame(frameTime)
@@ -373,7 +388,7 @@ Item {
   AudioEnvelope { id: silence }
   AudioEnvelope {
     id: audioEnv
-    active: root.animateLevels
+    active: !root.meterOnly && root.animateLevels
     fineEnabled: !!stage.item && stage.item.showingMirror
     // A paused switch to Mirror has no subsequent audio tick to seed it.
     onFineEnabledChanged: if (fineEnabled && root.initialized) updateFine(root.displayLevels)
@@ -480,11 +495,13 @@ Item {
       quietEnvelope: silence
     }
     function ensureReady() {
-      if (root.active && root.visible && root.visualizing) active = true
+      if (root.meterOnly) active = false
+      else if (root.active && root.visible && root.visualizing) active = true
     }
     Component.onCompleted: Qt.callLater(ensureReady)
     Connections {
       target: root
+      function onMeterOnlyChanged() { stage.ensureReady() }
       function onVisibleChanged() { if (root.initialized) stage.ensureReady() }
       function onActiveChanged() { if (root.initialized) stage.ensureReady() }
       function onVisualizingChanged() { if (root.initialized) stage.ensureReady() }

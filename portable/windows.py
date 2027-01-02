@@ -60,6 +60,13 @@ def build():
         shutil.rmtree(folder)
     runtime = folder / "runtime"
     shutil.copytree(source, folder / "app", ignore=shutil.ignore_patterns("__pycache__", "*.dylib"))
+    subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu",
+                    "-O2", "-shared", str(ROOT / "portable" / "winamp_eq.c"),
+                    "-o", str(folder / "app" / "winamp_eq.dll")], check=True)
+    # Zig also writes linker and debug files beside the DLL. Neither belongs
+    # in the standalone app or the two Windows distribution formats.
+    for extra in ("winamp_eq.lib", "winamp_eq.pdb"):
+        (folder / "app" / extra).unlink(missing_ok=True)
     with ZipFile(python) as archive:
         archive.extractall(runtime)
     for package in ("pyside6_addons", "pyside6_essentials", "shiboken6"):

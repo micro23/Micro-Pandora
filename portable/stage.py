@@ -80,10 +80,18 @@ def assemble(*, build_mac_media=True, destination=STAGE):
         adapt(name, [('"file://" + Quickshell.stateDir', 'AppPlatform.stateUrl')])
     if build_mac_media and sys.platform == "darwin":
         subprocess.run(["clang", "-dynamiclib", "-O2", "-mmacosx-version-min=26.0", "-fobjc-arc", "-framework", "Foundation",
-                        "-framework", "Accelerate", "-framework", "ImageIO", str(HERE / "mac_spectrum.c"),
+                        "-framework", "Accelerate", "-framework", "ImageIO", str(HERE / "mac_spectrum.c"), str(HERE / "winamp_eq.c"),
                         "-framework", "MediaPlayer", "-framework", "AppKit", str(HERE / "media.m"), str(HERE / "status.m"),
                         "-o", str(destination / "media.dylib")], check=True)
+    if build_mac_media and sys.platform == "linux" and shutil.which("cc"):
+        linux_eq(destination)
     return destination
+
+
+def linux_eq(destination):
+    # A bare winamp_eq.so shadows winamp_eq.py during Python imports.
+    subprocess.run(["cc", "-O2", "-shared", "-fPIC", str(HERE / "winamp_eq.c"),
+                    "-o", str(destination / "libwinamp_eq.so"), "-lm"], check=True)
 
 
 if __name__ == "__main__":

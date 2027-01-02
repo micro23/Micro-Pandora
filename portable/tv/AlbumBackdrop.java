@@ -3,8 +3,8 @@ package org.micro23.micropandora.tv32;
 /** A saved background choice independent of the current visualizer. */
 final class AlbumBackdrop {
   // Stable "stage" preference values. Keep existing dark and light installations.
-  static final int COVER = 0, DARK = 1, LIGHT = 2, COLORS = 3;
-  static final String[] NAMES = {"Album cover", "Dark mode", "Light mode", "Album colors"};
+  static final int COVER = 0, DARK = 1, LIGHT = 2, COLORS = 3, WINAMP = 4;
+  static final String[] NAMES = {"Album cover", "Dark mode", "Light mode", "Album colors", "Winamp View"};
   static final int WIDTH = 48, HEIGHT = 27;
   private static final int RADIUS = 5;
 
@@ -17,6 +17,7 @@ final class AlbumBackdrop {
       case COVER: return COLORS;
       case COLORS: return DARK;
       case DARK: return LIGHT;
+      case LIGHT: return WINAMP;
       default: return COVER;
     }
   }
