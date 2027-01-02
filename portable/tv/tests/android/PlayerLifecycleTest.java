@@ -52,6 +52,8 @@ public class PlayerLifecycleTest {
     Player.api.shutdownNow();
   }
 
+  @Rule public org.junit.rules.TestName testName = new org.junit.rules.TestName();
+
   @Before public void launch() throws Exception {
     controller = Robolectric.buildActivity(Player.class);
     p = controller.get();
@@ -62,7 +64,12 @@ public class PlayerLifecycleTest {
     int sdk = Build.VERSION.SDK_INT;
     if (sdk == 25 || sdk == 28 || sdk == 29 || sdk == 30 || sdk == 34 || sdk == 35)
       ShadowBuild.setManufacturer("Amazon");
+    // Robolectric defaults to a touchscreen handset even with a TV-sized display.
+    boolean handset = testName.getMethodName().startsWith("winampHandset");
+    shadowOf(p.getPackageManager()).setSystemFeature("android.hardware.touchscreen", true);
+    shadowOf(p.getPackageManager()).setSystemFeature("android.software.leanback", !handset);
     controller.setup();
+    assertEquals(handset,p.phoneLayout);
   }
 
   @After public void close() {
@@ -400,6 +407,31 @@ public class PlayerLifecycleTest {
       }
       assertEquals(WinampEqualizer.LABELS[i], i == 0 ? centers.length : 1, changed);
     }
+  }
+
+  @Test public void winampHandsetRotatesOnlyForWinamp() throws Exception {
+    grid();
+    Deck d = p.deck;
+    d.theme = AlbumBackdrop.WINAMP;
+    d.setArt(null);
+    p.updateOrientation();
+    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER, p.getRequestedOrientation());
+    for (int w : new int[]{720,1280}) {
+      int h = 2000-w;
+      p.stack.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+      p.stack.layout(0,0,w,h);
+      Bitmap frame=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+      try { p.stack.draw(new Canvas(frame)); } finally { frame.recycle(); }
+      assertEquals(w,d.getWidth());
+      assertEquals(h,d.getHeight());
+      assertTrue(d.phone.adaptive && !d.phone.rows.isEmpty());
+    }
+    d.theme=AlbumBackdrop.COVER;
+    p.updateOrientation();
+    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, p.getRequestedOrientation());
+    draw(1280,720);
+    assertFalse(d.phone.adaptive);
   }
 
   @Test public void winampLayersFollowPlaybackAndThemeSwitches() throws Exception {
