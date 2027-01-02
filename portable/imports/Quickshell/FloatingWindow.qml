@@ -22,6 +22,23 @@ Window {
     fullscreenCheck.original = Qt.rect(x, y, width, height)
     fullscreenCheck.display = screen
     fullscreenCheck.restart()
+    fullscreenEntry.restart()
+  }
+  // Cocoa can undo showNormal() while animating entry into a new Space.
+  function deferWinampExit() {
+    if (!fullscreenEntry.running) return false
+    fullscreenEntry.exitRequested = true
+    return true
+  }
+  Timer {
+    id: fullscreenEntry
+    interval: 850
+    property bool exitRequested: false
+    onTriggered: {
+      if (exitRequested && playerWindow.visibility === Window.FullScreen)
+        playerWindow.showNormal()
+      exitRequested = false
+    }
   }
   Timer {
     id: fullscreenCheck
@@ -31,6 +48,8 @@ Window {
     property bool repaired: false
     function finish() {
       stop()
+      fullscreenEntry.stop()
+      fullscreenEntry.exitRequested = false
       if (repaired && display && playerWindow.screen === display) {
         playerWindow.width = original.width
         playerWindow.height = original.height

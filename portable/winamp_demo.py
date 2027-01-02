@@ -348,6 +348,10 @@ def main():
                         wait(1250)
                         screen = window.screen()
                         target = screen.availableGeometry() if window.property("displayFullscreen") else screen.geometry()
+                        # On a MacBook the native fullscreen Space can exclude
+                        # the camera strip, while still covering the Dock.
+                        if window.geometry() != target and not window.property("displayFullscreen"):
+                            target.setTop(screen.availableGeometry().top())
                         assert window.geometry() == target
                         assert window.grabWindow().size()/window.devicePixelRatio() == target.size()
                     assert window.grabWindow().save(str(STAGE.parent/"demo-fullscreen.png"))

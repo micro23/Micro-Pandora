@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.78 (desktop)
+
+- On Mac, leaving Winamp View fullscreen during the opening animation now restores the player window after the transition finishes.
+
 ## 1.4.77 (desktop)
 
 - Choose [Winamp View](docs/winamp-view.md) in Settings to try 74 looks with live player controls, a station playlist, compact mode and fullscreen visualizers.
