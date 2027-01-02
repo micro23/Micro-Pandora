@@ -507,6 +507,7 @@ Item {
     if (window.cocoa === true && target.visibility !== Window.FullScreen
         && typeof AppPlatform !== "undefined" && AppPlatform.toggleDisplayFullscreen(target)) return
     if (fullscreen) {
+      if (window.cocoa === true && typeof window.deferWinampExit === "function" && window.deferWinampExit()) return
       if (fullscreenRestoreVisibility === Window.Maximized) target.showMaximized()
       else target.showNormal()
     } else {
