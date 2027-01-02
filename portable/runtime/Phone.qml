@@ -162,7 +162,7 @@ Window {
     backdrop: player.useOmarchyTheme ? "" : player.backdropUrl,
     secondary: widgetRGB(secondary),
     style: player.visualizerMode,
-    display: visualizer.displayMode
+    display: visualizer.resolvedMode
   })
   // One snapshot for the Lock Screen, Control Center and cars without an app
   // scene. MediaPlayer advances its clock between state changes.

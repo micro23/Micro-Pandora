@@ -298,7 +298,7 @@ Rectangle {
     }
     Entry { objectName: "winampFullscreen"; text: "Full screen"; onTriggered: bar.expandRequested() }
     Entry { text: "Lyrics"; onTriggered: bar.lyricsRequested() }
-    Entry { text: bar.service?.thumbedUp ? "Undo thumbs up" : "Thumbs up"; enabled: !!bar.service?.canRate; onTriggered: bar.service.toggleLove() }
+    Entry { text: bar.service?.loved ? "Undo thumbs up" : "Thumbs up"; enabled: !!bar.service?.canRate; onTriggered: bar.service.toggleLove() }
     Entry { text: bar.service?.thumbedDown ? "Undo thumbs down" : "Thumbs down"; enabled: !!bar.service?.canRate; onTriggered: bar.service.ban() }
     Entry { text: "Snooze"; enabled: !!bar.service?.canSnooze; onTriggered: bar.service.snooze() }
     Entry { text: "Close window"; visible: bar.desktop; height: visible ? implicitHeight : 0; onTriggered: bar.closeRequested() }
@@ -449,7 +449,7 @@ Rectangle {
         }
       }
       Repeater {
-        model: info.visible ? [bar.service.title, bar.service.artist, bar.service.album, bar.service.stationName] : []
+        model: info.visible ? [bar.service.radioTitle || bar.service.title, bar.service.radioArtist || bar.service.artist, bar.service.album, bar.service.stationName] : []
         FullLabel {
           required property var modelData
           required property int index

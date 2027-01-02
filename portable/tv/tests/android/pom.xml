@@ -16,6 +16,13 @@
     </repository>
   </repositories>
   <dependencies>
+    <!-- Legacy Robolectric uses ImageIO and returns a dummy 100x100 bitmap
+         for WebP unless a decoder is installed. Keep this test-only. -->
+    <dependency>
+      <groupId>com.twelvemonkeys.imageio</groupId>
+      <artifactId>imageio-webp</artifactId>
+      <version>3.15.3</version>
+    </dependency>
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>

@@ -10,7 +10,7 @@ final class WinampPhone {
   float scale = 1, scaleY = 1, dx, dy, width, height;
   boolean adaptive;
   static final int COMMAND = 19;
-  static final String[] LABELS = {"Skins", "Visualize", "Player", "Playlist", "Menu", "Windowshade", "Effects", "Equalizer", "Sign in","Close","Volume"};
+  static final String[] LABELS = {"Skins", "Visualize", "Player", "Playlist", "Menu", "Windowshade", "Effects", "Equalizer", "Sign in","Close","Volume","Show stations"};
 
   WinampPhone(Deck deck) { d = deck; }
 
@@ -56,6 +56,7 @@ final class WinampPhone {
         break;
       case 7: d.skins.eq.open(); break;
       case 9: d.menu(0); break;
+      case 11: d.sectionPicker(); break;
       case 10: d.menu(WinampSkins.PANEL); break;
       case 8:
         if (d.skins.sampleLibrary()) d.p.dispatchKeyEvent(new android.view.KeyEvent(
@@ -103,7 +104,6 @@ final class WinampPhone {
         if (i==0) label+="   ·   Winamp View";
         if (i==1 && !d.p.liveRadio()) label+=d.lyrics ? "   ·   On" : "   ·   Off";
         if (i==4) label+=d.autoHideStations ? "   ·   On" : "   ·   Off";
-        if (i==7 || i==8) continue; // No updater in the preview.
       }
       d.target(area,item,x,y,w,step);
       d.bevel(x+1,y+1,w-2,step-2,s.button);
@@ -187,11 +187,12 @@ final class WinampPhone {
     } else playlist(0,0,width,bottom);
     bottom=height-46;
     if (library) {
-      float w=span/4;
+      float w=span/5;
       button(2,-2,"FIND",0,bottom,w);
       button(2,-1,d.results ? "BACK" : "ADD",w,bottom,w);
-      button(COMMAND,0,"SKINS",2*w,bottom,w);
-      button(COMMAND,4,"SETTINGS",3*w,bottom,w);
+      button(COMMAND,11,"LIST",2*w,bottom,w);
+      button(COMMAND,0,"SKINS",3*w,bottom,w);
+      button(COMMAND,4,"SETTINGS",4*w,bottom,w);
     } else if (!d.skins.sampleLibrary() && list) {
       float w=span/4;
       button(2,-2,"FIND",0,bottom,w);
@@ -238,7 +239,7 @@ final class WinampPhone {
       int ink=selected ? s.selectedInk:s.listInk;
       if (selected) d.round(x+9,line,w-22,rh,0,s.selection);
       d.target(2,i,x+9,line,w-22,rh);
-      d.center(current ? "▶" : Integer.toString(i+1)+".",x+29,line+rh/2,13,ink,37);
+      d.center(current ? (d.running ? "▶" : "Ⅱ") : Integer.toString(i+1)+".",x+29,line+rh/2,13,ink,37);
       d.text(row[1],x+51,line+rh/2,15,ink,w-71,false,current,false);
     }
     if (count==0) d.center(d.emptyLabel(),x+w/2,(top+end)/2,14,s.listInk,w-30);

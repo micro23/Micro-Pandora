@@ -426,6 +426,19 @@ public class PlayerLifecycleTest {
       assertEquals(w,d.getWidth());
       assertEquals(h,d.getHeight());
       assertTrue(d.phone.adaptive && !d.phone.rows.isEmpty());
+      boolean sections=false;
+      for(int i=0;i<d.targetCount;i++)
+        if(d.areas[i]==WinampPhone.COMMAND && d.items[i]==11) sections=true;
+      assertTrue("Opening playlist has a section picker",sections);
+      d.menu(2);
+      Bitmap settings=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+      try { p.stack.draw(new Canvas(settings)); } finally { settings.recycle(); }
+      for(int item:new int[]{7,8}) {
+        boolean found=false;
+        for(int i=0;i<d.targetCount;i++) if(d.areas[i]==4 && d.items[i]==item) found=true;
+        assertTrue("Release settings include "+d.options()[item],found);
+      }
+      d.menu(0);
     }
     d.theme=AlbumBackdrop.COVER;
     p.updateOrientation();
@@ -517,7 +530,7 @@ public class PlayerLifecycleTest {
             assertTrue(slider.thumb!=null || slider.track!=null);
             if (slider.track!=null) {
               assertEquals(0,slider.track.getWidth()%slider.columns);
-              assertEquals(0,slider.track.getHeight()%((slider.frames+slider.columns-1)/slider.columns));
+              assertEquals(index+" track "+slider.track.getWidth()+"x"+slider.track.getHeight(),0,slider.track.getHeight()%((slider.frames+slider.columns-1)/slider.columns));
             }
           }
           if (!part.normal.isEmpty()) assertNotNull(part.normal, part.idle);
@@ -692,7 +705,7 @@ public class PlayerLifecycleTest {
     p.lrc = new JSONArray().put(new JSONArray().put(0).put("An example line for layout"));
     d.lyrics = true;
     draw(1280,720);
-    assertTrue(d.playlistBottom < 500 && d.playlistRows < rows);
+    assertTrue(d.playlistBottom+" rows "+d.playlistRows+" of "+rows,d.playlistBottom < 500 && d.playlistRows < rows);
     d.lyrics = false;
     d.full = true;
     d.chooseVisualizer(0);

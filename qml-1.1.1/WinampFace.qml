@@ -46,16 +46,17 @@ Item {
     const n = Math.max(0, Math.floor(s || 0))
     return Math.floor(n / 60) + ":" + ("0" + n % 60).slice(-2)
   }
+  readonly property string songTitle: player ? (player.radioTitle || player.title || "") : ""
   readonly property string details: {
     if (!player) return ""
-    const fields = [player.title, player.artist, player.album, player.stationName]
+    const fields = [songTitle, player.radioArtist || player.artist, player.album, player.stationName]
     return fields.filter((field,i) => i > 0 && field && fields.indexOf(field) === i).join("   •   ")
   }
   function label(value) {
     if (!player) return ""
     switch (value) {
-      case "{title}": return player.title || ""
-      case "{song}": return [player.title, details].filter(Boolean).join("   •   ")
+      case "{title}": return songTitle
+      case "{song}": return [songTitle, details].filter(Boolean).join("   •   ")
       case "{artist}": return details
       case "{elapsed}": return remaining && player.lengthSeconds > 0
         ? "−" + stamp(Math.max(0, player.lengthSeconds-player.positionSeconds)) : stamp(player.positionSeconds)

@@ -63,7 +63,8 @@ final class LyricStrip {
   }
 
   private static float ceilHeight(TextPaint paint) {
-    return (float)ceil(paint.getFontSpacing());
+    // Leave room for the glyphs even if a fallback font reports tiny line spacing.
+    return (float)ceil(max(paint.getTextSize(),paint.getFontSpacing()));
   }
 
   private static float widest(StaticLayout label) {

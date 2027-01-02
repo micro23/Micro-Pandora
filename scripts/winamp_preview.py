@@ -168,6 +168,7 @@ patch('Deck.java',('    theme = AlbumBackdrop.saved(', '    theme = p.demo ? Alb
 patch('pack.py', ('s / "portable/firetv-banner.png"', 's / "preview-banner.png"'))
 copy2("scripts/winamp-preview-banner.png",root/"preview-banner.png")
 
+patch("WinampPhone.java",("else if (d.popup==2) {","else if (d.popup==2) { if (i==7 || i==8) continue;"))
 if phone:
     patch("build.sh",("for target in armeabi-v7a;", "for target in tv;"))
     patch("Deck.java",('prefs.getBoolean("autoHideStations", true)','prefs.getBoolean("autoHideStations", false)'))

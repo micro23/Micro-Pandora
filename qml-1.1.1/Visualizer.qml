@@ -109,7 +109,8 @@ Item {
   readonly property bool visualizing: modeIndex !== 3
   // Only the selection is persisted. Shuffle without replacement so each
   // effect plays once per cycle and a new cycle never repeats the last one.
-  readonly property int displayMode: meterOnly ? 0 : modeIndex === randomId ? rotation.current : modeIndex
+  readonly property int resolvedMode: modeIndex === randomId ? rotation.current : modeIndex
+  readonly property int displayMode: meterOnly ? 0 : resolvedMode
   property bool rotationVisible: active
   function advanceRandom() {
     if (modeIndex !== randomId) return

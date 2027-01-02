@@ -997,7 +997,7 @@ final class Deck extends View implements Choreographer.FrameCallback {
     }, error -> say(error));
   }
 
-  private void sectionPicker() {
+  void sectionPicker() {
     String[] choices = new String[Section.count(p.personalActive)];
     for (int i = 0; i < choices.length; i++) choices[i] = SECTIONS[i].title;
     int epoch = p.sourceEpoch;
